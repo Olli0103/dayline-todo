@@ -792,7 +792,11 @@ struct ScreenSnapshotTests {
         try await snapshot(
             NavigationStack {
                 AssignedScreen(lists: fixture.lists, scrollAnchor: .constant(nil))
-            }, fixture, variant)
+            }, fixture, variant,
+            when: {
+                let assigned = fixture.lists.assigned
+                return assigned.tasks.count == 2 && assigned.tasks.allSatisfy { assigned.projectName(for: $0) != nil }
+            })
     }
 
     @Test("Member picker", arguments: ScreenVariant.allCases)

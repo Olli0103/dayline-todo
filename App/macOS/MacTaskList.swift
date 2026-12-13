@@ -599,7 +599,7 @@ struct MacTaskListColumn: View {
             }
             rows()
         }
-        // A completed row, kept for 0.7 s with its circle filled (TaskRow), animates out;
+        // A completed row, kept for 0.35 s with its circle filled and its title struck through (TaskRow), animates out;
         // with Reduce Motion it has faded out by itself and the list doesn't animate
         // (owner decision of 2026-12-10).
         .animation(reduceMotion ? nil : .default, value: visibleRows.map(\.id))

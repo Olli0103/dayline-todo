@@ -139,6 +139,7 @@ private struct TrashRow: View {
     let restore: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
 
     var body: some View {
         let layout =
@@ -194,7 +195,9 @@ private struct TrashRow: View {
     }
 
     private var deletionDate: String {
-        item.deletedAt.formatted(.dateTime.day().month().year().hour().minute().locale(locale))
+        var style = Date.FormatStyle().day().month().year().hour().minute().locale(locale)
+        style.timeZone = timeZone
+        return item.deletedAt.formatted(style)
     }
 
     private var kind: Text {

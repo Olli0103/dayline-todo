@@ -368,7 +368,6 @@ jobs:
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
           GROUP: ${{ matrix.group }}
-          WORKERS: 1
           TEST_TIME_ALLOWANCE: 180
           NSUnbufferedIO: 'YES'
         run: |
@@ -390,10 +389,12 @@ jobs:
           for suite in "${suites[@]}"; do
             filters+=("-$mode-testing:OpenTodoUITests/$suite")
           done
-          xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true
+          # Each job owns a fresh device. Wait for it to boot and run on that exact
+          # device so XCTest does not start a cold clone before accessibility is ready.
+          xcrun simctl bootstatus "${DESTINATION##*id=}" -b
           xcodebuild -project OpenTodo.xcodeproj test-without-building \
             -scheme OpenTodo -destination "$DESTINATION" \
-            -parallel-testing-enabled YES -parallel-testing-worker-count "$WORKERS" \
+            -parallel-testing-enabled NO \
             "${filters[@]}" \
             -test-timeouts-enabled YES \
             -collect-test-diagnostics never \

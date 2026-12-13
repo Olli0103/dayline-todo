@@ -73,15 +73,19 @@ final class SearchTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
-    /// Selects the Search tab: its tab bar button, or the search field the system may
-    /// show in the tab bar in its place.
+    /// Selects the Search tab: its tab bar button, the search field the system may show
+    /// in the tab bar in its place, or the Search button beside the bar (iPhone Duo
+    /// folded) and the sidebar's Search row (regular width), which are buttons outside a
+    /// tab bar.
     @MainActor
     private func openSearchTab(in app: XCUIApplication) {
         let tab = app.tabBars.buttons["Search"]
         if tab.waitForExistence(timeout: 10) {
             tab.tap()
-        } else {
+        } else if app.searchFields.firstMatch.exists {
             app.searchFields.firstMatch.tap()
+        } else {
+            app.buttons["Search"].firstMatch.tap()
         }
     }
 

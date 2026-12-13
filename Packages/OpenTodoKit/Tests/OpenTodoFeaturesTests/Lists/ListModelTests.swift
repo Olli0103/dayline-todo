@@ -52,7 +52,7 @@ struct ListModelTests {
         #expect(lists.undo.toast?.action == .completed(title: plumber.title))
         #expect(
             lists.undo.completionFeedbackCount == 0,
-            "The row's checkmark played the haptic when it filled, 0.7 s before (TaskRow)")
+            "The row's checkmark played the haptic when it filled, 0.35 s before (TaskRow)")
         #expect(await eventually { !lists.today.tasks.contains { $0.id == plumber.id } })
         #expect(await repository.task(plumber.id)?.isCompleted == true)
 

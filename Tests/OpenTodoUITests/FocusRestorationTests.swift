@@ -25,7 +25,9 @@ final class FocusRestorationTests: XCTestCase {
         let title = element("task-title-field", in: app)
         waitUntil("The detail opens", in: app) { title.exists }
 
-        app.navigationBars.buttons.firstMatch.tap()
+        // The Back control wherever the system puts it: on the folded iPhone Duo it is
+        // not a button of a navigation bar (BackControl.swift, issue #383).
+        goBack(in: app)
         waitUntil("The detail closes", in: app) { !title.exists }
         waitUntil("The list is where it was, with the row on screen", in: app) { row.exists && row.isHittable }
     }
@@ -53,11 +55,16 @@ final class FocusRestorationTests: XCTestCase {
     @MainActor
     func testSearchKeepsItsTextAndResultsBehindAnOpenedResult() {
         let app = launch()
+        // The Search tab, the search field the system may show in its place, or the
+        // Search button beside the bar (iPhone Duo folded) and the sidebar's Search row
+        // (regular width), which are buttons outside a tab bar.
         let searchTab = app.tabBars.buttons["Search"]
         if searchTab.waitForExistence(timeout: 10) {
             searchTab.tap()
-        } else {
+        } else if app.searchFields.firstMatch.exists {
             app.searchFields.firstMatch.tap()
+        } else {
+            app.buttons["Search"].firstMatch.tap()
         }
         let field = app.searchFields.firstMatch
         waitUntil("The Search tab shows its field", in: app) { field.exists && field.isHittable }
