@@ -322,7 +322,13 @@ jobs:
         env:
           TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
         run: |
-          DESTINATION="$(scripts/ci/ios-simulator-destination.py --platform watchOS --name 'Apple Watch Series 12 (46mm)' --os 27.0 --per-runner "$RUNNER_NAME")"
+          if ! xcrun simctl list runtimes -j | python3 -c 'import json,sys; sys.exit(not any(r["identifier"].endswith(".watchOS-27-0") and r["isAvailable"] for r in json.load(sys.stdin)["runtimes"]))'; then
+            xcodebuild -downloadPlatform watchOS -buildVersion 27.0
+          fi
+          # Newly installed runtimes may not have any devices yet.
+          watch_type="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if d["name"] == "Apple Watch Series 12 (46mm)"))')"
+          udid="$(xcrun simctl create "CI Watch snapshots" "$watch_type" com.apple.CoreSimulator.SimRuntime.watchOS-27-0)"
+          DESTINATION="platform=watchOS Simulator,id=$udid"
           xcrun simctl bootstatus "${DESTINATION##*id=}" -b
           trap 'xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true' EXIT
           mkdir -p "$TEST_RUNNER_SNAPSHOT_ARTIFACTS"
@@ -330,7 +336,7 @@ jobs:
             -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-watch-snapshots.xcresult"
           status=0
           for region in en_US de_DE; do
-            scripts/ci/xcodebuild.sh test-without-building -scheme OpenTodoWatchSnapshots -destination "$DESTINATION" \
+            xcodebuild -project OpenTodo.xcodeproj test-without-building -scheme OpenTodoWatchSnapshots -destination "$DESTINATION" \
               -testLanguage "${region%_*}" -testRegion "$region" -collect-test-diagnostics never \
               -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-watch-$region.xcresult" || status=1
           done
