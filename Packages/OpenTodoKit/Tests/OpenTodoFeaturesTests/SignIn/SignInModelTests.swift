@@ -366,6 +366,28 @@ struct SignInModelTests {
         #expect(await service.calls == [.probe(Self.address), .probe(Self.address)])
     }
 
+    @Test(
+        "An authentication error during the probe cannot open an unconfigured token form",
+        arguments: [AppError.unauthorized, .expired, .insufficientScope]
+    )
+    func tokenRecoveryDuringProbe(_ error: AppError) async throws {
+        let probe = ServerProbe(protection: .tunnelOnly)
+        let (model, service) = Self.model(.init(probe: [.failure(error), .success(probe)]))
+        await model.submitServer()
+        #expect(model.step == .server)
+        #expect(model.connectionMode == nil)
+        let recovery = try #require(model.recoveries.first)
+        await model.recover(recovery)
+        #expect(model.step == .apiToken)
+        #expect(model.connectionMode == .tunnelOnly)
+        #expect(await service.calls == [.probe(Self.address), .probe(Self.address)])
+
+        model.apiToken = Self.token
+        await model.submitAPIToken()
+        #expect(model.step == .done)
+        #expect(model.apiToken.isEmpty)
+    }
+
     @Test("Retry after a server error during the token check finishes")
     func retryToken() async {
         let (model, _) = await Self.runUntilError(.serverError)

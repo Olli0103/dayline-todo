@@ -581,6 +581,7 @@ struct SignInPrimaryButton<Label: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+                .contentShape(.rect)
                 .onAccentLabel()
             }
             .buttonStyle(.borderedProminent)
