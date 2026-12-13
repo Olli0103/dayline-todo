@@ -207,7 +207,7 @@ jobs:
         env:
           SUITE: ${{ needs.scope.outputs.focus }}
         run: |
-          destination="$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.0 --per-runner "$RUNNER_NAME")"
+          destination="$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.2 --per-runner "$RUNNER_NAME")"
           scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodo -destination "$destination" -derivedDataPath "$DERIVED_DATA"
           xcrun simctl bootstatus "${destination##*id=}" -b
           scripts/ci/xcodebuild.sh test-without-building -scheme OpenTodo -destination "$destination" \
@@ -510,7 +510,7 @@ jobs:
 
       - name: Pick iPhone simulator
         id: simulator
-        run: echo "destination=$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.0 --per-runner "$RUNNER_NAME")" >> "$GITHUB_OUTPUT"
+        run: echo "destination=$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.2 --per-runner "$RUNNER_NAME")" >> "$GITHUB_OUTPUT"
 
       - name: Build OpenTodo tests for iPhone simulator
         env:

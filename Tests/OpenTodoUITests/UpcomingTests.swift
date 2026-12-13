@@ -86,9 +86,8 @@ final class UpcomingTests: XCTestCase {
     func testPlannedTaskDoTodayAndUndo() {
         let app = launch()
         let row = element("task-row-fixture-en-clear-garage", in: app)
-        for _ in 0..<12 where !(row.exists && row.isHittable) {
-            app.swipeUp()
-        }
+        // A row underneath the floating bars can be hittable while the bar receives the swipe.
+        scrollClearOfBottomBars(row, in: app, attempts: 12)
         XCTAssertTrue(row.waitForExistence(timeout: 5), "The planned task is in Upcoming")
         XCTAssertTrue(row.isHittable)
         XCTAssertTrue(row.label.contains("Time sector"), "VoiceOver reads the sector (\(row.label))")
