@@ -8,6 +8,8 @@
 Keep your tasks on your own [OpenTodo](https://open-todo.app/) server and work offline.
 
 [![Join the public beta on TestFlight](https://img.shields.io/badge/TestFlight-Join_the_beta-5052D6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/XfPDGUBB)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub_Sponsors-24292f?style=for-the-badge&logo=githubsponsors&logoColor=ea4aaa)](https://github.com/sponsors/Olli0103)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy_Me_a_Coffee-ffdd00?style=for-the-badge&logo=buymeacoffee&logoColor=111111)](https://buymeacoffee.com/dayline)
 
 Maintained by [@Olli0103](https://github.com/Olli0103) · [MIT licence](LICENSE)
 
