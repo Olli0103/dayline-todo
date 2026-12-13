@@ -1,0 +1,319 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: public-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    name: Linux (swift test + lint)
+    runs-on: ubuntu-24.04
+    container: swift:6.4-noble
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Packages/OpenTodoKit
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: swift --version
+      - name: Install SQLite headers, Python and openssl
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends libsqlite3-dev python3 openssl
+      - name: Check reviewed package pins
+        working-directory: .
+        run: python3 scripts/ci/check-package-locks.py
+      - name: Build
+        run: swift build --build-tests --force-resolved-versions
+      - name: Test
+        run: swift test --skip-build --force-resolved-versions
+      - name: Check package lock was not rewritten
+        working-directory: .
+        run: git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code -- Packages/OpenTodoKit/Package.resolved
+      - name: Test Ramble spike
+        working-directory: .
+        run: swift test --package-path Spikes/RambleFM
+      - name: Test release scripts
+        working-directory: .
+        run: |
+          bash -n scripts/release/archive.sh
+          bash -n scripts/release/post-build.sh
+          python3 -m unittest discover -s scripts/release -p 'test_*.py'
+      - name: swift format lint
+        working-directory: .
+        run: |
+          swift format --version
+          scripts/ci/lint.sh
+
+  macos:
+    name: macOS (Xcode 27)
+    runs-on: xcode-27
+    timeout-minutes: 210
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DERIVED_DATA: build/DerivedData
+      RESULTS: build/results/${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare results
+        run: mkdir -p "$RESULTS"
+      - name: Show toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes
+
+      - name: Package tests (OpenTodoKit)
+        working-directory: Packages/OpenTodoKit
+        timeout-minutes: 24
+        run: swift test --force-resolved-versions
+
+      - name: Resolve packages from Package.resolved (as Xcode Cloud does)
+        run: >
+          xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -resolvePackageDependencies
+          -disableAutomaticPackageResolution -derivedDataPath "$DERIVED_DATA"
+
+      - name: Build OpenTodo for macOS
+        id: build_macos
+        run: >
+          scripts/ci/xcodebuild.sh build-for-testing
+          -scheme OpenTodo -destination 'generic/platform=macOS'
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-macos.xcresult"
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Test OpenTodo unit tests on macOS
+        run: >
+          scripts/ci/xcodebuild.sh test-without-building
+          -scheme OpenTodo -destination "platform=macOS,arch=$(uname -m)"
+          -only-testing:OpenTodoTests
+          -collect-test-diagnostics never
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-macos-unit.xcresult"
+
+      - name: macOS unit test summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -d "$RESULTS/test-macos-unit.xcresult" ]]; then
+            xcrun xcresulttool get test-results summary --path "$RESULTS/test-macos-unit.xcresult" \
+              | python3 -c 'import json, sys; s = json.load(sys.stdin); print("macOS unit tests:", s.get("totalTestCount"), "total,", s.get("passedTests"), "passed,", s.get("failedTests"), "failed,", s.get("skippedTests"), "skipped")' \
+              || true
+          fi
+
+      - name: Build OpenTodoWatch for watchOS Simulator
+        id: build_watch
+        run: >
+          scripts/ci/xcodebuild.sh build
+          -scheme OpenTodoWatch -destination 'generic/platform=watchOS Simulator'
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-watchos.xcresult"
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Test OpenTodoWatch on watchOS simulator
+        run: |
+          DESTINATION="$(scripts/ci/ios-simulator-destination.py --platform watchOS --per-runner "$RUNNER_NAME")"
+          scripts/ci/xcodebuild.sh test \
+            -scheme OpenTodoWatch -destination "$DESTINATION" \
+            -collect-test-diagnostics never \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-watchos.xcresult"
+
+      - name: Watch screen snapshots on pinned Apple Watch simulator
+        id: watch_snapshots
+        if: ${{ !cancelled() && steps.build_watch.outcome == 'success' }}
+        timeout-minutes: 20
+        continue-on-error: true
+        env:
+          TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
+        run: |
+          DESTINATION="$(scripts/ci/ios-simulator-destination.py --platform watchOS --name 'Apple Watch Series 12 (46mm)' --os 27.0 --per-runner "$RUNNER_NAME")"
+          mkdir -p "$TEST_RUNNER_SNAPSHOT_ARTIFACTS"
+          scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodoWatchSnapshots -destination "$DESTINATION" \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-watch-snapshots.xcresult"
+          status=0
+          for region in en_US de_DE; do
+            scripts/ci/xcodebuild.sh test-without-building -scheme OpenTodoWatchSnapshots -destination "$DESTINATION" \
+              -testLanguage "${region%_*}" -testRegion "$region" -collect-test-diagnostics never \
+              -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-watch-$region.xcresult" || status=1
+          done
+          exit "$status"
+
+      - name: Build OpenTodo for iOS Simulator
+        id: build_ios
+        run: >
+          scripts/ci/xcodebuild.sh build
+          -scheme OpenTodo -destination 'generic/platform=iOS Simulator'
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-ios.xcresult"
+          CODE_SIGNING_ALLOWED=NO
+
+      - name: Build OpenTodoDesignLab for macOS and iOS Simulator
+        run: |
+          scripts/ci/xcodebuild.sh build \
+            -scheme OpenTodoDesignLab -destination 'generic/platform=macOS' \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-designlab-macos.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+          scripts/ci/xcodebuild.sh build \
+            -scheme OpenTodoDesignLab -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-designlab-ios.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Pick iPhone simulator
+        id: simulator
+        run: echo "destination=$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.0 --per-runner "$RUNNER_NAME")" >> "$GITHUB_OUTPUT"
+
+      - name: Build OpenTodo tests for iPhone simulator
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+        run: >
+          scripts/ci/xcodebuild.sh build-for-testing
+          -scheme OpenTodo -destination "$DESTINATION"
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ios.xcresult"
+
+      - name: Test OpenTodo on iPhone simulator
+        timeout-minutes: 64
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+          WORKERS: 1
+          TEST_TIME_ALLOWANCE: 180
+          NSUnbufferedIO: 'YES'
+        run: |
+          xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true
+          xcodebuild -project OpenTodo.xcodeproj test-without-building \
+            -scheme OpenTodo -destination "$DESTINATION" \
+            -parallel-testing-enabled YES -parallel-testing-worker-count "$WORKERS" \
+            -test-timeouts-enabled YES \
+            -collect-test-diagnostics never \
+            -default-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
+            -maximum-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-ios.xcresult"
+
+      - name: iPhone test timeline
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -d "$RESULTS/test-ios.xcresult" ]]; then
+            xcrun xcresulttool get test-results summary --path "$RESULTS/test-ios.xcresult" \
+              | python3 -c 'import json, sys, datetime as d; s = json.load(sys.stdin); t = lambda k: d.datetime.fromtimestamp(s[k], d.timezone.utc).strftime("%H:%M:%S") if k in s else "?"; print("Test run", t("startTime"), "to", t("finishTime"), "UTC:", s.get("passedTests"), "passed,", s.get("failedTests"), "failed,", s.get("skippedTests"), "skipped")' \
+              || true
+          fi
+
+      - name: Design-system snapshot tests on pinned iPhone simulator
+        if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
+        working-directory: Packages/OpenTodoKit
+        timeout-minutes: 20
+        env:
+          TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
+          RESULT_BUNDLE: ${{ github.workspace }}/${{ env.RESULTS }}/test-designsystem-ios.xcresult
+        run: |
+          SNAPSHOT_DESTINATION="$(../../scripts/ci/ios-simulator-destination.py --name 'iPhone 17' --os 27.0 --per-runner "$RUNNER_NAME")"
+          mkdir -p "$TEST_RUNNER_SNAPSHOT_ARTIFACTS"
+          args=(test
+            -scheme OpenTodoKit-Package -destination "$SNAPSHOT_DESTINATION"
+            -disableAutomaticPackageResolution
+            -only-testing:OpenTodoDesignSystemTests
+            -testLanguage en -testRegion en_US
+            -collect-test-diagnostics never
+            -derivedDataPath "$GITHUB_WORKSPACE/build/DerivedData-package"
+            -resultBundlePath "$RESULT_BUNDLE")
+          if command -v xcbeautify >/dev/null 2>&1; then
+            xcodebuild "${args[@]}" 2>&1 | xcbeautify --renderer github-actions
+          else
+            xcodebuild "${args[@]}"
+          fi
+
+      - name: Build app screen snapshot tests for pinned iPhone simulator
+        id: build_snapshots
+        if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
+        timeout-minutes: 16
+        run: |
+          DESTINATION="$(scripts/ci/ios-simulator-destination.py --name 'iPhone 17' --os 27.0 --per-runner "$RUNNER_NAME")"
+          echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RESULTS/snapshot-artifacts"
+          scripts/ci/xcodebuild.sh build-for-testing \
+            -scheme OpenTodoSnapshots -destination "$DESTINATION" \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-snapshots.xcresult"
+
+      - name: App screen snapshot tests in English
+        if: ${{ !cancelled() && steps.build_snapshots.outcome == 'success' }}
+        timeout-minutes: 30
+        env:
+          DESTINATION: ${{ steps.build_snapshots.outputs.destination }}
+          TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
+        run: >
+          scripts/ci/xcodebuild.sh test-without-building
+          -scheme OpenTodoSnapshots -destination "$DESTINATION"
+          -testLanguage en -testRegion en_US
+          -collect-test-diagnostics never
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-screens-en_US.xcresult"
+
+      - name: App screen snapshot tests in German
+        if: ${{ !cancelled() && steps.build_snapshots.outcome == 'success' }}
+        timeout-minutes: 30
+        env:
+          DESTINATION: ${{ steps.build_snapshots.outputs.destination }}
+          TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
+        run: >
+          scripts/ci/xcodebuild.sh test-without-building
+          -scheme OpenTodoSnapshots -destination "$DESTINATION"
+          -testLanguage de -testRegion de_DE
+          -collect-test-diagnostics never
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-screens-de_DE.xcresult"
+
+      - name: Snapshot test summary
+        if: ${{ !cancelled() }}
+        run: |
+          for name in test-watch-en_US test-watch-de_DE test-designsystem-ios test-screens-en_US test-screens-de_DE; do
+            if [[ -d "$RESULTS/$name.xcresult" ]]; then
+              xcrun xcresulttool get test-results summary --path "$RESULTS/$name.xcresult" \
+                | tee "$RESULTS/$name-summary.json" \
+                || echo "::warning title=Snapshot test summary::$name.xcresult could not be read (cut off by a time limit?)."
+            fi
+          done
+
+      - name: Report Watch snapshot failure
+        if: ${{ !cancelled() && steps.watch_snapshots.outcome == 'failure' }}
+        run: exit 1
+
+      - name: Check package locks after SwiftPM and Xcode builds
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/check-package-locks.py
+          git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
+            OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
+      - name: Build OpenTodo UI tests for macOS (ad-hoc signed)
+        id: build_mac_ui
+        if: ${{ !cancelled() && steps.build_macos.outcome == 'success' }}
+        run: scripts/ci/mac-ui-tests.sh build
+
+      - name: Test OpenTodo UI on macOS
+        if: ${{ !cancelled() && steps.build_mac_ui.outcome == 'success' }}
+        env:
+          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
+          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
+          TEST_TIME_ALLOWANCE: 180
+        run: scripts/ci/mac-ui-tests.sh test
+
+      - name: macOS UI test summary
+        if: ${{ !cancelled() && steps.build_mac_ui.outcome == 'success' }}
+        env:
+          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
+          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
+        run: scripts/ci/mac-ui-tests.sh summary || true
+
+      - name: Keep the macOS UI test report, delete its result bundle
+        if: ${{ always() && steps.build_mac_ui.outcome == 'success' }}
+        env:
+          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
+          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
+        run: scripts/ci/mac-ui-tests.sh report || rm -rf "$RESULT_BUNDLE"

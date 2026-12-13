@@ -1,0 +1,80 @@
+name: Bug report
+description: Something in Dayline doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug.
+
+        **This issue is public. Never include your access token, password, Cloudflare Access cookies or tokens, your server's address or hostname, or your real tasks.** Use made-up examples and `example.com`. Blur or crop screenshots that show any of these.
+
+        A security problem? Don't open an issue: report it privately as described in [SECURITY.md](https://github.com/Olli0103/dayline-todo/blob/main/SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Today
+        2. Swipe a task to the left
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: Device
+      multiple: true
+      options:
+        - iPhone
+        - iPhone Duo
+        - Mac
+        - Apple Watch
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: System version
+      description: For example iOS 26.2, macOS 26.1, watchOS 26.2.
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Dayline version and build
+      description: Settings › About › Version, for example 0.1.0 (42). If you built it yourself, the commit.
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: OpenTodo server version
+      description: Settings › About shows it, for example OpenTodo 1.15.0. Only the version, not the address.
+  - type: dropdown
+    id: access
+    attributes:
+      label: Is the server behind Cloudflare Access?
+      options:
+        - "No"
+        - "Yes"
+        - I don't know
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics, screenshots or logs
+      description: Settings › Sync › Copy Diagnostics copies versions, sync state and recent error codes without tokens, cookies, your server's address or task text. Paste it here. Check screenshots and logs for anything private first.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you submit
+      options:
+        - label: This issue contains no access tokens, passwords, cookies, server addresses or hostnames, and no real tasks.
+          required: true

@@ -1,0 +1,35 @@
+name: PR changelog
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+concurrency:
+  group: pr-changelog-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Changelog line
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Only the script is needed (the pull request's own version: a pull_request run has a
+      # read-only token, and a change to the check is reviewed like any other change).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release/changelog.py
+          sparse-checkout-cone-mode: false
+      # The description comes from the event, not the API; through an environment variable,
+      # never pasted into the script.
+      - name: Check the "## Changelog" section of the description
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
+          python3 scripts/release/changelog.py check --body-file "$RUNNER_TEMP/body.md"

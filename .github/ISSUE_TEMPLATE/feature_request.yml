@@ -1,0 +1,37 @@
+name: Feature request
+description: An idea that would make Dayline better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. Dayline is a client for OpenTodo: it uses what the OpenTodo server offers. Ideas that need a new server feature belong to the [OpenTodo project](https://open-todo.app/) first.
+
+        Please don't include server addresses, tokens or real tasks; this issue is public.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: The situation and what gets in your way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Dayline help?
+      description: What you imagine. Sketches and examples from other apps are welcome.
+    validations:
+      required: true
+  - type: dropdown
+    id: device
+    attributes:
+      label: On which devices?
+      multiple: true
+      options:
+        - iPhone
+        - Mac
+        - Apple Watch
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
