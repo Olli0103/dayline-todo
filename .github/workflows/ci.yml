@@ -118,7 +118,7 @@ jobs:
           swift --version
           xcrun simctl list runtimes
 
-      - name: Package tests (OpenTodoKit)
+      - name: Dayline package tests
         working-directory: Packages/OpenTodoKit
         timeout-minutes: 24
         run: swift test --force-resolved-versions
@@ -128,7 +128,7 @@ jobs:
           xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -resolvePackageDependencies
           -disableAutomaticPackageResolution -derivedDataPath "$DERIVED_DATA"
 
-      - name: Build OpenTodo for macOS
+      - name: Build Dayline for macOS
         id: build_macos
         run: >
           scripts/ci/xcodebuild.sh build-for-testing
@@ -136,7 +136,7 @@ jobs:
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-macos.xcresult"
           CODE_SIGNING_ALLOWED=NO
 
-      - name: Test OpenTodo unit tests on macOS
+      - name: Test Dayline unit tests on macOS
         run: >
           scripts/ci/xcodebuild.sh test-without-building
           -scheme OpenTodo -destination "platform=macOS,arch=$(uname -m)"
@@ -153,7 +153,7 @@ jobs:
               || true
           fi
 
-      - name: Build OpenTodoWatch for watchOS Simulator
+      - name: Build Dayline Watch for watchOS Simulator
         id: build_watch
         run: >
           scripts/ci/xcodebuild.sh build
@@ -161,7 +161,7 @@ jobs:
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-watchos.xcresult"
           CODE_SIGNING_ALLOWED=NO
 
-      - name: Test OpenTodoWatch on watchOS simulator
+      - name: Test Dayline Watch on watchOS simulator
         run: |
           DESTINATION="$(scripts/ci/ios-simulator-destination.py --platform watchOS --per-runner "$RUNNER_NAME")"
           scripts/ci/xcodebuild.sh test \
@@ -189,7 +189,7 @@ jobs:
           done
           exit "$status"
 
-      - name: Build OpenTodo for iOS Simulator
+      - name: Build Dayline for iOS Simulator
         id: build_ios
         run: >
           scripts/ci/xcodebuild.sh build
@@ -197,7 +197,7 @@ jobs:
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-ios.xcresult"
           CODE_SIGNING_ALLOWED=NO
 
-      - name: Build OpenTodoDesignLab for macOS and iOS Simulator
+      - name: Build Dayline Design Lab for macOS and iOS Simulator
         run: |
           scripts/ci/xcodebuild.sh build \
             -scheme OpenTodoDesignLab -destination 'generic/platform=macOS' \
@@ -292,12 +292,12 @@ jobs:
           git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
             OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
-      - name: Build OpenTodo UI tests for macOS (ad-hoc signed)
+      - name: Build Dayline UI tests for macOS (ad-hoc signed)
         id: build_mac_ui
         if: ${{ !cancelled() && steps.build_macos.outcome == 'success' }}
         run: scripts/ci/mac-ui-tests.sh build
 
-      - name: Test OpenTodo UI on macOS
+      - name: Test Dayline UI on macOS
         if: ${{ !cancelled() && steps.build_mac_ui.outcome == 'success' }}
         env:
           RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
@@ -355,7 +355,7 @@ jobs:
         id: simulator
         run: echo "destination=$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.0 --per-runner "$RUNNER_NAME")" >> "$GITHUB_OUTPUT"
 
-      - name: Build OpenTodo tests for iPhone simulator
+      - name: Build Dayline tests for iPhone simulator
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
         run: >
@@ -363,7 +363,7 @@ jobs:
           -scheme OpenTodo -destination "$DESTINATION"
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ios.xcresult"
 
-      - name: Test OpenTodo on iPhone simulator
+      - name: Test Dayline on iPhone simulator
         timeout-minutes: 64
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}

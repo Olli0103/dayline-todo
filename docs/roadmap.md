@@ -17,12 +17,12 @@ Rules for the words (the page is public, the repository is not):
 - Now, Next, Later. Short lines a user understands. No dates except "v1: early 2027".
 - No issue numbers, work package names, pull requests or github.com links outside comments
   (the generator refuses them). The one exception is the public feedback tracker,
-  https://github.com/Olli0103/dayline-feedback: links to it, its issue list and its two forms
+  https://github.com/OpenTodoApp/dayline-todo: links to it, its issue list and its two forms
   are allowed.
 - An item that came from a request in the tracker links it at its end, with the word
   "requested" as the link text, before the item's comment if it has one:
 
-      - Saved filters. ([requested](https://github.com/Olli0103/dayline-feedback/issues/12))
+      - Saved filters. ([requested](https://github.com/OpenTodoApp/dayline-todo/issues/12))
 
   Only "- " items may link an issue, only issues of that repository, and the text must be
   "requested". Several requests: one link each. Label the issue on-roadmap there.
@@ -51,7 +51,7 @@ pictures from the server.
 
 What we’re building for Dayline, and in which order. Plans change, so this is a direction and not a promise. What has already shipped is in the [changelog](/changelog).
 
-Missing something? Suggest a feature, or vote for one with a 👍, in the [public feedback tracker](https://github.com/Olli0103/dayline-feedback/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc).
+Missing something? Suggest a feature, or vote for one with a 👍, in the [public feedback tracker](https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc).
 
 Dayline is a client for your own OpenTodo server. Some items need something from the server first, and say so. The lists headed “From the OpenTodo web app” were compared with OpenTodo 1.18.0, the latest release when we last checked.
 
