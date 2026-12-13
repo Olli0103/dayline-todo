@@ -118,18 +118,25 @@ final class WideSidebarUITests: XCTestCase {
         let sidebarRow = element("wide-sidebar-today", in: app)
         let row = element("task-row-fixture-en-electricity-bill", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        // A sidebar cell ends inside the floating sidebar. The list's first
+        // control marks the start of usable content, including the landscape inset.
+        let circle = row.buttons.matching(identifier: "completion-button").firstMatch
+        XCTAssertTrue(circle.waitForExistence(timeout: 5))
+        let contentStart = circle.frame.minX
+        XCTAssertGreaterThan(contentStart, sidebarRow.frame.maxX)
+        let column = app.frame.maxX - contentStart
         row.staticTexts["Pay the electricity bill"].firstMatch.tap()
 
         let title = element("task-title-field", in: app)
         waitUntil("The detail opens", in: app) { title.exists }
-        let column = app.frame.maxX - sidebarRow.frame.maxX
         attach(
-            "window \(app.frame), sidebar row \(sidebarRow.frame), title \(title.frame)",
+            "window \(app.frame), sidebar row \(sidebarRow.frame), content start \(contentStart), title \(title.frame)",
             named: "Detail frames beside the sidebar")
         XCTAssertTrue(sidebarRow.exists, "The sidebar stays beside the detail")
         XCTAssertGreaterThan(
             title.frame.minX, sidebarRow.frame.maxX,
             "The title (\(title.frame)) starts after the sidebar's row (\(sidebarRow.frame))")
+        XCTAssertGreaterThan(title.frame.minX, contentStart, "The title leaves room for the completion circle")
         // The form is at most 672 pt wide (its readable width) and otherwise fills the
         // column but for its margins and the circle before the title.
         XCTAssertGreaterThan(

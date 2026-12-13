@@ -2,7 +2,6 @@ import Foundation
 import OpenTodoFixtures
 import OpenTodoModel
 import OpenTodoRepository
-import Synchronization
 import Testing
 @testable import OpenTodoFeatures
 
@@ -100,19 +99,15 @@ struct OthersTasksFilterTests {
     func feedFollowsChanges() async throws {
         let repository = makeTeamRepository()
         let feed = OthersTasksFilter.today(of: repository)
-        let seen = Mutex<[Bool]>([])
-        let follower = Task {
-            for await buckets in feed {
-                let contains = buckets.all.contains { $0.id == measureHallway }
-                seen.withLock { $0.append(contains) }
-                if contains { return }
-            }
-        }
-        try await Task.sleep(for: .milliseconds(50))
+        // Observe the initial emission before changing the preference. A fixed delay
+        // can expire before a loaded runner schedules the first read.
+        let initial = await value(of: feed) { _ in true }
+        #expect(initial?.all.contains { $0.id == measureHallway } == false)
         try await repository.setShowsOthersTasks(true)
-        _ = await follower.value
-        #expect(seen.withLock { $0.first } == false)
-        #expect(seen.withLock { $0.last } == true)
+        let updated = await value(of: feed) { buckets in
+            buckets.all.contains { $0.id == measureHallway }
+        }
+        #expect(updated?.all.contains { $0.id == measureHallway } == true)
     }
 
     @Test("Spotlight indexes others' tasks only while the switch is on")
