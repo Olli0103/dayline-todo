@@ -1,115 +1,118 @@
 <div align="center">
 
-<img src="docs/assets/dayline-icon.png" width="128" height="128" alt="Dayline app icon">
+<img src="docs/assets/dayline-icon.png" width="96" height="96" alt="">
 
-# Dayline
+# Dayline for OpenTodo
 
-**A thought becomes a task.**<br>
-A native task app for iPhone, Mac and Apple&nbsp;Watch, made for your own [OpenTodo](https://open-todo.app/) server.
+**Plan your day on iPhone, Mac and Apple Watch.**<br>
+Keep your tasks on your own [OpenTodo](https://open-todo.app/) server and work offline.
 
-[![TestFlight public beta](https://img.shields.io/badge/TestFlight-public%20beta-0D96F6?logo=apple&logoColor=white)](https://testflight.apple.com/join/XfPDGUBB)
-[![Website](https://img.shields.io/badge/website-dayline--todo.app-4A4BD8)](https://dayline-todo.app)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-iOS%20%7C%20macOS%20%7C%20watchOS%2026-lightgrey?logo=apple)](#requirements)
-[![Swift 6](https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white)](https://www.swift.org)
-[![GitHub Sponsors](https://img.shields.io/badge/sponsor-GitHub%20Sponsors-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Olli0103)
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-dayline-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/dayline)
+[![Join the public beta on TestFlight](https://img.shields.io/badge/TestFlight-Join_the_beta-5052D6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/XfPDGUBB)
 
-**[Website](https://dayline-todo.app)** · **[Join the public beta on TestFlight](https://testflight.apple.com/join/XfPDGUBB)** · **[What's new](https://dayline-todo.app/changelog)** · **[Support](https://dayline-todo.app/support)** · **[Sponsor](#support-the-project)**
+Maintained by [@Olli0103](https://github.com/Olli0103) · [MIT licence](LICENSE)
+
+[Website](https://dayline-todo.app) · [What's new](https://dayline-todo.app/changelog) · [Build from source](#build-from-source) · [Get help](https://dayline-todo.app/support)
+
+<a href="https://youtu.be/2rUNgeuRSZE">
+  <img src="https://i.ytimg.com/vi/2rUNgeuRSZE/maxresdefault.jpg" width="800" alt="Watch the Dayline walkthrough for iPhone, Mac and Apple Watch on YouTube">
+</a>
+
+**[▶ Watch the walkthrough on YouTube](https://youtu.be/2rUNgeuRSZE)**
 
 </div>
 
-Dayline is free and open source. It talks only to the OpenTodo server you sign in to: no account with us, no analytics, no ads. There is no WebView inside; every screen is native SwiftUI with Liquid Glass.
+## Try Dayline
 
-**Status: public beta.** Dayline is in an open beta on TestFlight for iPhone, Mac and Apple Watch. Install Apple's TestFlight app, then [open the invitation](https://testflight.apple.com/join/XfPDGUBB) and tap Accept. The [changelog](https://dayline-todo.app/changelog) lists what each build brings. It is not on the App Store yet.
+1. Install Apple's TestFlight app and [join the public beta](https://testflight.apple.com/join/XfPDGUBB).
+2. Choose **demo data** to explore the app, or enter your OpenTodo server address.
+3. For your own tasks, create an API token in OpenTodo under **Settings → Integrations → API tokens** and sign in.
 
-## Screens
+Dayline is free and available in English and German. You don't need a Dayline account.
 
-Real screens from the app. The tasks shown are invented demo data.
+## From Inbox to Today
 
 <p align="center">
-  <img src="docs/assets/screens/iphone-today-light.webp" width="200" alt="Today on iPhone, light appearance: overdue tasks first, then today's tasks">
-  <img src="docs/assets/screens/iphone-today-dark.webp" width="200" alt="Today on iPhone, dark appearance">
-  <img src="docs/assets/screens/iphone-upcoming-light.webp" width="200" alt="Upcoming on iPhone with the week strip">
-  <img src="docs/assets/screens/iphone-quickadd-dark.webp" width="200" alt="Quick Add on iPhone recognising a date, a priority and a project">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/iphone-today-dark.webp">
+    <img src="docs/assets/screens/iphone-today-light.webp" width="29%" alt="Today on iPhone with overdue tasks at the top">
+  </picture>
+  &nbsp;
+  <img src="docs/assets/screens/iphone-quickadd-dark.webp" width="29%" alt="Quick Add highlighting a recognised date, priority and project">
+  &nbsp;
+  <img src="docs/assets/screens/iphone-upcoming-light.webp" width="29%" alt="Upcoming with a week of dates and planned tasks">
 </p>
+
+- **Capture a task.** Type `Call the plumber tomorrow at 9 p1 #Home` in Quick Add. Review the date, priority and project before saving. Offline, Dayline still recognises dates, times and priorities.
+- **Plan the week.** Open Today for overdue and due tasks. In Upcoming, pick a date, a part of the day or Someday. Add notes, labels, deadlines and subtasks as you go.
+- **Act on a reminder.** Complete a task from a notification or the Today widget. On iPhone, set a reminder for when you arrive or leave. Undo an accidental edit, completion or deletion.
+
+## At your desk and on your wrist
+
 <p align="center">
-  <img src="docs/assets/screens/mac-today-light.webp" width="560" alt="Dayline on the Mac: sidebar, Today list and task inspector, light appearance">
-  <img src="docs/assets/screens/watch-today.webp" width="190" alt="Today on Apple Watch with overdue tasks">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/mac-upcoming-dark.webp">
+    <img src="docs/assets/screens/mac-today-light.webp" width="69%" alt="Dayline on the Mac with the sidebar, task list and inspector">
+  </picture>
+  &nbsp;
+  <img src="docs/assets/screens/watch-today.webp" width="22%" alt="The Today list on Apple Watch">
 </p>
-<p align="center">
-  <img src="docs/assets/screens/mac-upcoming-dark.webp" width="560" alt="Upcoming on the Mac, dark appearance">
-</p>
 
-## Features
+**On Mac**, bring up Quick Entry over another app, then use the keyboard to organise tasks in the sidebar, list and inspector. **On Apple Watch**, dictate a task into the Inbox or check off an item in Today. The Watch keeps your changes until the paired iPhone confirms them.
 
-What works in the current beta:
-
-- **Today, Inbox, Upcoming, Projects, Search and Completed.** Overdue tasks come first and say in words how late they are. Upcoming shows the coming week with a week strip, plus the tasks you planned for This Week or Next Week. Projects show sections, colours, labels and counts.
-- **Quick Add** that reads "Call the plumber tomorrow at 9 p1 #Home" with your server's own rules and highlights what it recognised before you save. Offline, it keeps the title as you typed it.
-- **Task details:** notes, subtasks, priority, deadline, labels, and one "When" control for dates, times, parts of the day, This Evening and Someday.
-- **Repeating tasks:** complete or skip the current occurrence; the server moves the series on, as in the web app.
-- **Undo** after you change, complete or delete a task, with the detail saying what Undo will undo; swipe actions and context menus on iPhone.
-- **Works offline.** Read, add, edit and complete tasks without a connection; Dayline syncs when you are back.
-- **Reminders** from your server as local notifications, with Complete and Open actions. Location reminders (arrive and leave) that are set in OpenTodo alert you on iPhone.
-- **Mac:** sidebar, list and inspector, a menu command and a key for everything, and a Quick Entry panel that floats over any app.
-- **Apple Watch:** Today on your wrist, tick tasks off, dictate a new task into the Inbox. Changes wait on the Watch and sync later.
-- **Shortcuts, Siri and Spotlight:** add, complete and open tasks from App Shortcuts; your tasks appear in Spotlight.
-- **Cloudflare Tunnel and Access:** servers behind a tunnel work like any other; with Access, the login opens inside the app.
-- **A first-run welcome** that lets you connect your server or try demo data first.
-- **For every eye and hand:** Dynamic Type up to the largest sizes, VoiceOver labels and Reduce Motion. English and German.
-
-Coming later:
-
-- Widgets, a Control Center control, a Share extension and a Watch complication.
-- Adding and changing location reminders in Dayline itself (today they are set in OpenTodo).
-- Push notifications. Until then, reminders are scheduled on the device from synced data and refreshed in the background.
-- Ramble: say a paragraph, get a list of tasks, on the device with Apple Intelligence.
+Dayline also supports Siri, Shortcuts, Spotlight, the Share sheet and Control Center. The interface supports Dynamic Type, VoiceOver and Reduce Motion. All screenshots use fictional tasks.
 
 ## Requirements
 
-- An [OpenTodo](https://open-todo.app/) server, your own or one you have access to. Dayline is tested against **OpenTodo v1.15**. You sign in with the server's address and an API token (OpenTodo › Settings › Integrations › API tokens).
-- Servers behind a **Cloudflare Tunnel**, with or without **Cloudflare Access**, are supported.
-- iPhone with **iOS 26**, Mac with **macOS 26**, Apple Watch with **watchOS 26** (paired with an iPhone running Dayline).
+| Device | Minimum version |
+| --- | --- |
+| iPhone | iOS 26 |
+| Mac | macOS 26 |
+| Apple Watch | watchOS 26 and an iPhone running Dayline |
 
-## How it works
+For sync, use an [OpenTodo](https://open-todo.app/) server you own or have access to. Dayline has been tested with OpenTodo v1.15 and supports [Cloudflare Tunnel and Access](docs/cloudflare.md).
 
-- **Native, no WebView.** SwiftUI on iPhone, Mac and Apple Watch, with the system's Liquid Glass.
-- **Your server is the source of truth.** Dayline runs no server of its own. It speaks OpenTodo's official [sync protocol](https://open-todo.app/developers/docs/sync/) and REST API.
-- **Local-first.** The app keeps a local working copy (SQLite) and a durable queue of your changes, so every screen opens instantly and works offline. Changes are sent when a connection is back; the server's answer wins.
-- **Watch through the iPhone.** The Watch gets a snapshot of Today from the iPhone and sends its changes back; they are kept until the iPhone confirms them.
+## Privacy and sync
 
-## Privacy
+Dayline stores a working copy in SQLite. You can read, add, edit and complete tasks without a connection. Changes queue on the device until it reconnects to your server through the [OpenTodo sync protocol](https://open-todo.app/developers/docs/sync/).
 
-Dayline collects no data. There are no analytics, no crash reporter, no advertising and no tracking. Your tasks stay on your devices and on the OpenTodo server you sign in to; your credentials stay in the Keychain. Full policy: [dayline-todo.app/privacy](https://dayline-todo.app/privacy).
+The app has no analytics, advertising or third-party crash reporting. Read the [privacy policy](https://dayline-todo.app/privacy) or [report a security issue privately](SECURITY.md).
 
 ## Build from source
 
-You need a Mac with **Xcode 27.2** (at least 27.1) and Swift 6.
+Use a Mac with Xcode 27.2 (minimum 27.1) and Swift 6. Clone this repository and run the following in its root directory.
 
-1. Clone this repository.
-2. `cp Config/Example.xcconfig Config/Local.xcconfig`. For simulator builds you can leave it as it is; for a device, fill in your own bundle ID prefix and team. `Local.xcconfig` is untracked; never commit it.
-3. Open `OpenTodo.xcodeproj` and run the `OpenTodo` scheme on an iPhone simulator or "My Mac", and `OpenTodoWatch` on a Watch simulator. Or from the command line:
+```sh
+cp -n Config/Example.xcconfig Config/Local.xcconfig
+open OpenTodo.xcodeproj
+```
 
-   ```bash
-   xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -destination 'generic/platform=iOS Simulator' build
-   ```
+The example configuration is enough for simulator builds. For a physical device, set your own signing team and bundle prefix in the local file. Keep that file out of Git.
 
-4. Run the package tests (works on Linux too, with a Swift 6 toolchain):
+Select the **OpenTodo** scheme for an iPhone simulator or **My Mac**, or **OpenTodoWatch** for a Watch simulator. You can also build from the command line.
 
-   ```bash
-   cd Packages/OpenTodoKit && swift test
-   ```
+```sh
+xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -destination 'generic/platform=iOS Simulator' build
+```
 
-The app is called Dayline, but the Xcode project, targets and Swift modules keep the name **OpenTodo** (`OpenTodo` scheme, `OpenTodoKit` package). `OpenTodo.xcodeproj` is generated by [XcodeGen](https://github.com/yonaskolb/XcodeGen) from `project.yml` and committed, so a clean clone builds without extra tools. Only when targets, build settings or package products change, edit `project.yml`, run `xcodegen generate`, and commit both.
+The package tests also run on Linux with Swift 6.
+
+```sh
+swift test --package-path Packages/OpenTodoKit --force-resolved-versions
+```
+
+The Xcode project, targets and Swift modules keep the name **OpenTodo** (`OpenTodo` scheme, `OpenTodoKit` package). `OpenTodo.xcodeproj` is generated by [XcodeGen](https://github.com/yonaskolb/XcodeGen) from `project.yml` and committed, so a clean clone builds without extra tools. Only when targets, build settings or package products change, edit `project.yml`, run `xcodegen generate`, and commit both.
 
 ## Architecture
 
-One Xcode project with a multiplatform app (iOS and macOS) and a companion watchOS app. All logic that isn't UI lives in the local Swift package [`Packages/OpenTodoKit`](Packages/OpenTodoKit), which builds and tests on Linux:
+Dayline uses SwiftUI and a shared [Swift package](Packages/OpenTodoKit). The Xcode project contains the iPhone and Mac app, extensions and companion Watch app.
+
+<details>
+<summary>Explore the Swift modules</summary>
 
 | Module | What it does |
 |---|---|
 | `OpenTodoModel` | Value types and the pure list rules (Today, Upcoming, counts, day start) |
+| `OpenTodoFixtures` | Sample tasks and accounts for demos and tests |
 | `OpenTodoAPI` | REST client for the OpenTodo API, with the error taxonomy |
 | `OpenTodoCredentials` | Keychain storage for tokens and accounts |
 | `OpenTodoPersistence` | Local SQLite store, migrations, observable queries |
@@ -118,48 +121,31 @@ One Xcode project with a multiplatform app (iOS and macOS) and a companion watch
 | `OpenTodoFeatures` | View models shared by iPhone, Mac and Watch |
 | `OpenTodoDesignSystem` | Colours, rows, chips and status surfaces |
 | `OpenTodoWatchBridge` | Messages between iPhone and Watch |
+| `OpenTodoExtensionBridge` | Data shared with widgets and extensions |
 
-More in [`docs/`](docs):
+</details>
 
-- [Architecture](docs/architecture.md): targets, modules, data flow, sync, Watch, notifications, error handling
-- [Design brief](docs/design.md) and [UX concept](docs/ux-concept.md): what the app does and how it should feel on each device
-- [Server contract](docs/server-contract.md): what the app relies on from the OpenTodo server, with sources
-- [Cloudflare Tunnel and Access](docs/cloudflare.md): how the app reaches a server behind a tunnel
-- [Roadmap](docs/roadmap.md): what is planned for users, also shown on the website
-- [How we work](docs/workflow.md): branches, pull requests, CI
-- [Releases](docs/release.md): changelog and export compliance
-- [Website](website/README.md): dayline-todo.app, with the support page and privacy policy
+| For | Start here |
+| --- | --- |
+| Product and design | [Roadmap](docs/roadmap.md) · [Design brief](docs/design.md) · [User experience](docs/ux-concept.md) |
+| Engineering | [Architecture](docs/architecture.md) · [Server contract](docs/server-contract.md) · [Website](website/README.md) |
+| Contributors | [Workflow](docs/workflow.md) · [Releases](docs/release.md) · [Code of Conduct](CODE_OF_CONDUCT.md) |
 
 ## Contributing
 
-Contributions are welcome: bug reports, ideas, fixes and translations. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first; it explains how to build and test, how pull requests are named and checked, and the ground rules (no secrets, no real tasks, no server addresses; every UI string in English and German). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Found a security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
+[Report a bug](https://github.com/Olli0103/dayline-todo/issues/new?template=bug_report.yml), [request a feature](https://github.com/Olli0103/dayline-todo/issues/new?template=feature_request.yml), help with translations or open a pull request. Read [Contributing](CONTRIBUTING.md) first. Use fictional data in examples, screenshots and tests.
 
-## Contributors
-
-<a href="https://github.com/Olli0103/dayline-todo/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=Olli0103/dayline-todo" alt="Contributors">
-</a>
-
-## Star history
-
-<a href="https://star-history.com/#Olli0103/dayline-todo&Date">
-  <img src="https://api.star-history.com/svg?repos=Olli0103/dayline-todo&type=Date" alt="Star history chart" width="600">
-</a>
+[Meet the contributors](https://github.com/Olli0103/dayline-todo/graphs/contributors) · [View star history](https://star-history.com/#Olli0103/dayline-todo&Date)
 
 ## Support the project
 
-Dayline is free: no price, no subscription, no ads. It's made in spare time, so if Dayline saves you time, you can support it:
-
-- [GitHub Sponsors](https://github.com/sponsors/Olli0103)
-- [Buy Me a Coffee](https://buymeacoffee.com/dayline)
-
-Not in a position to give? Tell a friend who runs OpenTodo, or [tell us](https://dayline-todo.app/support) what you'd make better. That helps just as much.
+If Dayline helps you, share it with another OpenTodo user or support development through [GitHub Sponsors](https://github.com/sponsors/Olli0103) or [Buy Me a Coffee](https://buymeacoffee.com/dayline).
 
 ## Built on OpenTodo
 
 Dayline wouldn't exist without [OpenTodo](https://open-todo.app/), the free, open-source task manager you host yourself, made by the OpenTodo contributors ([OpenTodo on GitHub](https://github.com/OpenTodoApp/OpenTodo)). Its server keeps your tasks, its sync protocol keeps your devices in step, and its documentation is what Dayline is built from. Thank you to everyone who builds OpenTodo.
 
-Dayline is an independent project and is not affiliated with OpenTodo. It is not made or reviewed by the OpenTodo project and contains no code from it. Apple, iPhone, Mac and Apple Watch are trademarks of Apple Inc.
+Dayline is maintained separately from the OpenTodo server. Apple, iPhone, Mac and Apple Watch are trademarks of Apple Inc.
 
 ## License
 
