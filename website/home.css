@@ -534,6 +534,15 @@ html:not(.js) .scaler { overflow: hidden; }
 .repo-name > svg { width: 40px; height: 40px; }
 .repo-name small { display: block; margin-top: 2px; color: var(--text-2); font-size: 14px; font-weight: 500; }
 .repo-name i { display: inline-block; width: 10px; height: 10px; margin-right: 2px; border-radius: 50%; background: #f05138; }
+.repo-support {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+}
 .repo-actions { flex-wrap: wrap; justify-content: center; gap: 8px; }
 @media (max-width: 560px) {
   .repo-card { justify-content: center; padding: 20px 12px; }
