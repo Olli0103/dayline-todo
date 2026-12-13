@@ -6,12 +6,14 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   workflow_dispatch:
+  schedule:
+    - cron: '37 1 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: public-ci-${{ github.event.pull_request.number || github.ref }}
+  group: public-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -21,7 +23,7 @@ defaults:
 jobs:
   scope:
     # Push runs must never publish a required PR check, even when skipped.
-    name: ${{ github.event_name == 'push' && 'Branch scope' || 'Change scope' }}
+    name: ${{ github.event_name == 'pull_request' && 'Change scope' || 'Branch scope' }}
     permissions:
       contents: read
       pull-requests: read
@@ -31,6 +33,7 @@ jobs:
       code: ${{ steps.classify.outputs.code }}
       full: ${{ steps.classify.outputs.full }}
       suites: ${{ steps.classify.outputs.suites }}
+      focus: ${{ steps.classify.outputs.focus }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -60,6 +63,8 @@ jobs:
           event = e["GITHUB_EVENT_NAME"]
           paths = []
           code = True
+          focus = ""
+          ready = event == "pull_request" and e.get("DRAFT") == "false"
           if event == "push" and e.get("PR_HANDLES_PUSH") == "yes":
               code = False
               print("Covered by the open PR")
@@ -73,31 +78,59 @@ jobs:
               diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
                                               base + sep + e["HEAD"], "--"])
               paths = diff.rstrip(b"\0").split(b"\0") if diff else []
-              code = not all(
+              code = not paths or not all(
                   p in (b"README.md", b".github/FUNDING.yml") or p.startswith((b"website/", b"docs/"))
                   for p in paths
               )
-          full = code and (event == "workflow_dispatch" or
-                           (event == "pull_request" and e.get("DRAFT") != "true"))
+              # Keep this list narrow. Only modifications of existing files in
+              # one feature are eligible. Count additions AND deletions.
+              if ready and code and 1 <= len(paths) <= 3:
+                  groups = {
+                      "SearchTests": ["Search/SearchResults", "Lists/SearchModel"],
+                      "ProjectsTests": ["Projects/ProjectOutline", "Projects/ProjectSections"],
+                      "QuickAddTests": ["QuickAdd/QuickAddRecognition", "QuickAdd/QuickAddEditor",
+                                        "QuickAdd/FallbackQuickAddParser"],
+                      "RepeatingTaskTests": ["Repeat/RepeatChoices"],
+                      "TaskDetailTests": ["TaskDetail/TaskDetailChips", "TaskDetail/TaskDetailRows",
+                                          "TaskDetail/TitleWhenSuggestion"],
+                      "WhenPickerTests": ["When/WhenPlanner", "When/WhenChoice"],
+                      "SettingsTests": ["Settings/FeedbackLinks"],
+                      "RowActionsTests": ["RowActions/TaskRowActions"],
+                  }
+                  stats = subprocess.check_output(["git", "diff", "--no-renames", "--diff-filter=M",
+                                                   "--numstat", "-z", base + sep + e["HEAD"], "--"])
+                  rows = [r.split(b"\t", 2) for r in stats.split(b"\0") if r]
+                  if (len(rows) == len(paths) and all(a.isdigit() and d.isdigit() for a,d,_ in rows)
+                          and sum(int(a) + int(d) for a,d,_ in rows) <= 100):
+                      for suite, stems in groups.items():
+                          allowed = {f"Packages/OpenTodoKit/{root}/{stem}{suffix}.swift".encode()
+                                     for stem in stems for root,suffix in (
+                                         ("Sources/OpenTodoFeatures", ""),
+                                         ("Tests/OpenTodoFeaturesTests", "Tests"))}
+                          if all(p in allowed for p in paths):
+                              focus = suite
+          full = code and not focus and (event in ("workflow_dispatch", "schedule") or
+                                         (event == "pull_request" and e.get("DRAFT") != "true"))
           # Narrow a quick run only for isolated edits to these known package targets.
           # App, model, infrastructure and mixed edits run the entire Linux suite.
           suites = ""
           for target in ("OpenTodoFeatures", "OpenTodoDesignSystem", "OpenTodoWatchBridge", "OpenTodoExtensionBridge"):
               roots = (f"Packages/OpenTodoKit/Sources/{target}/".encode(),
                        f"Packages/OpenTodoKit/Tests/{target}Tests/".encode())
-              if not full and paths and all(p.startswith(roots) for p in paths):
+              if not full and not ready and paths and all(p.startswith(roots) for p in paths):
                   suites = target + "Tests"
-          print("Full CI" if full else "Quick Linux build and tests" if code else "No build needed")
+          print("Focused Apple tests: " + focus if focus else "Full CI" if full else "Quick Linux build and tests" if code else "No build needed")
           with open(e["GITHUB_OUTPUT"], "a") as out:
               print("code=" + str(code).lower(), file=out)
               print("full=" + str(full).lower(), file=out)
               print("suites=" + suites, file=out)
+              print("focus=" + focus, file=out)
           PY
 
   linux:
     needs: scope
     if: needs.scope.outputs.code == 'true'
-    name: ${{ (github.event_name == 'push' || github.event.pull_request.draft) && 'Quick build, tests and lint' || 'Linux (swift test + lint)' }}
+    name: Swift package tests and lint
     runs-on: ubuntu-24.04
     container: swift:6.4-noble
     timeout-minutes: 20
@@ -120,9 +153,9 @@ jobs:
         env:
           SUITES: ${{ needs.scope.outputs.suites }}
         run: |
-          args=()
-          if [[ -n "$SUITES" ]]; then args=(--filter "$SUITES"); fi
-          swift test --skip-build --force-resolved-versions "${args[@]}"
+          set --
+          if [ -n "$SUITES" ]; then set -- --filter "$SUITES"; fi
+          swift test --skip-build --force-resolved-versions "$@"
       - name: Check package lock was not rewritten
         working-directory: .
         run: git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code -- Packages/OpenTodoKit/Package.resolved
@@ -140,6 +173,71 @@ jobs:
         run: |
           swift format --version
           scripts/ci/lint.sh
+
+  focused:
+    needs: scope
+    if: needs.scope.outputs.focus != ''
+    name: Focused ${{ matrix.platform }} tests
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [Mac, iPhone]
+    runs-on: xcode-27
+    timeout-minutes: 35
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DERIVED_DATA: build/DerivedData
+      RESULTS: build/results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: mkdir -p "$RESULTS"
+      - name: Test feature logic and the Mac app
+        if: matrix.platform == 'Mac'
+        run: |
+          swift test --package-path Packages/OpenTodoKit --force-resolved-versions --filter OpenTodoFeaturesTests
+          scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodo -destination 'generic/platform=macOS' \
+            -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO
+          scripts/ci/xcodebuild.sh test-without-building -scheme OpenTodo -destination "platform=macOS,arch=$(uname -m)" \
+            -only-testing:OpenTodoTests -collect-test-diagnostics never \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/focused.xcresult"
+      - name: Test iPhone launch and affected screens
+        if: matrix.platform == 'iPhone'
+        env:
+          SUITE: ${{ needs.scope.outputs.focus }}
+        run: |
+          destination="$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.0 --per-runner "$RUNNER_NAME")"
+          scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodo -destination "$destination" -derivedDataPath "$DERIVED_DATA"
+          xcrun simctl bootstatus "${destination##*id=}" -b
+          scripts/ci/xcodebuild.sh test-without-building -scheme OpenTodo -destination "$destination" \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
+            -only-testing:OpenTodoUITests/LaunchTests/testLaunchShowsToday "-only-testing:OpenTodoUITests/$SUITE" \
+            -collect-test-diagnostics never -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/focused.xcresult"
+      - name: Verify the selected suite ran and package locks are unchanged
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SUITE: ${{ needs.scope.outputs.focus }}
+        run: |
+          xcrun xcresulttool get test-results tests --path "$RESULTS/focused.xcresult" > "$RESULTS/tests.json"
+          python3 - <<'PY'
+          import json, os
+          def passed(node, path=""):
+              path += "/" + node.get("name", "")
+              if node.get("nodeType") == "Test Case" and node.get("result") == "Passed":
+                  yield path
+              for child in node.get("children", []):
+                  yield from passed(child, path)
+          with open(os.environ["RESULTS"] + "/tests.json") as f:
+              cases = [case for root in json.load(f)["testNodes"] for case in passed(root)]
+          required = ["LaunchTests", os.environ["SUITE"]] if os.environ["PLATFORM"] == "iPhone" else ["OpenTodoTests"]
+          for suite in required:
+              if not any("/" + suite + "/" in case for case in cases):
+                  raise SystemExit("No passing cases for " + suite)
+          PY
+          python3 scripts/ci/check-package-locks.py
+          git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
+            OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
   apple:
     needs: scope
@@ -471,19 +569,49 @@ jobs:
           git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
             OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
-  # Preserve the protected check and require every Apple job to succeed.
-  macos:
-    needs: [scope, apple, iphone]
-    if: ${{ !cancelled() && needs.scope.outputs.full == 'true' }}
-    # The required name only exists on reviewable PRs or explicit full runs.
-    name: ${{ (github.event_name == 'push' || github.event.pull_request.draft) && 'Apple tests deferred' || 'macOS (Xcode 27)' }}
+  # Always publish both protected results on ready PRs, even for metadata.
+  # Branch runs, drafts and manual checks must not satisfy these requirements.
+  linux_result:
+    needs: [scope, linux]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    name: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && 'Linux (swift test + lint)' || 'Branch Linux result' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Verify all Apple jobs
+      - name: Require Linux success for code changes
         env:
+          SCOPE: ${{ needs.scope.result }}
+          CODE: ${{ needs.scope.outputs.code }}
+          LINUX: ${{ needs.linux.result }}
+        run: |
+          test "$SCOPE" = success
+          case "$CODE/$LINUX" in
+            true/success) echo "Swift package tests and lint passed" ;;
+            false/skipped) echo "Documentation, site or funding only" ;;
+            *) echo "::error::Unexpected Linux result $CODE/$LINUX"; exit 1 ;;
+          esac
+
+  macos:
+    needs: [scope, apple, iphone, focused]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    name: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && 'macOS (Xcode 27)' || 'Branch Apple result' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every applicable Apple job
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          CODE: ${{ needs.scope.outputs.code }}
+          FULL: ${{ needs.scope.outputs.full }}
+          FOCUS: ${{ needs.scope.outputs.focus }}
+          FOCUSED: ${{ needs.focused.result }}
           APPLE: ${{ needs.apple.result }}
           IPHONE: ${{ needs.iphone.result }}
         run: |
-          test "$APPLE" = success
-          test "$IPHONE" = success
+          test "$SCOPE" = success
+          case "$CODE/$FULL/$APPLE/$IPHONE/$FOCUSED/$FOCUS" in
+            true/true/success/success/skipped/) echo "All Apple suites passed" ;;
+            true/false/skipped/skipped/success/?*) echo "Focused Apple tests passed for $FOCUS" ;;
+            false/false/skipped/skipped/skipped/) echo "Documentation, site or funding only" ;;
+            *) echo "::error::Unexpected Apple result $CODE/$FULL/$APPLE/$IPHONE/$FOCUSED/$FOCUS"; exit 1 ;;
+          esac
