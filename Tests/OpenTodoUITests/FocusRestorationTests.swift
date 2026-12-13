@@ -78,7 +78,7 @@ final class FocusRestorationTests: XCTestCase {
         let title = element("task-title-field", in: app)
         waitUntil("The result opens", in: app) { title.exists }
 
-        app.navigationBars.buttons.firstMatch.tap()
+        goBack(in: app)
         waitUntil("The detail closes", in: app) { !title.exists }
         waitForValue("milk", of: field, "Search keeps its text")
         waitUntil("The result is still listed", in: app) { result.exists && result.isHittable }

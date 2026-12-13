@@ -70,9 +70,13 @@ final class WideSidebarUITests: XCTestCase {
 
         try sidebarToggle(in: app).tap()
         waitUntil("The sidebar comes back with its projects", in: app) { home.exists }
-        for identifier in ["wide-sidebar-inbox", "wide-sidebar-project-fixture-en-project-work"] {
-            XCTAssertTrue(element(identifier, in: app).exists, "\(identifier) is back in the sidebar")
-        }
+        let inbox = element("wide-sidebar-inbox", in: app)
+        XCTAssertTrue(inbox.waitForExistence(timeout: 5), "The Inbox is back in the sidebar")
+        // The sidebar creates rows lazily. Reveal the second project on a short landscape screen.
+        let work = element("wide-sidebar-project-fixture-en-project-work", in: app)
+        let point = sidebarPoint(in: app)
+        for _ in 0..<4 where !isOnScreen(work, in: app) { drag(from: point, by: -160) }
+        XCTAssertTrue(isOnScreen(work, in: app), "Work is back in the sidebar")
     }
 
     /// A list's rows start after the sidebar, and the circle completes the task: the row
