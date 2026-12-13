@@ -46,9 +46,11 @@ jobs:
               diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
                                               e["BASE"] + sep + e["HEAD"], "--"])
               paths = diff.rstrip(b"\0").split(b"\0")
-              full = not all(p == b"README.md" or p.startswith((b"website/", b"docs/"))
-                             for p in paths)
-          print("Full CI" if full else "Documentation and site checks")
+              full = not all(
+                  p in (b"README.md", b".github/FUNDING.yml") or p.startswith((b"website/", b"docs/"))
+                  for p in paths
+              )
+          print("Full CI" if full else "Documentation, site and funding checks")
           with open(e["GITHUB_OUTPUT"], "a") as out:
               print("full=" + str(full).lower(), file=out)
           PY
@@ -249,6 +251,8 @@ jobs:
         timeout-minutes: 30
         env:
           DESTINATION: ${{ steps.build_snapshots.outputs.destination }}
+          # Match the fixture calendar when a Foundation formatter uses the process time zone.
+          TEST_RUNNER_TZ: Europe/Berlin
           TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
         run: >
           scripts/ci/xcodebuild.sh test-without-building
@@ -262,6 +266,8 @@ jobs:
         timeout-minutes: 30
         env:
           DESTINATION: ${{ steps.build_snapshots.outputs.destination }}
+          # Match the fixture calendar when a Foundation formatter uses the process time zone.
+          TEST_RUNNER_TZ: Europe/Berlin
           TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
         run: >
           scripts/ci/xcodebuild.sh test-without-building
@@ -368,7 +374,6 @@ jobs:
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
           GROUP: ${{ matrix.group }}
-          WORKERS: 1
           TEST_TIME_ALLOWANCE: 180
           NSUnbufferedIO: 'YES'
         run: |
@@ -390,10 +395,12 @@ jobs:
           for suite in "${suites[@]}"; do
             filters+=("-$mode-testing:OpenTodoUITests/$suite")
           done
-          xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true
+          # Each job owns a fresh device. Wait for it to boot and run on that exact
+          # device so XCTest does not start a cold clone before accessibility is ready.
+          xcrun simctl bootstatus "${DESTINATION##*id=}" -b
           xcodebuild -project OpenTodo.xcodeproj test-without-building \
             -scheme OpenTodo -destination "$DESTINATION" \
-            -parallel-testing-enabled YES -parallel-testing-worker-count "$WORKERS" \
+            -parallel-testing-enabled NO \
             "${filters[@]}" \
             -test-timeouts-enabled YES \
             -collect-test-diagnostics never \
