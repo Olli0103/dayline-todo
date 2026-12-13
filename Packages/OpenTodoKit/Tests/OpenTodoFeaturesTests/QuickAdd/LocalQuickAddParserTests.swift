@@ -245,9 +245,14 @@ struct LocalQuickAddParserTests {
         ])
     func noMatch(line: String) async throws {
         // A `#name` that is not applied comes back as a hint (issue #427), never as a token.
+        // Nothing else gives a result: not a `#` inside a link, and no line without a `#name`.
         let result = try await parser.parse(line)
         #expect(result?.tokens ?? [] == [])
-        #expect(result == nil || line.contains("#"))
+        #expect((result != nil) == line.hasPrefix("#"), "\(line): \(String(describing: result))")
+        for hint in result?.hints ?? [] {
+            #expect(hint.text.hasPrefix("#") && line.contains(hint.text), "\(line): \(hint)")
+        }
+        #expect(result?.hints.isEmpty != true, "a result without tokens has a hint")
     }
 
     @Test("One conflict leaves the other words recognised (issue #427)")
@@ -256,7 +261,10 @@ struct LocalQuickAddParserTests {
         #expect(try await parser.parse("#LAB tomorrow")?.tokens.map(\.text) == ["tomorrow"])
         #expect(try await parser.parse("today or tomorrow p2 #studio")?.tokens.map(\.text) == ["p2", "#studio"])
         #expect(try await parser.parse("Sketch p1 p2 tomorrow")?.tokens.map(\.text) == ["tomorrow"])
-        #expect(try await parser.parse("Sketch every Monday and p3")?.tokens ?? [] == [])
+        // "and" before an ordinary word is a word of the title: the rule and `p3` are read.
+        #expect(try await parser.parse("Sketch every Monday and p3")?.tokens.map(\.text) == ["every Monday", "p3"])
+        // "and" before a number could still continue the rule: unfinished, the rule is not read.
+        #expect(try await parser.parse("Sketch every Monday and 3")?.tokens ?? [] == [])
         #expect(try await parser.parse("p3 Sketch every Monday and")?.tokens.map(\.text) == ["p3"])
         #expect(
             try await parser.parse("Sketch every Monday until 2026-12-01 p1")?.tokens.map(\.text) == ["p1"])

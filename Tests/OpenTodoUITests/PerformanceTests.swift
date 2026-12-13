@@ -3,7 +3,7 @@ import XCTest
 /// What the performance tests share (issue #414; docs/workflow.md, "Performance").
 ///
 /// The tests measure, they don't assert a budget: Xcode shows each metric with its
-/// baseline and spread, and the budgets are in docs/workflow.md. They run only when asked
+/// baseline and spread; no budgets are set yet (docs/workflow.md). They run only when asked
 /// for, with `OPENTODO_PERFORMANCE=1` in the test runner's environment
 /// (`TEST_RUNNER_OPENTODO_PERFORMANCE=1` in front of `xcodebuild`): a measurement taken on
 /// a busy CI runner says nothing, and each one launches the app several times.
@@ -38,6 +38,12 @@ enum PerformanceRun {
         XCTOSSignpostMetric(subsystem: "OpenTodo", category: "Performance", name: "LaunchToFirstList")
     }
 
+    /// From asking for Quick Add until its title field has the keyboard focus: the app's
+    /// `QuickAddToEditor` signpost (App/Shared/QuickAdd/QuickAddSignpost.swift).
+    static var quickAddToEditor: XCTOSSignpostMetric {
+        XCTOSSignpostMetric(subsystem: "OpenTodo", category: "Performance", name: "QuickAddToEditor")
+    }
+
     static func options(iterations: Int) -> XCTMeasureOptions {
         let options = XCTMeasureOptions()
         options.iterationCount = iterations
@@ -54,8 +60,8 @@ enum PerformanceRun {
 }
 
 #if os(iOS)
-/// iPhone: launch to the first list, and scrolling in Today, the Inbox and a project with
-/// 250 tasks.
+/// iPhone: launch to the first list, scrolling in Today, the Inbox and a project with
+/// 250 tasks, and opening Quick Add until text can be typed.
 final class PerformanceTests: XCTestCase {
     override func setUpWithError() throws {
         try PerformanceRun.skipUnlessEnabled()
@@ -99,6 +105,45 @@ final class PerformanceTests: XCTestCase {
         project.tap()
         XCTAssertTrue(PerformanceRun.firstTaskRow(in: app).waitForExistence(timeout: 30))
         measureScrolling(in: app)
+    }
+
+    /// From the tap on Add Task until the title field has the keyboard focus, five times:
+    /// the app's `QuickAddToEditor` interval, which leaves out the time XCTest takes to
+    /// find the control and to see the focus. Quick Add is opened and closed once before
+    /// the measurement, because the first keyboard after a boot takes seconds that say
+    /// nothing about the app.
+    @MainActor
+    func testOpenQuickAdd() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launchOnToday()
+        openQuickAdd(in: app)
+        closeQuickAdd(in: app)
+
+        let options = PerformanceRun.options(iterations: 5)
+        options.invocationOptions = [.manuallyStop]
+        measure(metrics: [PerformanceRun.quickAddToEditor], options: options) {
+            openQuickAdd(in: app)
+            stopMeasuring()
+            closeQuickAdd(in: app)
+        }
+        draftCleanup.draftWasDiscarded()
+    }
+
+    /// Taps Add Task and waits until the title field has the keyboard focus.
+    @MainActor
+    private func openQuickAdd(in app: XCUIApplication) {
+        let title = tapAddTask(in: app)
+        waitUntil("Quick Add's title is focused", in: app) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+    }
+
+    /// Cancels the empty Quick Add, which closes without asking.
+    @MainActor
+    private func closeQuickAdd(in app: XCUIApplication) {
+        let title = app.descendants(matching: .any).matching(identifier: "quick-add-title").firstMatch
+        app.buttons["quick-add-cancel"].firstMatch.tap()
+        waitUntil("Quick Add closes", in: app) { !title.exists }
     }
 
     @MainActor

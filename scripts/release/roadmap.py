@@ -11,8 +11,9 @@ The source is a small subset of Markdown: one `# ` title, an introduction, `## `
 `### ` sub-headings, paragraphs, one-line `- ` items, **bold** and [text](link) with an
 https:// or site-relative link. HTML comments are for the maintainer and never reach the page.
 Everything else is escaped, so the page stays plain HTML under the site's Content-Security-Policy
-(no inline script or style). Because the repository is private, text that names an issue, a work
-package or github.com outside a comment is an error instead of a line on the website.
+(no inline script or style). The page is written for people who use the app, so text that names
+an issue, a work package or github.com outside a comment is an error instead of a line on the
+website.
 
 The one exception is the public feedback tracker, https://github.com/OpenTodoApp/dayline-todo:
 links to it, its issue list and its two forms are allowed anywhere, and a "- " item may link

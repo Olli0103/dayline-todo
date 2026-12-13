@@ -207,6 +207,8 @@ package struct LocalQuickAddGrammar {
         if let first = Int(match["slashA"]), let second = Int(match["slashB"]) {
             // Without the account's date order only a pair that reads one way is a date.
             let year = Int(match["slashYear"])
+            // "24/7" is "around the clock", not 24 July; with a year it is a date.
+            if first == 24, second == 7, year == nil { return nil }
             if first > 12, second <= 12 { return explicitDate(month: second, day: first, year: year) }
             if second > 12 || first == second { return explicitDate(month: first, day: second, year: year) }
             return nil
@@ -397,7 +399,14 @@ package struct LocalQuickAddGrammar {
                 // "in 2 days" and "in the morning" can follow a complete rule as due phrases.
                 // A month after "in" belongs to the rule and was consumed if valid.
                 let number = following.flatMap { Int($0.text) } != nil
-                if !(next.text == "in" && (number || following?.text == "the")) { return .unfinished }
+                let duePhrase = next.text == "in" && (number || following?.text == "the")
+                // An ordinary word after it ("every day after work", "every Monday in
+                // Berlin", "every week on Zoom"), or a `#project`, makes the word a word of
+                // the title: the rule before it is complete. Only a word that could still
+                // become part of a rule, or the end of the line while it is typed, leaves
+                // the rule unfinished.
+                let continuesRule = following.map { Self.isRepeatVocabulary($0.text) } ?? (boundary == line.endIndex)
+                if !duePhrase, continuesRule { return .unfinished }
             }
         }
         return .rule(Phrase(value: Repetition(rule: rule, span: span), range: lower..<upper))
@@ -456,6 +465,16 @@ package struct LocalQuickAddGrammar {
     }
 
     private static let repeatContinuation: Set<String> = ["after", "until", "for", "on", "and", "of", "in"]
+    /// Whether `word` (as ``normalized(_:german:)`` leaves it) could be part of a repeat
+    /// rule after one of ``repeatContinuation``: a number, an ordinal, a weekday, a unit, a
+    /// month, or one of the rule's own words.
+    private static func isRepeatVocabulary(_ word: String) -> Bool {
+        if word.first?.isNumber == true { return true }
+        if RepeatRule.weekdays[word] != nil || months[word] != nil || unit(word) != nil { return true }
+        return repeatUnits.contains(word) || repeatContinuation.contains(word)
+            || ["the", "completion", "second", "third", "fourth", "fifth", "other", "every", "times", "time", "weekend"]
+                .contains(word)
+    }
     private static let repeatUnits: Set<String> = ["day", "week", "month", "year", "weekday", "first", "last"]
     private static let repeatHeads: [String: [String]] = [
         "daily": ["every", "day"], "täglich": ["every", "day"], "taeglich": ["every", "day"],
@@ -569,7 +588,9 @@ package struct LocalQuickAddGrammar {
         // The German two-letter forms are words of other languages too ("to do", "so", "mi"):
         // as a date they are capitalised as in German, not the first word, and no "Fr." title.
         let short = germanWeekdays.map { String($0.prefix(2)).capitalized }.joined(separator: "|")
-        let weekday = alternation(weekdays.keys.filter { $0.count > 2 }) + #"|(?<=\h)(?-i:\#(short))(?!\.)"#
+        // Not after "to" either: "To Do" in a title is not Thursday.
+        let weekday =
+            alternation(weekdays.keys.filter { $0.count > 2 }) + #"|(?<=\h)(?<!\b[Tt][Oo]\h)(?-i:\#(short))(?!\.)"#
         let month = alternation(months.keys)
         let unit = alternation(offsetUnits.keys)
         let next = #"n(?:ä|ae)chste"#

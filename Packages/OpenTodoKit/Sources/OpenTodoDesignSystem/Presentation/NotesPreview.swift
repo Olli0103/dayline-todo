@@ -239,14 +239,16 @@ public enum NotesPreview {
     }
 
     /// An HTML tag ("<br>", "</b>") or an autolink ("<https://example.com>") at the "<" at
-    /// `start`: a tag leaves a space, an autolink its address. `nil` for any other "<"
-    /// ("a < b").
+    /// `start`: a tag leaves a space, an autolink its address as the formatted note shows
+    /// it (``NotesMarkdown/linkText(_:)``: a mail address without its `mailto:`). `nil` for
+    /// any other "<" ("a < b").
     private static func tag(in characters: [Character], at start: Int) -> (text: String, end: Int)? {
         guard start + 1 < characters.count, let close = characters[start...].firstIndex(of: ">") else { return nil }
         let inner = String(characters[(start + 1)..<close])
         guard let first = inner.first, !inner.contains(where: \.isNewline) else { return nil }
-        if inner.contains("://") || inner.hasPrefix("mailto:"), !inner.contains(where: \.isWhitespace) {
-            return (inner, close + 1)
+        let isMail = inner.prefix(7).lowercased() == "mailto:"
+        if inner.contains("://") || isMail, !inner.contains(where: \.isWhitespace) {
+            return (NotesMarkdown.linkText(inner), close + 1)
         }
         guard first.isLetter || first == "/" else { return nil }
         return (" ", close + 1)

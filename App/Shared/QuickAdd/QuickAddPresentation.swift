@@ -273,6 +273,7 @@ private struct QuickAddSheetModifier: ViewModifier {
                     .interactiveDismissDisabled(model.isEdited || model.isSaving)
                     .modifier(ZoomTransition(sourceID: model.sourceID, namespace: namespace))
             }
+            .quickAddSignpost(isPresented: model.isPresented)
     }
 }
 
@@ -287,6 +288,7 @@ private struct QuickAddPopoverModifier: ViewModifier {
                     .frame(width: 440)
                     .interactiveDismissDisabled(model.isEdited || model.isSaving)
             }
+            .quickAddSignpost(isPresented: model.isPresented)
     }
 }
 

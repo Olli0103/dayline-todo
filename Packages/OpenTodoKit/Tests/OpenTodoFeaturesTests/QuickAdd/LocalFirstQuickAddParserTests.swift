@@ -136,7 +136,7 @@ struct LocalFirstQuickAddParserTests {
 
     /// A server that answers after `delay`, or fails.
     private func parser(
-        delay: Duration = .zero, timeout: Duration = .seconds(3), failing error: AppError? = nil,
+        delay: Duration = .zero, timeout: Duration = .seconds(3), failing error: (any Error & Sendable)? = nil,
         mode: QuickAddRecognitionMode = .automatic, asked: Counter? = nil
     ) -> LocalFirstQuickAddParser {
         let now: @Sendable () -> Date = { Self.now }
@@ -176,13 +176,35 @@ struct LocalFirstQuickAddParserTests {
     @Test(
         "Every server failure keeps the device's reading, sign-in and refusals included",
         arguments: [
-            AppError.offline, .unauthorized, .expired, .insufficientScope, .accessGate, .server(statusCode: 500),
-            .rateLimited(retryAfter: 30), .contract(),
+            AppError.offline, .tunnelUnavailable(cfRay: "test"), .timeout(cfRay: "test"), .unauthorized, .expired,
+            .insufficientScope, .accessGate, .accessExpired, .accessDenied(cfRay: "test"), .challenge(cfRay: "test"),
+            .server(statusCode: 500), .rateLimited(retryAfter: 30), .contract(),
         ])
     func failures(error: AppError) async throws {
         let parser = parser(failing: error)
         let result = try await parser.parse("Call tom p2")
         #expect(result?.tokens.map(\.value) == [.due(Self.due("2026-12-11")), .priority(2)])
+    }
+
+    /// What an injected route can throw besides ``AppError``: the transport's and the
+    /// decoder's own errors, and a refusal of the request.
+    @Test("Raw network errors, a decoder's error and a refusal keep the device's reading too")
+    func rawFailures() async throws {
+        let errors: [any Error & Sendable] = [
+            URLError(.notConnectedToInternet), URLError(.timedOut), URLError(.cannotDecodeContentData),
+            DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Invalid test response")),
+            OpenTodoRefusal(statusCode: 400, code: .invalidInput),
+        ]
+        for error in errors {
+            let result = try await parser(failing: error).parse("Call tom p2")
+            #expect(
+                result?.tokens.map(\.value) == [.due(Self.due("2026-12-11")), .priority(2)], "\(type(of: error))")
+        }
+    }
+
+    @Test("A line the device reads nothing in has no answer when the server fails")
+    func nothingReadAndNoServer() async throws {
+        #expect(try await parser(failing: AppError.offline).parse("Call ordinary text") == nil)
     }
 
     @Test("On this device only: the preview is the answer and the server is not asked")

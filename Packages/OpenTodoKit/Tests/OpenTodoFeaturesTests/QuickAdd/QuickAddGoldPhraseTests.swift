@@ -199,6 +199,39 @@ struct QuickAddGoldPhraseTests {
         #expect(RepeatRule.parse(rule) != nil, "a rule the server stores")
     }
 
+    /// "after", "in", "on", "and" and "for" can continue a rule ("after completion", "on
+    /// friday"). Followed by an ordinary word they are words of the title, and the rule
+    /// before them is complete: the line reads the same as it does without those words.
+    @Test(
+        "A complete repeat rule stands when an ordinary word follows it; the rest of the line is read",
+        arguments: [
+            ("Gym every day after work p1", "every day", ["every day", "p1"], "Gym after work"),
+            ("Training jeden Tag nach der Arbeit p1", "every day", ["jeden Tag", "p1"], "Training nach der Arbeit"),
+            ("Call home every monday in Berlin", "every monday", ["every monday"], "Call home in Berlin"),
+            ("Stand-up every week on Zoom p2", "every week", ["every week", "p2"], "Stand-up on Zoom"),
+            ("Tidy up every friday and relax", "every friday", ["every friday"], "Tidy up and relax"),
+            ("Lunch every tuesday for Anna", "every tuesday", ["every tuesday"], "Lunch for Anna"),
+            ("Water plants every day in #work", "every day", ["every day", "#work"], "Water plants in"),
+        ])
+    func repeatRuleBeforeAnOrdinaryWord(line: String, rule: String, words: [String], title: String) async throws {
+        let tokens = try #require(await Self.parser().parse(line)?.tokens, "\(line)")
+        #expect(tokens.map(\.text) == words, "\(line)")
+        let rules = tokens.compactMap { token -> String? in
+            if case let .recurrence(rule, _) = token.value { return rule }
+            return nil
+        }
+        #expect(rules == [rule], "\(line)")
+        #expect(QuickAddLine.title(line, removing: tokens) == title)
+    }
+
+    @Test(
+        "A rule that a number, a weekday or the end of the line could still continue is unfinished",
+        arguments: ["Gym every day after", "Gym every day after 3", "Gym every monday and", "Gym every week on the"])
+    func unfinishedRepeatRule(line: String) async throws {
+        let tokens = try await Self.parser().parse(line)?.tokens ?? []
+        #expect(tokens.isEmpty, "\(line): read \(tokens.map(\.text))")
+    }
+
     @Test("A start date begins the series: `starting`, `ab`")
     func repeatStart() async throws {
         for line in ["Review every week starting jan 4", "Prüfen jede Woche ab 4. Jan"] {
@@ -337,6 +370,8 @@ struct QuickAddGoldPhraseTests {
             ("Dinner tonight", "the server sets its evening flag, which a token cannot carry"),
             // Words that only look like phrases.
             ("Things to do", "`do` is Thursday only as German writes it: `Do`"),
+            ("Review To Do list", "`To Do` in a title is not Thursday"),
+            ("Support hotline 24/7", "around the clock, not 24 July"),
             ("Das ist so gut", "`so` is Sunday only as German writes it: `So`"),
             ("Do it", "a German two-letter weekday is not the first word"),
             ("Call Fr. Miller", "a title, not Friday"),

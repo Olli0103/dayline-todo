@@ -85,6 +85,10 @@ struct QuickAddView: View {
                     if retries { isTitleFocused = true }
                 }
             }
+            // For Instruments and the performance tests: typed text arrives from here on.
+            .onChange(of: isTitleFocused) { _, isFocused in
+                if isFocused { QuickAddSignpost.finished() }
+            }
             .onChange(of: recognitionEnabled, initial: true) { _, _ in model.recognitionPreferenceChanged() }
             .onChange(of: text) { _, new in textChanged(new) }
             .onChange(of: model.title) { _, title in
@@ -531,7 +535,8 @@ struct QuickAddView: View {
             Image(systemName: "number")
         }
         .font(.footnote)
-        .foregroundStyle(.secondary)
+        // 4.5:1 in both appearances, as the failure message above it.
+        .foregroundStyle(.secondaryText)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("quick-add-project-hint")
     }
