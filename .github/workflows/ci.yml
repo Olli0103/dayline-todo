@@ -1,8 +1,10 @@
 name: CI
 on:
+  push:
+    branches-ignore: [main]
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   workflow_dispatch:
 
 permissions:
@@ -18,11 +20,17 @@ defaults:
 
 jobs:
   scope:
-    name: Change scope
+    # Push runs must never publish a required PR check, even when skipped.
+    name: ${{ github.event_name == 'push' && 'Branch scope' || 'Change scope' }}
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      code: ${{ steps.classify.outputs.code }}
       full: ${{ steps.classify.outputs.full }}
+      suites: ${{ steps.classify.outputs.suites }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: github.event_name == 'pull_request' || github.event_name == 'push'
@@ -31,34 +39,65 @@ jobs:
           fetch-depth: 0
           sparse-checkout: .github/workflows/ci.yml
           sparse-checkout-cone-mode: false
+      - name: Let an open pull request handle its own pushes
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh api --method GET "repos/$GITHUB_REPOSITORY/pulls" --field state=open --field base=main \
+            --field "head=$GITHUB_REPOSITORY_OWNER:$GITHUB_REF_NAME" --jq length) || count=0
+          if [[ "$count" -gt 0 ]]; then echo "PR_HANDLES_PUSH=yes" >> "$GITHUB_ENV"; fi
       - name: Check both sides of renames and all changed paths
         id: classify
         env:
+          DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           python3 - <<'PY'
           import os, subprocess
           e = os.environ
-          full = True
-          if e["GITHUB_EVENT_NAME"] in ("pull_request", "push") and e["BASE"].strip("0"):
-              sep = "..." if e["GITHUB_EVENT_NAME"] == "pull_request" else ".."
+          event = e["GITHUB_EVENT_NAME"]
+          paths = []
+          code = True
+          if event == "push" and e.get("PR_HANDLES_PUSH") == "yes":
+              code = False
+              print("Covered by the open PR")
+          elif event in ("pull_request", "push"):
+              base = e["BASE"]
+              sep = "..." if event == "pull_request" else ".."
+              if event == "push" and (not base.strip("0") or subprocess.call(
+                  ["git", "cat-file", "-e", base + "^{commit}"], stderr=subprocess.DEVNULL
+              )):
+                  base, sep = "origin/main", "..."
               diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
-                                              e["BASE"] + sep + e["HEAD"], "--"])
-              paths = diff.rstrip(b"\0").split(b"\0")
-              full = not all(
+                                              base + sep + e["HEAD"], "--"])
+              paths = diff.rstrip(b"\0").split(b"\0") if diff else []
+              code = not all(
                   p in (b"README.md", b".github/FUNDING.yml") or p.startswith((b"website/", b"docs/"))
                   for p in paths
               )
-          print("Full CI" if full else "Documentation, site and funding checks")
+          full = code and (event == "workflow_dispatch" or
+                           (event == "pull_request" and e.get("DRAFT") != "true"))
+          # Narrow a quick run only for isolated edits to these known package targets.
+          # App, model, infrastructure and mixed edits run the entire Linux suite.
+          suites = ""
+          for target in ("OpenTodoFeatures", "OpenTodoDesignSystem", "OpenTodoWatchBridge", "OpenTodoExtensionBridge"):
+              roots = (f"Packages/OpenTodoKit/Sources/{target}/".encode(),
+                       f"Packages/OpenTodoKit/Tests/{target}Tests/".encode())
+              if not full and paths and all(p.startswith(roots) for p in paths):
+                  suites = target + "Tests"
+          print("Full CI" if full else "Quick Linux build and tests" if code else "No build needed")
           with open(e["GITHUB_OUTPUT"], "a") as out:
+              print("code=" + str(code).lower(), file=out)
               print("full=" + str(full).lower(), file=out)
+              print("suites=" + suites, file=out)
           PY
 
   linux:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
-    name: Linux (swift test + lint)
+    if: needs.scope.outputs.code == 'true'
+    name: ${{ (github.event_name == 'push' || github.event.pull_request.draft) && 'Quick build, tests and lint' || 'Linux (swift test + lint)' }}
     runs-on: ubuntu-24.04
     container: swift:6.4-noble
     timeout-minutes: 20
@@ -78,7 +117,12 @@ jobs:
       - name: Build
         run: swift build --build-tests --force-resolved-versions
       - name: Test
-        run: swift test --skip-build --force-resolved-versions
+        env:
+          SUITES: ${{ needs.scope.outputs.suites }}
+        run: |
+          args=()
+          if [[ -n "$SUITES" ]]; then args=(--filter "$SUITES"); fi
+          swift test --skip-build --force-resolved-versions "${args[@]}"
       - name: Check package lock was not rewritten
         working-directory: .
         run: git -c safe.directory="$GITHUB_WORKSPACE" diff --exit-code -- Packages/OpenTodoKit/Package.resolved
@@ -166,6 +210,7 @@ jobs:
       - name: Test OpenTodoWatch on watchOS simulator
         run: |
           DESTINATION="$(scripts/ci/ios-simulator-destination.py --platform watchOS --per-runner "$RUNNER_NAME")"
+          trap 'xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true' EXIT
           scripts/ci/xcodebuild.sh test \
             -scheme OpenTodoWatch -destination "$DESTINATION" \
             -collect-test-diagnostics never \
@@ -180,6 +225,8 @@ jobs:
           TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
         run: |
           DESTINATION="$(scripts/ci/ios-simulator-destination.py --platform watchOS --name 'Apple Watch Series 12 (46mm)' --os 27.0 --per-runner "$RUNNER_NAME")"
+          xcrun simctl bootstatus "${DESTINATION##*id=}" -b
+          trap 'xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true' EXIT
           mkdir -p "$TEST_RUNNER_SNAPSHOT_ARTIFACTS"
           scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodoWatchSnapshots -destination "$DESTINATION" \
             -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-watch-snapshots.xcresult"
@@ -428,7 +475,8 @@ jobs:
   macos:
     needs: [scope, apple, iphone]
     if: ${{ !cancelled() && needs.scope.outputs.full == 'true' }}
-    name: macOS (Xcode 27)
+    # The required name only exists on reviewable PRs or explicit full runs.
+    name: ${{ (github.event_name == 'push' || github.event.pull_request.draft) && 'Apple tests deferred' || 'macOS (Xcode 27)' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
