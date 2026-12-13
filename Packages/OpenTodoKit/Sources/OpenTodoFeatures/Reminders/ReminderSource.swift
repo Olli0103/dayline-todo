@@ -1,0 +1,46 @@
+import OpenTodoModel
+import OpenTodoRepository
+
+/// Where reminder coordinators read the account's committed local copy.
+public protocol ReminderSource: Sendable {
+    var reminderRevision: UInt64 { get }
+    func reminderChanges() -> AsyncStream<Void>
+    func reminderSnapshot() async throws -> ReminderSnapshot
+    /// `nil` means task status could not be read, so its snooze is kept.
+    func isTaskOpenForSnooze(_ id: TaskID) async -> Bool?
+}
+
+extension ReminderSource {
+    public var reminderRevision: UInt64 { 0 }
+    public func reminderChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+    public func isTaskOpenForSnooze(_ id: TaskID) async -> Bool? { nil }
+}
+
+/// Reads the reminders from a ``Repository``'s store query.
+///
+/// A task assigned to someone else is left out while "Show tasks assigned to others" is off
+/// (``OthersTasksFilter``, issue #334): its reminders are not scheduled. This is this
+/// client's rule; upstream's reminder rules do not name the assignee.
+public struct RepositoryReminderSource: ReminderSource {
+    public let repository: any Repository
+
+    public init(repository: any Repository) {
+        self.repository = repository
+    }
+
+    public var reminderRevision: UInt64 { repository.reminderRevision }
+
+    public func reminderChanges() -> AsyncStream<Void> { repository.reminderChanges() }
+
+    public func reminderSnapshot() async throws -> ReminderSnapshot {
+        let snapshot = try await repository.reminderSnapshot()
+        return await OthersTasksFilter.current(of: repository).visible(snapshot)
+    }
+
+    public func isTaskOpenForSnooze(_ id: TaskID) async -> Bool? {
+        for await task in repository.task(id) {
+            return task.map { !$0.isCompleted && !$0.isDeleted } ?? false
+        }
+        return nil
+    }
+}

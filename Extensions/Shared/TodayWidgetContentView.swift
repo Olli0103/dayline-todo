@@ -1,0 +1,238 @@
+import OpenTodoDesignSystem
+import OpenTodoExtensionBridge
+import OpenTodoModel
+import SwiftUI
+
+/// The Today widget's Home Screen, desktop and Notification Center sizes.
+enum TodayWidgetSize: String, CaseIterable, Sendable {
+    case small, medium, large
+
+    /// The most rows the size ever lists; fewer when they do not fit
+    /// (``TodayWidgetContentView``).
+    var mostRows: Int {
+        switch self {
+        case .small, .medium: 3
+        case .large: 8
+        }
+    }
+}
+
+/// What the Today widget draws in its Home Screen, desktop and Notification Center sizes:
+/// "Today" with the open count, the rows and "N more" (WP-51).
+///
+/// It lists as many rows as fit the widget's height at the current text size (issue #392):
+/// the header and the "N more" line are always there in full, and rows that do not fit are
+/// left out and counted in "N more". Before, a fixed number of rows per size could be
+/// taller than the widget, which then cut off the header at the top and "N more" at the
+/// bottom.
+///
+/// Compiled into the widget extension, which draws it, and into the app, whose screen
+/// snapshot tests draw it at the widget sizes (the extension itself hosts no tests). The
+/// completion circle's button belongs to the extension (`CompleteTaskWidgetIntent`), so the
+/// extension passes it in.
+struct TodayWidgetContentView<CompleteButton: View>: View {
+    let content: WidgetTodayContent
+    let date: Date
+    let size: TodayWidgetSize
+    /// Where the "Widgets" strings are: the widget extension, which is the main bundle
+    /// there.
+    var bundle: Bundle = .main
+    var calendar: Calendar = .autoupdatingCurrent
+    /// The button around the circle of an open task the widget can complete.
+    @ViewBuilder let completeButton: (WidgetTodayContent.Row, AnyView) -> CompleteButton
+
+    var body: some View {
+        Group {
+            switch content.status {
+            case .notReady:
+                message(Text("Open OpenTodo to show Today here.", tableName: "Widgets", bundle: bundle))
+            case .signedOut:
+                message(Text("Sign in to OpenTodo to see Today.", tableName: "Widgets", bundle: bundle))
+            case .ready where content.rows.isEmpty:
+                VStack(alignment: .leading, spacing: 6) {
+                    header
+                    TodayWidgetEmpty()
+                }
+            case .ready:
+                // The first list that fits the height: the most rows first, then one row
+                // fewer each time. The last one has no row at all, only the header and
+                // "N more"; it is what remains when not even one row fits.
+                ViewThatFits(in: .vertical) {
+                    ForEach(rowCounts, id: \.self) { count in
+                        list(rows: count)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    /// The numbers of rows to try, the most first.
+    private var rowCounts: [Int] {
+        Array((0...min(size.mostRows, content.rows.count)).reversed())
+    }
+
+    private var header: some View {
+        TodayWidgetHeader(content: content, showsAdd: size != .small, bundle: bundle)
+    }
+
+    /// The header, the first `count` rows and, when tasks are left out, "N more".
+    private func list(rows count: Int) -> some View {
+        let more = content.rows.count - count + max(0, content.openCount - openRows)
+        return VStack(alignment: .leading, spacing: 6) {
+            header
+            ForEach(content.rows.prefix(count)) { row in
+                TodayWidgetRow(
+                    row: row, date: date, compact: size == .small, bundle: bundle, calendar: calendar,
+                    completeButton: completeButton)
+            }
+            if more > 0 {
+                Text("\(more) more", tableName: "Widgets", bundle: bundle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func message(_ text: Text) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            Spacer(minLength: 0)
+            text
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Open rows the widget has (the count can include tasks the app did not send).
+    private var openRows: Int {
+        content.rows.count { !$0.isCompleted }
+    }
+}
+
+/// "Today" with the number of open tasks, and an Add button on the larger sizes.
+private struct TodayWidgetHeader: View {
+    let content: WidgetTodayContent
+    let showsAdd: Bool
+    let bundle: Bundle
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("Today", tableName: "Widgets", bundle: bundle)
+                .font(.headline)
+                .foregroundStyle(.tint)
+                .lineLimit(1)
+            if content.status == .ready {
+                Text(content.openCount, format: .number)
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+            }
+            Spacer(minLength: 0)
+            if showsAdd, content.status == .ready {
+                Link(destination: ExtensionLink.quickAdd.url) {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.tint)
+                }
+                .accessibilityLabel(Text("Add Task", tableName: "Widgets", bundle: bundle))
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// One task: the completion circle (a button) and the title with its due line (a link to
+/// the task).
+private struct TodayWidgetRow<CompleteButton: View>: View {
+    let row: WidgetTodayContent.Row
+    let date: Date
+    let compact: Bool
+    let bundle: Bundle
+    let calendar: Calendar
+    let completeButton: (WidgetTodayContent.Row, AnyView) -> CompleteButton
+
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            circle
+            Link(destination: ExtensionLink.task(row.id).url) {
+                VStack(alignment: .leading, spacing: 1) {
+                    // Never the stored value of an encrypted title (``TaskTitlePresentation``).
+                    Text(taskTitle: row.title, locale: locale)
+                        .font(compact ? .caption : .subheadline)
+                        .lineLimit(compact ? 1 : 2)
+                        .strikethrough(row.isCompleted)
+                        // Colours, not the hierarchical styles: inside a Link those resolve
+                        // to levels of the tint where the link is styled (the app's snapshots).
+                        .foregroundStyle(row.isCompleted ? Color.secondary : Color.primary)
+                        .multilineTextAlignment(.leading)
+                    if !compact, let due = dueText {
+                        Text(verbatim: due.text)
+                            .font(.caption2)
+                            .foregroundStyle(
+                                due.isOverdue ? AnyShapeStyle(StatusTint(.overdue)) : AnyShapeStyle(Color.secondary))
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    @ViewBuilder private var circle: some View {
+        let presentation = CompletionPresentation(isCompleted: row.isCompleted, priority: row.priority, locale: locale)
+        let image = Image(systemName: row.canComplete ? presentation.symbolName : "repeat.circle")
+            .font(compact ? .body : .title3)
+            .foregroundStyle(Self.style(tint: presentation.tint, isCompleted: row.isCompleted))
+        if row.canComplete, !row.isCompleted {
+            completeButton(row, AnyView(image))
+        } else if row.isCompleted {
+            image.accessibilityLabel(Text("Completed", tableName: "Widgets", bundle: bundle))
+        } else {
+            image.accessibilityLabel(Text("Repeats", tableName: "Widgets", bundle: bundle))
+        }
+    }
+
+    /// The due line: overdue in words, otherwise the time (Today is the list's own day).
+    private var dueText: DuePresentation? {
+        guard let due = row.due else { return nil }
+        let presentation = DuePresentation(
+            due: due, now: date, calendar: calendar, locale: locale, isCompleted: row.isCompleted,
+            omittingDay: CalendarDay(date, in: calendar))
+        return presentation.isImpliedByContext ? nil : presentation
+    }
+
+    /// The iPhone's `CompletionButton` colours: the priority colour when tinted, otherwise
+    /// neutral when open and the accent colour when done.
+    private static func style(tint: PriorityPresentation.Tint?, isCompleted: Bool) -> AnyShapeStyle {
+        switch tint {
+        case .red: AnyShapeStyle(Color.red)
+        case .orange: AnyShapeStyle(Color.orange)
+        case nil: isCompleted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
+        }
+    }
+}
+
+/// Nothing left for today.
+private struct TodayWidgetEmpty: View {
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let empty = EmptyStatePresentation(.today, locale: locale)
+        VStack(alignment: .leading, spacing: 4) {
+            Spacer(minLength: 0)
+            Image(systemName: empty.symbolName)
+                .font(.title2)
+                .foregroundStyle(.tint)
+            Text(verbatim: empty.title)
+                .font(.subheadline)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

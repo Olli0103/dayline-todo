@@ -1,0 +1,605 @@
+import Foundation
+import Observation
+import OpenTodoModel
+import OpenTodoRepository
+
+/// One-step capture (docs/design.md, "Capture"): a title first; due date, priority and
+/// project optional. Used by the iPhone sheet (opened from the tab bar's bottom
+/// accessory) and the Mac popover (⌘N); each window has one.
+///
+/// - **Context:** ``present(in:)`` starts from the context's project and due date
+///   (``QuickAddContext``), so "Buy milk" from the Inbox needs nothing but the title.
+/// - **Save:** ``save()`` performs one `create` command on the ``Repository``. A
+///   blank title can't be saved. A save that fails keeps the draft and says why
+///   (``Phase/failed(_:)``); retrying sends the same command.
+/// - **Undo:** the created task can be undone like every other command
+///   (``undoLastSave()``, or ``undo(_:)`` for the Mac's `UndoManager`). A model without
+///   a window of its own (the Mac's Quick Entry panel) hands its saves to a window with
+///   ``onSave`` and ``QuickAddUndoHandoff``.
+/// - **Discard:** closing an edited draft asks first (``cancel()``,
+///   ``isConfirmingDiscard``); an unedited one just closes.
+/// - **Drafts survive termination:** every change of an edited draft is written to the
+///   ``QuickAddDraftStore``; a new model starts from the stored draft. The app's store
+///   puts the file write off by up to half a second (``CoalescingQuickAddDraftStore``),
+///   so typing never waits for the disk.
+/// - **Recognised words:** with a ``QuickAddParsing``, the line is parsed while the user types; recognised words set their
+///   option, are highlighted (``tokens``) and are left out of the saved title. Choosing
+///   an option by hand, or ``clear(_:)``, keeps the words as text.
+@Observable
+@MainActor
+public final class QuickAddModel {
+    public enum Phase: Hashable, Sendable {
+        /// Editing; Save is offered when the title isn't blank.
+        case editing
+        /// The `create` command is being stored.
+        case saving
+        /// The last save failed. The draft is kept; Save tries again.
+        case failed(Failure)
+    }
+
+    /// Why a save or an undo failed.
+    public enum Failure: Hashable, Sendable {
+        /// Classified failure (offline storage, expired access, …); retrying may help.
+        case error(AppError)
+        /// The change doesn't fit the local state (for example the task already
+        /// exists or was already undone). Retrying won't help.
+        case conflict
+    }
+
+    /// The task being captured.
+    public private(set) var draft: QuickAddDraft
+    public private(set) var phase: Phase = .editing
+    /// Whether the capture sheet is shown. Set by ``present(in:)``, cleared by a
+    /// successful save or a discard; bind the sheet to it.
+    public var isPresented = false
+    /// Whether "Discard this task?" is shown. Bind the confirmation dialog to it.
+    public var isConfirmingDiscard = false
+    /// The task created by the most recent save, until it is undone or the
+    /// confirmation is dismissed.
+    public private(set) var lastSaved: QuickAddSavedTask?
+    /// Set when undoing ``lastSaved`` failed.
+    public private(set) var undoFailure: Failure?
+    /// Identifies the control that opened capture, so the sheet can grow from it
+    /// (a zoom transition). Opaque to the model.
+    public private(set) var sourceID: String?
+    /// Called after every successful save with the saved task, once ``lastSaved`` is
+    /// set. The Mac's Quick Entry panel hands it on to a window's undo stack
+    /// (``QuickAddUndoHandoff``); windows observe ``lastSaved`` instead.
+    @ObservationIgnored public var onSave: (@MainActor (QuickAddSavedTask) -> Void)?
+
+    /// The projects the user can pick, and their names.
+    public let projects: ProjectsModel
+    /// The account's team (issue #159): a project the user may only view is not offered,
+    /// and capture from it starts without a project. `nil` offers every project.
+    public var team: TeamModel?
+    /// Recognises typed dates and tokens. The app uses ``QuickAddRecognition`` to select
+    /// the parser. `nil` (the default) recognises and highlights nothing.
+    @ObservationIgnored public let parsing: (any QuickAddParsing)?
+
+    @ObservationIgnored private let repository: any Repository
+    @ObservationIgnored private let store: any QuickAddDraftStore
+    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let recognitionEnabled: @MainActor () -> Bool
+    @ObservationIgnored private let parseDelay: Duration
+    @ObservationIgnored private var parseTask: Task<Void, Never>?
+    @ObservationIgnored private var lastParseStart: ContinuousClock.Instant?
+
+    /// - Parameters:
+    ///   - repository: Where the `create` command goes.
+    ///   - projects: The window's projects (``TaskLists/projects``), already observed.
+    ///   - store: Keeps the draft across termination. The model starts from its draft.
+    ///   - parsing: Typed-date recognition; `nil` for none (see ``parsing``).
+    ///   - parseDelay: How long typing pauses before the line is parsed.
+    ///   - calendar: The user's calendar and time zone, for "today".
+    ///   - now: The clock, for "today" and the creation time.
+    public init(
+        repository: any Repository,
+        projects: ProjectsModel,
+        store: any QuickAddDraftStore,
+        parsing: (any QuickAddParsing)? = nil,
+        recognitionEnabled: @escaping @MainActor () -> Bool = { true },
+        parseDelay: Duration = .milliseconds(400),
+        calendar: Calendar = .current,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.repository = repository
+        self.projects = projects
+        self.store = store
+        self.parsing = parsing
+        self.recognitionEnabled = recognitionEnabled
+        self.parseDelay = parseDelay
+        self.calendar = calendar
+        self.now = now
+        draft = store.load() ?? .new(for: .inbox, today: CalendarDay(now(), in: calendar))
+    }
+
+    // MARK: - Editing
+
+    /// The line being typed, recognised words included (see ``savedTitle``).
+    public var title: String {
+        get { draft.title }
+        set {
+            guard newValue != draft.title else { return }
+            edit { draft in
+                draft.title = newValue
+                draft.tokens = QuickAddLine.relocate(draft.tokens, in: newValue)
+                draft.keptAsText.removeAll { !newValue.contains($0.text) }
+            }
+            scheduleParse()
+        }
+    }
+
+    /// The title that is saved: ``title`` without the recognised words.
+    public var savedTitle: String { draft.savedTitle }
+
+    /// Recognised words in ``title``, sorted by position, for highlighting. Always empty
+    /// without ``parsing``.
+    public var tokens: [QuickAddToken] { draft.tokens }
+
+    /// `true` when `option` was set by recognised words; its chip's × then keeps the
+    /// words as text.
+    public func isRecognised(_ option: QuickAddOption) -> Bool {
+        draft.optionsFromWords.contains(option)
+    }
+
+    /// The recognised words that set `option`, as typed; `nil` when the user or the
+    /// context set it.
+    public func recognisedWords(for option: QuickAddOption) -> String? {
+        guard isRecognised(option) else { return nil }
+        let words = draft.tokens(for: option).map(\.text)
+        return words.isEmpty ? nil : words.joined(separator: " ")
+    }
+
+    /// The chosen project; `nil` for none (the Inbox, unless there is a due date).
+    /// Choosing one keeps recognised project words as text.
+    public var projectID: ProjectID? {
+        get { draft.projectID }
+        set {
+            edit {
+                $0.keepWordsAsText(for: .project)
+                $0.projectID = newValue
+            }
+        }
+    }
+
+    /// The chosen due date; `nil` for none. Choosing one keeps recognised date words as
+    /// text. A due date ends Someday; no due date ends This Evening.
+    public var due: Due? {
+        get { draft.due }
+        set {
+            edit {
+                $0.keepWordsAsText(for: .due)
+                $0.due = newValue
+                if newValue == nil {
+                    // A rule needs a due date (upstream docs/recurrence.md v1.15.0).
+                    $0.keepWordsAsText(for: .recurrence)
+                    $0.evening = false
+                    $0.recurrence = nil
+                } else if $0.start == .someday {
+                    $0.start = nil
+                }
+            }
+        }
+    }
+
+    /// `true` when the task will be listed under This Evening (the When chip's This
+    /// Evening).
+    public var evening: Bool { draft.evening }
+
+    /// `true` when the task will be parked in Someday (the When chip's Someday).
+    public var isSomeday: Bool { draft.start == .someday }
+
+    /// Plans the task with a choice of the When chip (issue #121): every quick choice of
+    /// the task picker, This Evening and Someday included, a calendar day or No Date.
+    /// Today comes from the model's clock and calendar and the account's day start
+    /// (``today``). Recognised date words are kept as text, as when choosing a date by hand.
+    /// - Parameters:
+    ///   - weekStart: The account's week start, for Next Week (``Repository/weekStart()``).
+    ///   - weekend: The day Weekend sets (``WhenPreferences/weekendDay``).
+    public func applyWhen(
+        _ choice: WhenChoice, time: WhenTime = .keep, weekStart: WhenWeekStart = .system,
+        weekend: WhenWeekendDay = .default
+    ) {
+        let planner = planner(weekStart: weekStart, weekend: weekend)
+        edit {
+            $0.keepWordsAsText(for: .due)
+            if choice == .someday || choice == .noDate { $0.keepWordsAsText(for: .recurrence) }
+            $0.apply(choice, time: time, planner: planner)
+        }
+    }
+
+    /// The repeat rule (issue #312): canonical, or as the server's parse route wrote it;
+    /// `nil` for none.
+    public var recurrence: String? { draft.recurrence }
+
+    /// What the Repeat chip offers: the presets from the due date (today without one) and
+    /// the current rule in words (``RepeatChoices``).
+    public var repeatChoices: RepeatChoices {
+        RepeatChoices(stored: draft.recurrence, base: draft.due?.local(in: calendar).date ?? today)
+    }
+
+    /// Repeats the task with `rule` (the Repeat chip, issue #312), or not at all (`nil`).
+    /// A draft without a due date gets the rule's first date from ``today`` on, as the web
+    /// app does for a rule typed in Quick Add; Someday ends. Recognised repeat words are
+    /// kept as text, as when choosing a date by hand.
+    public func setRepeat(_ rule: RepeatRule?) {
+        let today = today
+        edit { draft in
+            draft.keepWordsAsText(for: .recurrence)
+            draft.recurrence = rule?.canonical
+            guard let rule, draft.due == nil else { return }
+            draft.keepWordsAsText(for: .due)
+            draft.due = .allDay(rule.firstOccurrence(onOrAfter: today))
+            draft.start = nil
+        }
+    }
+
+    /// The chip shows a value for an explicit p4 too, so its words can be kept as text.
+    public var showsPriorityValue: Bool { priority < TaskItem.defaultPriority || isRecognised(.priority) }
+
+    /// The chosen priority: 1 (highest) to 3, or 4 for none. Choosing one keeps
+    /// recognised priority words as text.
+    public var priority: Int {
+        get { draft.priority }
+        set {
+            edit {
+                $0.keepWordsAsText(for: .priority)
+                $0.priority = min(max(newValue, 1), TaskItem.defaultPriority)
+            }
+        }
+    }
+
+    /// × on a chip: removes the option (no date, no priority, no project). Words that
+    /// set it stay in the title as plain text and aren't recognised again.
+    public func clear(_ option: QuickAddOption) {
+        edit { draft in
+            draft.keepWordsAsText(for: option)
+            switch option {
+            case .due:
+                draft.due = nil
+                draft.evening = false
+                draft.start = nil
+                // A rule needs a due date.
+                draft.keepWordsAsText(for: .recurrence)
+                draft.recurrence = nil
+            case .priority: draft.priority = TaskItem.defaultPriority
+            case .project: draft.projectID = nil
+            case .recurrence:
+                draft.recurrence = nil
+                // The rule's first date goes with it when no words of the line chose it.
+                if draft.optionsFromWords.contains(.due), draft.tokens(for: .due).isEmpty {
+                    draft.optionsFromWords.remove(.due)
+                    draft.resetToContext(.due)
+                }
+            }
+        }
+    }
+
+    /// Sets an all-day due date on `day`, or removes the due date (`nil`).
+    public func setDueDay(_ day: CalendarDay?) {
+        due = day.map { .allDay($0) }
+    }
+
+    /// Today in the user's calendar, from the account's day start on
+    /// (``Repository/dayStartMinutes``): with 04:30, at 02:00 it is still yesterday, as in
+    /// the Today list, so a task captured from Today lands there (issue #139).
+    public var today: CalendarDay { planner().today }
+
+    /// The model's clock moved back by the day start (``WhenPlanner/dayNow``): what the
+    /// date chip's text is relative to, so a due on ``today`` reads "Today".
+    public var dayNow: Date { planner().dayNow }
+
+    /// Tomorrow in the user's calendar: the day after ``today``.
+    public var tomorrow: CalendarDay { today.adding(days: 1) }
+
+    /// A planner on the model's clock and calendar, with the account's day start.
+    private func planner(weekStart: WhenWeekStart = .system, weekend: WhenWeekendDay = .default) -> WhenPlanner {
+        WhenPlanner(
+            now: now(), calendar: calendar, weekStart: weekStart, weekend: weekend,
+            dayStartMinutes: repository.dayStartMinutes)
+    }
+
+    /// `true` when Save is offered: the title isn't blank and no save is running.
+    public var canSave: Bool { draft.taskDraft.canSave && phase != .saving }
+
+    /// `true` while a save runs.
+    public var isSaving: Bool { phase == .saving }
+
+    /// `true` when closing asks "Discard this task?" first.
+    public var isEdited: Bool { draft.isEdited }
+
+    /// The failure of the last save, if it failed.
+    public var failure: Failure? {
+        if case let .failed(failure) = phase { return failure }
+        return nil
+    }
+
+    /// The projects to pick from, in display order with their depth; not the ones the user
+    /// may only view (issue #159, ``TeamModel/taskTargets(_:)``).
+    public var projectOptions: [ProjectRow] {
+        guard let team else { return projects.rows }
+        return team.taskTargets(projects.rows)
+    }
+
+    /// The chosen project's name; `nil` without a project (or an unknown one).
+    public var projectName: String? { projects.name(for: draft.projectID) }
+
+    // MARK: - Presenting
+
+    /// Opens capture in `context` (see ``adopt(_:)``).
+    /// - Parameter sourceID: The control that opened it, for the sheet's transition.
+    public func present(in context: QuickAddContext, from sourceID: String? = nil) {
+        adopt(context)
+        self.sourceID = sourceID
+        isConfirmingDiscard = false
+        isPresented = true
+    }
+
+    /// Makes `context` the draft's context. The draft takes the context's project and
+    /// due date unless the user already chose a project or date; a typed title is
+    /// always kept. So an unsaved draft is never changed behind the user's back.
+    public func adopt(_ context: QuickAddContext) {
+        guard !draft.hasChangedOptions else { return }
+        let fresh = QuickAddDraft.new(for: context, today: today)
+        let unchanged =
+            draft.context == context && draft.initialProjectID == fresh.initialProjectID
+            && draft.initialDue == fresh.initialDue
+        guard !unchanged else { return }
+        edit { draft in
+            draft.context = context
+            draft.projectID = fresh.projectID
+            draft.due = fresh.due
+            draft.initialProjectID = fresh.initialProjectID
+            draft.initialDue = fresh.initialDue
+        }
+    }
+
+    /// Shows the sheet again for a draft restored from the store, for example after
+    /// the app was terminated while the user was typing.
+    /// - Returns: `true` when there was an edited draft to show.
+    @discardableResult
+    public func presentRestoredDraft() -> Bool {
+        guard draft.isEdited else { return false }
+        sourceID = nil
+        isPresented = true
+        return true
+    }
+
+    // MARK: - Recognising
+
+    /// Reconcile an open or restored draft with the device's current choice.
+    public func recognitionPreferenceChanged() {
+        parseTask?.cancel()
+        if recognitionEnabled() {
+            if !title.isEmpty { scheduleParse() }
+        } else {
+            clearRecognisedOptions()
+        }
+    }
+
+    private func clearRecognisedOptions() {
+        guard !draft.optionsFromWords.isEmpty || !draft.tokens.isEmpty else { return }
+        apply([], to: title)
+    }
+
+    /// Parses the line after typing pauses, at most once a second (docs/design.md,
+    /// "Capture": at most 60 parse requests a minute per account; the account's repository
+    /// keeps that budget across all its windows, ``Repository/parseQuickAdd(_:today:now:)``).
+    private func scheduleParse() {
+        guard parsing != nil, recognitionEnabled() else { return }
+        parseTask?.cancel()
+        var delay = parseDelay
+        if let lastParseStart {
+            delay = max(delay, .seconds(1) - lastParseStart.duration(to: .now))
+        }
+        parseTask = Task { [weak self, delay] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.parseNow()
+        }
+    }
+
+    /// Parses the line now and applies what was recognised: recognised words set their
+    /// option, and an option set by words that are gone returns to how the context
+    /// started. Nothing changes when parsing fails, answers for a line that has changed
+    /// since, or there is no ``parsing``; the line is then saved as typed.
+    public func parseNow() async {
+        guard let parsing, recognitionEnabled() else { return }
+        let line = draft.title
+        lastParseStart = .now
+        let result: QuickAddParseResult?
+        if line.allSatisfy(\.isWhitespace) {
+            result = nil
+        } else {
+            do {
+                result = try await parsing.parse(line)
+            } catch {
+                return
+            }
+        }
+        guard !Task.isCancelled, recognitionEnabled(), draft.title == line, !isSaving else { return }
+        apply(result?.tokens ?? [], to: line)
+    }
+
+    private func apply(_ found: [QuickAddToken], to line: String) {
+        let team = team
+        edit { draft in
+            let tokens = found.compactMap { QuickAddToken(value: $0.value, range: $0.range, in: line) }
+                .filter { token in
+                    !draft.keptAsText.contains { $0.option == token.option && $0.text == token.text }
+                }
+                // A `#project` the user may only view is not applied: the server would
+                // refuse the task there (issue #334). Its words stay in the title, as
+                // for a name that matches no project.
+                .filter { token in
+                    guard case let .project(id) = token.value, let team else { return true }
+                    return team.canWriteTasks(in: id)
+                }
+            let placed = QuickAddLine.relocate(tokens, in: line)
+            // A due date the user chose by hand stays, also when a repeat rule is typed.
+            let dueByHand = draft.due != draft.initialDue && !draft.optionsFromWords.contains(.due)
+            for option in draft.optionsFromWords where !placed.contains(where: { $0.option == option }) {
+                draft.resetToContext(option)
+            }
+            draft.optionsFromWords = []
+            // The last words for an option win.
+            for token in placed {
+                switch token.value {
+                case let .due(due):
+                    draft.due = due
+                    if draft.start == .someday { draft.start = nil }
+                case let .priority(level): draft.priority = min(max(level, 1), TaskItem.defaultPriority)
+                case let .project(id): draft.projectID = id
+                case let .recurrence(rule, firstDue):
+                    draft.recurrence = rule
+                    // The rule's first date, when no words chose a date (upstream: "A rule
+                    // set on a task without a due date gives it one").
+                    if let firstDue, !dueByHand, !placed.contains(where: { $0.option == .due }) {
+                        draft.due = firstDue
+                        draft.evening = false
+                        draft.start = nil
+                        draft.optionsFromWords.insert(.due)
+                    }
+                }
+                draft.optionsFromWords.insert(token.option)
+            }
+            draft.tokens = placed
+        }
+    }
+
+    // MARK: - Saving
+
+    /// Saves the draft as a new task in one step and closes capture.
+    ///
+    /// The draft is kept until the task is stored, and stays when the save fails, so
+    /// the user's text is never lost.
+    /// - Returns: `true` when the task was created.
+    @discardableResult
+    public func save() async -> Bool {
+        guard canSave else { return false }
+        parseTask?.cancel()
+        if !recognitionEnabled() { clearRecognisedOptions() }
+        let saving = draft
+        phase = .saving
+        let task = saving.task(createdAt: now())
+        do {
+            let id = try await repository.perform(.create(id: saving.commandID, task: task))
+            let saved = QuickAddSavedTask(id: id, task: task)
+            lastSaved = saved
+            undoFailure = nil
+            reset()
+            isPresented = false
+            onSave?(saved)
+            return true
+        } catch is CancellationError {
+            phase = .editing
+            return false
+        } catch {
+            phase = .failed(Self.failure(for: error))
+            return false
+        }
+    }
+
+    // MARK: - Closing
+
+    /// Cancel: closes right away when nothing was edited, otherwise asks "Discard this
+    /// task?" (``isConfirmingDiscard``). Does nothing while a save runs.
+    public func cancel() {
+        guard !isSaving else { return }
+        if draft.isEdited {
+            isConfirmingDiscard = true
+        } else {
+            discard()
+        }
+    }
+
+    /// Throws the draft away and closes capture.
+    public func discard() {
+        guard !isSaving else { return }
+        reset()
+        isConfirmingDiscard = false
+        isPresented = false
+    }
+
+    /// Answers "Discard this task?" with "Keep Editing".
+    public func keepEditing() {
+        isConfirmingDiscard = false
+    }
+
+    // MARK: - Ramble
+
+    /// Switches from typing to Ramble, voice capture of several tasks (WP-52). `nil`
+    /// while Ramble isn't available for this server and user; then no Ramble button
+    /// is shown (no UI that does nothing).
+    public var rambleAction: (@MainActor () -> Void)?
+
+    /// `true` when capture offers the Ramble button.
+    public var showsRambleButton: Bool { rambleAction != nil }
+
+    /// Leaves typing for Ramble. Capture closes without asking: an edited draft is
+    /// kept (and stored), so it is still there the next time capture opens.
+    public func startRamble() {
+        guard let rambleAction, !isSaving else { return }
+        isConfirmingDiscard = false
+        isPresented = false
+        rambleAction()
+    }
+
+    // MARK: - Undo
+
+    /// Undoes the task created by the most recent save.
+    /// - Returns: `true` when it was undone.
+    @discardableResult
+    public func undoLastSave() async -> Bool {
+        guard let saved = lastSaved else { return false }
+        return await undo(saved.id) != nil
+    }
+
+    /// Undoes the command `commandID` through ``Repository/undo(_:)``: the `create`
+    /// of a saved task, or, to redo, the inverse returned by an earlier undo.
+    /// - Returns: The ID of the inverse command (undo that to redo), or `nil` when the
+    ///   undo failed (``undoFailure``).
+    @discardableResult
+    public func undo(_ commandID: CommandID) async -> CommandID? {
+        do {
+            let inverse = try await repository.undo(commandID)
+            if lastSaved?.id == commandID { lastSaved = nil }
+            undoFailure = nil
+            return inverse
+        } catch is CancellationError {
+            return nil
+        } catch {
+            undoFailure = Self.failure(for: error)
+            return nil
+        }
+    }
+
+    /// Hides the confirmation of the last save. The task stays.
+    public func dismissConfirmation() {
+        lastSaved = nil
+        undoFailure = nil
+    }
+
+    // MARK: - Private
+
+    /// Changes the draft and stores it: an edited draft is kept, an unedited one
+    /// removed.
+    private func edit(_ change: (inout QuickAddDraft) -> Void) {
+        change(&draft)
+        store.save(draft.isEdited ? draft : nil)
+    }
+
+    /// A fresh draft in the same context, with new IDs.
+    private func reset() {
+        parseTask?.cancel()
+        draft = .new(for: draft.context, today: today)
+        phase = .editing
+        store.save(nil)
+    }
+
+    private static func failure(for error: any Error) -> Failure {
+        if let error = error as? AppError { return .error(error) }
+        return .conflict
+    }
+}

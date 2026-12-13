@@ -1,0 +1,269 @@
+import Foundation
+import OpenTodoCredentials
+import OpenTodoModel
+
+/// One local notification for a reminder, as the app hands it to the system (issue #156).
+///
+/// The identifier names the reminder and its firing time, so a reminder whose `fire_at`
+/// moves (a snooze, a due change) becomes a new notification and the old one is removed.
+/// The notification also names the account it belongs to and its category (its buttons,
+/// issue #27): a tap or a button acts only on the account that scheduled it
+/// (``ReminderResponseHandler``).
+public struct ReminderNotificationRequest: Hashable, Sendable {
+    /// Every identifier this client uses starts with it, so other notifications are never
+    /// touched.
+    public static let identifierPrefix = "opentodo.reminder."
+
+    public var reminderID: ReminderID
+    public var taskID: TaskID
+    /// When the notification fires: the reminder's `fire_at`.
+    public var fireAt: Date
+    /// The task's title, or `nil` for the discreet text ("OpenTodo reminder"): titles are
+    /// off (the default), or the title is end-to-end encrypted.
+    public var title: String?
+    /// The account that scheduled the notification; `nil` only for notifications of a build
+    /// before issue #27, which no button or tap acts on.
+    public var accountID: AccountID?
+    /// The buttons: Complete and Open, or only Open when this client cannot complete the
+    /// task (``DueReminder/canComplete``).
+    public var category: ReminderNotificationCategory
+    /// What the second line shows as the due time (issue #416): the task's due date, with
+    /// its time if it has one. `nil` when the task has none; the line then shows `fireAt`.
+    public var due: Due?
+    /// The project the second line names, or `nil` when it names none: titles are off, or
+    /// the project's name is end-to-end encrypted.
+    public var project: ReminderNotificationProject?
+
+    public init(
+        reminderID: ReminderID, taskID: TaskID, fireAt: Date, title: String?, accountID: AccountID? = nil,
+        category: ReminderNotificationCategory = .reminder, due: Due? = nil,
+        project: ReminderNotificationProject? = nil
+    ) {
+        self.reminderID = reminderID
+        self.taskID = taskID
+        self.fireAt = fireAt
+        self.title = title
+        self.accountID = accountID
+        self.category = category
+        self.due = due
+        self.project = project
+    }
+
+    /// The request for `reminder` of `account`, with its title and its project only when
+    /// `showsTitles` is on.
+    public init(_ reminder: DueReminder, showsTitles: Bool, account: AccountID? = nil) {
+        self.init(
+            reminderID: reminder.reminderID, taskID: reminder.taskID, fireAt: reminder.fireAt,
+            title: showsTitles ? reminder.taskTitle : nil, accountID: account,
+            category: ReminderNotificationCategory(canComplete: reminder.canComplete), due: reminder.due,
+            project: showsTitles ? reminder.project : nil)
+    }
+
+    /// `opentodo.reminder.<reminder id>.<fire_at in Unix ms>`. Reminder IDs never contain
+    /// a character that needs escaping here (1 to 64 of letters, digits and `. _ : @ + = ~ -`).
+    public var identifier: String {
+        "\(Self.identifierPrefix)\(reminderID.rawValue).\(fireAtMilliseconds)"
+    }
+
+    /// `fire_at` in Unix milliseconds, the server's precision.
+    public var fireAtMilliseconds: Int64 {
+        Int64((fireAt.timeIntervalSince1970 * 1_000).rounded())
+    }
+
+    /// Whether `identifier` is one of this client's reminder notifications.
+    public static func isReminderIdentifier(_ identifier: String) -> Bool {
+        identifier.hasPrefix(identifierPrefix)
+    }
+
+    // MARK: - User info
+
+    /// The keys of ``userInfo``; the system keeps them with the notification.
+    public enum UserInfoKey {
+        public static let reminderID = "opentodo.reminderID"
+        public static let taskID = "opentodo.taskID"
+        public static let fireAt = "opentodo.fireAt"
+        public static let title = "opentodo.title"
+        public static let accountID = "opentodo.accountID"
+        public static let category = "opentodo.category"
+        /// The due date of the second line, `YYYY-MM-DD` (issue #416).
+        public static let dueDate = "opentodo.dueDate"
+        /// Its time, `HH:MM`; absent for a date alone.
+        public static let dueTime = "opentodo.dueTime"
+        /// The time's IANA zone; absent for a floating time.
+        public static let dueZone = "opentodo.dueZone"
+        /// `inbox` or `named`; absent when the second line names no project.
+        public static let project = "opentodo.project"
+        /// The project's name, with `named`.
+        public static let projectName = "opentodo.projectName"
+    }
+
+    /// What the notification carries, so a pending one can be compared with the wanted
+    /// one and opening it can show the task. Strings and numbers only (property-list
+    /// values).
+    public var userInfo: [String: String] {
+        var info = [
+            UserInfoKey.reminderID: reminderID.rawValue,
+            UserInfoKey.taskID: taskID.rawValue,
+            UserInfoKey.fireAt: String(fireAtMilliseconds),
+            UserInfoKey.category: category.rawValue,
+        ]
+        if let title { info[UserInfoKey.title] = title }
+        if let accountID { info[UserInfoKey.accountID] = accountID.rawValue }
+        if let due {
+            info[UserInfoKey.dueDate] = due.date.description
+            if let time = due.time { info[UserInfoKey.dueTime] = time.description }
+            if let zone = due.timeZoneIdentifier { info[UserInfoKey.dueZone] = zone }
+        }
+        switch project {
+        case nil: break
+        case .inbox?: info[UserInfoKey.project] = "inbox"
+        case .named(let name)?:
+            info[UserInfoKey.project] = "named"
+            info[UserInfoKey.projectName] = name
+        }
+        return info
+    }
+
+    /// The request a pending notification was made from, or `nil` when its user info is
+    /// not this client's.
+    public init?(userInfo: [AnyHashable: Any]) {
+        guard let reminderID = userInfo[UserInfoKey.reminderID] as? String,
+            let taskID = userInfo[UserInfoKey.taskID] as? String,
+            let fireAt = (userInfo[UserInfoKey.fireAt] as? String).flatMap(Int64.init)
+        else { return nil }
+        // A notification of a build before issue #27 has neither an account nor a
+        // category: it reads as the default category without an account, so the next
+        // reschedule replaces it with one that has both. One of a build before issue
+        // #416 has no due date and no project, and is replaced the same way.
+        let due = (userInfo[UserInfoKey.dueDate] as? String).flatMap(CalendarDay.init).map { day in
+            Due(
+                date: day, time: (userInfo[UserInfoKey.dueTime] as? String).flatMap(WallTime.init),
+                timeZoneIdentifier: userInfo[UserInfoKey.dueZone] as? String)
+        }
+        var project: ReminderNotificationProject?
+        switch userInfo[UserInfoKey.project] as? String {
+        case "inbox": project = .inbox
+        case "named": project = (userInfo[UserInfoKey.projectName] as? String).map { .named($0) }
+        default: project = nil
+        }
+        self.init(
+            reminderID: ReminderID(reminderID), taskID: TaskID(taskID),
+            fireAt: Date(timeIntervalSince1970: Double(fireAt) / 1_000),
+            title: userInfo[UserInfoKey.title] as? String,
+            accountID: (userInfo[UserInfoKey.accountID] as? String).map { AccountID(rawValue: $0) },
+            category: (userInfo[UserInfoKey.category] as? String).flatMap(ReminderNotificationCategory.init(rawValue:))
+                ?? .reminder,
+            due: due, project: project)
+    }
+
+    /// The task a notification's user info names, for opening it.
+    public static func taskID(fromUserInfo userInfo: [AnyHashable: Any]) -> TaskID? {
+        (userInfo[UserInfoKey.taskID] as? String).map { TaskID($0) }
+    }
+}
+
+/// A notification of this client that the system holds: its identifier, and the request
+/// it was made from when that can still be read.
+public struct PendingReminderNotification: Hashable, Sendable {
+    public var identifier: String
+    public var request: ReminderNotificationRequest?
+
+    public init(identifier: String, request: ReminderNotificationRequest?) {
+        self.identifier = identifier
+        self.request = request
+    }
+
+    public init(_ request: ReminderNotificationRequest) {
+        self.init(identifier: request.identifier, request: request)
+    }
+}
+
+/// Whether the user allows this app's notifications.
+public enum ReminderAuthorization: Hashable, Sendable {
+    /// Never asked.
+    case notDetermined
+    /// Refused (in the system's question or later in the system Settings).
+    case denied
+    /// Allowed (also provisionally or for a limited time).
+    case authorized
+}
+
+/// The system's notification centre, as the reminder scheduler needs it. The app
+/// implements it with `UNUserNotificationCenter`; tests use a fake.
+public protocol ReminderNotificationCenter: Sendable {
+    /// This client's pending reminder notifications (identifiers with
+    /// ``ReminderNotificationRequest/identifierPrefix``).
+    func pendingReminders() async -> [PendingReminderNotification]
+    /// Both kinds of pending notification, from the same queue read when available.
+    func pendingReminderSchedule() async -> (
+        reminders: [PendingReminderNotification], snoozes: [SnoozedReminderRequest]
+    )
+    /// Adds the notifications; one with the identifier of a pending one replaces it.
+    func add(_ requests: [ReminderNotificationRequest]) async
+    /// Removes the pending notifications with these identifiers.
+    func removePending(_ identifiers: [String]) async
+    /// Removes every pending and delivered reminder notification of this client, snoozed
+    /// ones (issue #336) included.
+    func removeAllReminders() async
+    /// Removes the delivered reminder notifications of `taskID`, snoozed ones included (it
+    /// was completed from one of them, issue #27).
+    func removeDelivered(of taskID: TaskID) async
+    /// This client's pending snoozed notifications (identifiers with
+    /// ``SnoozedReminderRequest/identifierPrefix``, issue #336); one whose user info cannot
+    /// be read is left out.
+    func pendingSnoozes() async -> [SnoozedReminderRequest]
+    /// Adds a snoozed notification, at its ``SnoozedReminderRequest/fireAt``; it replaces a
+    /// pending one with the same identifier.
+    func addSnooze(_ request: SnoozedReminderRequest) async
+    /// The current permission.
+    func authorization() async -> ReminderAuthorization
+    /// Asks the user for permission (alerts and sounds, and the app icon's badge, issue
+    /// #308); `true` when allowed.
+    func requestAuthorization() async -> Bool
+}
+
+extension ReminderNotificationCenter {
+    public func pendingReminderSchedule() async -> (
+        reminders: [PendingReminderNotification], snoozes: [SnoozedReminderRequest]
+    ) {
+        (await pendingReminders(), await pendingSnoozes())
+    }
+}
+
+/// What turns the pending notifications into the wanted ones.
+public struct ReminderSchedulePlan: Hashable, Sendable {
+    /// Pending notifications to remove: no longer wanted, or not readable.
+    public var remove: [String]
+    /// Notifications to add: new ones, and wanted ones whose text changed (added under the
+    /// same identifier, which replaces the pending one).
+    public var add: [ReminderNotificationRequest]
+
+    public init(remove: [String] = [], add: [ReminderNotificationRequest] = []) {
+        self.remove = remove
+        self.add = add
+    }
+
+    public var isEmpty: Bool { remove.isEmpty && add.isEmpty }
+
+    /// The changes from `pending` to `wanted`. Nothing is removed and added again when it
+    /// is already pending as wanted, so unchanged notifications are left alone.
+    public static func diff(
+        pending: [PendingReminderNotification], wanted: [ReminderNotificationRequest]
+    ) -> ReminderSchedulePlan {
+        let wantedByID = Dictionary(wanted.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+        var pendingByID: [String: ReminderNotificationRequest] = [:]
+        var remove: [String] = []
+        for notification in pending {
+            if let request = notification.request, wantedByID[notification.identifier] != nil {
+                pendingByID[notification.identifier] = request
+            } else {
+                remove.append(notification.identifier)
+            }
+        }
+        var seen: Set<String> = []
+        let add = wanted.filter { request in
+            seen.insert(request.identifier).inserted && pendingByID[request.identifier] != request
+        }
+        return ReminderSchedulePlan(remove: remove.sorted(), add: add)
+    }
+}

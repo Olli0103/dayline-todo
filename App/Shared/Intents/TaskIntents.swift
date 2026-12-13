@@ -1,0 +1,297 @@
+import AppIntents
+import Foundation
+import OpenTodoFeatures
+import OpenTodoModel
+import OpenTodoRepository
+import SwiftUI
+
+// Siri, Shortcuts and the Action Button beyond capture (WP-50, issue #28; docs/design.md,
+// "Capture" › Shortcuts and Siri): Complete Task, Open Today and Open Inbox. Like Add Task
+// they use the account's repository (``QuickAddIntentBridge``), read only the local copy
+// and write only through the repository's commands, never to the API. While signed out
+// they fail with "You're not signed in" and nothing is kept for a later account.
+// The logic that is not AppIntents API is in OpenTodoFeatures (Intents), tested on Linux.
+//
+// Complete Task is an explicit action of the Shortcuts app only (owner decision 2026-12-12,
+// issue #400): it is not an App Shortcut (`OpenTodoShortcuts`), so it has no Siri phrase,
+// its tasks are never offered as Spotlight results or Siri suggestions, and nothing donates
+// it. A task found in Spotlight only ever opens (`View.opensSpotlightResults()`).
+
+/// A task to pick in Shortcuts and Siri: its title, and its project's name below it.
+struct TaskEntity: AppEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(
+        name: LocalizedStringResource("Task", table: "Intents"))
+    static let defaultQuery = TaskEntityQuery()
+
+    let id: String
+    let title: String
+    let projectName: String?
+
+    init(_ summary: TaskSummary) {
+        id = summary.id.rawValue
+        title = summary.title
+        projectName = summary.projectName
+    }
+
+    var displayRepresentation: DisplayRepresentation {
+        if let projectName {
+            return DisplayRepresentation(title: "\(title)", subtitle: "\(projectName)")
+        }
+        return DisplayRepresentation(title: "\(title)")
+    }
+}
+
+/// Finds tasks in the local copy (``TaskShortcutQuery``): suggestions are Today and the
+/// Inbox; typing searches like the app's Search.
+struct TaskEntityQuery: EntityStringQuery {
+    func entities(for identifiers: [TaskEntity.ID]) async throws -> [TaskEntity] {
+        guard let repository = await Self.repository() else { return [] }
+        return await TaskShortcutQuery.tasks(for: identifiers.map { TaskID($0) }, in: repository).map(TaskEntity.init)
+    }
+
+    func entities(matching string: String) async throws -> [TaskEntity] {
+        guard let repository = await Self.repository() else { return [] }
+        return await TaskShortcutQuery.openTasks(matching: string, in: repository).map(TaskEntity.init)
+    }
+
+    func suggestedEntities() async throws -> [TaskEntity] {
+        guard let repository = await Self.repository() else { return [] }
+        return await TaskShortcutQuery.suggestedTasks(in: repository).map(TaskEntity.init)
+    }
+
+    @MainActor
+    private static func repository() -> (any Repository)? {
+        QuickAddIntentBridge.shared.repository
+    }
+}
+
+/// Completes a task without opening the app, with its open subtasks unless the account
+/// keeps them (as in the lists). Its result says "Completed “Buy milk”." (without the title
+/// when that is end-to-end encrypted) and offers **Reopen**, which takes back exactly what
+/// this run completed (issue #420). The system's Undo, where it offers one, does the same.
+///
+/// Only an action in the Shortcuts app (issue #400): never an App Shortcut, never donated.
+struct CompleteTaskIntent: UndoableIntent {
+    static let title = LocalizedStringResource("Complete Task", table: "Intents")
+    static let description = IntentDescription(
+        LocalizedStringResource("Marks a task in OpenTodo as done.", table: "Intents"))
+    static let supportedModes: IntentModes = .background
+
+    @Parameter(
+        title: LocalizedStringResource("Task", table: "Intents"),
+        requestValueDialog: IntentDialog(LocalizedStringResource("Which task?", table: "Intents")))
+    var task: TaskEntity
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
+        guard let repository = QuickAddIntentBridge.shared.repository else { throw TaskIntentError.signedOut }
+        let outcome = await CompleteTaskAction.complete(TaskID(task.id), in: repository)
+        switch outcome {
+        case .completed:
+            guard let receipt = CompletionReceipt(outcome) else { throw TaskIntentError.notStored }
+            AppIntentBridge.shared.syncAfterWrite()
+            let target = CompletionUndoTarget(repository: repository, commands: receipt.commands)
+            undoManager?.registerUndo(withTarget: target) { target in
+                target.undo()
+            }
+            undoManager?.setActionName(String(localized: "Complete Task", table: "Intents"))
+            let text = TaskIntentText.completed(receipt.title)
+            return .result(
+                dialog: IntentDialog(text),
+                view: CompleteTaskSnippet(text: text, reopen: ReopenTaskIntent(receipt)))
+        case let .alreadyCompleted(title):
+            let text = TaskIntentText.alreadyCompleted(CompletionReceipt.visibleTitle(title))
+            return .result(dialog: IntentDialog(text), view: CompleteTaskSnippet(text: text, reopen: nil))
+        case .repeats:
+            throw TaskIntentError.repeats
+        case .needsConnection:
+            throw TaskIntentError.needsConnection
+        case .notFound:
+            throw TaskIntentError.notFound
+        case .notStored:
+            throw TaskIntentError.notStored
+        }
+    }
+}
+
+/// What Complete Task and Reopen say. A title that must not be shown (end-to-end
+/// encrypted, ``CompletionReceipt/visibleTitle(_:)``) gets the text without it.
+enum TaskIntentText {
+    static func completed(_ title: String?) -> LocalizedStringResource {
+        if let title { return LocalizedStringResource("Completed “\(title)”.", table: "Intents") }
+        return LocalizedStringResource("Task completed.", table: "Intents")
+    }
+
+    static func alreadyCompleted(_ title: String?) -> LocalizedStringResource {
+        if let title { return LocalizedStringResource("“\(title)” is already completed.", table: "Intents") }
+        return LocalizedStringResource("That task is already completed.", table: "Intents")
+    }
+
+    static func reopened(_ title: String?) -> LocalizedStringResource {
+        if let title { return LocalizedStringResource("Reopened “\(title)”.", table: "Intents") }
+        return LocalizedStringResource("Task reopened.", table: "Intents")
+    }
+
+    static func alreadyReopened(_ title: String?) -> LocalizedStringResource {
+        if let title { return LocalizedStringResource("“\(title)” is already open again.", table: "Intents") }
+        return LocalizedStringResource("That task is already open again.", table: "Intents")
+    }
+}
+
+/// Complete Task's result: what happened, and Reopen under it after a completion.
+struct CompleteTaskSnippet: View {
+    let text: LocalizedStringResource
+    /// `nil` when nothing was completed (the task was done already).
+    let reopen: ReopenTaskIntent?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label {
+                Text(text)
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "checkmark.circle.fill")
+                    .accessibilityHidden(true)
+            }
+            if let reopen {
+                Button(intent: reopen) {
+                    Label {
+                        Text("Reopen", tableName: "Intents")
+                    } icon: {
+                        Image(systemName: "arrow.uturn.backward.circle")
+                    }
+                }
+                .accessibilityIdentifier("complete-task-reopen")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+    }
+}
+
+/// The Reopen button of Complete Task's result (issue #420): takes back exactly what that
+/// run completed, as the app's Undo would. A repeating task goes back to the occurrence
+/// that was completed. Not an action of its own in the Shortcuts app.
+struct ReopenTaskIntent: AppIntent {
+    static let title = LocalizedStringResource("Reopen Task", table: "Intents")
+    static let description = IntentDescription(
+        LocalizedStringResource("Reopens the task that Complete Task just completed.", table: "Intents"))
+    static let isDiscoverable = false
+    static let supportedModes: IntentModes = .background
+
+    /// The IDs of what the completion wrote (``CompletionReceipt/commandValues``).
+    @Parameter(title: LocalizedStringResource("Completion", table: "Intents"))
+    var commands: [String]
+
+    /// The title the result may name; `nil` for the text without it.
+    @Parameter(title: LocalizedStringResource("Task", table: "Intents"))
+    var taskTitle: String?
+
+    init() {}
+
+    init(_ receipt: CompletionReceipt) {
+        commands = receipt.commandValues
+        taskTitle = receipt.title
+    }
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let repository = QuickAddIntentBridge.shared.repository else { throw TaskIntentError.signedOut }
+        let outcome = await CompleteTaskAction.reopen(CompletionReceipt.commands(from: commands), in: repository)
+        switch outcome {
+        case .reopened:
+            AppIntentBridge.shared.syncAfterWrite()
+            return .result(dialog: IntentDialog(TaskIntentText.reopened(taskTitle)))
+        case .alreadyReopened:
+            return .result(dialog: IntentDialog(TaskIntentText.alreadyReopened(taskTitle)))
+        case .failed:
+            throw TaskIntentError.notReopened
+        }
+    }
+}
+
+/// What the system's Undo after Complete Task reverts.
+@MainActor
+private final class CompletionUndoTarget {
+    let repository: any Repository
+    let commands: [CommandID]
+
+    init(repository: any Repository, commands: [CommandID]) {
+        self.repository = repository
+        self.commands = commands
+    }
+
+    func undo() {
+        let (repository, commands) = (repository, commands)
+        Task {
+            await CompleteTaskAction.undo(commands, in: repository)
+            AppIntentBridge.shared.syncAfterWrite()
+        }
+    }
+}
+
+/// Opens the app on Today.
+struct OpenTodayIntent: AppIntent {
+    static let title = LocalizedStringResource("Open Today", table: "Intents")
+    static let description = IntentDescription(
+        LocalizedStringResource("Opens OpenTodo on Today.", table: "Intents"))
+    static let supportedModes: IntentModes = .foreground
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard QuickAddIntentBridge.shared.repository != nil else { throw TaskIntentError.signedOut }
+        AppIntentBridge.shared.request(.today)
+        return .result()
+    }
+}
+
+/// Opens the app on the Inbox.
+struct OpenInboxIntent: AppIntent {
+    static let title = LocalizedStringResource("Open Inbox", table: "Intents")
+    static let description = IntentDescription(
+        LocalizedStringResource("Opens OpenTodo on the Inbox.", table: "Intents"))
+    static let supportedModes: IntentModes = .foreground
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        guard QuickAddIntentBridge.shared.repository != nil else { throw TaskIntentError.signedOut }
+        AppIntentBridge.shared.request(.inbox)
+        return .result()
+    }
+}
+
+/// Why a task intent did nothing.
+enum TaskIntentError: Error, CustomLocalizedStringResourceConvertible {
+    /// No account is signed in: nothing is stored or kept for later.
+    case signedOut
+    case notFound
+    /// A repeating task without a date: it has no occurrence to complete (issue #221).
+    case repeats
+    /// A repeating task while the server can't be reached: its occurrence is completed
+    /// there (issue #221).
+    case needsConnection
+    case notStored
+    /// Reopen could not take the completion back (it is unknown to this account, or the
+    /// change could not be stored).
+    case notReopened
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .signedOut:
+            LocalizedStringResource("You're not signed in. Open OpenTodo and sign in first.", table: "Intents")
+        case .notFound:
+            LocalizedStringResource("That task isn't in OpenTodo anymore.", table: "Intents")
+        case .repeats:
+            LocalizedStringResource(
+                "This repeating task has no date. Complete it in the OpenTodo web app.", table: "Intents")
+        case .needsConnection:
+            LocalizedStringResource(
+                "Completing a repeating task needs a connection to your server. Try again when you're online.",
+                table: "Intents")
+        case .notStored:
+            LocalizedStringResource("Couldn't complete the task. Open OpenTodo and try again.", table: "Intents")
+        case .notReopened:
+            LocalizedStringResource("Couldn't reopen the task. Open OpenTodo and try again.", table: "Intents")
+        }
+    }
+}

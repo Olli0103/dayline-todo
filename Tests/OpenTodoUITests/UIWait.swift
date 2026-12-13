@@ -1,0 +1,89 @@
+import XCTest
+
+/// Waiting for the app to show something after a launch or a tap (issue #302).
+///
+/// On Xcode Cloud, three Quick Add tests in a row failed because Quick Add's title field
+/// wasn't there 5 s after the tap on Add task (`waitForExistence(timeout: 5)`), and the
+/// next tests of the class passed again: a stretch in which the simulator was starved,
+/// like the 8 s stalls seen on the CI Mac (issue #232). A wait of 5 s there is a fixed
+/// time, not the condition, and its failure said only "XCTAssertTrue failed", so a slow
+/// sheet and a lost tap looked the same.
+///
+/// ``XCTestCase/waitUntil(_:in:timeout:file:line:_:)`` checks the condition itself, four
+/// times a second, for up to ``UIWait/timeout``. When it gives up it fails with what it
+/// waited for and attaches a screenshot and the app's element tree, so the failure shows
+/// what was on screen instead.
+enum UIWait {
+    /// How long the app may take to show the result of a launch or a tap: past the 8 s
+    /// stalls seen on CI runners, like ``TextValue/timeout``.
+    static let timeout: TimeInterval = 15
+
+    /// The pause between two checks.
+    static let interval: TimeInterval = 0.25
+}
+
+extension XCTestCase {
+    /// Waits until `condition` holds; otherwise fails the test with `what`, attaching a
+    /// screenshot and `app`'s element tree.
+    /// - Returns: Whether the condition held.
+    @MainActor
+    @discardableResult
+    func waitUntil(
+        _ what: @autoclosure () -> String,
+        in app: XCUIApplication,
+        timeout: TimeInterval = UIWait.timeout,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: () -> Bool
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            guard Date() < deadline else {
+                attachScreen(of: app)
+                XCTFail("\(what()): not within \(Int(timeout)) s", file: file, line: line)
+                return false
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(UIWait.interval))
+        }
+        return true
+    }
+
+    /// Attaches what `app` shows: a screenshot and its element tree. On the Mac only the
+    /// element tree: a screenshot there is cut from the real desktop and can show other apps'
+    /// windows (docs/workflow.md, "macOS UI tests").
+    @MainActor
+    func attachScreen(of app: XCUIApplication) {
+        #if !os(macOS)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Screen when the wait gave up"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        #endif
+        let tree = XCTAttachment(string: app.debugDescription)
+        tree.name = "Element tree when the wait gave up"
+        tree.lifetime = .keepAlways
+        add(tree)
+    }
+}
+
+#if os(iOS)
+extension XCTestCase {
+    /// Taps Add task in the bottom accessory once it can be tapped, and returns Quick Add's
+    /// title field once the sheet shows it (issue #302). Each step waits for its condition
+    /// (``waitUntil(_:in:timeout:file:line:_:)``); a failure says whether Add task never
+    /// became tappable or the sheet never showed, with the screen attached.
+    @MainActor
+    @discardableResult
+    func tapAddTask(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        let add = app.buttons["quick-add-open"].firstMatch
+        let title = app.descendants(matching: .any).matching(identifier: "quick-add-title").firstMatch
+        guard waitUntil("Add task can be tapped", in: app, file: file, line: line, { add.exists && add.isHittable })
+        else { return title }
+        add.tap()
+        waitUntil("Quick Add opens: its title field shows after the tap on Add task", in: app, file: file, line: line) {
+            title.exists
+        }
+        return title
+    }
+}
+#endif

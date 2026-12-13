@@ -1,0 +1,926 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ after completion" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ nach Erledigung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ after completion"
+          }
+        }
+      }
+    },
+    "%@ and %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ und %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ and %2$@"
+          }
+        }
+      }
+    },
+    "%@ until %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ bis %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ until %2$@"
+          }
+        }
+      }
+    },
+    "%@, %lld times" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lld-mal"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@, %2$lld times"
+          }
+        }
+      }
+    },
+    "%@, 1 time" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, einmal"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, 1 time"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbrechen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
+    },
+    "Completed: %1$@ (%2$@). Next: %3$@" : {
+      "comment" : "The undo status after completing one occurrence of a repeating task (UndoActionText in OpenTodoFeatures, issue #410): the title, the occurrence's day and the next day; looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigt: %1$@ (%2$@). Nächster Termin: %3$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed: %1$@ (%2$@). Next: %3$@"
+          }
+        }
+      }
+    },
+    "Completed: %1$@ (%2$@). That was the last one." : {
+      "comment" : "The undo status after completing one occurrence of a repeating task (UndoActionText in OpenTodoFeatures, issue #410): the title, the occurrence's day and the next day; looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigt: %1$@ (%2$@). Das war der letzte Termin."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed: %1$@ (%2$@). That was the last one."
+          }
+        }
+      }
+    },
+    "Custom Repeat" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigene Wiederholung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom Repeat"
+          }
+        }
+      }
+    },
+    "Custom…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigene …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom…"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
+    "Every %lld days" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle %lld Tage"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %lld days"
+          }
+        }
+      }
+    },
+    "Every %lld months" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle %lld Monate"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %lld months"
+          }
+        }
+      }
+    },
+    "Every %lld weeks" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle %lld Wochen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %lld weeks"
+          }
+        }
+      }
+    },
+    "Every %lld weeks on %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle %1$lld Wochen am %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %1$lld weeks on %2$@"
+          }
+        }
+      }
+    },
+    "Every %lld years" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle %lld Jahre"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every %lld years"
+          }
+        }
+      }
+    },
+    "Every day" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Tag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every day"
+          }
+        }
+      }
+    },
+    "Every month" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month"
+          }
+        }
+      }
+    },
+    "Every month on day %lld" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am %lld."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on day %lld"
+          }
+        }
+      }
+    },
+    "Every month on the first %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am ersten %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the first %@"
+          }
+        }
+      }
+    },
+    "Every month on the first weekday" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am ersten Werktag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the first weekday"
+          }
+        }
+      }
+    },
+    "Every month on the fourth %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am vierten %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the fourth %@"
+          }
+        }
+      }
+    },
+    "Every month on the fourth weekday" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am vierten Werktag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the fourth weekday"
+          }
+        }
+      }
+    },
+    "Every month on the last %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am letzten %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the last %@"
+          }
+        }
+      }
+    },
+    "Every month on the last day" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am letzten Tag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the last day"
+          }
+        }
+      }
+    },
+    "Every month on the last weekday" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am letzten Werktag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the last weekday"
+          }
+        }
+      }
+    },
+    "Every month on the second %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am zweiten %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the second %@"
+          }
+        }
+      }
+    },
+    "Every month on the second weekday" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am zweiten Werktag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the second weekday"
+          }
+        }
+      }
+    },
+    "Every month on the third %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am dritten %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the third %@"
+          }
+        }
+      }
+    },
+    "Every month on the third weekday" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat am dritten Werktag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month on the third weekday"
+          }
+        }
+      }
+    },
+    "Every week" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Woche"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every week"
+          }
+        }
+      }
+    },
+    "Every week on %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Woche am %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every week on %@"
+          }
+        }
+      }
+    },
+    "Every weekday" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Werktag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every weekday"
+          }
+        }
+      }
+    },
+    "Every year" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Jahr"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every year"
+          }
+        }
+      }
+    },
+    "Every year on %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Jahr am %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every year on %@"
+          }
+        }
+      }
+    },
+    "Every year on the first %@ of %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Jahr am ersten %1$@ im %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every year on the first %1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Every year on the fourth %@ of %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Jahr am vierten %1$@ im %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every year on the fourth %1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Every year on the last %@ of %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Jahr am letzten %1$@ im %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every year on the last %1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Every year on the second %@ of %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Jahr am zweiten %1$@ im %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every year on the second %1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Every year on the third %@ of %@" : {
+      "comment" : "A repeat rule in words (RepeatWords in OpenTodoFeatures); looked up by key at run time.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes Jahr am dritten %1$@ im %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every year on the third %1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "Never" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never"
+          }
+        }
+      }
+    },
+    "Not a rule I understand" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Regel verstehe ich nicht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not a rule I understand"
+          }
+        }
+      }
+    },
+    "Opens the repeat choices" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet die Wiederholungen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the repeat choices"
+          }
+        }
+      }
+    },
+    "Remove repetition" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederholung entfernen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove repetition"
+          }
+        }
+      }
+    },
+    "Repeat" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederholen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat"
+          }
+        }
+      }
+    },
+    "Repeat Change" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederholungsänderung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat Change"
+          }
+        }
+      }
+    },
+    "Repeat changed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederholung geändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat changed"
+          }
+        }
+      }
+    },
+    "Repeat stopped" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederholung beendet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat stopped"
+          }
+        }
+      }
+    },
+    "Repeat: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederholen: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat: %@"
+          }
+        }
+      }
+    },
+    "Rule" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regel"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rule"
+          }
+        }
+      }
+    },
+    "Rules are written in English, as in the web app: every day, every 2 weeks on monday, every 15th, every last friday, every 3 days after completion, every week for 10 times." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Regeln werden wie in der Web-App auf Englisch geschrieben: every day, every 2 weeks on monday, every 15th, every last friday, every 3 days after completion, every week for 10 times."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rules are written in English, as in the web app: every day, every 2 weeks on monday, every 15th, every last friday, every 3 days after completion, every week for 10 times."
+          }
+        }
+      }
+    },
+    "Stop Repeating" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht mehr wiederholen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop Repeating"
+          }
+        }
+      }
+    },
+    "every 2 weeks on monday" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "every 2 weeks on monday"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "every 2 weeks on monday"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

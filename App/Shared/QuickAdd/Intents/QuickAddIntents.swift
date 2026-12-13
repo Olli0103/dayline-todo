@@ -1,0 +1,181 @@
+import AppIntents
+import Foundation
+import OpenTodoModel
+import OpenTodoRepository
+
+// Capture from Shortcuts, Siri and Spotlight (docs/design.md, "Capture", later
+// surfaces). Both intents go through the Repository exactly like Quick Add. On the
+// Mac, users can give any shortcut a global keyboard shortcut in the Shortcuts app.
+// "Start Ramble" is not here: it belongs to Ramble (WP-52).
+
+/// Adds a task without opening the app: a title, optionally a project and a due
+/// date. Answers "Added “Buy milk” to the Inbox."
+struct AddTaskIntent: AppIntent {
+    static let title = LocalizedStringResource("Add Task", table: "QuickAdd")
+    static let description = IntentDescription(
+        LocalizedStringResource("Adds a task to Dayline without opening the app.", table: "QuickAdd"))
+    static let openAppWhenRun = false
+
+    @Parameter(
+        title: LocalizedStringResource("Title", table: "QuickAdd"),
+        requestValueDialog: IntentDialog(LocalizedStringResource("What's the task?", table: "QuickAdd")))
+    var taskTitle: String
+
+    @Parameter(title: LocalizedStringResource("Project", table: "QuickAdd"))
+    var project: ProjectEntity?
+
+    @Parameter(title: LocalizedStringResource("Due Date", table: "QuickAdd"))
+    var dueDate: Date?
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        let due = dueDate.map { Due.allDay(CalendarDay($0, in: .current)) }
+        let draft = TaskDraft(title: taskTitle, due: due, projectID: project.map { ProjectID($0.id) })
+        guard draft.canSave else { throw AddTaskIntentError.emptyTitle }
+        // Signed out: no account to keep the task in.
+        guard let repository = QuickAddIntentBridge.shared.repository else { throw TaskIntentError.signedOut }
+        do {
+            try await repository.create(draft)
+        } catch {
+            throw AddTaskIntentError.notSaved
+        }
+        // Launched in the background for Siri or the Action Button: send it before the
+        // system suspends the app (WP-50).
+        AppIntentBridge.shared.syncAfterWrite()
+        let title = draft.trimmedTitle
+        if let project {
+            return .result(
+                dialog: IntentDialog(LocalizedStringResource("Added “\(title)” to \(project.name).", table: "QuickAdd"))
+            )
+        }
+        if due != nil {
+            return .result(dialog: IntentDialog(LocalizedStringResource("Added “\(title)”.", table: "QuickAdd")))
+        }
+        return .result(
+            dialog: IntentDialog(LocalizedStringResource("Added “\(title)” to the Inbox.", table: "QuickAdd")))
+    }
+}
+
+enum AddTaskIntentError: Error, CustomLocalizedStringResourceConvertible {
+    case emptyTitle
+    case notSaved
+
+    var localizedStringResource: LocalizedStringResource {
+        switch self {
+        case .emptyTitle:
+            LocalizedStringResource("The task needs a title.", table: "QuickAdd")
+        case .notSaved:
+            LocalizedStringResource("Couldn't add the task. Open Dayline and try again.", table: "QuickAdd")
+        }
+    }
+}
+
+/// Opens Quick Add, ready to type: on iPhone the app with the Quick Add sheet in
+/// front; on the Mac the Quick Entry panel over the app the user is in (WP-43).
+struct OpenQuickAddIntent: AppIntent {
+    static let title = LocalizedStringResource("New Task", table: "QuickAdd")
+    static let description = IntentDescription(
+        LocalizedStringResource("Opens Dayline with a new task ready to type.", table: "QuickAdd"))
+    #if os(macOS)
+    // The Mac shows the non-activating Quick Entry panel and must not bring OpenTodo
+    // or its main window forward. `AppIntent.supportedModes` (macOS 26): "Specify
+    // background to run the action entirely in the background." It replaces
+    // `openAppWhenRun`, which is deprecated ("Use supportedModes instead").
+    static let supportedModes: IntentModes = .background
+    #else
+    static let openAppWhenRun = true
+    #endif
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        QuickAddIntentBridge.shared.requestQuickAdd()
+        return .result()
+    }
+}
+
+/// A project to add a task to, from the app's repository.
+struct ProjectEntity: AppEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(
+        name: LocalizedStringResource("Project", table: "QuickAdd"))
+    static let defaultQuery = ProjectEntityQuery()
+
+    let id: String
+    let name: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(name)")
+    }
+}
+
+struct ProjectEntityQuery: EntityQuery {
+    func entities(for identifiers: [ProjectEntity.ID]) async throws -> [ProjectEntity] {
+        await Self.allProjects().filter { identifiers.contains($0.id) }
+    }
+
+    func suggestedEntities() async throws -> [ProjectEntity] {
+        await Self.allProjects()
+    }
+
+    /// The projects a task can be added to, as the repository has them now, in list
+    /// order: never an archived one (issue #418, ``ProjectDestinations``).
+    @MainActor
+    private static func allProjects() async -> [ProjectEntity] {
+        guard let repository = QuickAddIntentBridge.shared.repository else { return [] }
+        for await projects in repository.projects() {
+            return ProjectDestinations.projects(in: projects.sortedForList())
+                .map { ProjectEntity(id: $0.id.rawValue, name: $0.name) }
+        }
+        return []
+    }
+}
+
+/// The app's App Shortcuts: Siri phrases, Spotlight and the Shortcuts app, and the
+/// Action Button (English and German phrases in AppShortcuts.xcstrings). An app has one
+/// provider: capture (WP-12) and Open Today and Open Inbox of WP-50 (App/Shared/Intents).
+/// Siri phrases can't carry free text, so "Add a task to OpenTodo" asks for the title.
+///
+/// **Complete Task is not here, on purpose** (owner decision 2026-12-12, issue #400). An
+/// App Shortcut is offered by the system in Spotlight and as a Siri suggestion, and one
+/// with a task in its phrase put every task title there as a Top Hit that completed the
+/// task when tapped. Complete Task stays an action of the Shortcuts app, which the user
+/// runs on purpose; no phrase takes a task, and no intent is donated.
+struct OpenTodoShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(
+            intent: AddTaskIntent(),
+            phrases: [
+                "Add a task in \(.applicationName)",
+                "Add a task to \(.applicationName)",
+            ],
+            shortTitle: LocalizedStringResource("Add Task", table: "QuickAdd"),
+            systemImageName: "plus.circle"
+        )
+        AppShortcut(
+            intent: OpenQuickAddIntent(),
+            phrases: [
+                "New task in \(.applicationName)",
+                "Capture a task in \(.applicationName)",
+            ],
+            shortTitle: LocalizedStringResource("New Task", table: "QuickAdd"),
+            systemImageName: "square.and.pencil"
+        )
+        AppShortcut(
+            intent: OpenTodayIntent(),
+            phrases: [
+                "Open Today in \(.applicationName)",
+                "Show today's tasks in \(.applicationName)",
+            ],
+            shortTitle: LocalizedStringResource("Today", table: "Intents"),
+            systemImageName: "sun.max"
+        )
+        AppShortcut(
+            intent: OpenInboxIntent(),
+            phrases: [
+                "Open the Inbox in \(.applicationName)",
+                "Show my Inbox in \(.applicationName)",
+            ],
+            shortTitle: LocalizedStringResource("Inbox", table: "Intents"),
+            systemImageName: "tray"
+        )
+    }
+}

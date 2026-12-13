@@ -1,0 +1,231 @@
+#if os(iOS)
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+import OpenTodoFixtures
+import OpenTodoModel
+import SwiftUI
+
+/// Upcoming (docs/design.md, "Upcoming"; docs/ux-concept.md §3.2): open tasks listed
+/// after today, by day, from the local copy (`Repository.upcoming()`). The next seven
+/// days are always listed, free ones with "Nothing planned"; later days only when
+/// they have tasks (``UpcomingSchedule``) or calendar events (issue #322). A task with a deadline but no due date is
+/// listed on its deadline day (``UpcomingGrouping``). Rows leave out the date the
+/// heading names (`TaskRowContext.upcoming`).
+///
+/// After the days, **Time sectors**: the tasks planned by a week, month or quarter and no
+/// date, under upstream's groups (``UpcomingPlannedSections``, issue #188).
+///
+/// The week strip sits in the top bar slot: tapping a day scrolls the list there, and
+/// scrolling moves the mark to the first day on screen (``UpcomingModel/select(_:)``,
+/// ``UpcomingModel/visibleDaysChanged(_:)``). The marked day is where the accessory's
+/// Add task captures; each day also has its own Add task row.
+struct UpcomingScreen: View {
+    let lists: TaskLists
+    @Binding var scrollAnchor: String?
+
+    @State private var scrollRequest: String?
+    @State private var visibleDays: Set<CalendarDay> = []
+    @State private var showsWaiting: Set<SectorPlan.Group> = []
+    @Environment(\.quickAdd) private var quickAdd
+    @Environment(\.calendar) private var calendar
+    /// The device's calendar events above each day's tasks, when turned on (issue #322).
+    @Environment(\.calendarEvents) private var calendarEvents
+
+    private var model: UpcomingModel { lists.upcoming }
+
+    /// The days the list shows: those with tasks and the fixed week, and the later days
+    /// that list only calendar events (issue #322).
+    private var sections: [UpcomingSection] {
+        model.sections(addingEventDays: calendarEvents?.eventDays(after: model.today) ?? [])
+    }
+
+    /// The list's phase: a week without tasks but with events is not empty.
+    private var phase: ListPhase {
+        model.phase.showingCalendarEvents(calendarEvents?.hasEvents(on: sections.map(\.day)) ?? false)
+    }
+
+    var body: some View {
+        let sections = sections
+        let selectable = sections.flatMap(\.tasks) + model.planned.flatMap { group in
+            UpcomingPlannedSections.visibleTasks(of: group, showsWaiting: showsWaiting.contains(group.group))
+        }
+        TaskListScaffold(
+            phase: phase,
+            status: lists.status,
+            rowIDs: model.tasks.map(\.id.rawValue),
+            scrollAnchor: $scrollAnchor,
+            scrollRequest: $scrollRequest
+        ) {
+            emptyState
+        } rows: {
+            ForEach(sections) { section in
+                daySection(section)
+            }
+            // Issue #188: tasks planned by a time sector and no date, after the days.
+            UpcomingPlannedSections(lists: lists, showsWaiting: $showsWaiting)
+        }
+        // "Shows the specified content as a custom bar beside the modified view. …
+        // Additionally, it extends the edge effect of any scroll views affected by the
+        // inset safe area." (SwiftUI documentation, `safeAreaBar(edge:alignment:spacing:content:)`)
+        .safeAreaBar(edge: .top) {
+            if phase == .content {
+                UpcomingWeekStrip(days: model.stripDays, selection: model.effectiveSelection) { day in
+                    model.select(day)
+                    scrollRequest = Self.sectionID(day)
+                } onDrop: { [lists] day, items in
+                    // A task dropped on a day moves there, its time kept (issue #336).
+                    lists.performDrop(items) { task in _ = await lists.drop(task, onDay: day) }
+                }
+            }
+        }
+        .onChange(of: visibleDays) { _, days in
+            model.visibleDaysChanged(days)
+        }
+        // Only a drag hands the mark back to the scroll position; the scroll to a
+        // tapped day is `.animating`, a tap on a row only `.tracking`.
+        .onScrollPhaseChange { _, phase in
+            if phase == .interacting {
+                model.userDidScroll()
+            }
+        }
+        // The events through the last day the list shows for tasks (a later day with only
+        // events is not read).
+        .calendarEventDays(calendarEvents, through: model.sections.last?.day ?? model.today)
+        .navigationTitle(Text("Upcoming", tableName: "Upcoming"))
+        .navigationSubtitle(monthSubtitle)
+        // Select (issue #366) and, while someone else shares a project, "Show tasks
+        // assigned to others" (issue #159).
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ListMoreMenu(team: lists.team)
+            }
+        }
+        .phoneTaskSelection(lists: lists, rows: selectable)
+    }
+
+    private func daySection(_ section: UpcomingSection) -> some View {
+        let events = calendarEvents?.occurrences(on: section.day) ?? []
+        return Section {
+            // The day's events first, read-only, as in Things (issue #322); a day with
+            // events is not "Nothing planned".
+            CalendarEventListRows(occurrences: events)
+            if section.tasks.isEmpty {
+                if events.isEmpty {
+                    Text("Nothing planned", tableName: "Upcoming")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityIdentifier(Self.freeRowID(section.day))
+                        .id(Self.freeRowID(section.day))
+                        .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onDay: section.day) }
+                }
+            } else {
+                ForEach(section.tasks) { task in
+                    // The heading names the day: the row leaves the date out (a timed
+                    // task keeps its time) and a deadline on it only says "Deadline".
+                    TaskListRow(
+                        task: task,
+                        projectName: model.projectName(for: task),
+                        projectColor: task.projectID.flatMap { lists.projects.project($0) }?.color,
+                        labelNames: lists.labels.names(for: task),
+                        context: .upcoming(section.day),
+                        onToggleCompletion: { await model.toggleCompletion(of: task) },
+                        onRetrySync: { await lists.status.retryFailedChanges() }
+                    )
+                    // Drag to another day, or Move to… a day of the week strip (issue #336).
+                    // Upcoming keeps its own order: no Move Up or Move Down.
+                    .taskOrdering(task, lists: lists, list: nil, targets: dayTargets(except: section.day))
+                }
+                // A drop among a day's rows moves the task to that day.
+                .taskInsertDestination(lists: lists) { task, _ in _ = await lists.drop(task, onDay: section.day) }
+            }
+            if let quickAdd {
+                UpcomingAddTaskRow(day: section.day) {
+                    model.select(section.day)
+                    quickAdd.present(in: .day(section.day))
+                }
+            }
+        } header: {
+            UpcomingDayHeading(day: section.day, title: model.title(for: section.day))
+                .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onDay: section.day) }
+                .onAppear { visibleDays.insert(section.day) }
+                .onDisappear { visibleDays.remove(section.day) }
+        }
+        .id(Self.sectionID(section.day))
+    }
+
+    /// Move to…: the week strip's days but the row's own (issue #336).
+    private func dayTargets(except current: CalendarDay) -> [TaskMoveTarget] {
+        TaskMoveChoices.days(model.stripDays.map(\.day), except: current).compactMap { day in
+            guard let date = day.start(in: calendar) else { return nil }
+            return TaskMoveTarget(
+                id: day.description, title: Text(date, format: .dateTime.weekday(.wide).day().month(.wide)),
+                move: { task in _ = await lists.drop(task, onDay: day) })
+        }
+    }
+
+    /// No task after today and none planned by a time sector: one sentence and Add task
+    /// (on tomorrow).
+    private var emptyState: some View {
+        ContentUnavailableView {
+            Label {
+                Text("Nothing planned for the next days", tableName: "Upcoming")
+            } icon: {
+                Image(systemName: "calendar")
+            }
+        } description: {
+            Text("Tasks with a date after today, or planned for a week, month or quarter, show up here.",
+                 tableName: "Upcoming")
+        } actions: {
+            if let quickAdd {
+                Button {
+                    quickAdd.present(in: .day(model.effectiveSelection))
+                } label: {
+                    Label {
+                        Text("Add Task", tableName: "Upcoming")
+                    } icon: {
+                        Image(systemName: "plus")
+                    }
+                    .onAccentLabel()
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("upcoming-empty-add")
+            }
+        }
+    }
+
+    /// "March 2026": the month of the marked day.
+    private var monthSubtitle: Text {
+        guard let date = model.effectiveSelection.start(in: calendar) else { return Text(verbatim: "") }
+        return Text(date, format: .dateTime.month(.wide).year())
+    }
+
+    static func sectionID(_ day: CalendarDay) -> String { "upcoming-day-\(day)" }
+    static func freeRowID(_ day: CalendarDay) -> String { "upcoming-free-\(day)" }
+}
+
+#Preview("Upcoming") {
+    let lists = TaskLists(repository: FixtureScenario.sample.makeRepository())
+    NavigationStack {
+        UpcomingScreen(lists: lists, scrollAnchor: .constant(nil))
+    }
+    .task { await lists.run() }
+}
+
+#Preview("Upcoming, German, largest text") {
+    let lists = TaskLists(repository: FixtureScenario.sample.makeRepository(language: .german))
+    NavigationStack {
+        UpcomingScreen(lists: lists, scrollAnchor: .constant(nil))
+    }
+    .task { await lists.run() }
+    .environment(\.locale, Locale(identifier: "de_DE"))
+    .dynamicTypeSize(PreviewVariant.largestTextSize)
+}
+
+#Preview("Upcoming, empty") {
+    let lists = TaskLists(repository: FixtureScenario.empty.makeRepository())
+    NavigationStack {
+        UpcomingScreen(lists: lists, scrollAnchor: .constant(nil))
+    }
+    .task { await lists.run() }
+}
+#endif

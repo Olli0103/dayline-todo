@@ -1,0 +1,121 @@
+import Foundation
+import OpenTodoModel
+import OpenTodoRepository
+
+/// The screen models of one window, wired to one repository: the shared status,
+/// undo and project models, the top-level destinations, and factories for pushed
+/// screens. The iPhone and Mac shells each create one per scene.
+@MainActor
+public final class TaskLists {
+    public let repository: any Repository
+    public let status: StatusModel
+    public let undo: UndoCoordinator
+    public let projects: ProjectsModel
+    /// The label names the task rows show.
+    public let labels: LabelsModel
+    /// Managing projects, sections and labels, and the user's rights in shared projects
+    /// (issue #320).
+    public let structure: StructureModel
+    public let today: TodayModel
+    public let inbox: InboxModel
+    public let upcoming: UpcomingModel
+    public let search: SearchModel
+    /// The Inbox and Today badges.
+    public let counts: OpenCountsModel
+    /// The workspace switcher (issue #196); hidden unless `repository` is a
+    /// ``WorkspaceScopedRepository`` of an account with two or more workspaces.
+    public let workspaces: WorkspaceSwitcherModel
+    /// "Complete the parent too?" after a list completed a parent's last open subtask
+    /// (issue #148).
+    public let parentOffer: ParentCompletionOffer
+    /// The account's shared projects, roles and assignees, and "Show tasks assigned to
+    /// others" (issue #159).
+    public let team: TeamModel
+    /// Assigned to me (issue #159).
+    public let assigned: AssignedModel
+    let now: @Sendable () -> Date
+
+    /// - Parameters:
+    ///   - repository: The data source (a `FixtureRepository` until the live one exists).
+    ///   - toastDuration: How long the undo toast stays.
+    ///   - now: The clock for completion times and for the days Upcoming lists.
+    ///   - calendar: The user's calendar, for the days Upcoming lists and the part of the
+    ///     day a due time falls in.
+    public init(
+        repository: any Repository,
+        toastDuration: Duration = TransientUIDuration.undo,
+        now: @escaping @Sendable () -> Date = { Date() },
+        calendar: Calendar = .current
+    ) {
+        self.repository = repository
+        self.now = now
+        status = StatusModel(repository: repository)
+        let undo = UndoCoordinator(repository: repository, toastDuration: toastDuration, now: now)
+        let parentOffer = ParentCompletionOffer(repository: repository, undo: undo, now: now)
+        undo.onCompletedFromList = { [weak parentOffer] task in await parentOffer?.subtaskCompleted(task) }
+        self.undo = undo
+        self.parentOffer = parentOffer
+        projects = ProjectsModel(repository: repository, status: status)
+        let labels = LabelsModel(repository: repository)
+        self.labels = labels
+        structure = StructureModel(repository: repository, undo: undo) { [weak labels] in labels?.labels ?? [] }
+        let team = TeamModel(repository: repository)
+        team.projects = projects
+        structure.projects = projects
+        self.team = team
+        assigned = AssignedModel(
+            repository: repository, undo: undo, status: status, projects: projects, calendar: calendar)
+        today = TodayModel(
+            repository: repository, undo: undo, status: status, projects: projects, team: team, calendar: calendar)
+        inbox = InboxModel(repository: repository, undo: undo, status: status)
+        upcoming = UpcomingModel(
+            repository: repository, undo: undo, status: status, projects: projects, team: team, now: now,
+            calendar: calendar)
+        counts = OpenCountsModel(repository: repository, today: today)
+        workspaces = WorkspaceSwitcherModel(repository: repository)
+        search = SearchModel(repository: repository, undo: undo, status: status, projects: projects)
+    }
+
+    /// Observes everything the top-level destinations show, until the calling task is
+    /// cancelled. Pushed screens observe on their own while they are visible.
+    public func run() async {
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.status.run() }
+            group.addTask { await self.projects.run() }
+            group.addTask { await self.labels.run() }
+            group.addTask { await self.structure.run() }
+            group.addTask { await self.today.run() }
+            group.addTask { await self.inbox.run() }
+            group.addTask { await self.upcoming.run() }
+            group.addTask { await self.counts.run() }
+            group.addTask { await self.search.run() }
+            group.addTask { await self.workspaces.run() }
+            group.addTask { await self.team.run() }
+            group.addTask { await self.assigned.run() }
+        }
+    }
+
+    /// The projects a task can be moved to (Move to Project, its sheet and the row
+    /// actions), in display order: not the ones the user may only view (issue #334,
+    /// ``TeamModel/taskTargets(_:)``).
+    public var moveTargets: [ProjectRow] { team.taskTargets(projects.rows) }
+
+    /// A model for one project's list.
+    public func projectModel(_ id: ProjectID) -> ProjectModel {
+        ProjectModel(projectID: id, repository: repository, undo: undo, status: status, projects: projects, team: team)
+    }
+
+    /// The pending appends of one task's note and "Add to note" (issue #321).
+    public func noteAppendsModel(_ id: TaskID) -> NoteAppendsModel {
+        NoteAppendsModel(taskID: id, repository: repository)
+    }
+
+    /// A model for one task's detail. Live list rows can omit detail payloads, so the
+    /// live editor waits for the full task before presenting editable content.
+    public func detailModel(_ id: TaskID, initialTask: TaskItem? = nil) -> TaskDetailModel {
+        let seed = repository.unscoped is LiveRepository ? nil : initialTask
+        return TaskDetailModel(
+            taskID: id, initialTask: seed, repository: repository, undo: undo, status: status,
+            projects: projects, team: team, now: now)
+    }
+}

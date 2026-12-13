@@ -1,0 +1,285 @@
+import Foundation
+import Observation
+import OpenTodoModel
+import OpenTodoRepository
+
+/// Why a structure change or an append was not made, as the app shows it.
+public enum StructureFailure: Hashable, Sendable, Error {
+    /// A name is needed.
+    case emptyName
+    /// A label with this name exists in the workspace.
+    case labelExists(name: String)
+    /// The user's role in the shared project does not allow it.
+    case notAllowed
+    /// A task cannot move there (issue #334).
+    case cannotMoveTask
+    /// The item is already at that edge.
+    case cannotMove
+    /// The project, section, label or task is gone.
+    case notFound
+    /// The text to add is longer than an append may be.
+    case tooLong
+    /// The note is end-to-end encrypted.
+    case encrypted
+    /// The change could not be stored on this device.
+    case notSaved
+
+    public init(_ error: any Error, labels: [TaskLabel] = []) {
+        switch error {
+        case let error as StructureError:
+            switch error {
+            case .notFound, .nothingToUndo: self = .notFound
+            case .emptyName: self = .emptyName
+            case let .labelExists(id): self = .labelExists(name: labels.first { $0.id == id }?.name ?? "")
+            case .cannotMove: self = .cannotMove
+            case .notAllowed: self = .notAllowed
+            case .cannotMoveTask: self = .cannotMoveTask
+            }
+        case let error as NoteAppendError:
+            switch error {
+            case .emptyText: self = .emptyName
+            case .tooLong: self = .tooLong
+            case .notFound: self = .notFound
+            case .encrypted: self = .encrypted
+            case .notAllowed: self = .notAllowed
+            }
+        default:
+            self = .notSaved
+        }
+    }
+}
+
+/// Creating, editing, deleting and ordering projects, sections and labels (issue #320),
+/// with Undo through the window's ``UndoCoordinator``, and the user's rights in shared
+/// projects (from ``Repository/team()``) for which actions to offer.
+///
+/// Every change goes through ``Repository/perform(_:)-(StructureCommand)``: the ops the web
+/// app writes, offline too. A change that changes nothing (the same name again) is not
+/// performed, so it offers no Undo.
+@Observable
+@MainActor
+public final class StructureModel {
+    /// The user's rights in each shared project; a project not listed is their own.
+    public private(set) var rights: [ProjectID: ProjectRights] = [:]
+    /// The projects deleted from this window (issue #393). A screen that still shows one
+    /// says that it was deleted and where to restore it, instead of guessing that another
+    /// device deleted it. A project that came back (Undo, the Trash) is found again, so it
+    /// may stay listed here.
+    public private(set) var projectsDeletedHere: Set<ProjectID> = []
+    @ObservationIgnored private let repository: any Repository
+    @ObservationIgnored private let undo: UndoCoordinator
+    @ObservationIgnored private let labels: () -> [TaskLabel]
+    /// The window's projects: an archived one is not managed here (issue #418).
+    public var projects: ProjectsModel?
+
+    public init(repository: any Repository, undo: UndoCoordinator, labels: @escaping () -> [TaskLabel] = { [] }) {
+        self.repository = repository
+        self.undo = undo
+        self.labels = labels
+    }
+
+    /// Observes the rights until the calling task is cancelled: the memberships of
+    /// ``Repository/team()``, the one source of membership data (issue #334).
+    public func run() async {
+        for await team in repository.team() {
+            let rights = ProjectRights.of(team)
+            if rights != self.rights { self.rights = rights }
+        }
+    }
+
+    /// The user's rights in a project. None in an archived one (issue #418): it is
+    /// renamed, given sections or deleted after it was restored.
+    public func rights(of id: ProjectID) -> ProjectRights {
+        if projects?.archivedIDs.contains(id) == true { return .archived }
+        return rights[id] ?? .personal
+    }
+
+    // MARK: Projects
+
+    /// A new project, last among its siblings, in a colour of the web app's palette when
+    /// none is chosen.
+    @discardableResult
+    public func createProject(
+        name: String, color: String? = nil, parentID: ProjectID? = nil, id: ProjectID = .generate()
+    ) async -> StructureFailure? {
+        let command = StructureCommand(
+            .createProject(
+                id, name: name, color: color ?? StructurePalette.randomProjectColor(), parentID: parentID,
+                workspaceID: nil))
+        return await run(command, .project, .added, name: name)
+    }
+
+    /// A new name and/or colour; nothing when neither changes.
+    @discardableResult
+    public func editProject(_ project: Project, name: String, color: String?) async -> StructureFailure? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newName: String? = trimmed == project.name ? nil : name
+        let newColor: String? = color == project.color ? nil : color
+        guard newName != nil || newColor != nil else { return nil }
+        return await run(
+            StructureCommand(.editProject(project.id, name: newName, color: newColor)), .project, .changed,
+            name: newName == nil ? project.name : trimmed)
+    }
+
+    @discardableResult
+    public func deleteProject(_ project: Project) async -> StructureFailure? {
+        let failure = await run(
+            StructureCommand(.deleteProject(project.id)), .project, .deleted, name: project.name)
+        if failure == nil { projectsDeletedHere.insert(project.id) }
+        return failure
+    }
+
+    @discardableResult
+    public func moveProject(_ project: Project, _ step: ManualOrder.Step) async -> StructureFailure? {
+        await run(StructureCommand(.moveProject(project.id, step)), .project, .moved, name: project.name)
+    }
+
+    // MARK: Sections
+
+    @discardableResult
+    public func createSection(in projectID: ProjectID, name: String, id: SectionID = .generate()) async
+        -> StructureFailure?
+    {
+        await run(StructureCommand(.createSection(id, projectID: projectID, name: name)), .section, .added, name: name)
+    }
+
+    @discardableResult
+    public func renameSection(_ section: ProjectSection, to name: String) async -> StructureFailure? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed != section.name else { return nil }
+        return await run(StructureCommand(.renameSection(section.id, name: name)), .section, .changed, name: trimmed)
+    }
+
+    @discardableResult
+    public func deleteSection(_ section: ProjectSection) async -> StructureFailure? {
+        await run(StructureCommand(.deleteSection(section.id)), .section, .deleted, name: section.name)
+    }
+
+    @discardableResult
+    public func moveSection(_ section: ProjectSection, _ step: ManualOrder.Step) async -> StructureFailure? {
+        await run(StructureCommand(.moveSection(section.id, step)), .section, .moved, name: section.name)
+    }
+
+    // MARK: Labels
+
+    @discardableResult
+    public func createLabel(name: String, color: String? = nil, id: LabelID = .generate()) async -> StructureFailure? {
+        await run(
+            StructureCommand(.createLabel(id, name: name, color: color, workspaceID: nil)), .label, .added, name: name)
+    }
+
+    @discardableResult
+    public func editLabel(_ label: TaskLabel, name: String, color: String?) async -> StructureFailure? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newName: String? = trimmed == label.name ? nil : name
+        let newColor: String? = color == label.color ? nil : color
+        guard newName != nil || newColor != nil else { return nil }
+        return await run(
+            StructureCommand(.editLabel(label.id, name: newName, color: newColor)), .label, .changed,
+            name: newName == nil ? label.name : trimmed)
+    }
+
+    @discardableResult
+    public func deleteLabel(_ label: TaskLabel) async -> StructureFailure? {
+        await run(StructureCommand(.deleteLabel(label.id)), .label, .deleted, name: label.name)
+    }
+
+    @discardableResult
+    public func moveLabel(_ label: TaskLabel, _ step: ManualOrder.Step) async -> StructureFailure? {
+        await run(StructureCommand(.moveLabel(label.id, step)), .label, .moved, name: label.name)
+    }
+
+    private func run(
+        _ command: StructureCommand, _ kind: StructureUndo.Kind, _ change: StructureUndo.Change, name: String
+    ) async -> StructureFailure? {
+        let action = UndoAction.structure(
+            StructureUndo(kind, change, name: name.trimmingCharacters(in: .whitespacesAndNewlines)))
+        guard let error = await undo.perform(command, action: action) else { return nil }
+        return StructureFailure(error, labels: labels())
+    }
+}
+
+/// The text added to one task's note that no device holding its document has folded in
+/// yet, and "Add to note" (issue #321).
+@Observable
+@MainActor
+public final class NoteAppendsModel {
+    public let taskID: TaskID
+    /// The pending appends, oldest first.
+    public private(set) var appends: [NoteAppend] = []
+    @ObservationIgnored private let repository: any Repository
+
+    public init(taskID: TaskID, repository: any Repository) {
+        self.taskID = taskID
+        self.repository = repository
+    }
+
+    /// Observes the appends until the calling task is cancelled.
+    public func run() async {
+        for await appends in repository.noteAppends(of: taskID) {
+            self.appends = appends
+        }
+    }
+
+    /// Adds `text` at the end of the note (``Repository/appendToNote(_:text:appendID:)``).
+    /// - Returns: `nil` when it was queued, else why not.
+    @discardableResult
+    public func add(_ text: String, appendID: String = NoteAppend.generateID()) async -> StructureFailure? {
+        do {
+            try await repository.appendToNote(taskID, text: text, appendID: appendID)
+            return nil
+        } catch {
+            return StructureFailure(error)
+        }
+    }
+}
+
+/// One project's sections (not deleted) in list order, for the Sections editor (issue
+/// #320).
+@Observable
+@MainActor
+public final class ProjectSectionListModel {
+    public let projectID: ProjectID
+    public private(set) var sections: [ProjectSection] = []
+    /// `true` once the first snapshot has arrived.
+    public private(set) var hasLoaded = false
+    @ObservationIgnored private let repository: any Repository
+
+    public init(projectID: ProjectID, repository: any Repository) {
+        self.projectID = projectID
+        self.repository = repository
+    }
+
+    /// Observes the sections until the calling task is cancelled.
+    public func run() async {
+        for await sections in repository.sections(projectID) {
+            self.sections = sections
+            hasLoaded = true
+        }
+    }
+}
+
+extension TaskLists {
+    /// The sections of one project, for the Sections editor (issue #320).
+    public func sectionListModel(_ id: ProjectID) -> ProjectSectionListModel {
+        ProjectSectionListModel(projectID: id, repository: repository)
+    }
+}
+
+extension ManualOrder.Step {
+    /// The step for a drag and drop in a list that shows every item (`onMove`): the item
+    /// at `source` dropped before the item at `destination`.
+    public static func dropped(from source: Int, to destination: Int) -> ManualOrder.Step {
+        .index(destination > source ? destination - 1 : destination)
+    }
+
+    /// The step for a drag and drop in a list that shows some of the items (one
+    /// workspace's labels or projects): next to the shown neighbour, as the web app places
+    /// a drop (`{before: id}`, `{after: id}`). `nil` when the item stays where it is.
+    public static func dropped(_ ids: [String], from source: Int, to destination: Int) -> ManualOrder.Step? {
+        guard ids.indices.contains(source), destination != source, destination != source + 1 else { return nil }
+        if destination < ids.count { return .before(ids[destination]) }
+        guard let last = ids.last else { return nil }
+        return .after(last)
+    }
+}

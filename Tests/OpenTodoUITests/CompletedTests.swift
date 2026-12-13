@@ -1,0 +1,142 @@
+import XCTest
+
+#if os(iOS)
+/// The Completed list on iPhone with the English fixture data (issue #89): opened from
+/// Projects, a task reopened with its circle and brought back with Undo; a skipped
+/// repetition is not listed (issue #83); a project's Show Completed.
+final class CompletedTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testReopenFromCompletedAndUndo() {
+        let app = launch()
+        openCompleted(in: app)
+
+        // Newest first: today's completion above yesterday's above the one two days ago.
+        let plants = element("task-row-fixture-en-water-plants", in: app)
+        let flights = element("task-row-fixture-en-book-flights", in: app)
+        let bike = element("task-row-fixture-en-fix-bike-light", in: app)
+        XCTAssertTrue(bike.waitForExistence(timeout: 10), "The Completed list shows completed tasks")
+        XCTAssertTrue(plants.exists && flights.exists)
+        XCTAssertLessThan(plants.frame.minY, flights.frame.minY)
+        XCTAssertLessThan(flights.frame.minY, bike.frame.minY)
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Yesterday"))
+                .firstMatch.exists,
+            "Days have headings")
+
+        // The circle sits at the leading edge of the row, as in every task list.
+        scrollClearOfBottomBars(bike, in: app)
+        bike.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 28)).tap()
+
+        let undo = app.buttons["undo-button"]
+        checkTransientUI(undo, "Reopening can be undone from the accessory") {
+            checkUndoStatus("Marked as not done: Fix my bike light", undo: undo, in: app)
+            XCTAssertTrue(bike.waitForNonExistence(timeout: 5), "The reopened task leaves Completed")
+        }
+        undo.tap()
+        XCTAssertTrue(bike.waitForExistence(timeout: 5), "Undo completes it again")
+        XCTAssertLessThan(flights.frame.minY, bike.frame.minY, "In its place, by its completion time")
+    }
+
+    @MainActor
+    func testSkippedRepetitionIsNotListed() {
+        let app = launch()
+        openCompleted(in: app)
+        // A skipped repetition is not a completion, so Completed leaves it out as the web
+        // app does (issue #83, owner 2026-12-10); a done repetition is listed.
+        let footer = element("completed-footer", in: app)
+        scrollClearOfBottomBars(footer, in: app)
+        XCTAssertTrue(footer.label.hasPrefix("Completed tasks come from the copy on this device"))
+        XCTAssertTrue(
+            element("task-row-fixture-en-weekly-review", in: app).waitForExistence(timeout: 5),
+            "The done repetition is listed")
+        XCTAssertFalse(
+            element("task-row-fixture-en-water-vegetables", in: app).exists, "The skipped repetition is not listed")
+    }
+
+    @MainActor
+    func testProjectShowsCompletedBelowOpenTasks() {
+        let app = launch()
+        selectTab("Projects", in: app)
+        let home = element("project-row-fixture-en-project-home", in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        home.tap()
+
+        let gutters = element("task-row-fixture-en-clean-gutters", in: app)
+        XCTAssertTrue(element("task-row-fixture-en-renew-passport", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(gutters.exists, "Completed tasks are hidden by default")
+
+        setShowCompleted(in: app)
+        let heading = element("project-completed-heading", in: app)
+        scrollClearOfBottomBars(heading, in: app)
+        XCTAssertEqual(heading.label, "Completed, 2", "Not the skipped repetition (issue #83)")
+        scrollClearOfBottomBars(gutters, in: app)
+        XCTAssertGreaterThan(gutters.frame.minY, heading.frame.minY, "Below the Completed heading")
+
+        // Switch it off again, so other tests see the default.
+        setShowCompleted(in: app)
+        XCTAssertTrue(heading.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testCompletedIsReachableWithoutProjects() {
+        // No projects and no labels (issue #168): the empty state still leads to Completed.
+        let app = launch(scenario: "empty")
+        selectTab("Projects", in: app)
+        let row = element("projects-completed-row", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10), "The empty Projects screen offers Completed")
+        XCTAssertTrue(app.staticTexts["No projects"].exists, "Next to the empty state")
+        row.tap()
+        XCTAssertTrue(app.staticTexts["Nothing completed yet"].waitForExistence(timeout: 5))
+    }
+
+    // MARK: - Helpers
+
+    /// Launches with fixture data: the sample, or another `FixtureScenario` by name.
+    @MainActor
+    private func launch(scenario: String = "sample") -> XCUIApplication {
+        XCUIApplication.launchWithFixtures(defaults: ["OpenTodoFixtureScenario": scenario])
+    }
+
+    @MainActor
+    private func openCompleted(in app: XCUIApplication) {
+        selectTab("Projects", in: app)
+        XCTAssertTrue(element("project-row-fixture-en-project-home", in: app).waitForExistence(timeout: 10))
+        let row = element("projects-completed-row", in: app)
+        scrollClearOfBottomBars(row, in: app)
+        row.tap()
+    }
+
+    /// Toggles "Show Completed" in the project's "…" menu.
+    @MainActor
+    private func setShowCompleted(in app: XCUIApplication) {
+        let more = app.buttons["project-more-menu"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        let toggle = element("project-show-completed", in: app)
+        if toggle.waitForExistence(timeout: 2) {
+            toggle.tap()
+        } else {
+            app.buttons["Show Completed"].firstMatch.tap()
+        }
+    }
+
+    @MainActor
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    @MainActor
+    private func selectTab(_ name: String, in app: XCUIApplication) {
+        let tab = app.tabBars.buttons[name]
+        if tab.waitForExistence(timeout: 5) {
+            tab.tap()
+        } else {
+            app.buttons[name].firstMatch.tap()
+        }
+    }
+}
+#endif

@@ -1,0 +1,110 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "CFBundleDisplayName" : {
+      "comment" : "The app's name on the home screen, in the Dock and in Siri (issue #170). Targets, modules and the product stay OpenTodo.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline"
+          }
+        }
+      }
+    },
+    "CFBundleName" : {
+      "comment" : "The app's name in the Mac's app menu (About, Hide, Quit) and About window (issue #170). The generated Info.plist keeps PRODUCT_NAME (OpenTodo); this localized value is what the system shows.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline"
+          }
+        }
+      }
+    },
+    "NSCalendarsFullAccessUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline zeigt die Termine deiner Kalender über deinen Aufgaben in Heute und Demnächst. Es liest sie nur, auf diesem Gerät, und sendet sie nirgendwohin."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline shows your calendars' events above your tasks in Today and Upcoming. It only reads them, on this device, and never sends them anywhere."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline verbindet sich mit dem von dir gewählten OpenTodo-Server im lokalen Netzwerk, um deine Aufgaben zu synchronisieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline connects to the OpenTodo server you choose on your local network to sync your tasks."
+          }
+        }
+      }
+    },
+    "NSLocationAlwaysAndWhenInUseUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ortserinnerungen brauchen „Immer“, damit sie auch dann kommen, wenn Dayline geschlossen ist und du an einem Ort ankommst oder ihn verlässt. Dein Standort bleibt auf diesem iPhone und wird nie an deinen Server gesendet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Location reminders need “Always” to fire when you arrive at a place or leave it while Dayline is closed. Your position stays on this iPhone and is never sent to your server."
+          }
+        }
+      }
+    },
+    "NSLocationWhenInUseUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline verwendet deinen Standort nur für Ortserinnerungen. So erkennt die App, wenn du an einem Ort ankommst oder ihn verlässt. Dein Standort bleibt auf diesem iPhone."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline uses your location only for location reminders, to notice when you arrive at a place or leave it. Your position stays on this iPhone."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

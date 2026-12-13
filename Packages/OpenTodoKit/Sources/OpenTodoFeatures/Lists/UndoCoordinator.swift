@@ -1,0 +1,957 @@
+import Foundation
+import Observation
+import OpenTodoAPI
+import OpenTodoModel
+import OpenTodoRepository
+
+/// What a performed command did, for the undo toast ("Completed: Buy milk").
+public enum UndoAction: Hashable, Sendable {
+    case completed(title: String)
+    /// The current occurrence of a repeating task completed, with the date of the next one
+    /// (issue #410): "Completed: Water the plants (Tue 8 Dec). Next: Wed 9 Dec". Made by
+    /// ``UndoCoordinator`` from a ``completed(title:)`` once the series has moved on.
+    case completedOccurrence(RepeatCompletion)
+    case reopened(title: String)
+    /// The current occurrence of a repeating task skipped (issue #221).
+    case skipped(title: String)
+    case retitled
+    case notesChanged
+    case dueChanged
+    /// Moved to a project, or out of every project (`nil`).
+    case moved(projectName: String?)
+    /// A task moved to another place in its list's manual order: a drag, or VoiceOver's Move
+    /// Up and Move Down (issue #336, ``TaskLists/reorder(_:in:_:)``).
+    case reordered
+    /// The priority of one or several tasks set to `priority`: 1 (highest) to 3, or 4
+    /// for no priority (``TaskItem/defaultPriority``). The old priorities are not
+    /// carried: with several tasks there is no single one, and the texts don't need it.
+    case priorityChanged(priority: Int)
+    /// A task deleted with its subtree (issue #148, ``TaskLists/delete(_:)``).
+    case deleted(title: String)
+    /// One or several tasks planned with a choice of the When picker (issue #121): "Moved
+    /// to Tomorrow", "Moved to Someday". ``dueChanged`` stays for due-date edits that are
+    /// not a When choice (the Mac's Schedule menu, the detail's date picker).
+    case scheduled(WhenChoice)
+    /// The deadline set, changed or removed (WP-37, ``TaskDetailModel/setDeadline(_:)``).
+    case deadlineChanged
+    /// A repeat rule set or changed (issue #312, ``TaskDetailModel/setRepeat(_:calendar:)``).
+    case repeatChanged
+    /// A task's repetition stopped (issue #312).
+    case repeatStopped
+    /// A label added to or taken off a task (WP-37, ``TaskDetailModel/setLabel(_:isOn:)``).
+    case labelsChanged
+    /// A subtask added in the task detail's checklist (WP-37,
+    /// ``TaskDetailModel/commitSubtask()``).
+    case subtaskAdded(title: String)
+    /// The task's location set or changed in the Where editor (issue #93,
+    /// ``TaskDetailModel/setLocation(_:)``).
+    case locationChanged
+    /// The task's location removed (issue #93).
+    case locationRemoved
+    /// A location reminder added (issue #93, ``TaskDetailModel/addLocationReminder(_:)``).
+    case reminderAdded
+    /// A location reminder's direction or radius changed (issue #93).
+    case reminderChanged
+    /// A dismissed location reminder armed again (issue #93).
+    case reminderArmedAgain
+    /// A location reminder removed (issue #93).
+    case reminderRemoved
+    /// A comment written in the task detail (issue #159, ``TaskCommentsModel/send()``).
+    case commentAdded
+    /// One of the user's own comments deleted (issue #159).
+    case commentDeleted
+    /// Several selected tasks completed at once (the Mac's multi-selection, issue #194);
+    /// `count` is the number of selected tasks, at least 2 (their subtasks not counted).
+    case completedTasks(count: Int)
+    /// Several selected tasks marked as not done at once (issue #194), at least 2.
+    case reopenedTasks(count: Int)
+    /// Several selected tasks deleted at once, each with its subtree (issue #194), at
+    /// least 2.
+    case deletedTasks(count: Int)
+    /// The task assigned to someone, or unassigned (issue #159,
+    /// ``TaskDetailModel/assign(to:)``).
+    case assigneeChanged
+    /// A project, section or label added, changed, deleted or moved (issue #320).
+    case structure(StructureUndo)
+}
+
+/// A completed occurrence of a repeating task (``UndoAction/completedOccurrence(_:)``).
+public struct RepeatCompletion: Hashable, Sendable {
+    public var title: String
+    /// The occurrence that was completed: the date the series stood on.
+    public var date: CalendarDay
+    /// The occurrence the series moved on to; `nil` when the completed one was its last.
+    public var next: CalendarDay?
+
+    public init(title: String, date: CalendarDay, next: CalendarDay?) {
+        self.title = title
+        self.date = date
+        self.next = next
+    }
+}
+
+extension UndoAction {
+    /// A completion of one or several tasks: what the Mac shows a short status with Undo
+    /// for at the bottom of the window (issue #410), as the iPhone's accessory does.
+    public var isCompletion: Bool {
+        switch self {
+        case .completed, .completedOccurrence, .completedTasks: true
+        default: false
+        }
+    }
+
+    /// One task completed from a list, a row action or the detail: such steps made in
+    /// quick succession are offered as one (``UndoCoordinator``, "Completions in a row").
+    var isSingleCompletion: Bool {
+        switch self {
+        case .completed, .completedOccurrence: true
+        default: false
+        }
+    }
+}
+
+/// What a structure change did (issue #320), for the undo toast and Edit › Undo.
+public struct StructureUndo: Hashable, Sendable {
+    public enum Kind: String, Hashable, Sendable, CaseIterable {
+        case project
+        case section
+        case label
+    }
+
+    public enum Change: String, Hashable, Sendable, CaseIterable {
+        case added
+        case changed
+        case deleted
+        case moved
+    }
+
+    public var kind: Kind
+    public var change: Change
+    /// The name of the project, section or label (the new one after a rename).
+    public var name: String
+
+    public init(_ kind: Kind, _ change: Change, name: String) {
+        self.kind = kind
+        self.change = change
+        self.name = name
+    }
+}
+
+/// The undo toast for the most recent command.
+public struct UndoToast: Identifiable, Hashable, Sendable {
+    /// The command that Undo reverts.
+    public let id: CommandID
+    public let action: UndoAction
+    /// `true` when this step took in the step offered just before it, which had the same
+    /// ``id``: completions in a row, now "Completed 3 tasks" (issue #410). Whoever keeps
+    /// its own undo stack (``UndoCoordinator/onPerform``) replaces that step with this one.
+    public let mergesPrevious: Bool
+
+    public init(id: CommandID, action: UndoAction, mergesPrevious: Bool = false) {
+        self.id = id
+        self.action = action
+        self.mergesPrevious = mergesPrevious
+    }
+}
+
+/// A write or undo that could not even be stored locally. The user's input is kept:
+/// the failed command is retried as it was.
+public struct WriteFailure: Identifiable, Hashable, Sendable {
+    public enum Reason: Hashable, Sendable {
+        /// Classified failure; Retry may succeed.
+        case error(AppError)
+        /// The change no longer fits the task (for example it was deleted or already
+        /// changed back elsewhere). Retrying would fail the same way.
+        case conflict
+        /// This client does not make that write (``CommandError/unsupported(_:_:)``, issue
+        /// #77), for example moving a repeating task onto a date that already has one of
+        /// its occurrences (``UnsupportedWrite/seriesDateTaken``). Retrying would fail the
+        /// same way.
+        case unsupported(UnsupportedWrite)
+        /// The change needs the server, which could not be reached (`offline`,
+        /// `tunnelUnavailable`, `timeout`). Only the work on a repeating task's occurrences
+        /// does (completing, skipping, and undoing either before its result was pulled;
+        /// issue #221): every other write is stored on the device and synced later. Nothing
+        /// was changed; Retry sends it again (issue #223).
+        case needsConnection(AppError)
+        /// OpenTodo refused the change with `403 forbidden`: the account's role in the
+        /// task's shared project does not allow it, for example a viewer completing an
+        /// occurrence (docs/server-contract.md, "401 and 403" and "Repeating tasks";
+        /// issue #223). Retrying would fail the same way.
+        case readOnly
+
+        /// How a failed write is reported: an ``AppError`` as it is, or as
+        /// ``needsConnection(_:)`` when the server could not be reached;
+        /// ``CommandError/unsupported(_:_:)`` as ``unsupported(_:)``; an
+        /// `OpenTodoRefusal` with `forbidden` as ``readOnly``; anything else (a task that is
+        /// gone, a series that moved on elsewhere) as ``conflict``.
+        public init(_ error: any Error) {
+            switch error {
+            case let error as AppError:
+                switch error {
+                case .offline, .tunnelUnavailable, .timeout: self = .needsConnection(error)
+                default: self = .error(error)
+                }
+            case let CommandError.unsupported(_, write):
+                self = .unsupported(write)
+            case let refusal as OpenTodoRefusal where refusal.code == .forbidden:
+                self = .readOnly
+            default:
+                self = .conflict
+            }
+        }
+    }
+
+    public enum Operation: Hashable, Sendable {
+        case perform(Command, UndoAction)
+        /// Several changes of one undo step that were not stored by a bulk action on the
+        /// Mac's selection (issue #194). Each unit is one
+        /// task's change with what follows from it (``UndoCoordinator/perform(units:action:playsCompletionFeedback:)``).
+        /// Retry performs them again, as one undo step of its own.
+        case performBatch([[Command]], UndoAction)
+        /// Completing or skipping the current occurrence of a repeating task through the
+        /// server (issue #221). Retry sends the same action.
+        case occurrence(OccurrenceAction, UndoAction)
+        /// Several commands of one step that were not stored (issue #136): the failed
+        /// ones, or the whole step when it depends on its first command and that one
+        /// failed (a subtree's move, completion or deletion). Retry performs them as one
+        /// undo step, ``UndoCoordinator/perform(_:action:playsCompletionFeedback:dependsOnFirst:)``
+        /// with `dependsOnFirst`.
+        case performAll([Command], UndoAction, dependsOnFirst: Bool)
+        case undo(CommandID, UndoAction)
+        /// Redo of an undone command: reverting the inverse command that the undo
+        /// stored (the Mac's Edit › Redo).
+        case redo(CommandID, UndoAction)
+    }
+
+    public let id: UUID
+    public let reason: Reason
+    public let operation: Operation
+    /// How many tasks' changes were not stored: 1 for a single change; for a batch
+    /// (``Operation/performBatch(_:_:)``, ``Operation/performAll(_:_:dependsOnFirst:)``)
+    /// every change that failed, also those that
+    /// Retry can't help (``reason`` is then the first retryable one's, so Retry is offered
+    /// for the rest).
+    public let changeCount: Int
+
+    public init(id: UUID = UUID(), reason: Reason, operation: Operation, changeCount: Int = 1) {
+        self.id = id
+        self.reason = reason
+        self.operation = operation
+        self.changeCount = changeCount
+    }
+
+    /// The commands Retry sends again; empty for an occurrence action, an undo or a redo.
+    public var commands: [Command] {
+        switch operation {
+        case let .perform(command, _): [command]
+        case let .performBatch(units, _): units.flatMap { $0 }
+        case let .performAll(commands, _, _): commands
+        case .occurrence, .undo, .redo: []
+        }
+    }
+
+    /// `true` when a change kept for Retry completes one of `tasks` that repeats: such a
+    /// completion goes through the server and needs a connection (issue #221), which the
+    /// failure banner says when several tasks were completed at once (issue #194).
+    public func completesRepeatingTask(among tasks: [TaskItem]) -> Bool {
+        let repeating = Set(tasks.filter(\.isRecurring).map(\.id))
+        if case let .occurrence(action, _) = operation { return repeating.contains(action.seriesID) }
+        return commands.contains { command in
+            guard case let .complete(_, taskID, _) = command else { return false }
+            return repeating.contains(taskID)
+        }
+    }
+
+    /// `true` when the failed operation was an undo.
+    public var isUndo: Bool {
+        if case .undo = operation { return true }
+        return false
+    }
+
+    /// `true` when the failed operation was a redo.
+    public var isRedo: Bool {
+        if case .redo = operation { return true }
+        return false
+    }
+
+    /// `true` when Retry is offered.
+    public var canRetry: Bool {
+        switch reason {
+        case .error, .needsConnection: true
+        case .conflict, .unsupported, .readOnly: false
+        }
+    }
+}
+
+/// Performs every user command, offers undo for the most recent one, and keeps
+/// failed writes for Retry (docs/design.md, "Complete and undo"; docs/architecture.md,
+/// "Undo"). One instance is shared by all screens of a window, so the toast follows
+/// the user across tabs.
+///
+/// Undo calls ``Repository/undo(_:)``: the repository cancels the pending operation
+/// if it hasn't been sent, or sends the inverse command if it has.
+///
+/// Several commands performed together (``perform(_:action:)`` with an array, such as a
+/// priority set on several selected tasks) are one undo step: one toast and one Edit ›
+/// Undo entry, named by the ID of the group's first command. Undoing that ID undoes
+/// every command of the group, and the ID it returns names the group of their inverse
+/// commands, so redo is one step too. Screens never see the group: they keep passing a
+/// single ``CommandID`` around.
+///
+/// **Completions in a row** (issue #410). A single task's completion that is stored
+/// within ``completionCoalescingWindow`` of the one before it, while that one's toast is
+/// still offered, joins it: one toast ("Completed 3 tasks") whose Undo reopens them all,
+/// under the first completion's ID (``UndoToast/mergesPrevious``). Any other change, an
+/// undo, or a pause ends the run.
+///
+/// **A repeating task** (issue #410). Completing its current occurrence is offered as
+/// ``UndoAction/completedOccurrence(_:)``, which names the occurrence and the next one:
+/// the server plans that date, so it is read from the series once the completion's
+/// result is stored. When it can't be read, the toast is the plain "Completed: …".
+@Observable
+@MainActor
+public final class UndoCoordinator {
+    /// The toast for the most recent command, until it is undone, dismissed or times out.
+    public private(set) var toast: UndoToast?
+    /// The latest offered Undo stays reachable after its status text expires.
+    public private(set) var latestUndo: UndoToast?
+    /// The most recent write that failed, for an error banner with Retry.
+    public private(set) var failure: WriteFailure?
+    /// Increases each time a task is completed from a list, to trigger the completion
+    /// haptic there (the row itself leaves the list, so it can't play it).
+    public private(set) var completionFeedbackCount = 0
+    /// Whether the toast hides itself after ``toastDuration``. The iPhone turns this
+    /// off while VoiceOver runs, so the Undo button stays reachable.
+    public var autoDismissesToast = true
+    /// Called after every command that was stored, including a retried one, with what
+    /// it did. The Mac registers each one with the window's `UndoManager`, so Edit ›
+    /// Undo names the action. Not called for undo and redo themselves.
+    @ObservationIgnored public var onPerform: (@MainActor (UndoToast) -> Void)?
+    /// Called with the ID of a step that was withdrawn (``withdrawUndo(where:)``), so that
+    /// whoever keeps its own undo stack takes the step off it too: Edit › Undo, ⌘Z and
+    /// Shake to Undo must not offer what the visible Undo no longer does.
+    @ObservationIgnored public var onWithdraw: (@MainActor (CommandID) -> Void)?
+    /// Emitted once after a successful reversal, including a group or a retry.
+    @ObservationIgnored public var onRevert: (@MainActor (UndoAction, _ isRedo: Bool) -> Void)?
+    /// Called after ``toggleCompletion(of:playsFeedback:)`` completed a task, with the task
+    /// as it was before: the completion of the list screens and row actions (the detail
+    /// completes with ``complete(_:at:playsFeedback:)``). ``TaskLists`` uses it to offer
+    /// completing the task's parent too (``ParentCompletionOffer``, issue #148).
+    @ObservationIgnored public var onCompletedFromList: (@MainActor (TaskItem) async -> Void)?
+
+    @ObservationIgnored private let repository: any Repository
+    @ObservationIgnored private let toastDuration: Duration
+    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
+    @ObservationIgnored private var dismissTask: Task<Void, Never>?
+    @ObservationIgnored private var reversing: Set<CommandID> = []
+    /// Commands that undo as one step, by the ID that names the step (the first stored
+    /// command's ID): the commands of a ``perform(_:action:)`` with several commands, or
+    /// the inverse commands that undoing such a step stored.
+    @ObservationIgnored private var groups: [CommandID: [CommandID]] = [:]
+    /// The steps offered and not undone since, oldest first, at most `offeredLimit`:
+    /// what ``withdrawUndo(where:)`` looks through.
+    @ObservationIgnored private var offered: [UndoToast] = []
+    private static let offeredLimit = 100
+    /// The completions in a row that are offered as one step so far.
+    @ObservationIgnored private var completionRun: CompletionRun?
+    /// The occurrence a completion being stored completes, by the ID of its first command,
+    /// until the completion is offered (also after a Retry).
+    @ObservationIgnored private var occurrences: [CommandID: CompletedOccurrence] = [:]
+    @ObservationIgnored private let coalescingWindow: Duration
+
+    /// How soon after a completion the next one still joins its undo step (issue #410):
+    /// long enough for ticking off a few rows one after the other, each of which stays
+    /// in its list for a moment first.
+    public static let completionCoalescingWindow: Duration = .seconds(4)
+
+    private struct CompletionRun {
+        /// The step's ID: the first completion's.
+        var id: CommandID
+        /// How many tasks' completions the step holds.
+        var count: Int
+        /// When the latest of them was offered.
+        var latest: Date
+    }
+
+    private struct CompletedOccurrence {
+        var seriesID: TaskID
+        var date: CalendarDay
+    }
+
+    /// - Parameters:
+    ///   - repository: Where commands go.
+    ///   - toastDuration: How long the toast stays.
+    ///   - coalescingWindow: How soon a completion must follow another to join its undo
+    ///     step; zero or less turns that off.
+    ///   - now: The clock for completion times and for the completions in a row.
+    ///   - sleep: Waits for the toast timeout. Injected so tests control time.
+    public init(
+        repository: any Repository,
+        toastDuration: Duration = TransientUIDuration.undo,
+        coalescingWindow: Duration = UndoCoordinator.completionCoalescingWindow,
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
+        self.repository = repository
+        self.toastDuration = toastDuration
+        self.coalescingWindow = coalescingWindow
+        self.now = now
+        self.sleep = sleep
+    }
+
+    /// Performs `command` and offers to undo it.
+    /// - Returns: `true` when the command was stored.
+    @discardableResult
+    public func perform(
+        _ command: Command,
+        action: UndoAction,
+        playsCompletionFeedback: Bool = false
+    ) async -> Bool {
+        do {
+            let id = try await repository.perform(command)
+            clearFailure(ifPerformed: command)
+            if playsCompletionFeedback { completionFeedbackCount += 1 }
+            await offer(id, action)
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            failure = WriteFailure(reason: Self.reason(for: error), operation: .perform(command, action))
+            return false
+        }
+    }
+
+    /// Performs several commands as one undo step (one toast, one Edit › Undo entry),
+    /// for example the same priority on several selected tasks. One command is the same
+    /// as ``perform(_:action:playsCompletionFeedback:)``.
+    ///
+    /// Each command is stored on its own, in order. A command that fails is kept as the
+    /// failure for Retry, like any write, and the others are still stored. With
+    /// `dependsOnFirst`, a failed first command stores nothing, and the whole step is kept
+    /// for Retry.
+    ///
+    /// Retry (issue #136) performs every command of the step that was not stored, with the
+    /// times they carry, as an undo step of its own (``WriteFailure/Operation/performAll(_:_:dependsOnFirst:)``
+    /// when there are several). It does not join the original step: that step may already
+    /// be undone or redone by then (Edit › Undo on the Mac), and each step's Undo then
+    /// reverts exactly the writes it made. When the first command of a dependent step
+    /// failed nothing was stored, so Retry is the whole step: a parent's completion or
+    /// deletion retried still cascades to its subtree.
+    ///
+    /// - Parameters:
+    ///   - playsCompletionFeedback: Trigger the list's completion haptic once when
+    ///     anything was stored (``completionFeedbackCount``).
+    ///   - dependsOnFirst: The other commands follow from the first, as in a cascade over a
+    ///     task's subtree (the parent first): when the first is not stored, none of the
+    ///     others is performed, and Retry performs them all.
+    /// - Returns: `true` when every command was stored (or there was none).
+    @discardableResult
+    public func perform(
+        _ commands: [Command],
+        action: UndoAction,
+        playsCompletionFeedback: Bool = false,
+        dependsOnFirst: Bool = false
+    ) async -> Bool {
+        await performUnits(
+            dependsOnFirst ? [commands] : commands.map { [$0] }, playsCompletionFeedback: playsCompletionFeedback,
+            retryAs: .commands(dependsOnFirst: dependsOnFirst)
+        ) { _ in action }.storedAll
+    }
+
+    /// Performs several **units** as one undo step (one toast, one Edit › Undo entry): a
+    /// bulk action on the Mac's selection (issue #194), where each unit is one selected
+    /// task's change followed by what it cascades to (its subtree, the task first).
+    ///
+    /// - A unit whose first command is not stored is not performed further; the whole
+    ///   unit is kept for Retry. A later command of a unit that fails is kept on its own.
+    /// - Every other unit is still stored. Everything that failed is **one** failure
+    ///   (``WriteFailure/Operation/performBatch(_:_:)``, or ``WriteFailure/Operation/perform(_:_:)``
+    ///   for a single command) with one Retry, which performs it as one undo step of its own.
+    ///   When some failures can be retried (a connection, a timeout) and others can't (this
+    ///   client refuses the write), Retry sends the retryable ones;
+    ///   ``WriteFailure/changeCount`` counts them all.
+    /// - Returns: `true` when every command was stored (or there was none).
+    @discardableResult
+    public func perform(
+        units: [[Command]],
+        action: UndoAction,
+        playsCompletionFeedback: Bool = false
+    ) async -> Bool {
+        await performUnits(units, playsCompletionFeedback: playsCompletionFeedback) { _ in action }.storedAll
+    }
+
+    /// How a failure of ``performUnits(_:playsCompletionFeedback:retryAs:action:)`` is kept,
+    /// so Retry repeats the call that failed.
+    enum RetryShape: Hashable, Sendable {
+        /// ``perform(units:action:playsCompletionFeedback:)``: ``WriteFailure/Operation/performBatch(_:_:)``.
+        case units
+        /// ``perform(_:action:playsCompletionFeedback:dependsOnFirst:)``:
+        /// ``WriteFailure/Operation/performAll(_:_:dependsOnFirst:)``.
+        case commands(dependsOnFirst: Bool)
+    }
+
+    /// What ``performUnits(_:playsCompletionFeedback:retryAs:action:)`` stored.
+    struct UnitsOutcome: Hashable, Sendable {
+        /// Units whose every command was stored.
+        var stored = 0
+        /// Units with a command that was not stored.
+        var failed = 0
+        /// Units not tried, because the calling task was cancelled.
+        var notTried = 0
+
+        var storedAll: Bool { failed == 0 && notTried == 0 }
+    }
+
+    /// ``perform(units:action:playsCompletionFeedback:)``, counting the units.
+    /// - Parameter action: What the step did, named by the indexes (in `units`) of the
+    ///   units it holds: called once for the stored step and once for what is kept for
+    ///   Retry, so "Completed 3 tasks" counts the tasks that were completed, and Retry's
+    ///   step the ones it completes.
+    func performUnits(
+        _ units: [[Command]],
+        playsCompletionFeedback: Bool = false,
+        retryAs: RetryShape = .units,
+        action: ([Int]) -> UndoAction
+    ) async -> UnitsOutcome {
+        var outcome = UnitsOutcome()
+        let all = units.enumerated().filter { !$0.element.isEmpty }
+        if all.count == 1, all[0].element.count == 1 {
+            let stored = await perform(
+                all[0].element[0], action: action([all[0].offset]), playsCompletionFeedback: playsCompletionFeedback)
+            if stored { outcome.stored = 1 } else { outcome.failed = 1 }
+            return outcome
+        }
+        var stored: [CommandID] = []
+        var storedUnits: [Int] = []
+        var failures: [Failed] = []
+        units: for (position, (unitIndex, unit)) in all.enumerated() {
+            var unitFailed = false
+            for (index, command) in unit.enumerated() {
+                do {
+                    stored.append(try await repository.perform(command))
+                    if storedUnits.last != unitIndex { storedUnits.append(unitIndex) }
+                    clearFailure(ifPerformed: command)
+                } catch is CancellationError {
+                    outcome.notTried = all.count - position
+                    break units
+                } catch {
+                    unitFailed = true
+                    let reason = Self.reason(for: error)
+                    if index == 0 {
+                        failures.append(Failed(unit: unitIndex, commands: unit, reason: reason, isWholeUnit: true))
+                        break
+                    }
+                    failures.append(Failed(unit: unitIndex, commands: [command], reason: reason, isWholeUnit: false))
+                }
+            }
+            if unitFailed { outcome.failed += 1 } else { outcome.stored += 1 }
+        }
+        if let failed = Self.failure(for: failures, retryAs: retryAs, action: action) { failure = failed }
+        guard let first = stored.first else { return outcome }
+        if stored.count > 1 { groups[first] = stored }
+        if playsCompletionFeedback { completionFeedbackCount += 1 }
+        await offer(first, action(storedUnits))
+        return outcome
+    }
+
+    /// Commands of one unit that were not stored, and why.
+    private struct Failed {
+        var unit: Int
+        var commands: [Command]
+        var reason: WriteFailure.Reason
+        /// The unit's first command failed, so none of it was tried.
+        var isWholeUnit: Bool
+
+        var isRetryable: Bool {
+            switch reason {
+            case .error, .needsConnection: return true
+            case .conflict, .unsupported, .readOnly: return false
+            }
+        }
+    }
+
+    /// One failure for everything of one step that was not stored: a single command as
+    /// ``WriteFailure/Operation/perform(_:_:)``, more as a batch that keeps the retryable
+    /// ones when there are any.
+    private static func failure(
+        for failures: [Failed], retryAs: RetryShape, action: ([Int]) -> UndoAction
+    ) -> WriteFailure? {
+        guard !failures.isEmpty else { return nil }
+        let retryable = failures.filter(\.isRetryable)
+        let kept = retryable.isEmpty ? failures : retryable
+        var units: [Int] = []
+        for failed in kept where !units.contains(failed.unit) { units.append(failed.unit) }
+        let changeCount = failures.reduce(0) { $0 + $1.commands.count }
+        if failures.count == 1, kept[0].commands.count == 1 {
+            return WriteFailure(reason: kept[0].reason, operation: .perform(kept[0].commands[0], action(units)))
+        }
+        let operation: WriteFailure.Operation
+        switch retryAs {
+        case .units:
+            operation = .performBatch(kept.map(\.commands), action(units))
+        case let .commands(dependsOnFirst):
+            // A dependent step has one unit: when its first command failed, nothing was
+            // stored and Retry is the whole step.
+            operation = .performAll(
+                kept.flatMap(\.commands), action(units), dependsOnFirst: dependsOnFirst && kept[0].isWholeUnit)
+        }
+        return WriteFailure(reason: kept[0].reason, operation: operation, changeCount: changeCount)
+    }
+
+    /// Completes an open task with its open subtasks (``complete(_:at:playsFeedback:)``)
+    /// or reopens a completed one (only that task).
+    /// - Parameter playsFeedback: Trigger the list's completion haptic
+    ///   (``completionFeedbackCount``). Detail screens keep the checkmark on screen,
+    ///   which plays its own.
+    @discardableResult
+    public func toggleCompletion(of task: TaskItem, playsFeedback: Bool) async -> Bool {
+        if task.isCompleted {
+            guard let command = Command.uncomplete(task) else { return false }
+            return await perform(command, action: .reopened(title: task.title))
+        }
+        let stored = await complete(task, at: now(), playsFeedback: playsFeedback)
+        if stored { await onCompletedFromList?(task) }
+        return stored
+    }
+
+    /// Completes `task` at `date` and, unless the account keeps open subtasks
+    /// (``Repository/keepsOpenSubtasks()``), every open subtask at any depth with the same
+    /// time (issue #136, ``SubtreeCompletion``). One undo step with the task's completion
+    /// toast; Undo reopens exactly the tasks this completion wrote. Never asks. The toast
+    /// of a repeating task names the occurrence and the next one, and completions in a
+    /// row share one toast (see the type's notes).
+    /// - Returns: `true` when every completion was stored.
+    @discardableResult
+    public func complete(_ task: TaskItem, at date: Date, playsFeedback: Bool = false) async -> Bool {
+        guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
+        else { return false }
+        if let occurrence = task.currentOccurrence, let first = commands.first {
+            occurrences[first.id] = CompletedOccurrence(seriesID: task.id, date: occurrence)
+        }
+        return await perform(
+            commands, action: .completed(title: task.title), playsCompletionFeedback: playsFeedback,
+            dependsOnFirst: true)
+    }
+
+    /// Skips the current occurrence of a repeating task through the server (issue #221,
+    /// ``Repository/actOnOccurrence(_:)``) and offers to undo it ("Skipped: …"). Needs a
+    /// connection; a failure is kept for Retry like any write.
+    /// - Returns: `true` when the server stored it; `false` also for a task without a
+    ///   current occurrence (``TaskItem/canActOnOccurrence``).
+    @discardableResult
+    public func skip(_ task: TaskItem) async -> Bool {
+        guard let action = OccurrenceAction.skip(task, at: now()) else { return false }
+        return await act(action, action: .skipped(title: task.title))
+    }
+
+    /// Sends an occurrence action and offers to undo it, like ``perform(_:action:playsCompletionFeedback:)``.
+    @discardableResult
+    public func act(_ occurrence: OccurrenceAction, action: UndoAction) async -> Bool {
+        do {
+            let id = try await repository.actOnOccurrence(occurrence)
+            if case let .occurrence(failed, _) = failure?.operation, failed.id == occurrence.id {
+                failure = nil
+            }
+            await offer(id, action)
+            return true
+        } catch is CancellationError {
+            return false
+        } catch {
+            failure = WriteFailure(reason: Self.reason(for: error), operation: .occurrence(occurrence, action))
+            return false
+        }
+    }
+
+    /// Undoes the latest offered command, even after its toast expires.
+    public func undo() async {
+        guard let latestUndo else { return }
+        await undo(latestUndo.id, action: latestUndo.action, isRedo: false)
+    }
+
+    /// Undoes the command with `commandID`, whether or not it is the toast's. Undoing
+    /// the ID that an earlier call returned redoes the original command
+    /// (``Repository/undo(_:)``). A failure is kept for Retry, like any write.
+    ///
+    /// - Parameters:
+    ///   - commandID: The command to revert.
+    ///   - action: What the original command did, for the failure banner.
+    ///   - isRedo: `true` when this reverts an undo (Edit › Redo on the Mac).
+    /// - Returns: The ID of the inverse command, which reverts this revert; `nil` when
+    ///   it failed or the command was already undone.
+    @discardableResult
+    public func revert(_ commandID: CommandID, action: UndoAction, isRedo: Bool = false) async -> CommandID? {
+        await undo(commandID, action: action, isRedo: isRedo)
+    }
+
+    /// Retries the failed write, undo or redo, with the same command.
+    public func retry() async {
+        guard let failure, failure.canRetry else { return }
+        self.failure = nil
+        await retry(failure)
+    }
+
+    private func retry(_ failure: WriteFailure) async {
+        switch failure.operation {
+        case let .perform(command, action):
+            await perform(command, action: action)
+        case let .performBatch(units, action):
+            await perform(units: units, action: action)
+        case let .occurrence(occurrence, action):
+            await act(occurrence, action: action)
+        case let .performAll(commands, action, dependsOnFirst):
+            await perform(commands, action: action, dependsOnFirst: dependsOnFirst)
+        case let .undo(commandID, action):
+            await undo(commandID, action: action, isRedo: false)
+        case let .redo(commandID, action):
+            await undo(commandID, action: action, isRedo: true)
+        }
+    }
+
+    /// Like ``retry()``, but returns at once: the failure is cleared before this
+    /// returns, so the alert that offered Retry can close without coming back, and the
+    /// command runs in a task. A new failure shows again as ``failure``.
+    public func startRetry() {
+        guard let failure, failure.canRetry else { return }
+        Task { await retry(failure) }
+        self.failure = nil
+    }
+
+    /// Hides the failure banner. The failed change is not stored.
+    public func dismissFailure() {
+        failure = nil
+    }
+
+    /// Hides the toast. The command stays done.
+    public func dismissToast() {
+        dismissTask?.cancel()
+        dismissTask = nil
+        toast = nil
+    }
+
+    /// Another kind of action, such as Quick Add, has taken over the visible Undo button.
+    public func dismissLatestUndo() {
+        latestUndo = nil
+        dismissToast()
+    }
+
+    /// Withdraws the newest step still on offer whose action `matches`, because what it
+    /// would undo was put right another way (a deleted item restored from the Trash,
+    /// issue #393). The visible Undo goes when it is that step, and ``onWithdraw`` tells
+    /// the shell to take the step off its undo stack, wherever it is in it. Nothing is
+    /// undone, and older steps that match stay.
+    /// - Returns: The ID of the withdrawn step; `nil` when no step matches.
+    @discardableResult
+    public func withdrawUndo(where matches: (UndoAction) -> Bool) -> CommandID? {
+        guard let index = offered.lastIndex(where: { matches($0.action) }) else { return nil }
+        let id = offered.remove(at: index).id
+        if completionRun?.id == id { completionRun = nil }
+        if latestUndo?.id == id { dismissLatestUndo() }
+        onWithdraw?(id)
+        return id
+    }
+
+    // MARK: - Private
+
+    /// Clears the failure once `command` was stored: the failed write it names was made
+    /// after all. A failure of several commands goes with the last of them.
+    private func clearFailure(ifPerformed command: Command) {
+        switch failure?.operation {
+        case let .perform(failed, _):
+            if failed.id == command.id { failure = nil }
+        case let .performAll(failed, _, _):
+            if failed.last?.id == command.id { failure = nil }
+        case let .performBatch(units, _):
+            if units.last?.last?.id == command.id { failure = nil }
+        case .occurrence, .undo, .redo, nil:
+            break
+        }
+    }
+
+    @discardableResult
+    private func undo(_ commandID: CommandID, action: UndoAction, isRedo: Bool) async -> CommandID? {
+        guard reversing.insert(commandID).inserted else { return nil }
+        defer { reversing.remove(commandID) }
+        let previousUndo = latestUndo
+        let inverseID = await reverse(commandID, action: action, isRedo: isRedo)
+        if let inverseID {
+            offered.removeAll { $0.id == commandID }
+            if isRedo, latestUndo == previousUndo {
+                show(UndoToast(id: inverseID, action: action))
+            }
+            onRevert?(action, isRedo)
+        }
+        return inverseID
+    }
+
+    private func reverse(_ commandID: CommandID, action: UndoAction, isRedo: Bool) async -> CommandID? {
+        if let members = groups[commandID] {
+            return await undoGroup(commandID, members: members, action: action, isRedo: isRedo)
+        }
+        do {
+            let inverseID = try await repository.undo(commandID)
+            switch failure?.operation {
+            case let .undo(failed, _), let .redo(failed, _):
+                if failed == commandID { failure = nil }
+        case .perform, .performBatch, .performAll, .occurrence, nil:
+                break
+            }
+            if latestUndo?.id == commandID { dismissLatestUndo() }
+            return inverseID
+        } catch is CancellationError {
+            return nil
+        } catch CommandError.alreadyUndone {
+            if latestUndo?.id == commandID { dismissLatestUndo() }
+            return nil
+        } catch {
+            let operation: WriteFailure.Operation = isRedo ? .redo(commandID, action) : .undo(commandID, action)
+            failure = WriteFailure(reason: Self.reason(for: error), operation: operation)
+            if latestUndo?.id == commandID { dismissLatestUndo() }
+            return nil
+        }
+    }
+
+    /// Undoes every command of a group, last first. When all are undone, the inverse
+    /// commands become the group that redoes them, named by the first one's ID.
+    ///
+    /// Commands that were already undone are skipped. When some fail, the group keeps
+    /// only those, the failure is kept for Retry (which undoes the rest), and `nil` is
+    /// returned, so no redo is offered: the commands that were undone stay undone.
+    private func undoGroup(
+        _ groupID: CommandID,
+        members: [CommandID],
+        action: UndoAction,
+        isRedo: Bool
+    ) async -> CommandID? {
+        var inverses: [CommandID] = []
+        var remaining: [CommandID] = []
+        var firstError: (any Error)?
+        for member in members.reversed() {
+            do {
+                inverses.append(try await repository.undo(member))
+            } catch is CancellationError {
+                remaining.append(member)
+            } catch CommandError.alreadyUndone {
+                continue
+            } catch {
+                remaining.append(member)
+                if firstError == nil { firstError = error }
+            }
+        }
+        guard remaining.isEmpty else {
+            groups[groupID] = remaining.reversed()
+            if let firstError {
+                let operation: WriteFailure.Operation = isRedo ? .redo(groupID, action) : .undo(groupID, action)
+                failure = WriteFailure(reason: Self.reason(for: firstError), operation: operation)
+                if latestUndo?.id == groupID { dismissLatestUndo() }
+            }
+            return nil
+        }
+        groups[groupID] = nil
+        if latestUndo?.id == groupID { dismissLatestUndo() }
+        switch failure?.operation {
+        case let .undo(failed, _), let .redo(failed, _):
+            if failed == groupID { failure = nil }
+        case .perform, .performBatch, .performAll, .occurrence, nil:
+            break
+        }
+        inverses.reverse()
+        guard let inverseID = inverses.first else { return nil }
+        if inverses.count > 1 { groups[inverseID] = inverses }
+        return inverseID
+    }
+
+    /// Performs a structure change (issue #320) and offers Undo for it, like a task
+    /// command. Unlike a task command, a refusal is not kept for Retry: it comes from the
+    /// stored rows or the user's role (``StructureError``) and is shown where the change
+    /// was asked for.
+    /// - Returns: `nil` when the change was stored, else the error that stopped it.
+    @discardableResult
+    public func perform(_ command: StructureCommand, action: UndoAction) async -> (any Error)? {
+        do {
+            let id = try await repository.perform(command)
+            await offer(id, action)
+            return nil
+        } catch {
+            return error
+        }
+    }
+
+    /// Offers Undo for a stored step: the toast, and ``onPerform``. A completion of a
+    /// repeating task gets its dates first, and a completion that follows another closely
+    /// joins it (see the type's notes).
+    private func offer(_ id: CommandID, _ action: UndoAction) async {
+        let action = await namingOccurrence(action, of: id)
+        let step = joiningCompletionRun(id, action) ?? UndoToast(id: id, action: action)
+        offered.removeAll { $0.id == step.id }
+        offered.append(step)
+        if offered.count > Self.offeredLimit { offered.removeFirst(offered.count - Self.offeredLimit) }
+        show(step)
+        onPerform?(step)
+    }
+
+    /// `action` with the completed occurrence and the next one, for the completion of a
+    /// repeating task (``complete(_:at:playsFeedback:)``); `action` itself for anything
+    /// else, and when the series can't be read or has not moved on.
+    private func namingOccurrence(_ action: UndoAction, of id: CommandID) async -> UndoAction {
+        guard case let .completed(title) = action, let occurrence = occurrences.removeValue(forKey: id)
+        else { return action }
+        var series: TaskItem?
+        for await task in repository.task(occurrence.seriesID) {
+            series = task
+            break
+        }
+        guard let series else { return action }
+        if series.isCompleted {
+            return .completedOccurrence(RepeatCompletion(title: title, date: occurrence.date, next: nil))
+        }
+        guard let next = series.currentOccurrence, next > occurrence.date else { return action }
+        return .completedOccurrence(RepeatCompletion(title: title, date: occurrence.date, next: next))
+    }
+
+    /// The step that holds the completions in a row including this one, when `action` is a
+    /// completion that joins the run; `nil` when the step stands on its own (it then starts
+    /// a run, or ends the current one).
+    private func joiningCompletionRun(_ id: CommandID, _ action: UndoAction) -> UndoToast? {
+        guard action.isSingleCompletion, coalescingWindow > .zero else {
+            completionRun = nil
+            return nil
+        }
+        let time = now()
+        guard let run = completionRun, run.id != id, run.id == latestUndo?.id, toast?.id == run.id,
+            !reversing.contains(run.id), time >= run.latest,
+            Duration.seconds(time.timeIntervalSince(run.latest)) <= coalescingWindow
+        else {
+            completionRun = CompletionRun(id: id, count: 1, latest: time)
+            return nil
+        }
+        groups[run.id] = (groups[run.id] ?? [run.id]) + (groups.removeValue(forKey: id) ?? [id])
+        completionRun = CompletionRun(id: run.id, count: run.count + 1, latest: time)
+        return UndoToast(id: run.id, action: .completedTasks(count: run.count + 1), mergesPrevious: true)
+    }
+
+    private func show(_ newToast: UndoToast) {
+        dismissTask?.cancel()
+        latestUndo = newToast
+        toast = newToast
+        let duration = toastDuration
+        let sleep = sleep
+        dismissTask = Task { [weak self] in
+            // Re-checks after each interval, so turning VoiceOver off later still
+            // lets the toast go.
+            while true {
+                do { try await sleep(duration) } catch { return }
+                guard let self, self.toast?.id == newToast.id else { return }
+                if self.autoDismissesToast {
+                    self.toast = nil
+                    return
+                }
+            }
+        }
+    }
+
+    private static func reason(for error: any Error) -> WriteFailure.Reason {
+        WriteFailure.Reason(error)
+    }
+}

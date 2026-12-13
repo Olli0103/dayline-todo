@@ -1,0 +1,633 @@
+import Foundation
+import OpenTodoAPI
+import OpenTodoModel
+
+/// The only data API the UI layer uses (docs/architecture.md, "Data flow").
+///
+/// - **Reads** are observable queries. Each returns an `AsyncStream` that yields the
+///   current snapshot right away and a new snapshot after every change. Cancel the
+///   iterating task to stop observing. Reads never wait on the network.
+/// - **Writes** are ``Command``s. `perform` applies the command locally, queues it
+///   for sync and returns without waiting for the server. Performing a command whose
+///   ID was already performed does nothing and returns the same ID, so duplicate
+///   deliveries (for example from the Watch) are harmless.
+/// - **Undo** applies the command's inverse. If the original has not been sent yet,
+///   its pending operation is cancelled instead of sending both.
+///
+/// **Open subtasks of a completed parent** (owner decision on issue #408): they
+/// stay in every list, count and search like any other open task, and in their parent's
+/// ``subtasks(of:)``. This diverges from upstream v1.15.0, whose web app hides such
+/// "kept" subtasks everywhere but under their parent (docs/server-contract.md, "Nesting
+/// and sections").
+///
+/// Implementations: `FixtureRepository` (prototype, previews, tests) and
+/// `LiveRepository` (WP-23).
+public protocol Repository: Sendable {
+    /// Open tasks due today, with an Overdue section (see ``TodayBucketing``).
+    func today() -> AsyncStream<TodayBuckets>
+    /// Screen rows may defer notes and location until ``task(_:)`` loads the full task.
+    func todayRows() -> AsyncStream<TodayBuckets>
+    func upcomingRows() -> AsyncStream<[UpcomingDay]>
+    func inboxRows() -> AsyncStream<[TaskItem]>
+    func projectRows(_ id: ProjectID) -> AsyncStream<[TaskItem]>
+    func groupedProjectRows(_ id: ProjectID) -> AsyncStream<[SectionGroup]>
+    func searchRows(_ text: String) -> AsyncStream<[TaskItem]>
+    /// Counts for live sidebar subscribers.
+    func sidebarCounts() -> AsyncStream<OpenTaskCounts>
+    /// Open tasks due after today, grouped by calendar day in the user's zone, earliest
+    /// day first (see ``UpcomingGrouping``). Re-evaluated after every change and, like
+    /// ``today()``, when the day changes.
+    func upcoming() -> AsyncStream<[UpcomingDay]>
+    /// Open-task counts of the Inbox, Today (overdue included) and each project, for
+    /// badges and the project list (see ``OpenTaskCounts``). Re-evaluated after every
+    /// change and, like ``today()``, when the day changes.
+    func openTaskCounts() -> AsyncStream<OpenTaskCounts>
+    /// Open Inbox tasks (no project and no plan, see ``TaskItem/isInInbox``), in
+    /// list order.
+    func inbox() -> AsyncStream<[TaskItem]>
+    /// Open tasks planned by a time sector and no due date (``SectorPlan/isPlanned(_:)``),
+    /// with or without a project, in list order (issue #188): Upcoming's planned part,
+    /// which groups them relative to today and the account's ``weekStart()``
+    /// (``SectorPlan/groups(for:today:firstWeekday:)``). The grouping is left to the
+    /// caller because it depends on the day and the week start, not on the stored rows.
+    /// Listed whether or not ``offersTimeSectors()`` is on ("Off hides the controls, never
+    /// a sector", upstream docs/time-sectors.md v1.15.0).
+    func planned() -> AsyncStream<[TaskItem]>
+    /// All projects, in list order.
+    func projects() -> AsyncStream<[Project]>
+    /// The account's retained task and project tombstones, newest first.
+    func trash() -> AsyncStream<[TrashItem]>
+    /// Restore a retained item through the sync outbox.
+    func restore(_ item: TrashItem.ID) async throws
+    /// Open tasks of one project, in list order. Empty for an unknown or empty project.
+    func project(_ id: ProjectID) -> AsyncStream<[TaskItem]>
+    /// The sections of one project (not deleted), in list order `(position, id)`. Empty
+    /// for a project without sections and for a deleted project (its sections are
+    /// orphans and hidden).
+    func sections(_ projectID: ProjectID) -> AsyncStream<[ProjectSection]>
+    /// The open tasks of ``project(_:)`` under their section headings (see
+    /// ``SectionGrouping``): "No section" first (only when it has tasks; it also holds
+    /// tasks whose section is unknown, deleted or in another project), then every section
+    /// of ``sections(_:)`` in list order, empty ones included. Tasks in list order.
+    func groupedProject(_ id: ProjectID) -> AsyncStream<[SectionGroup]>
+    /// All labels that are not deleted, in list order `(position, id)`. Resolve a task's
+    /// ``TaskItem/labelIDs`` with ``LabelLookup``, which hides unknown and deleted IDs.
+    func labels() -> AsyncStream<[TaskLabel]>
+    /// Open tasks carrying the label, in list order. Empty for an unknown or deleted label.
+    func labelTasks(_ id: LabelID) -> AsyncStream<[TaskItem]>
+    /// The saved locations that are not deleted, in list order `(position, id)` (WP-45).
+    /// Read-only here: the official apps create and edit them ("saved locations are written
+    /// through sync", upstream docs/api.md v1.15.0). Encrypted ones are included
+    /// (``Place/isEncrypted``) and shown as encrypted. Link a task to one with
+    /// ``Command/setLocation(_:toPlace:id:)``; show a task's location with
+    /// ``TaskLocation/resolved(with:)``.
+    func places() -> AsyncStream<[Place]>
+    /// The reminders of a task that are not deleted, every kind, by creation time and ID
+    /// (WP-45). Empty for an unknown task. This client changes only location reminders
+    /// (``Command/addLocationReminder(to:kind:radiusMeters:reminderID:at:id:)`` and the
+    /// builders next to it).
+    func reminders(of taskID: TaskID) -> AsyncStream<[Reminder]>
+    /// A sparse account-wide snapshot for scheduling time and location reminders.
+    func reminderSnapshot() async throws -> ReminderSnapshot
+    /// The local store's committed revision, independent of sync activity.
+    var reminderRevision: UInt64 { get }
+    func reminderChanges() -> AsyncStream<Void>
+    /// Every comment of a task, deleted ones included (a thread shows a placeholder in
+    /// their place), by creation time and ID (issue #159; upstream docs/sync.md v1.15.0,
+    /// "Comments"). Order them into threads with ``CommentThreads/order(_:)``. Empty for an
+    /// unknown task. Written with ``Command/addComment(to:text:authorID:at:commentID:id:)``
+    /// and ``Command/deleteComment(_:id:)``. The default implementation yields an empty
+    /// list once, for a repository without comments.
+    func comments(of taskID: TaskID) -> AsyncStream<[TaskComment]>
+    /// Whether the user has maps on: the synced `user_prefs.maps` is anything but `"off"`
+    /// (upstream web/src/lib/locations.ts v1.15.0, `mapsPrefOn`: "anything but "off" reads
+    /// as on"; openspec/specs/task-locations/spec.md: "after sync none of their devices
+    /// shows a map or offers address search"). While it is `false`, the Where editor offers
+    /// no address search (``searchPlaces(_:language:)``); typed names, coordinates and saved
+    /// locations keep working. Yields the current value right away and again whenever it
+    /// changes, without repeats. Read-only: the switch is in the web app's Settings ›
+    /// General. The default implementation yields `true` once.
+    func showsMaps() -> AsyncStream<Bool>
+    /// Searches places through the server's map proxy (`GET /api/v1/maps/search`, issue
+    /// #93): what the user typed goes to the signed-in OpenTodo server, which asks its map
+    /// provider; nothing goes to Apple, and the device's position is never sent. Needs a
+    /// connection. The default implementation throws ``PlaceSearchError/unavailable``.
+    /// - Parameters:
+    ///   - query: The text typed in the Where editor.
+    ///   - language: The interface language for the results, such as `en` or `de`.
+    /// - Returns: At most five results, in the server's order.
+    /// - Throws: ``PlaceSearchError``.
+    func searchPlaces(_ query: String, language: String) async throws(PlaceSearchError) -> [PlaceSearchResult]
+    /// Whether this repository has a server to ask for Quick Add, even if it is currently offline.
+    var supportsServerQuickAddParsing: Bool { get }
+    /// How the server reads a Quick Add line (`POST /api/v1/quick-add/parse`, issue #313):
+    /// the line goes to the signed-in OpenTodo server, which reads it with the account's
+    /// languages, projects and week start and writes nothing. `today` and `now` are the
+    /// device's date and wall time. At most 60 requests a minute per account are sent; above
+    /// that, and for a while after the server answered `429`, nothing is sent and
+    /// ``OpenTodoModel/AppError/rateLimited(retryAfter:)`` is thrown. The default implementation
+    /// returns `nil` for repositories without a server.
+    /// - Throws: ``OpenTodoModel/AppError``, ``OpenTodoAPI/OpenTodoRefusal``, `CancellationError`.
+    func parseQuickAdd(_ line: String, today: CalendarDay, now: WallTime) async throws -> QuickAddParseAnswer?
+    /// The direct subtasks of a task (`parent_id`, server-contract.md "Trees"), open and
+    /// completed, never deleted, in list order `(position, id)` (issue #125). Unlike the
+    /// lists, it also holds subtasks that are completed, parked in Someday or deferred.
+    /// Only children in the parent's project count: one in another project is an orphan,
+    /// shown at top level. Empty for an unknown or deleted task; a task is never its own
+    /// subtask. Walk it again for deeper levels (see ``subtree(of:)``).
+    func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]>
+    /// One task, open or completed, as stored now: what the task detail shows (issue
+    /// #136). `nil` while the task is unknown, deleted or in a deleted project. Unlike the
+    /// lists, it finds every task however it is planned: parked in Someday without a
+    /// project, deferred or completed.
+    func task(_ id: TaskID) -> AsyncStream<TaskItem?>
+    /// Whether the account keeps open subtasks when their parent is completed: the synced
+    /// `user_prefs.complete_subtasks` is `"keep"` (upstream openspec/specs/subtasks/spec.md
+    /// v1.15.0, "Completing a parent"; REST `/api/v1/me` `keep_open_subtasks`). `false`, the
+    /// default, completes a parent's open subtasks with it; an account without the setting,
+    /// one not synced yet and any other value read as `false`. Yields the current value
+    /// right away and again whenever it changes, without repeats: a change made on this
+    /// device (``setKeepsOpenSubtasks(_:)``) at once, also offline, and one made on another
+    /// device once sync has pulled it.
+    func keepsOpenSubtasks() -> AsyncStream<Bool>
+    /// Changes the account's choice (issue #148): Settings' "Complete subtasks with parent"
+    /// switch, on (`keeps` `false`) by default. Writes `user_prefs.complete_subtasks` as one
+    /// ordinary op, `"keep"` or `""`, as the web app does ("an ordinary op, so it works
+    /// offline and syncs", upstream web/src/lib/userPrefs.ts v1.15.0). Applies at once on
+    /// this device, offline too, and reaches the account's other devices through sync,
+    /// last writer wins. Not undoable: the switch is set back the same way.
+    /// - Throws: ``AppError`` when the change cannot be stored locally.
+    func setKeepsOpenSubtasks(_ keeps: Bool) async throws
+    /// Whether the account groups Today by part of the day: the synced
+    /// `user_prefs.day_parts` is `"on"` (WP-27c). "Day parts are off until you turn on
+    /// **Group by day part** … The choice is yours alone and reaches your other devices"
+    /// (upstream docs/day-parts.md v1.15.0); "an empty or unknown value SHALL read as off"
+    /// (openspec/specs/day-parts/spec.md v1.15.0, "Day parts preference"); `"on"` is the
+    /// value the web app writes (web/src/lib/dayParts.ts v1.15.0). `false`, the default,
+    /// also for an account not synced yet. While it is `true`, show Today's day as
+    /// ``TodayBuckets/groupedByDayPart(calendar:)``, Today in
+    /// ``TodayBuckets/orderedByDayPart(calendar:)`` and each Upcoming day in
+    /// ``UpcomingDay/orderedByDayPart(calendar:)`` (the due order by part of the day,
+    /// ``DayPartOrder``, issue #166), and offer Morning and Afternoon
+    /// (``Command/setPartOfDay(_:to:id:)``); while it is `false`, exactly as ``today()``
+    /// and ``upcoming()``, and only This Evening. Yields the current value right away and
+    /// again whenever it changes, without repeats. Read-only: the setting is changed in the
+    /// web app.
+    func groupsTodayByDayPart() -> AsyncStream<Bool>
+    /// Whether the account offers time sectors: the synced `user_prefs.time_sectors` is
+    /// `"on"` (issue #166). "Empty or any unknown value means off, `on` means on" (upstream
+    /// openspec/specs/time-sectors/spec.md v1.15.0, "Time sectors switch"). While it is
+    /// off, "the Sector segment is hidden unless the task has a sector … Chips, filters,
+    /// placement and every API SHALL keep working": the switch hides only the controls that
+    /// set a sector (``Command/setSector(_:to:id:)``), never a sector a task has, and
+    /// changes no list. `false`, the default, also for an account not synced yet. Yields
+    /// the current value right away and again whenever it changes, without repeats.
+    /// Read-only: the setting is changed in the web app.
+    func offersTimeSectors() -> AsyncStream<Bool>
+    /// The account's day order (issue #390): the synced `user_prefs.today_sort_by`,
+    /// `today_sort_dir` and `today_manual_order`, which Today and Upcoming share upstream
+    /// ("Today and Upcoming share one **Manual order**", upstream
+    /// docs/arrange-built-in-views.md v1.15.0). While ``DayOrderSettings/isManual``, Today
+    /// lists the day's tasks in that order (``DayOrder/arranged(_:order:)``; Overdue keeps
+    /// its own). Yields the current value right away and again whenever it changes,
+    /// without repeats; a move made here (``StructureIntent/placeInDayOrder(_:_:shown:)``)
+    /// counts at once, offline too. The default implementation yields
+    /// ``DayOrderSettings/none`` once.
+    func dayOrder() -> AsyncStream<DayOrderSettings>
+    /// The account's workspaces as the last sync exchange listed them (issue #196),
+    /// unsorted; empty before the first exchange that lists them and for a server without
+    /// workspaces. Yields the current list right away and again whenever it changes,
+    /// without repeats. Read-only: workspaces are created and changed in the web app. What
+    /// belongs to which workspace is on the rows (``Project/workspaceID``,
+    /// ``TaskLabel/workspaceID``, ``TaskItem/workspaceID``); ``WorkspaceScope`` partitions
+    /// the lists with it. The lists themselves are never filtered here. The default
+    /// implementation yields an empty list.
+    func workspaces() -> AsyncStream<[Workspace]>
+    /// The account's team data (issue #159): its own account ID and the shared projects it
+    /// belongs to with the user's role, the owner and the members (``Team``), as the last
+    /// sync exchange listed them. ``Team/none`` before the first exchange that lists them
+    /// and for a repository without them. Yields the current value right away and again
+    /// whenever it changes, without repeats. Read-only: sharing and roles change in the web
+    /// app. Member e-mail addresses are never part of it. The default implementation yields
+    /// ``Team/none``.
+    func team() -> AsyncStream<Team>
+    /// The profile picture of the account `user` (issue #397): the signed-in account's own
+    /// or that of someone it shares a project with, as the bytes of a JPEG or PNG that
+    /// passed ``AvatarImageCheck``; `nil` when there is none to show, and then the app shows
+    /// the initials: no picture, not loaded yet and offline, or any failure. Never throws.
+    ///
+    /// `version` is the picture's version as the memberships list it
+    /// (``Team/avatarVersion(of:)``) or, for the account itself, as ``ownAvatarVersion()``
+    /// gives it. A picture is loaded once per version and then read from the account's
+    /// cache; `0` means no picture; `nil` (not known yet) answers with what is cached and
+    /// asks nothing. The default implementation answers `nil`.
+    func avatar(of user: UserID, version: Int?) async -> Data?
+    /// The version of the signed-in account's own profile picture (issue #397): `0` for no
+    /// picture, `nil` while it is not known (offline before the first answer, a repository
+    /// without a server). The current value right away and again when it changes, without
+    /// repeats. The default implementation yields `nil` once.
+    func ownAvatarVersion() -> AsyncStream<Int?>
+    /// The version of the account's own profile picture, asked from the server now where
+    /// only the server knows it (issue #397): for Settings, where the user looks at their
+    /// account; elsewhere ``ownAvatarVersion()`` asks rarely. `nil` when it is not known.
+    /// The default implementation answers `nil`.
+    func refreshedOwnAvatarVersion() async -> Int?
+    /// The task that took `id`'s place in a change made on this device during this launch
+    /// (issue #334): the copy after a move into or out of a shared project, or the
+    /// original again after that move was undone. `nil` otherwise. The task detail follows
+    /// it instead of showing the task as gone. The default implementation returns `nil`.
+    func replacement(of id: TaskID) async -> TaskID?
+    /// Open tasks assigned to the signed-in account (``TaskItem/assigneeID``, ``Team/me``),
+    /// across projects, with or without a project, however they are planned (deferred and
+    /// Someday ones included), in list order; never completed or deleted ones, tasks of a
+    /// deleted project (issue #159, "Assigned to me": "every open task
+    /// assigned to you, across projects", upstream docs/roles-and-assignments.md v1.15.0).
+    /// Empty while the account's own ID is unknown. The default implementation yields an
+    /// empty list.
+    func assignedToMe() -> AsyncStream<[TaskItem]>
+    /// Whether Today and Upcoming also list the tasks assigned to others (issue #159, "Show
+    /// tasks assigned to others"): the account's synced `user_prefs.today_assignees` is
+    /// `"all"`. "`all` turns it on; empty, `mine` and any other value read as off and SHALL
+    /// not be rewritten" (upstream openspec/specs/task-assignment/spec.md v1.15.0, "Personal
+    /// views hide tasks assigned to others"). Yields the current value right away and again
+    /// whenever it changes, without repeats: a change made on this device
+    /// (``setShowsOthersTasks(_:)``) at once, also offline, and one made on another device
+    /// once sync has pulled it. The default implementation yields `false` once.
+    func showsOthersTasks() -> AsyncStream<Bool>
+    /// Turns "Show tasks assigned to others" on or off for the account (owner decision,
+    /// 2026-12-10: follow the server). Writes `user_prefs.today_assignees` as one ordinary
+    /// op, `"all"` or `"mine"`, as the web app does (`setOthersTasksShown`, upstream
+    /// web/src/lib/userPrefs.ts v1.15.0): it applies at once on this device, offline too,
+    /// and reaches the account's other devices through sync, last writer wins. Not
+    /// undoable: the switch is set back the same way. The default implementation does
+    /// nothing (a repository without the account's settings).
+    /// - Throws: ``AppError`` when the change cannot be stored locally.
+    func setShowsOthersTasks(_ shows: Bool) async throws
+    /// Tasks (open and completed, never deleted) whose title or notes contain `text`,
+    /// ignoring case and diacritics. Open tasks first. Empty for blank `text`.
+    /// The server has no search endpoint; search always runs over the local copy
+    /// (server-contract.md, "Search fields").
+    func search(_ text: String) -> AsyncStream<[TaskItem]>
+    /// Sync status for "Last synced 14:02", the pending-changes count and error banners.
+    func status() -> AsyncStream<RepositoryStatus>
+    /// Tasks completed since the start of the account's day (the repository's calendar
+    /// and time zone, with the day starting at the account's day start like ``today()``),
+    /// most recently completed first, never deleted ones and never those of a deleted
+    /// project (see ``CompletedToday``). Re-evaluated after every change and, like
+    /// ``today()``, when the day changes. The Watch snapshot uses it, so completions made
+    /// on the iPhone or the Mac stay visible there (issue #75).
+    func completedToday() -> AsyncStream<[TaskItem]>
+    /// The completed tasks in `scope` that the local copy holds, most recently completed
+    /// first, never deleted ones and never those of a deleted project (see
+    /// ``CompletedList``), for the Completed list and a project's "Show completed"
+    /// (issue #89): the first `limit` of them and how many there are in all
+    /// (``CompletedPage``, issue #168), so a long history is not decoded on every change.
+    /// Ask again with a higher `limit` for more ("Show More"; ``CompletedList/pageSize``).
+    /// Re-evaluated after every change; it does not depend on the day.
+    func completed(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage>
+    /// How far one performed command got: pending, sent, confirmed by the server, failed
+    /// or rejected (see ``CommandSyncState`` for how the states of its ops combine).
+    /// Yields the current state right away and again whenever it changes. Unlike a task's
+    /// ``SyncState``, ``CommandSyncState/confirmed`` means the server acknowledged every
+    /// op of this very command (issue #75).
+    func commandSyncState(_ id: CommandID) -> AsyncStream<CommandSyncState>
+    /// The current ``commandSyncState(_:)``, once.
+    func commandSyncStateSnapshot(_ id: CommandID) async throws -> CommandSyncState
+    /// The account's first day of the week, `user_prefs.week_start` (see ``WeekStart``),
+    /// for the When picker's Next Week (issue #121). ``WeekStart/system`` (the device
+    /// calendar's) while the account has none or it has not been synced; unknown values
+    /// read as ``WeekStart/system`` too. Yields the current value right away and again
+    /// whenever it changes, without repeats. Read-only: the setting is changed in the web
+    /// app and arrives through sync.
+    func weekStart() -> AsyncStream<WeekStart>
+    /// The account's day start (`user_prefs.day_start`) in minutes after midnight
+    /// (0…360), as the lists last read it: ``today()``, ``upcoming()``,
+    /// ``openTaskCounts()`` and ``completedToday()`` count a time before it as the previous
+    /// day. The When picker and Quick Add plan Today and Tomorrow with it (issue #139). 0
+    /// (midnight) until a value has been synced; read-only like ``weekStart()``. The
+    /// default implementation is 0.
+    var dayStartMinutes: Int { get }
+
+    /// Applies `command` locally and queues it for sync.
+    /// - Returns: the command's ID, for ``undo(_:)``.
+    /// - Throws: ``AppError`` when the change cannot even be stored locally, or
+    ///   ``CommandError`` when the command does not fit the current state.
+    ///   Network failures after the local write do not throw; they mark the task
+    ///   ``SyncState/failed(_:)`` instead, and the input is kept. An operation the
+    ///   server refuses for good marks it ``SyncState/rejected(reason:)``.
+    @discardableResult
+    func perform(_ command: Command) async throws -> CommandID
+
+    /// Undoes a performed command by applying its inverse.
+    /// - Returns: the ID of the inverse command. Undoing that ID redoes the original.
+    /// - Throws: ``CommandError/unknownCommand(_:)``, ``CommandError/alreadyUndone(_:)``,
+    ///   or the errors of ``perform(_:)``.
+    @discardableResult
+    func undo(_ commandID: CommandID) async throws -> CommandID
+
+    /// Completes or skips the current occurrence of a repeating series through the
+    /// server, which plans the next date (issue #221). Unlike ``perform(_:)`` it needs a
+    /// connection and writes nothing locally until the server's result is pulled.
+    /// ``perform(_:)`` sends a `complete` of an open series this way too. The default
+    /// refuses with ``UnsupportedWrite/recurringCompletion``.
+    /// - Returns: the action's ID, for ``undo(_:)``.
+    /// - Throws: ``AppError`` (offline, …), `OpenTodoRefusal` (the server refused: the
+    ///   date is no longer the current occurrence, …), or ``CommandError``.
+    @discardableResult
+    func actOnOccurrence(_ action: OccurrenceAction) async throws -> CommandID
+
+    /// Retries every change marked ``SyncState/failed(_:)`` (the "Retry" action).
+    func retryFailed() async
+
+    /// Applies a change to projects, sections or labels locally and queues it for sync
+    /// (issue #320): the ops the OpenTodo web app writes for it (``StructurePlanner``), in
+    /// one batch, offline too. ``undo(_:)`` with the returned ID writes the previous values
+    /// back. Performing an ID again does nothing. The default refuses with
+    /// ``StructureError/notAllowed``.
+    /// - Throws: ``StructureError`` when the change does not fit the stored rows or the
+    ///   user's role, ``AppError`` when it cannot be stored.
+    @discardableResult
+    func perform(_ command: StructureCommand) async throws -> CommandID
+
+    /// The pending appends of a task's note in clock order (issue #321): text added with
+    /// ``appendToNote(_:text:appendID:)`` here or by another plain-text writer that no
+    /// device holding the note's document has folded in yet. Yields the current list right
+    /// away and again whenever it changes. The default yields an empty list once.
+    func noteAppends(of taskID: TaskID) -> AsyncStream<[NoteAppend]>
+
+    /// Adds `text` at the end of a task's note without replacing it (issue #321): one op
+    /// `appends.<appendID>` (``NoteAppend``), queued like every other change, so it works
+    /// offline. Not undoable: once a device holding the note's document has folded it in,
+    /// it is part of the note. The default refuses with ``NoteAppendError/notAllowed``.
+    /// - Throws: ``NoteAppendError``, or ``AppError`` when it cannot be stored.
+    func appendToNote(_ taskID: TaskID, text: String, appendID: String) async throws
+
+    /// The changes of a task and of its reminders that the server refused for good, with
+    /// the values the user wanted (``RejectedChange``); `nil` when there are none (issue
+    /// #299). What "Keep Server's Version" shows before ``discardRejectedChanges(of:)``.
+    /// The default implementation has none.
+    func rejectedChange(of taskID: TaskID) async throws -> RejectedChange?
+
+    /// "Keep Server's Version" (issue #299): removes the refused changes of a task and of
+    /// its reminders from this device. The task keeps the server's values, which it
+    /// already shows, and no longer says "Change refused". Changes still waiting to be
+    /// sent are kept. The default implementation does nothing.
+    func discardRejectedChanges(of taskID: TaskID) async throws
+
+    /// How many tasks with changes that were not sent yet were deleted because the server
+    /// purged them or their shared project left the account, since the user last
+    /// dismissed the notice (``dismissPurgedUnsentChanges()``): 0 for none (issue #299).
+    /// The changes are not kept, only this count. Yields the current value right away and
+    /// again whenever it changes, without repeats. The default implementation yields 0
+    /// once.
+    func purgedUnsentChanges() -> AsyncStream<Int>
+
+    /// Dismisses the notice of ``purgedUnsentChanges()``, which then yields 0 until the
+    /// next such purge. The default implementation does nothing.
+    func dismissPurgedUnsentChanges() async
+}
+
+/// Sync status of a repository.
+public struct RepositoryStatus: Hashable, Sendable {
+    /// `true` while the server cannot be reached; local reads and writes still work.
+    public var isOffline: Bool
+    /// Changes stored locally but not yet confirmed by the server.
+    public var pendingChangeCount: Int
+    /// Changes whose sync failed (shown as "Not synced" with Retry).
+    public var failedChangeCount: Int
+    /// The last time the server confirmed all pending changes, if ever.
+    public var lastSyncedAt: Date?
+    /// The most recent sync failure, if any, for the error banner.
+    public var lastError: AppError?
+
+    public init(
+        isOffline: Bool = false,
+        pendingChangeCount: Int = 0,
+        failedChangeCount: Int = 0,
+        lastSyncedAt: Date? = nil,
+        lastError: AppError? = nil
+    ) {
+        self.isOffline = isOffline
+        self.pendingChangeCount = pendingChangeCount
+        self.failedChangeCount = failedChangeCount
+        self.lastSyncedAt = lastSyncedAt
+        self.lastError = lastError
+    }
+}
+
+extension Repository {
+    public func reminderSnapshot() async throws -> ReminderSnapshot { ReminderSnapshot() }
+    public var reminderRevision: UInt64 { 0 }
+    public func reminderChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
+
+    public func trash() -> AsyncStream<[TrashItem]> {
+        AsyncStream { continuation in
+            continuation.yield([])
+            continuation.finish()
+        }
+    }
+
+    public func restore(_ item: TrashItem.ID) async throws { throw TrashRestoreError.unavailable }
+
+    public func todayRows() -> AsyncStream<TodayBuckets> { today() }
+    public func upcomingRows() -> AsyncStream<[UpcomingDay]> { upcoming() }
+    public func inboxRows() -> AsyncStream<[TaskItem]> { inbox() }
+    public func projectRows(_ id: ProjectID) -> AsyncStream<[TaskItem]> { project(id) }
+    public func groupedProjectRows(_ id: ProjectID) -> AsyncStream<[SectionGroup]> { groupedProject(id) }
+    public func searchRows(_ text: String) -> AsyncStream<[TaskItem]> { search(text) }
+    public func sidebarCounts() -> AsyncStream<OpenTaskCounts> { openTaskCounts() }
+
+    /// Midnight: for a repository without a day start.
+    public var dayStartMinutes: Int { 0 }
+
+    /// No structure changes: for a repository that cannot write them.
+    @discardableResult
+    public func perform(_ command: StructureCommand) async throws -> CommandID {
+        throw StructureError.notAllowed
+    }
+
+    /// No appends.
+    public func noteAppends(of taskID: TaskID) -> AsyncStream<[NoteAppend]> {
+        AsyncStream { continuation in
+            continuation.yield([])
+            continuation.finish()
+        }
+    }
+
+    /// No appends.
+    public func appendToNote(_ taskID: TaskID, text: String, appendID: String) async throws {
+        throw NoteAppendError.notAllowed
+    }
+
+    /// No workspaces: for a repository that does not know them.
+    public func workspaces() -> AsyncStream<[Workspace]> {
+        AsyncStream { continuation in
+            continuation.yield([])
+            continuation.finish()
+        }
+    }
+
+    /// No replacements: for a repository that copies no tasks.
+    public func replacement(of id: TaskID) async -> TaskID? { nil }
+
+    /// No team data, once: for a repository that does not know it.
+    public func team() -> AsyncStream<Team> {
+        AsyncStream { continuation in
+            continuation.yield(.none)
+            continuation.finish()
+        }
+    }
+
+    /// No picture: for a repository without profile pictures.
+    public func avatar(of user: UserID, version: Int?) async -> Data? { nil }
+
+    /// Not known: for a repository without profile pictures.
+    public func refreshedOwnAvatarVersion() async -> Int? { nil }
+
+    /// Not known, once: for a repository without profile pictures.
+    public func ownAvatarVersion() -> AsyncStream<Int?> {
+        AsyncStream { continuation in
+            continuation.yield(nil)
+            continuation.finish()
+        }
+    }
+
+    /// Nothing assigned, once: for a repository that does not know assignees.
+    public func assignedToMe() -> AsyncStream<[TaskItem]> {
+        AsyncStream { continuation in
+            continuation.yield([])
+            continuation.finish()
+        }
+    }
+
+    /// No comments, once: for a repository that does not know them.
+    public func comments(of taskID: TaskID) -> AsyncStream<[TaskComment]> {
+        AsyncStream { continuation in
+            continuation.yield([])
+            continuation.finish()
+        }
+    }
+
+    /// No day order, once: for a repository without the account's synced preferences.
+    public func dayOrder() -> AsyncStream<DayOrderSettings> {
+        AsyncStream { continuation in
+            continuation.yield(.none)
+            continuation.finish()
+        }
+    }
+
+    /// Others' tasks hidden, once: for a repository without the account's synced switch.
+    public func showsOthersTasks() -> AsyncStream<Bool> {
+        AsyncStream { continuation in
+            continuation.yield(false)
+            continuation.finish()
+        }
+    }
+
+    /// Nothing to write: for a repository without the account's synced switch.
+    public func setShowsOthersTasks(_ shows: Bool) async throws {}
+
+    /// The current ``showsOthersTasks()``, once.
+    public func currentShowsOthersTasks() async -> Bool {
+        for await value in showsOthersTasks() { return value }
+        return false
+    }
+
+    /// The current ``team()``, once.
+    public func currentTeam() async -> Team {
+        for await value in team() { return value }
+        return .none
+    }
+
+    /// Maps on, once: for a repository without the user's synced switch.
+    public func showsMaps() -> AsyncStream<Bool> {
+        AsyncStream { continuation in
+            continuation.yield(true)
+            continuation.finish()
+        }
+    }
+
+    public var supportsServerQuickAddParsing: Bool { false }
+
+    /// No server to ask.
+    public func parseQuickAdd(_ line: String, today: CalendarDay, now: WallTime) async throws -> QuickAddParseAnswer? {
+        nil
+    }
+
+    /// Nothing refused: for a repository without a server.
+    public func rejectedChange(of taskID: TaskID) async throws -> RejectedChange? { nil }
+
+    /// Nothing to discard.
+    public func discardRejectedChanges(of taskID: TaskID) async throws {}
+
+    /// Nothing purged, once.
+    public func purgedUnsentChanges() -> AsyncStream<Int> {
+        AsyncStream { continuation in
+            continuation.yield(0)
+            continuation.finish()
+        }
+    }
+
+    /// No notice to dismiss.
+    public func dismissPurgedUnsentChanges() async {}
+
+    /// No server to ask.
+    public func searchPlaces(_ query: String, language: String) async throws(PlaceSearchError)
+        -> [PlaceSearchResult]
+    {
+        throw .unavailable
+    }
+
+    /// The current ``weekStart()``, once.
+    public func currentWeekStart() async -> WeekStart {
+        for await value in weekStart() { return value }
+        return .system
+    }
+
+    /// Every subtask of a task at any depth, as stored now: each direct subtask of
+    /// ``subtasks(of:)`` in list order, followed by its own subtree (depth first, so a
+    /// parent always comes before its children). Each task is listed once, and the task
+    /// itself never, even when the stored tree has a cycle (sync does not reject one,
+    /// server-contract.md "Trees").
+    /// - Throws: `CancellationError` when the calling task is cancelled, rather than
+    ///   returning part of the tree.
+    public func subtree(of taskID: TaskID) async throws -> [TaskItem] {
+        var result: [TaskItem] = []
+        var seen: Set<TaskID> = [taskID]
+        var pending = try await currentSubtasks(of: taskID).reversed() as [TaskItem]
+        while let next = pending.popLast() {
+            guard seen.insert(next.id).inserted else { continue }
+            result.append(next)
+            pending.append(contentsOf: try await currentSubtasks(of: next.id).reversed())
+        }
+        return result
+    }
+
+    /// The current ``keepsOpenSubtasks()``, once.
+    public func currentKeepsOpenSubtasks() async -> Bool {
+        for await value in keepsOpenSubtasks() { return value }
+        return false
+    }
+
+    /// The first snapshot of ``subtasks(of:)``.
+    private func currentSubtasks(of taskID: TaskID) async throws -> [TaskItem] {
+        for await children in subtasks(of: taskID) {
+            return children
+        }
+        try Task.checkCancellation()
+        return []
+    }
+
+    /// Creates a task from a draft in one step (Quick Add, Watch dictation).
+    /// - Returns: the ID of the `create` command.
+    @discardableResult
+    public func create(
+        _ draft: TaskDraft,
+        taskID: TaskID = .generate(),
+        commandID: CommandID = .generate(),
+        at now: Date = Date()
+    ) async throws -> CommandID {
+        let task = TaskItem(draft: draft, id: taskID, createdAt: now)
+        return try await perform(.create(id: commandID, task: task))
+    }
+}

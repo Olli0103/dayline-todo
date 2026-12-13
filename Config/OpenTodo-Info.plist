@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Dayline connects to the OpenTodo server you choose on your local network to sync your tasks.</string>
+	<!-- Optional default server URL from Config/Local.xcconfig. Debug builds only: empty in
+	     Release (Config/Base.xcconfig, OPENTODO_DEFAULT_SERVER_URL). -->
+	<key>OpenTodoDefaultServerURL</key>
+	<string>$(OPENTODO_DEFAULT_SERVER_URL)</string>
+	<!-- Keychain access group for the credentials; empty uses the app's default group. -->
+	<key>OpenTodoKeychainAccessGroup</key>
+	<string>$(OPENTODO_KEYCHAIN_ACCESS_GROUP)</string>
+	<!-- The App Group shared with the widget extension (WP-51; Config/Base.xcconfig). -->
+	<key>OpenTodoAppGroup</key>
+	<string>$(OPENTODO_APP_GROUP)</string>
+	<!-- Export compliance: "no non-exempt encryption" is the owner's decision of 2026-12-11
+	     (issue #356). The app uses system TLS (URLSession, WebKit), the system's Keychain and
+	     data protection, and one piece of its own: a NaCl box that only opens the one-time
+	     Cloudflare Access sign-in handover (authentication, no user data). Inventory, reasoning
+	     and what the owner confirms: docs/release.md, "Export compliance". A new use of
+	     encryption changes that record, and if needed this answer, first. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<!-- iPhone background sync (issues #156 and #377): a sync run, then the reminder
+	     notifications, the widgets and the Watch. ".refresh" is the BGAppRefreshTask, ".sync"
+	     the BGProcessingTask that needs a network. Must match
+	     BackgroundRefreshTask.identifier(for:) in App/Shared/Notifications. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).refresh</string>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).sync</string>
+	</array>
+	<!-- "fetch" is the background mode BGAppRefreshTask needs, "processing" the one
+	     BGProcessingTask needs; the Mac ignores this key. -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+		<string>processing</string>
+	</array>
+	<!-- A task dragged within the app (issue #336, TaskDragItem in App/Shared/Ordering): the
+	     app's own type, so other apps take nothing from a drag and the lists take nothing
+	     but tasks. Its identifier must stay "<bundle id>.task", as UTType.openTodoTask reads it. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).task</string>
+			<key>UTTypeDescription</key>
+			<string>Dayline Task</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+	</array>
+	<!-- Location reminders on iPhone (WP-46, issue #93): asked for only when the user turns
+	     on Settings › Notifications › Location Reminders. Region monitoring needs no
+	     "location" background mode. German texts in App/Shared/InfoPlist.xcstrings. -->
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Dayline uses your location only for location reminders, to notice when you arrive at a place or leave it. Your position stays on this iPhone.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Location reminders need “Always” to fire when you arrive at a place or leave it while Dayline is closed. Your position stays on this iPhone and is never sent to your server.</string>
+	<!-- Calendar events in Today and Upcoming (issue #322): asked for only when the user turns
+	     on Settings › Today & Upcoming › Show Calendar Events. Read only, on the device.
+	     German text in App/Shared/InfoPlist.xcstrings. -->
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Dayline shows your calendars' events above your tasks in Today and Upcoming. It only reads them, on this device, and never sends them anywhere.</string>
+</dict>
+</plist>

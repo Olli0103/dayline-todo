@@ -1,0 +1,450 @@
+#!/usr/bin/env python3
+"""Tests for archive.sh with stand-ins for xcodebuild, codesign, plutil and uname (no Xcode
+needed, runs on Linux). They cover the script's flow, not signing: the bundle ID checks
+before archiving, --upload-only, the order of checks and uploads, and the API key settings.
+
+The stand-in xcodebuild resolves the bundle IDs from FAKE_BUNDLE_ID, writes archives whose
+apps carry FAKE_ARCHIVE_BUNDLE_ID (default: the same) and logs every call to FAKE_CALLS.
+Exports of the platforms listed in FAKE_EXPORT_FAILS fail.
+
+Run: python3 -m unittest discover -s scripts/release -p 'test_*.py'
+"""
+
+from __future__ import annotations
+
+import os
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+RELEASE = Path(__file__).resolve().parent
+BUNDLE_ID = "test.sentinel.observed"
+EXPECTED_ID = "test.sentinel.expected"
+TEAM_ID = "SYNTEAM001"
+WATCH_ID = "test.sentinel.watch"
+BUILD = "42"
+ISSUER = "00000000-0000-0000-0000-000000000000"
+
+FAKE_XCODEBUILD = r'''
+import os, plistlib, sys
+from pathlib import Path
+
+args = sys.argv[1:]
+with open(os.environ["FAKE_CALLS"], "a") as calls:
+    calls.write(" ".join(args) + "\n")
+
+def option(name):
+    return args[args.index(name) + 1]
+
+bundle_id = os.environ["FAKE_BUNDLE_ID"]
+if "-showBuildSettings" in args:
+    print("Build settings for action build and target OpenTodo:")
+    for key, value in (
+        ("BUNDLE_ID_PREFIX", bundle_id),
+        ("DEVELOPMENT_TEAM", os.environ["FAKE_TEAM_ID"]),
+        ("PRODUCT_BUNDLE_IDENTIFIER_APP", bundle_id),
+        ("PRODUCT_BUNDLE_IDENTIFIER_WATCH", os.environ.get("FAKE_WATCH_ID", bundle_id + ".watchkitapp")),
+        ("OPENTODO_SERVER_URL", ""),
+    ):
+        print(f"    {key} = {value}")
+    sys.exit(0)
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as file:
+        plistlib.dump(value, file)
+
+def build_failure():
+    print(f"error: raw diagnostic for {bundle_id}, team {os.environ['FAKE_TEAM_ID']}", file=sys.stderr)
+    sys.exit(70)
+
+if "archive" in args:
+    if os.environ.get("FAKE_ARCHIVE_FAILS"):
+        build_failure()
+    archived_id = os.environ.get("FAKE_ARCHIVE_BUNDLE_ID") or bundle_id
+    build = next(a.split("=", 1)[1] for a in args if a.startswith("CURRENT_PROJECT_VERSION="))
+    app = Path(option("-archivePath")) / "Products" / "Applications" / "OpenTodo.app"
+    privacy = {"NSPrivacyTracking": False}
+    mac = option("-destination").endswith("macOS")
+    group = ("TEAM000000." if mac else "group.") + archived_id
+    info = plistlib.loads(Path("Config/OpenTodo-Info.plist").read_bytes())
+    info.update({
+        "OpenTodoDefaultServerURL": "", "OpenTodoKeychainAccessGroup": "",
+        "CFBundleIdentifier": archived_id, "CFBundleShortVersionString": "0.1.0",
+        "CFBundleVersion": build, "ITSAppUsesNonExemptEncryption": False, "OpenTodoAppGroup": group,
+    })
+    extensions = {
+        "OpenTodoWidgets.appex": {
+            "CFBundleIdentifier": archived_id + ".widgets", "CFBundleShortVersionString": "0.1.0",
+            "CFBundleVersion": build, "OpenTodoAppGroup": group,
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+        },
+        "OpenTodoShare.appex": {
+            "CFBundleIdentifier": archived_id + ".share", "CFBundleShortVersionString": "0.1.0",
+            "CFBundleVersion": build, "OpenTodoAppGroup": group,
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"},
+        },
+    }
+    if mac:
+        write(app / "Contents" / "Info.plist", info)
+        write(app / "Contents" / "Resources" / "PrivacyInfo.xcprivacy", privacy)
+        for name, extension_info in extensions.items():
+            extension = app / "Contents" / "PlugIns" / name / "Contents"
+            write(extension / "Info.plist", extension_info)
+            write(extension / "Resources" / "PrivacyInfo.xcprivacy", privacy)
+    else:
+        write(app / "Info.plist", info)
+        write(app / "PrivacyInfo.xcprivacy", privacy)
+        for name, extension_info in extensions.items():
+            extension = app / "PlugIns" / name
+            write(extension / "Info.plist", extension_info)
+            write(extension / "PrivacyInfo.xcprivacy", privacy)
+        watch = app / "Watch" / "OpenTodoWatch.app"
+        write(watch / "Info.plist", {
+            "CFBundleIdentifier": archived_id + ".watchkitapp", "CFBundleShortVersionString": "0.1.0",
+            "CFBundleVersion": build, "WKCompanionAppBundleIdentifier": archived_id,
+        })
+        write(watch / "PrivacyInfo.xcprivacy", privacy)
+        complication = watch / "PlugIns" / "OpenTodoWatchComplication.appex"
+        write(complication / "Info.plist", {
+            "CFBundleIdentifier": archived_id + ".watchkitapp.widgets", "CFBundleShortVersionString": "0.1.0",
+            "CFBundleVersion": build,
+            "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+        })
+        write(complication / "PrivacyInfo.xcprivacy", privacy)
+    sys.exit(0)
+
+if "-exportArchive" in args:
+    platform = "macos" if option("-archivePath").endswith("macos.xcarchive") else "ios"
+    if platform in os.environ.get("FAKE_EXPORT_FAILS", "").split():
+        build_failure()
+    Path(option("-exportPath")).mkdir(parents=True)
+    sys.exit(0)
+
+sys.exit(64)
+'''
+
+FAKE_CODESIGN = r'''
+import plistlib, sys
+from pathlib import Path
+
+bundle = Path(sys.argv[-1])
+is_mac = (bundle / "Contents").is_dir()
+info = plistlib.loads((bundle / "Contents" / "Info.plist" if is_mac else bundle / "Info.plist").read_bytes())
+entitlements = {}
+if "OpenTodoAppGroup" in info:
+    entitlements["com.apple.security.application-groups"] = [info["OpenTodoAppGroup"]]
+if is_mac:
+    entitlements["com.apple.security.app-sandbox"] = True
+    if bundle.suffix == ".app":
+        entitlements["com.apple.security.network.client"] = True
+        # No application identifier: like a real archive made with automatic signing, the app is
+        # signed for development without a provisioning profile. The App Store Connect export
+        # signs it again with a distribution profile, which adds the identifier.
+sys.stdout.buffer.write(plistlib.dumps(entitlements))
+'''
+
+FAKE_PLUTIL = r'''
+import plistlib, sys
+from pathlib import Path
+
+_, key, _, value, path = sys.argv[1:]
+path = Path(path)
+data = plistlib.loads(path.read_bytes())
+data[key] = value
+path.write_bytes(plistlib.dumps(data))
+'''
+
+
+class ArchiveScriptTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        base = Path(self._temp.name).resolve()
+        self.repo = base / "repo"
+        self.outside = base / "outside"
+        self.outside.mkdir()
+        release = self.repo / "scripts" / "release"
+        release.mkdir(parents=True)
+        for name in ("archive.sh", "verify_archive.py", "ExportOptions.plist"):
+            shutil.copy2(RELEASE / name, release / name)
+        (self.repo / "Config").mkdir()
+        shutil.copy2(RELEASE.parents[1] / "Config/OpenTodo-Info.plist", self.repo / "Config")
+        (self.repo / "Config" / "Local.xcconfig").write_text("// stand-in\n")
+
+        self.bin = base / "bin"
+        self.bin.mkdir()
+        for name, body in (("xcodebuild", FAKE_XCODEBUILD), ("codesign", FAKE_CODESIGN), ("plutil", FAKE_PLUTIL)):
+            self.write_tool(name, f"#!{sys.executable}\n{body}")
+        self.write_tool("uname", "#!/bin/sh\necho Darwin\n")
+
+        self.calls = base / "calls.log"
+        self.env = {
+            key: value for key, value in os.environ.items()
+            if not key.startswith(("OPENTODO_", "FAKE_"))
+        }
+        self.env.update({
+            "PATH": f"{self.bin}{os.pathsep}{os.environ.get('PATH', '')}",
+            "FAKE_CALLS": str(self.calls),
+            "FAKE_BUNDLE_ID": BUNDLE_ID,
+            "FAKE_TEAM_ID": TEAM_ID,
+        })
+
+    def tearDown(self) -> None:
+        self._temp.cleanup()
+
+    def write_tool(self, name: str, text: str) -> None:
+        path = self.bin / name
+        path.write_text(text)
+        path.chmod(0o755)
+
+    def run_script(self, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["bash", str(self.repo / "scripts" / "release" / "archive.sh"), *args],
+            cwd=self.outside, env={**self.env, **env}, capture_output=True, text=True, timeout=60)
+
+    def xcodebuild_calls(self, action: str) -> list[str]:
+        if not self.calls.exists():
+            return []
+        return [line for line in self.calls.read_text().splitlines() if action in line.split()]
+
+    def out(self, build: str = BUILD) -> Path:
+        return self.repo / "build" / "release" / build
+
+    # Bundle IDs
+
+    def assert_signing_values_hidden(self, result: subprocess.CompletedProcess[str]) -> None:
+        output = result.stdout + result.stderr
+        for sentinel in (BUNDLE_ID, EXPECTED_ID, WATCH_ID, TEAM_ID, "error: raw diagnostic"):
+            with self.subTest(sentinel=sentinel):
+                self.assertNotIn(sentinel, output)
+
+    def test_archives_checks_and_uploads_both_platforms_with_match_status(self) -> None:
+        result = self.run_script("--build-number", BUILD, "--expect-bundle-id", BUNDLE_ID)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_signing_values_hidden(result)
+        self.assertIn("iPhone app bundle ID matches the expected ID", result.stdout)
+        self.assertIn("Mac app bundle ID matches the expected ID", result.stdout)
+        self.assertIn("Watch app bundle ID matches the expected ID", result.stdout)
+        self.assertIn("ok    ios: Watch bundle ID matches the expected ID", result.stdout)
+        self.assertIn("ok    macos: app bundle ID matches the expected ID", result.stdout)
+        self.assertEqual(len(self.xcodebuild_calls("archive")), 2)
+        self.assertEqual(len(self.xcodebuild_calls("-exportArchive")), 2)
+        # Every check runs before the first upload.
+        self.assertLess(result.stdout.index("[macos] Checking the archive"), result.stdout.index("Uploading"))
+
+    def test_mac_archive_without_a_profile_passes_for_an_app_store_connect_export(self) -> None:
+        # The export method comes from the export options in use, also from the copy made
+        # for --no-upload.
+        for build, arguments in ((BUILD, ()), ("43", ("--no-upload",))):
+            result = self.run_script("--build-number", build, "--platform", "macos", *arguments)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("skip  macos: app is signed with an application identifier", result.stdout)
+            self.assertNotIn("FAIL", result.stdout)
+
+    def test_mac_archive_without_an_application_identifier_fails_for_another_export_method(self) -> None:
+        options = self.repo / "scripts" / "release" / "ExportOptions.plist"
+        values = plistlib.loads(options.read_bytes())
+        self.assertEqual(values["method"], "app-store-connect")
+        options.write_bytes(plistlib.dumps({**values, "method": "developer-id"}))
+        result = self.run_script("--build-number", BUILD, "--platform", "macos")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("FAIL  macos: app is signed with an application identifier", result.stdout)
+        self.assertEqual(self.xcodebuild_calls("-exportArchive"), [])
+
+    def test_without_an_expected_bundle_id_the_comparison_is_reported_as_skipped(self) -> None:
+        result = self.run_script("--build-number", BUILD, "--platform", "macos")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_signing_values_hidden(result)
+        self.assertNotIn("Watch app", result.stdout)
+        self.assertIn("No expected bundle ID given", result.stdout)
+
+    def test_another_bundle_id_in_local_xcconfig_fails_before_archiving(self) -> None:
+        result = self.run_script("--build-number", BUILD, "--expect-bundle-id", EXPECTED_ID)
+        self.assertEqual(result.returncode, 1)
+        self.assert_signing_values_hidden(result)
+        self.assertIn("iPhone app bundle ID does not match the expected ID", result.stderr)
+        self.assertIn("Nothing was archived.", result.stderr)
+        self.assertEqual(self.xcodebuild_calls("archive"), [])
+        self.assertFalse(self.out().exists())
+
+    def test_a_watch_mismatch_reports_the_watch_target(self) -> None:
+        result = self.run_script("--build-number", BUILD, "--expect-bundle-id", BUNDLE_ID, FAKE_WATCH_ID=WATCH_ID)
+        self.assertEqual(result.returncode, 1)
+        self.assert_signing_values_hidden(result)
+        self.assertIn("iPhone app bundle ID matches the expected ID", result.stdout)
+        self.assertIn("Mac app bundle ID matches the expected ID", result.stdout)
+        self.assertIn("Watch app bundle ID does not match the expected ID", result.stderr)
+        self.assertEqual(self.xcodebuild_calls("archive"), [])
+
+    def test_expected_bundle_id_from_the_environment(self) -> None:
+        result = self.run_script("--build-number", BUILD, OPENTODO_EXPECT_BUNDLE_ID=EXPECTED_ID)
+        self.assertEqual(result.returncode, 1)
+        self.assert_signing_values_hidden(result)
+        self.assertIn("bundle ID does not match the expected ID", result.stderr)
+        self.assertEqual(self.xcodebuild_calls("archive"), [])
+
+    def test_failed_archive_keeps_raw_diagnostic_in_the_local_log(self) -> None:
+        result = self.run_script("--build-number", BUILD, "--platform", "ios", FAKE_ARCHIVE_FAILS="1")
+        self.assertEqual(result.returncode, 1)
+        self.assert_signing_values_hidden(result)
+        self.assertIn("ios-archive.log", result.stderr)
+        local_log = (self.out() / "ios-archive.log").read_text()
+        self.assertIn(f"error: raw diagnostic for {BUNDLE_ID}, team {TEAM_ID}", local_log)
+
+    def test_malformed_expected_bundle_ids_are_refused(self) -> None:
+        for bad in (f"{BUNDLE_ID}.watchkitapp", "opentodo", "com.example opentodo"):
+            result = self.run_script("--build-number", BUILD, "--expect-bundle-id", bad)
+            self.assertEqual(result.returncode, 1, bad)
+            self.assertIn("error:", result.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_an_archive_with_another_bundle_id_uploads_nothing(self) -> None:
+        # The settings resolve the expected ID, but the archived apps have another one.
+        result = self.run_script(
+            "--build-number", BUILD, "--expect-bundle-id", BUNDLE_ID,
+            FAKE_ARCHIVE_BUNDLE_ID=EXPECTED_ID)
+        self.assertEqual(result.returncode, 1)
+        self.assert_signing_values_hidden(result)
+        self.assertIn("FAIL  ios: app bundle ID matches the expected ID", result.stdout)
+        self.assertIn("nothing was uploaded", result.stderr)
+        self.assertEqual(self.xcodebuild_calls("-exportArchive"), [])
+
+    # Upload only
+
+    def test_upload_only_checks_and_uploads_existing_archives_without_archiving(self) -> None:
+        result = self.run_script("--build-number", BUILD, "--no-upload")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.calls.unlink()
+
+        result = self.run_script("--upload-only", "--build-number", BUILD, "--expect-bundle-id", BUNDLE_ID)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Upload only", result.stdout)
+        self.assertEqual(self.xcodebuild_calls("archive"), [])
+        self.assertEqual(len(self.xcodebuild_calls("-exportArchive")), 2)
+        self.assertIn("ok    ios: app bundle ID matches the expected ID", result.stdout)
+        attempts = sorted(self.out().glob("upload-*"))
+        self.assertEqual(len(attempts), 1)
+        self.assertTrue((attempts[0] / "ios-checks.txt").is_file())
+        self.assertTrue((attempts[0] / "export-macos").is_dir())
+        # The first run's export stays as it was.
+        self.assertTrue((self.out() / "export-ios").is_dir())
+
+    def test_upload_only_refuses_archives_with_another_bundle_id(self) -> None:
+        self.assertEqual(self.run_script("--build-number", BUILD, "--platform", "ios", "--no-upload").returncode, 0)
+        self.calls.unlink()
+        result = self.run_script(
+            "--upload-only", "--build-number", BUILD, "--platform", "ios", "--expect-bundle-id", EXPECTED_ID)
+        self.assertEqual(result.returncode, 1)
+        self.assert_signing_values_hidden(result)
+        self.assertIn("FAIL  ios: Watch bundle ID matches the expected ID", result.stdout)
+        self.assertEqual(self.xcodebuild_calls("-exportArchive"), [])
+
+    def test_upload_only_needs_the_build_number_and_its_archives(self) -> None:
+        result = self.run_script("--upload-only")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--upload-only needs the --build-number", result.stderr)
+
+        result = self.run_script("--upload-only", "--build-number", BUILD)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not exist", result.stderr)
+
+        self.assertEqual(self.run_script("--build-number", BUILD, "--platform", "ios", "--no-upload").returncode, 0)
+        result = self.run_script("--upload-only", "--build-number", BUILD)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("OpenTodo-macos.xcarchive is missing", result.stderr)
+
+        result = self.run_script("--upload-only", "--no-upload", "--build-number", BUILD)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("exclude each other", result.stderr)
+
+    def test_a_failed_upload_names_the_upload_only_command(self) -> None:
+        result = self.run_script("--build-number", BUILD, "--expect-bundle-id", BUNDLE_ID, FAKE_EXPORT_FAILS="macos")
+        self.assertEqual(result.returncode, 1)
+        self.assert_signing_values_hidden(result)
+        self.assertIn("ios: build 42 uploaded", result.stderr)
+        self.assertIn("OPENTODO_EXPECT_BUNDLE_ID", result.stderr)
+        self.assertIn("--upload-only --build-number 42 --platform macos", result.stderr)
+
+        self.calls.unlink()
+        result = self.run_script("--upload-only", "--build-number", BUILD, "--platform", "macos")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(self.xcodebuild_calls("-exportArchive")), 1)
+
+    def test_an_existing_build_folder_is_refused_without_upload_only(self) -> None:
+        self.out().mkdir(parents=True)
+        result = self.run_script("--build-number", BUILD)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("--upload-only", result.stderr)
+
+    # App Store Connect API key
+
+    def key(self, mode: int = 0o600, inside: bool = False) -> Path:
+        folder = self.repo / "keys" if inside else self.outside
+        folder.mkdir(exist_ok=True)
+        path = folder / "AuthKey_TEST.p8"
+        path.write_text("not a key\n")
+        path.chmod(mode)
+        return path
+
+    def auth_arguments(self) -> list[str]:
+        line = self.xcodebuild_calls("-exportArchive")[0].split()
+        return [line[line.index(name) + 1] for name in (
+            "-authenticationKeyPath", "-authenticationKeyID", "-authenticationKeyIssuerID")]
+
+    def test_api_key_with_issuer_id_from_a_file(self) -> None:
+        key = self.key()
+        issuer = self.outside / "issuer.txt"
+        issuer.write_text(f"{ISSUER}\n")
+        result = self.run_script(
+            "--build-number", BUILD, "--platform", "macos",
+            OPENTODO_ASC_KEY_PATH=key.name, OPENTODO_ASC_KEY_ID="TESTKEY", OPENTODO_ASC_ISSUER_ID_FILE=str(issuer))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("warning", result.stderr)
+        # A relative key path is taken from the folder the script was started in.
+        self.assertEqual(self.auth_arguments(), [str(key), "TESTKEY", ISSUER])
+        self.assertNotIn(ISSUER, result.stdout + result.stderr)
+        self.assertNotIn("TESTKEY", result.stdout + result.stderr)
+
+    def test_api_key_readable_by_others_warns(self) -> None:
+        key = self.key(0o644)
+        result = self.run_script(
+            "--build-number", BUILD, "--platform", "macos",
+            OPENTODO_ASC_KEY_PATH=str(key), OPENTODO_ASC_KEY_ID="TESTKEY", OPENTODO_ASC_ISSUER_ID=ISSUER)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("warning: the API key file has permissions -rw-r--r--", result.stderr)
+        self.assertIn("chmod 600", result.stderr)
+
+    def test_api_key_settings_that_are_refused(self) -> None:
+        key = self.key()
+        issuer = self.outside / "issuer.txt"
+        issuer.write_text(ISSUER)
+        empty = self.outside / "empty.txt"
+        empty.write_text("\n")
+        inside_issuer = self.repo / "issuer.txt"
+        inside_issuer.write_text(ISSUER)
+        cases = (
+            ({"OPENTODO_ASC_KEY_PATH": str(key)}, "set all three"),
+            ({"OPENTODO_ASC_KEY_PATH": str(self.key(inside=True)), "OPENTODO_ASC_KEY_ID": "K",
+              "OPENTODO_ASC_ISSUER_ID": ISSUER}, "outside the repository"),
+            ({"OPENTODO_ASC_KEY_PATH": str(key), "OPENTODO_ASC_KEY_ID": "K", "OPENTODO_ASC_ISSUER_ID": ISSUER,
+              "OPENTODO_ASC_ISSUER_ID_FILE": str(issuer)}, "not both"),
+            ({"OPENTODO_ASC_KEY_PATH": str(key), "OPENTODO_ASC_KEY_ID": "K",
+              "OPENTODO_ASC_ISSUER_ID_FILE": str(empty)}, "is empty"),
+            ({"OPENTODO_ASC_KEY_PATH": str(key), "OPENTODO_ASC_KEY_ID": "K",
+              "OPENTODO_ASC_ISSUER_ID_FILE": str(inside_issuer)}, "issuer ID file outside the repository"),
+            ({"OPENTODO_ASC_KEY_PATH": str(key), "OPENTODO_ASC_KEY_ID": "K",
+              "OPENTODO_ASC_ISSUER_ID_FILE": str(self.outside / "missing")}, "is not a file"),
+        )
+        for env, message in cases:
+            result = self.run_script("--build-number", BUILD, **env)
+            self.assertEqual(result.returncode, 1, env)
+            self.assertIn(message, result.stderr, env)
+        self.assertFalse(self.calls.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

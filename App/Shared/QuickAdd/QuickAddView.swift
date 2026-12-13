@@ -1,0 +1,796 @@
+import Accessibility
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+import OpenTodoModel
+import SwiftUI
+
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+/// Quick Add, the same on iPhone and Mac (docs/design.md, "Capture"; docs/ux-concept.md
+/// §3.2): a focused one-line title, chips for Date, Priority and Repeat (and Ramble when
+/// it is available) that wrap instead of being clipped, then a row with Cancel, the target
+/// menu (Inbox or a project) and Add. When the target's name doesn't fit in that row
+/// (accessibility text sizes, a long project name), the sheet gives the target a row of
+/// its own above Cancel and Add, so the name is never cut (issue #270). Return saves and
+/// closes; a blank title can't be saved. Cancel on an edited draft asks "Discard this
+/// task?".
+///
+/// The title is a `TextEditor` on an `AttributedString`, so words that parsing
+/// recognised can be highlighted; their chips get a × that keeps the words as text.
+/// The app recognises them through ``QuickAddRecognition``, using the server or the device.
+///
+/// On iPhone (``Style/sheet``) the sheet is exactly as tall as its content and sits on
+/// the keyboard; when the content is taller than the room above the keyboard (largest
+/// text sizes, smallest iPhones, a long title) the title and chips scroll while Cancel,
+/// the target and Add stay put. Cancel and Add are glass circles there. In the Mac popover
+/// (``Style/popover``) they are text buttons with Esc and Return as their keys. The
+/// title sits on the sheet's or popover's own material; only controls use Liquid Glass.
+struct QuickAddView: View {
+    enum Style {
+        case sheet
+        case popover
+    }
+
+    @Bindable var model: QuickAddModel
+    var style = Style.sheet
+
+    @AppStorage(QuickAddRecognitionPreference.key)
+    private var recognitionEnabled = QuickAddRecognitionPreference.defaultValue
+    @FocusState private var isTitleFocused: Bool
+    /// Whether focus may still be asked for again (``QuickAddTitleFocus``, issue #191).
+    @State private var titleFocus = QuickAddTitleFocus()
+    @State private var isPickingDate = false
+    /// The Repeat chip's Custom… editor (issue #312).
+    @State private var isEditingCustomRepeat = false
+    /// The editor's text: ``QuickAddModel/title`` with the recognised words highlighted.
+    @State private var text = AttributedString()
+    /// The editor's insertion point or selection, kept when ``restyle()`` replaces the
+    /// text.
+    @State private var selection = AttributedTextSelection()
+    @State private var fieldsHeight: CGFloat = 0
+    @State private var barHeight: CGFloat = 0
+    @ScaledMetric(relativeTo: .title3) private var titleLineHeight: CGFloat = 36
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// `false` only in the screen snapshot tests (issue #252).
+    @Environment(\.quickAddFocusesTitle) private var focusesTitle
+    /// The accent the user chose; recognised words are highlighted in it.
+    @Environment(\.accentColorChoice) private var accent
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        layout
+            .onAppear {
+                restyle()
+                if focusesTitle { isTitleFocused = true }
+            }
+            .task {
+                guard focusesTitle else { return }
+                // Focus again once the presentation has settled; some transitions drop
+                // the first request. Never after focus was seen or the user typed: on
+                // macOS the popover's text view may never report focus, and asking again
+                // moves the insertion point to the start (issue #191).
+                for _ in 0..<QuickAddTitleFocus.retries {
+                    try? await Task.sleep(for: QuickAddTitleFocus.retryInterval)
+                    guard !Task.isCancelled else { return }
+                    let retries = titleFocus.shouldRetry(
+                        isFocused: isTitleFocused,
+                        isShowingOtherUI: model.isConfirmingDiscard || isPickingDate || isEditingCustomRepeat)
+                    if titleFocus.isSettled { return }
+                    if retries { isTitleFocused = true }
+                }
+            }
+            .onChange(of: recognitionEnabled, initial: true) { _, _ in model.recognitionPreferenceChanged() }
+            .onChange(of: text) { _, new in textChanged(new) }
+            .onChange(of: model.title) { _, title in
+                // The model changed the line itself: saved, discarded or restored.
+                if String(text.characters) != title { restyle() }
+            }
+            .onChange(of: model.tokens) { _, _ in restyle() }
+            .onChange(of: model.failure) { _, failure in
+                guard let failure else { return }
+                AccessibilityNotification.Announcement(failureText(failure)).post()
+            }
+            .sensoryFeedback(.selection, trigger: model.due)
+            .sensoryFeedback(.selection, trigger: model.priority)
+            .sensoryFeedback(.selection, trigger: model.projectID)
+            .sensoryFeedback(.selection, trigger: model.recurrence)
+            .confirmationDialog(
+                Text("Discard this task?", tableName: "QuickAdd"),
+                isPresented: $model.isConfirmingDiscard,
+                titleVisibility: .visible
+            ) {
+                Button(role: .destructive) {
+                    model.discard()
+                } label: {
+                    Text("Discard", tableName: "QuickAdd")
+                }
+                Button(role: .cancel) {
+                    model.keepEditing()
+                } label: {
+                    Text("Keep Editing", tableName: "QuickAdd")
+                }
+            }
+    }
+
+    // MARK: - Layout
+
+    @ViewBuilder
+    private var layout: some View {
+        switch style {
+        case .sheet:
+            VStack(spacing: 0) {
+                ScrollView {
+                    fields
+                        .padding(.horizontal, 20)
+                        .padding(.top, 16)
+                        .padding(.bottom, 12)
+                        .onGeometryChange(for: CGFloat.self) { proxy in
+                            proxy.size.height
+                        } action: { fieldsHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.automatic)
+                bottomBar
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                    .onGeometryChange(for: CGFloat.self) { proxy in
+                        proxy.size.height
+                    } action: { barHeight = $0 }
+            }
+            .presentationDetents([.height(sheetHeight)])
+            .presentationDragIndicator(.hidden)
+        case .popover:
+            VStack(alignment: .leading, spacing: 16) {
+                fields
+                bottomBar
+            }
+            .padding(20)
+        }
+    }
+
+    /// The sheet's height: its content, no more (finding F2). The system keeps it
+    /// above the keyboard and shrinks it when there isn't room.
+    private var sheetHeight: CGFloat {
+        let measured = fieldsHeight + barHeight
+        return measured > 0 ? measured.rounded(.up) : 220
+    }
+
+    private var fields: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            titleEditor
+            if let failure = model.failure {
+                failureMessage(failure)
+            }
+            chips
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Title
+
+    private var titleEditor: some View {
+        TextEditor(text: $text, selection: $selection)
+            .font(.title3.weight(.medium))
+            // Typed characters without attributes of their own take this colour.
+            .foregroundStyle(Self.titleColor)
+            .scrollContentBackground(.hidden)
+            .scrollDisabled(true)
+            .fixedSize(horizontal: false, vertical: true)
+            // On the text view's own frame, before the minimum height below: the
+            // placeholder starts where the text view draws its first character (issue #310).
+            .overlay(alignment: .topLeading) {
+                if text.characters.isEmpty {
+                    Text(verbatim: QuickAddPresentation(locale: locale).placeholder)
+                        .font(.title3.weight(.medium))
+                        .foregroundStyle(Color.readablePrompt)
+                        .padding(.top, Self.placeholderInsets.top)
+                        .padding(.leading, Self.placeholderInsets.leading)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            // At the top of the line's minimum height, never centred in it: a text view
+            // shorter than the minimum (the Mac's, and the iPhone's at the largest text
+            // sizes) was centred while the placeholder sat at the top, so the insertion
+            // point and the typed text were lower than "New task" (issue #310).
+            .frame(minHeight: titleLineHeight, alignment: .topLeading)
+            .focused($isTitleFocused)
+            .submitLabel(.done)
+            #if os(macOS)
+            .onKeyPress(.escape) {
+                model.cancel()
+                return .handled
+            }
+            #endif
+            .accessibilityLabel(Text("Task name", tableName: "QuickAdd"))
+            .accessibilityIdentifier("quick-add-title")
+    }
+
+    /// Where the text view draws its first character, so the placeholder sits there: the
+    /// text container's inset and the line fragment padding of `UITextView` (8 and 5) and
+    /// of the Mac's `NSTextView` (0 and 5). `QuickAddTitleLayoutTests` checks them against
+    /// the text view the title editor makes.
+    static var placeholderInsets: EdgeInsets {
+        #if os(iOS)
+        EdgeInsets(top: 8, leading: 5, bottom: 0, trailing: 0)
+        #else
+        EdgeInsets(top: 0, leading: 5, bottom: 0, trailing: 0)
+        #endif
+    }
+
+    /// The editor's text changed: keep the line in the model, one line only, and save on
+    /// Return (``QuickAddLine/input(old:new:)``).
+    private func textChanged(_ new: AttributedString) {
+        let typed = String(new.characters)
+        guard typed != model.title else { return }
+        // The user typed: focus is where it belongs, never ask for it again.
+        titleFocus.userTyped()
+        let hadHighlight = !model.tokens.isEmpty
+        let input = QuickAddLine.input(old: model.title, new: typed)
+        model.title = input.line
+        if input.line != typed || hadHighlight || !model.tokens.isEmpty {
+            restyle()
+        }
+        if input.submits { submit() }
+    }
+
+    /// Sets the editor's text from the model, with recognised words highlighted, when its
+    /// characters or highlighted words differ (``QuickAddEditorText``). Other attributes
+    /// don't count: on macOS the text view adds its typing attributes to typed text, and
+    /// replacing the text because of them would lose the insertion point (issue #191).
+    /// When the text is replaced, the insertion point keeps its place in the line.
+    private func restyle() {
+        let wanted = QuickAddEditorText(line: model.title, tokens: model.tokens)
+        let shownLine = String(text.characters)
+        let shown = QuickAddEditorText(line: shownLine, highlights: highlightedRanges(in: text))
+        guard wanted.needsUpdate(from: shown) else { return }
+        let caret = QuickAddEditorText.caret(caretOffset() ?? shownLine.count, from: shownLine, to: wanted.line)
+        let styled = styledLine(wanted)
+        text = styled
+        let index = styled.characters.index(
+            styled.startIndex, offsetBy: min(max(caret, 0), styled.characters.count))
+        selection = AttributedTextSelection(insertionPoint: index)
+    }
+
+    /// The title's colour: the platform's dynamic label colour, not a resolved one.
+    private static var titleColor: Color {
+        #if os(iOS)
+        Color(uiColor: .label)
+        #else
+        Color(nsColor: .labelColor)
+        #endif
+    }
+
+    /// The line as the editor shows it. Every character gets a foreground colour: the
+    /// text view turns an `AttributedString` into attributed text in which characters
+    /// without one are drawn black, whatever the appearance, so a title set by the model
+    /// (a restored draft, a prefilled title) was black on the dark sheet (issue #269).
+    /// The colour is the system's dynamic label colour (``titleColor``), which the text
+    /// view resolves for the appearance and Increase Contrast as it draws; SwiftUI's
+    /// `.primary` was resolved once without the dark appearance and drew typed titles
+    /// black on the dark sheet too (iPhone Duo, build 20261210.433). Recognised words
+    /// keep that colour on a background of the chosen accent at 14 %, a dynamic platform
+    /// colour for the same reason, with the opacity in that colour (issue #291; design
+    /// review Q-4): `.accentColor` is the asset catalog's system blue, not the chosen
+    /// accent, and a colour made with `opacity(_:)` is SwiftUI's own again.
+    private func styledLine(_ wanted: QuickAddEditorText) -> AttributedString {
+        var line = AttributedString(wanted.line)
+        line[AttributeScopes.SwiftUIAttributes.ForegroundColorAttribute.self] = Self.titleColor
+        for range in wanted.highlights {
+            let lower = line.characters.index(line.startIndex, offsetBy: range.lowerBound)
+            let upper = line.characters.index(line.startIndex, offsetBy: range.upperBound)
+            // The words keep the title's colour on the accent at 14 % (`accentSubtle`):
+            // accent text on its own tint fell below 4.5:1 in dark mode (design review Q-4).
+            line[lower..<upper][AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] =
+                accent.dynamicColor(opacity: AccentSubtle.opacity)
+        }
+        return line
+    }
+
+    /// The characters of `text` that carry the highlight's background, counted in
+    /// `Character`s.
+    private func highlightedRanges(in text: AttributedString) -> [Range<Int>] {
+        var ranges: [Range<Int>] = []
+        for (color, range) in text.runs[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self]
+        where color != nil {
+            let lower = text.characters.distance(from: text.startIndex, to: range.lowerBound)
+            ranges.append(lower..<(lower + text.characters[range].count))
+        }
+        return ranges
+    }
+
+    /// Where the insertion point is in the line, counted in `Character`s; the end of
+    /// the last selected range when text is selected.
+    private func caretOffset() -> Int? {
+        let index: AttributedString.Index
+        switch selection.indices(in: text) {
+        case let .insertionPoint(point):
+            index = point
+        case let .ranges(ranges):
+            guard let last = ranges.ranges.last else { return nil }
+            index = last.upperBound
+        @unknown default:
+            return nil
+        }
+        guard index >= text.startIndex, index <= text.endIndex else { return nil }
+        return text.characters.distance(from: text.startIndex, to: index)
+    }
+
+    private func submit() {
+        guard model.canSave else {
+            isTitleFocused = true
+            return
+        }
+        Task { await model.save() }
+    }
+
+    // MARK: - Cancel, target and Add
+
+    @ViewBuilder
+    private var bottomBar: some View {
+        switch style {
+        case .sheet:
+            // One row while the target's whole name fits in it; otherwise (accessibility
+            // text sizes, a long project name) the target gets a row of its own above
+            // Cancel and Add, so its name is never cut (issue #270). VoiceOver reads the
+            // rows top to bottom: target, Cancel, Add.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    cancelButton
+                    targetMenu(wraps: false)
+                    Spacer(minLength: 8)
+                    saveButton
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    targetMenu(wraps: true)
+                    HStack(spacing: 12) {
+                        cancelButton
+                        Spacer(minLength: 8)
+                        saveButton
+                    }
+                }
+            }
+        case .popover:
+            HStack(spacing: 12) {
+                targetMenu(wraps: false)
+                Spacer(minLength: 8)
+                cancelButton
+                saveButton
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var cancelButton: some View {
+        let button = Button(role: .cancel) {
+            model.cancel()
+        } label: {
+            Label {
+                Text("Cancel", tableName: "QuickAdd")
+            } icon: {
+                Image(systemName: "xmark")
+            }
+        }
+        .keyboardShortcut(.cancelAction)
+        .disabled(model.isSaving)
+        .accessibilityIdentifier("quick-add-cancel")
+        switch style {
+        case .sheet:
+            // The system's close look: a neutral × on glass, not the accent, which marks
+            // Add as the one primary action (design review Q-5).
+            button
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .tint(Color.primary)
+                .modifier(BarGlyphSize())
+        case .popover:
+            button
+                .labelStyle(.titleOnly)
+                .buttonStyle(.bordered)
+        }
+    }
+
+    @ViewBuilder
+    private var saveButton: some View {
+        let button = Button(role: .confirm, action: submit) {
+            Label {
+                Text("Add", tableName: "QuickAdd")
+            } icon: {
+                if model.isSaving {
+                    ProgressView()
+                } else {
+                    Image(systemName: "arrow.up")
+                        .fontWeight(.semibold)
+                }
+            }
+            .onAccentLabel()
+        }
+        .keyboardShortcut(.defaultAction)
+        .disabled(!model.canSave)
+        .accessibilityIdentifier("quick-add-save")
+        switch style {
+        case .sheet:
+            button
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .modifier(BarGlyphSize())
+        case .popover:
+            button
+                .labelStyle(.titleOnly)
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    /// Where the task goes: the Inbox or a project.
+    /// `wraps`: the name may take as many lines as it needs, for the sheet's row of its
+    /// own; otherwise it shares the bottom row and keeps to one line (two at
+    /// accessibility sizes, in the Mac popover).
+    private func targetMenu(wraps: Bool) -> some View {
+        Menu {
+            Picker(selection: $model.projectID) {
+                Label {
+                    Text(verbatim: projectFallbackName)
+                } icon: {
+                    Image(systemName: "tray")
+                }
+                .tag(ProjectID?.none)
+                ForEach(model.projectOptions) { row in
+                    Label {
+                        Text(verbatim: row.project.name)
+                    } icon: {
+                        Image(systemName: row.depth == 0 ? "folder" : "folder.badge.minus")
+                    }
+                    .tag(ProjectID?.some(row.id))
+                }
+            } label: {
+                Text("Add to", tableName: "QuickAdd")
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: model.projectID == nil ? "tray" : "folder")
+                    .foregroundStyle(.secondary)
+                Text(verbatim: targetName)
+                    .foregroundStyle(.primary)
+                    .lineLimit(wraps ? nil : (dynamicTypeSize.isAccessibilitySize ? 2 : 1))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: wraps)
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+                    .foregroundStyle(.secondary)
+            }
+            .font(.subheadline.weight(.medium))
+            .frame(minHeight: ControlMetrics.height)
+            .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderless)
+        .tint(Color.primary)
+        .accessibilityLabel(Text("Add to: \(targetName)", tableName: "QuickAdd"))
+        // Voice Control: the name as shown ("Inbox"), then the menu's title (issue #413).
+        .accessibilityInputLabels([Text(verbatim: targetName), Text("Add to", tableName: "QuickAdd")])
+        .accessibilityIdentifier("quick-add-target")
+    }
+
+    /// The chosen project's name, or "Inbox".
+    private var targetName: String {
+        model.projectName ?? projectFallbackName
+    }
+
+    /// "Inbox" for a task without a project, with or without a date, as the task detail's
+    /// breadcrumb and the tray symbol say (design review Q-2; it said "No Project" with a
+    /// date).
+    private var projectFallbackName: String {
+        String(localized: "Inbox", table: "QuickAdd", locale: locale)
+    }
+
+    // MARK: - Failure
+
+    private func failureMessage(_ failure: QuickAddModel.Failure) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Couldn't save the task", tableName: "QuickAdd")
+                    .font(.subheadline.weight(.semibold))
+                Text(verbatim: failureDetail(failure))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                Text("Your text is kept. Add tries again.", tableName: "QuickAdd")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(.orange)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("quick-add-error")
+    }
+
+    private func failureDetail(_ failure: QuickAddModel.Failure) -> String {
+        switch failure {
+        case let .error(error):
+            ErrorPresentation(error, locale: locale).title
+        case .conflict:
+            String(localized: "The task can't be saved as it is.", table: "QuickAdd", locale: locale)
+        }
+    }
+
+    private func failureText(_ failure: QuickAddModel.Failure) -> String {
+        String(localized: "Couldn't save the task", table: "QuickAdd", locale: locale) + ". "
+            + failureDetail(failure)
+    }
+
+    // MARK: - Chips
+
+    /// Date, Priority and Repeat, a recognised project, and Ramble when available, in rows
+    /// that wrap: nothing is clipped at any text size.
+    private var chips: some View {
+        QuickAddChipLayout(spacing: 8) {
+            dateChip
+            priorityChip
+            repeatChip
+            if model.isRecognised(.project) {
+                recognisedProjectChip
+            }
+            if model.showsRambleButton {
+                rambleChip
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A chip (``Chip`` of the design system, shared with the task detail, issue #318): a
+    /// tinted capsule around `content`, never glass, with a × that clears `clearing`.
+    private func chip<Content: View>(
+        clearing option: QuickAddOption? = nil,
+        tint: Color? = nil,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let model = model
+        let clear = option.map { option in
+            ChipClear(
+                label: clearLabel(option), identifier: "quick-add-clear-\(option.rawValue)",
+                action: { model.clear(option) })
+        }
+        return Chip(tint: tint, clear: clear, content: content)
+    }
+
+    /// The × button's VoiceOver label: "Keep “tomorrow” as text" for recognised words,
+    /// otherwise what it removes.
+    private func clearLabel(_ option: QuickAddOption) -> Text {
+        if let words = model.recognisedWords(for: option) {
+            return Text("Keep “\(words)” as text", tableName: "QuickAdd")
+        }
+        switch option {
+        case .due: return Text("Remove due date", tableName: "QuickAdd")
+        case .priority: return Text("Remove priority", tableName: "QuickAdd")
+        case .project: return Text("Remove project", tableName: "QuickAdd")
+        case .recurrence: return Text("Remove repetition", tableName: "Repeat")
+        }
+    }
+
+    /// Says which words set the option, for VoiceOver; the highlight shows it on screen.
+    private func recognisedHint(_ option: QuickAddOption) -> Text {
+        guard let words = model.recognisedWords(for: option) else { return Text(verbatim: "") }
+        return Text("Recognised from “\(words)”", tableName: "QuickAdd")
+    }
+
+    private func chipLabel(_ title: Text, symbol: String, symbolStyle: some ShapeStyle) -> some View {
+        ChipLabel(title: title, symbol: symbol, symbolStyle: symbolStyle)
+    }
+
+    /// `true` when the draft has a plan: a due date or Someday.
+    private var hasPlan: Bool { model.due != nil || model.isSomeday }
+
+    private var dateChip: some View {
+        chip(clearing: hasPlan ? .due : nil, tint: hasPlan ? accent.dynamicColor : nil) {
+            // The When picker (WP-37b, issue #121): Today, This Evening, Tomorrow, Weekend,
+            // Next Week, Someday, a calendar, an optional time and No Date.
+            Button {
+                isPickingDate = true
+            } label: {
+                chipLabel(
+                    dueText.map { Text(verbatim: $0) } ?? Text("Date", tableName: "QuickAdd"),
+                    symbol: planSymbol,
+                    symbolStyle: hasPlan ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondary))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                dueText.map { Text("Due date: \($0)", tableName: "QuickAdd") }
+                    ?? Text("Due date: none", tableName: "QuickAdd")
+            )
+            // Voice Control: the chip's text as shown ("Tomorrow"), or "Date" (issue #413).
+            .accessibilityInputLabels(
+                dueText.map { [Text(verbatim: $0), Text("Date", tableName: "QuickAdd")] }
+                    ?? [Text("Date", tableName: "QuickAdd")]
+            )
+            .accessibilityHint(recognisedHint(.due))
+            .accessibilityIdentifier("quick-add-date")
+            .whenDraftPicker(isPresented: $isPickingDate, model: model)
+        }
+    }
+
+    /// The plan as the task row would show it ("Today", "Tomorrow", a date), or the When
+    /// choice's name for Someday and This Evening (issue #121). Today is the model's, from
+    /// the account's day start on (issue #139).
+    private var dueText: String? {
+        if model.isSomeday { return WhenChoice.someday.localizedTitle(locale: locale) }
+        guard let due = model.due else { return nil }
+        if model.evening, due.local(in: calendar).date == model.today {
+            return WhenChoice.thisEvening.localizedTitle(locale: locale)
+        }
+        return DuePresentation(due: due, now: model.dayNow, calendar: calendar, locale: locale).text
+    }
+
+    /// The chip's symbol: Someday's and This Evening's, else a calendar.
+    private var planSymbol: String {
+        if model.isSomeday { return WhenChoice.someday.symbolName }
+        if model.evening { return WhenChoice.thisEvening.symbolName }
+        return "calendar"
+    }
+
+    private var priorityChip: some View {
+        let hasPriority = model.showsPriorityValue
+        return chip(clearing: hasPriority ? .priority : nil, tint: hasPriority ? priorityColor : nil) {
+            Menu {
+                Picker(selection: $model.priority) {
+                    ForEach(1...3, id: \.self) { level in
+                        Label {
+                            priorityName(level)
+                        } icon: {
+                            Image(systemName: "flag.fill")
+                        }
+                        .tag(level)
+                    }
+                    Label {
+                        Text("No Priority", tableName: "QuickAdd")
+                    } icon: {
+                        Image(systemName: "flag.slash")
+                    }
+                    .tag(TaskItem.defaultPriority)
+                } label: {
+                    Text("Priority", tableName: "QuickAdd")
+                }
+                .pickerStyle(.inline)
+            } label: {
+                chipLabel(
+                    hasPriority ? priorityName(model.priority) : Text("Priority", tableName: "QuickAdd"),
+                    symbol: hasPriority ? "flag.fill" : "flag",
+                    symbolStyle: hasPriority ? prioritySymbolStyle : AnyShapeStyle(.secondary))
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityLabel(hasPriority ? priorityName(model.priority) : Text("No Priority", tableName: "QuickAdd"))
+            // Voice Control: the chip's text as shown, "Priority" while none is set (issue #413).
+            .accessibilityInputLabels([
+                hasPriority ? priorityName(model.priority) : Text("Priority", tableName: "QuickAdd")
+            ])
+            .accessibilityHint(recognisedHint(.priority))
+            .accessibilityIdentifier("quick-add-priority")
+        }
+    }
+
+    /// P1 red, P2 orange (docs/ux-concept.md §4.4), P3 the accent the user chose. Always
+    /// with words.
+    private var priorityColor: Color {
+        switch model.priority {
+        case 1: .red
+        case 2: PriorityTint.color(.orange, colorScheme: colorScheme)
+        default: accent.dynamicColor
+        }
+    }
+
+    /// The flag's colour: ``priorityColor``, with the accent in its text colour
+    /// (`.accentText`, issue #413).
+    private var prioritySymbolStyle: AnyShapeStyle {
+        switch model.priority {
+        case 1, 2: AnyShapeStyle(priorityColor)
+        default: AnyShapeStyle(.accentText)
+        }
+    }
+
+    /// "Priority 1" … "Priority 4" (docs/design.md: the server's own level names are
+    /// unknown until the server answers).
+    private func priorityName(_ level: Int) -> Text {
+        Text("Priority \(level)", tableName: "QuickAdd")
+    }
+
+    private var hasRepeat: Bool { model.recurrence != nil }
+
+    /// The Repeat chip (issue #312): the web app's presets from the due date (today without
+    /// one), Custom… and Stop Repeating. A rule on an undated draft gives it the rule's
+    /// first date; typed rules ("every Monday") set it as well.
+    private var repeatChip: some View {
+        let choices = model.repeatChoices
+        let words = choices.words?.localizedText(locale: locale) ?? choices.stored ?? ""
+        return chip(clearing: hasRepeat ? .recurrence : nil, tint: hasRepeat ? accent.dynamicColor : nil) {
+            Menu {
+                RepeatMenuItems(
+                    choices: choices, onChoose: { model.setRepeat($0) }, onCustom: { isEditingCustomRepeat = true })
+            } label: {
+                chipLabel(
+                    hasRepeat ? choices.valueText(locale: locale) : Text("Repeat", tableName: "Repeat"),
+                    symbol: "repeat",
+                    symbolStyle: hasRepeat ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondary))
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityLabel(
+                hasRepeat ? Text("Repeat: \(words)", tableName: "Repeat") : Text("Repeat", tableName: "Repeat"))
+            // Voice Control: the chip's text as shown ("Every week"), then "Repeat" (issue #413).
+            .accessibilityInputLabels(
+                hasRepeat
+                    ? [choices.valueText(locale: locale), Text("Repeat", tableName: "Repeat")]
+                    : [Text("Repeat", tableName: "Repeat")]
+            )
+            .accessibilityHint(recognisedHint(.recurrence))
+            .accessibilityIdentifier("quick-add-repeat")
+        }
+        .sheet(isPresented: $isEditingCustomRepeat) {
+            RepeatCustomEditor(initial: model.recurrence) { rule in
+                isEditingCustomRepeat = false
+                model.setRepeat(rule)
+            } onCancel: {
+                isEditingCustomRepeat = false
+            }
+        }
+    }
+
+    /// Shown only for a project that recognised words chose, so its × can keep the
+    /// words as text; the target menu is where the project is picked by hand.
+    private var recognisedProjectChip: some View {
+        chip(clearing: .project, tint: accent.dynamicColor) {
+            chipLabel(Text(verbatim: targetName), symbol: "folder", symbolStyle: .accentText)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text("Project: \(targetName)", tableName: "QuickAdd"))
+                .accessibilityHint(recognisedHint(.project))
+                .accessibilityIdentifier("quick-add-project")
+        }
+    }
+
+    private var rambleChip: some View {
+        chip {
+            Button {
+                model.startRamble()
+            } label: {
+                chipLabel(Text("Ramble", tableName: "QuickAdd"), symbol: "waveform", symbolStyle: .secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("quick-add-ramble")
+        }
+    }
+}
+
+/// The height of the target menu (docs/design.md, "Quick Add"; the chips' own sizes are
+/// the design system's `ChipMetrics`): a 44 pt touch target on iPhone, a Mac-sized
+/// control (about 28 pt, like a regular bordered button) in the Mac popover and the Quick
+/// Entry panel (issue #191). A minimum, so larger text still grows it.
+private enum ControlMetrics {
+    #if os(macOS)
+    static let height: CGFloat = 28
+    #else
+    static let height: CGFloat = 44
+    #endif
+}
+
+/// The sheet's Cancel and Add circles stop growing at the largest non-accessibility text
+/// size, as bar buttons do, so the target keeps room at AX5; VoiceOver and the Large
+/// Content Viewer (long press) still name them.
+private struct BarGlyphSize: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .accessibilityShowsLargeContentViewer()
+    }
+}

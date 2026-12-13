@@ -1,0 +1,221 @@
+import Foundation
+import OpenTodoModel
+import Synchronization
+@testable import OpenTodoFeatures
+
+/// A fixed "now" for the reminder tests: 2026-12-08 10:00 UTC.
+let reminderNow = Date(timeIntervalSince1970: 1_796_724_000)
+
+extension Date {
+    /// `self` plus whole minutes.
+    func adding(minutes: Double) -> Date { addingTimeInterval(minutes * 60) }
+    /// `self` plus whole days.
+    func adding(days: Double) -> Date { addingTimeInterval(days * 86_400) }
+}
+
+func reminderTask(
+    _ id: String, title: String? = nil, projectID: ProjectID? = nil, completed: Bool = false, deleted: Bool = false
+) -> TaskItem {
+    TaskItem(
+        id: TaskID(id), title: title ?? "Task \(id)",
+        completedAt: completed ? reminderNow.adding(minutes: -5) : nil,
+        deletedAt: deleted ? reminderNow.adding(minutes: -5) : nil,
+        projectID: projectID, createdAt: reminderNow.adding(days: -1))
+}
+
+func timeReminder(
+    _ id: String, task: String, kind: ReminderKind? = .absolute, fireAt: Date?, offset: Int? = nil,
+    dismissedAt: Date? = nil, deliveredAt: Date? = nil, deleted: Bool = false
+) -> Reminder {
+    Reminder(
+        id: ReminderID(id), taskID: TaskID(task), kind: kind, offsetMinutes: offset, fireAt: fireAt,
+        deliveredAt: deliveredAt, dismissedAt: dismissedAt, createdAt: reminderNow.adding(days: -1),
+        deletedAt: deleted ? reminderNow.adding(minutes: -1) : nil)
+}
+
+/// A notification centre in memory: what is pending and delivered, every call, and the
+/// permission with the answer to the system's question.
+final class FakeNotificationCenter: ReminderNotificationCenter {
+    struct State {
+        var pending: [String: PendingReminderNotification] = [:]
+        /// Pending snoozed notifications by identifier (issue #336).
+        var snoozes: [String: SnoozedReminderRequest] = [:]
+        /// Delivered notifications by identifier, with their task when known.
+        var delivered: [String: TaskID?] = [:]
+        var calls: [String] = []
+        var authorization: ReminderAuthorization = .authorized
+        var answer = true
+        var requests = 0
+    }
+
+    let state = Mutex(State())
+
+    init(authorization: ReminderAuthorization = .authorized, answer: Bool = true) {
+        state.withLock { state in
+            state.authorization = authorization
+            state.answer = answer
+        }
+    }
+
+    var pendingRequests: [ReminderNotificationRequest] {
+        state.withLock { $0.pending.values.compactMap(\.request) }.sorted { $0.fireAt < $1.fireAt }
+    }
+
+    var calls: [String] { state.withLock { $0.calls } }
+    var permissionRequests: Int { state.withLock { $0.requests } }
+
+    func setPending(_ notifications: [PendingReminderNotification]) {
+        state.withLock { state in
+            for notification in notifications { state.pending[notification.identifier] = notification }
+        }
+    }
+
+    func deliver(_ identifier: String) {
+        state.withLock { $0.delivered[identifier] = .some(nil) }
+    }
+
+    /// Delivers `request`: it leaves the pending notifications.
+    func deliver(_ request: ReminderNotificationRequest) {
+        state.withLock { state in
+            state.pending[request.identifier] = nil
+            state.delivered[request.identifier] = request.taskID
+        }
+    }
+
+    var delivered: Set<String> { state.withLock { Set($0.delivered.keys) } }
+
+    /// The pending snoozed notifications, earliest first.
+    var snoozes: [SnoozedReminderRequest] {
+        state.withLock { Array($0.snoozes.values) }.sorted { $0.fireAt < $1.fireAt }
+    }
+
+    /// Delivers a snoozed notification: it leaves the pending ones.
+    func deliver(_ snooze: SnoozedReminderRequest) {
+        state.withLock { state in
+            state.snoozes[snooze.identifier] = nil
+            state.delivered[snooze.identifier] = snooze.taskID
+        }
+    }
+
+    func setAuthorization(_ value: ReminderAuthorization) {
+        state.withLock { $0.authorization = value }
+    }
+
+    func pendingReminders() async -> [PendingReminderNotification] {
+        state.withLock { state in
+            state.calls.append("pending")
+            return state.pending.values.sorted { $0.identifier < $1.identifier }
+        }
+    }
+
+    func add(_ requests: [ReminderNotificationRequest]) async {
+        state.withLock { state in
+            state.calls.append("add \(requests.count)")
+            for request in requests { state.pending[request.identifier] = PendingReminderNotification(request) }
+        }
+    }
+
+    func removePending(_ identifiers: [String]) async {
+        state.withLock { state in
+            state.calls.append("remove \(identifiers.count)")
+            for identifier in identifiers {
+                state.pending[identifier] = nil
+                state.snoozes[identifier] = nil
+            }
+        }
+    }
+
+    func removeAllReminders() async {
+        state.withLock { state in
+            state.calls.append("removeAll")
+            state.pending = [:]
+            state.snoozes = [:]
+            state.delivered = [:]
+        }
+    }
+
+    func pendingSnoozes() async -> [SnoozedReminderRequest] {
+        state.withLock { $0.snoozes.values.sorted { $0.identifier < $1.identifier } }
+    }
+
+    func addSnooze(_ request: SnoozedReminderRequest) async {
+        state.withLock { state in
+            state.calls.append("addSnooze \(request.identifier)")
+            state.snoozes[request.identifier] = request
+        }
+    }
+
+    func removeDelivered(of taskID: TaskID) async {
+        state.withLock { state in
+            state.calls.append("removeDelivered \(taskID.rawValue)")
+            state.delivered = state.delivered.filter { $0.value != taskID }
+        }
+    }
+
+    func authorization() async -> ReminderAuthorization {
+        state.withLock { $0.authorization }
+    }
+
+    func requestAuthorization() async -> Bool {
+        state.withLock { state in
+            state.requests += 1
+            guard state.authorization == .notDetermined else { return state.authorization == .authorized }
+            state.authorization = state.answer ? .authorized : .denied
+            return state.answer
+        }
+    }
+}
+
+/// A reminder source with a snapshot the test sets, counting its reads.
+final class FakeReminderSource: ReminderSource {
+    private let state: Mutex<(snapshot: ReminderSnapshot, reads: Int, revision: UInt64)>
+
+    private let firstReadGate: AsyncStream<Void>?
+    private let changes = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+
+    init(_ snapshot: ReminderSnapshot = ReminderSnapshot(), firstReadGate: AsyncStream<Void>? = nil) {
+        state = Mutex((snapshot, 0, 0))
+        self.firstReadGate = firstReadGate
+    }
+
+    var reads: Int { state.withLock { $0.reads } }
+
+    var reminderRevision: UInt64 { state.withLock { $0.revision } }
+
+    func reminderChanges() -> AsyncStream<Void> { changes.stream }
+
+    func set(_ snapshot: ReminderSnapshot) {
+        state.withLock {
+            $0.snapshot = snapshot
+            $0.revision += 1
+        }
+        changes.continuation.yield()
+    }
+
+    func reminderSnapshot() async -> ReminderSnapshot {
+        let (snapshot, reads) = state.withLock { state in
+            state.reads += 1
+            return (state.snapshot, state.reads)
+        }
+        if reads == 1, let firstReadGate {
+            for await _ in firstReadGate { break }
+        }
+        return snapshot
+    }
+}
+
+/// Follow-ups in memory (issue #239): what was posted, and how often they were removed.
+final class FakeFollowUpPoster: ReminderFollowUpPoster {
+    let state = Mutex<(posted: [ReminderFollowUpRequest], removals: Int)>(([], 0))
+
+    var posted: [ReminderFollowUpRequest] { state.withLock { $0.posted } }
+    var removals: Int { state.withLock { $0.removals } }
+
+    func post(_ followUp: ReminderFollowUpRequest) async {
+        state.withLock { $0.posted.append(followUp) }
+    }
+
+    func removeAllFollowUps() async {
+        state.withLock { $0.removals += 1 }
+    }
+}

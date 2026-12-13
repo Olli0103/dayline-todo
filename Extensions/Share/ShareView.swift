@@ -1,0 +1,153 @@
+import SwiftUI
+
+/// "Save as Task" in the share sheet (WP-51; docs/design.md, "Capture"): the title and the
+/// notes made from what was shared, both editable, the Inbox as the destination, and Save.
+/// The system's share-extension look: a navigation bar with Cancel and Save on iPhone, a
+/// small sheet with the buttons at the bottom on the Mac. Glass only where the system puts it
+/// (the bar and its buttons); the form sits on the system's grouped background.
+///
+/// Signed out, it says so and offers only Cancel: nothing is queued for nobody.
+struct ShareView: View {
+    @Bindable var model: ShareModel
+
+    var body: some View {
+        #if os(iOS)
+        NavigationStack {
+            content
+                .navigationTitle(Text("Save as Task", tableName: "Share"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .cancel) {
+                            model.cancel()
+                        } label: {
+                            Text("Cancel", tableName: "Share")
+                        }
+                    }
+                    if model.phase == .editing {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button {
+                                model.save()
+                            } label: {
+                                Text("Save", tableName: "Share")
+                            }
+                            .disabled(!model.canSave)
+                        }
+                    }
+                }
+        }
+        #else
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Save as Task", tableName: "Share")
+                .font(.headline)
+                .padding([.horizontal, .top])
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack {
+                Spacer()
+                Button(role: .cancel) {
+                    model.cancel()
+                } label: {
+                    Text("Cancel", tableName: "Share")
+                }
+                .keyboardShortcut(.cancelAction)
+                if model.phase == .editing {
+                    Button {
+                        model.save()
+                    } label: {
+                        Text("Save", tableName: "Share")
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!model.canSave)
+                }
+            }
+            .padding()
+        }
+        .frame(minWidth: 380, idealWidth: 420, minHeight: 280, idealHeight: 320)
+        #endif
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch model.phase {
+        case .loading:
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .editing:
+            ShareForm(model: model)
+        case .signedOut:
+            ContentUnavailableView {
+                Label {
+                    Text("Not Signed In", tableName: "Share")
+                } icon: {
+                    Image(systemName: "person.crop.circle.badge.questionmark")
+                }
+            } description: {
+                Text("Open OpenTodo and sign in to save tasks from other apps.", tableName: "Share")
+            }
+        case .openAppFirst:
+            ContentUnavailableView {
+                Label {
+                    Text("Open OpenTodo First", tableName: "Share")
+                } icon: {
+                    Image(systemName: "arrow.up.forward.app")
+                }
+            } description: {
+                Text("OpenTodo was updated. Open it once, then share again.", tableName: "Share")
+            }
+        case .nothingToSave:
+            ContentUnavailableView {
+                Label {
+                    Text("Nothing to Save", tableName: "Share")
+                } icon: {
+                    Image(systemName: "text.badge.xmark")
+                }
+            } description: {
+                Text("OpenTodo can save text and web pages as tasks.", tableName: "Share")
+            }
+        }
+    }
+}
+
+/// The draft: title, notes and where it goes.
+private struct ShareForm: View {
+    @Bindable var model: ShareModel
+    @FocusState private var titleFocused: Bool
+
+    var body: some View {
+        Form {
+            Section {
+                TextField(text: $model.title, axis: .vertical) {
+                    Text("Title", tableName: "Share")
+                }
+                .focused($titleFocused)
+                .lineLimit(1...4)
+                TextField(text: $model.notes, axis: .vertical) {
+                    Text("Notes", tableName: "Share")
+                }
+                .lineLimit(2...6)
+                .foregroundStyle(.secondary)
+            }
+            Section {
+                LabeledContent {
+                    Text("Inbox", tableName: "Share")
+                } label: {
+                    Label {
+                        Text("Save to", tableName: "Share")
+                    } icon: {
+                        Image(systemName: "tray")
+                    }
+                }
+            } footer: {
+                if model.saveFailed {
+                    Text("The task could not be saved. Try again.", tableName: "Share")
+                        .foregroundStyle(.red)
+                } else {
+                    Text("OpenTodo adds it to your Inbox and syncs it when it next runs.", tableName: "Share")
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { titleFocused = true }
+    }
+}

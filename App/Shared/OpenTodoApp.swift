@@ -1,0 +1,98 @@
+import OpenTodoRepository
+import SwiftUI
+
+#if os(iOS)
+import UIKit
+#elseif os(macOS)
+import AppKit
+#endif
+
+@main
+struct OpenTodoApp: App {
+    /// The accounts, the sign-in gate, the repository and the sync triggers for this launch
+    /// (``AppLaunchMode``): the live account by default (the sign-in flow without one),
+    /// fixture data in UI tests and Debug demos (`--fixtures`).
+    @State private var accounts: AppAccounts
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        // For Instruments and the performance tests (issue #414): no data, only intervals.
+        LaunchSignpost.begin()
+        let accounts = LaunchSignpost.interval("LaunchAccounts") { AppAccounts.make() }
+        _accounts = State(initialValue: accounts)
+        #if os(iOS)
+        // UI tests (they always launch with `--fixtures`) run without UIKit animations:
+        // sheets, pushes and the keyboard appear at once, so XCUITest waits less for the
+        // app to settle (issue #151). Never in a live launch; only Debug builds have test modes.
+        if accounts.mode != .live, ProcessInfo.processInfo.arguments.contains("--fixtures") {
+            UIView.setAnimationsEnabled(false)
+        }
+        #endif
+        // Before any window exists: the system can launch the app in the background for an
+        // App Intent or a Watch command (WP-32), which then reach the account's repository.
+        LaunchSignpost.interval("LaunchConnect") { accounts.connect() }
+        // Quick Add and the Mac's Quick Entry write their drafts at most twice a second
+        // (WP-61, issue #253); what is still only in memory is written before the app ends.
+        // Leaving the foreground writes it too (`AppAccounts.scenePhaseChanged`), which covers
+        // the iPhone's app switcher; on the Mac, so does resigning active (another app comes
+        // forward while a window stays visible).
+        #if os(iOS)
+        let notifications = [UIApplication.willTerminateNotification]
+        #elseif os(macOS)
+        let notifications = [NSApplication.willTerminateNotification, NSApplication.didResignActiveNotification]
+        #endif
+        for name in notifications {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { AppQuickAddDraft.flush() }
+            }
+        }
+        #if os(iOS)
+        // The system can launch the app in the background before the first unlock after a
+        // restart (a background refresh, a Watch command): the account list and the Keychain
+        // cannot be read then. They are read again as soon as the device is unlocked, so
+        // the account is there before the app is opened (issue #387).
+        _ = NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated { accounts.recoverSignIn() }
+        }
+        #endif
+    }
+
+    var body: some Scene {
+        // The ID lets File › New Window open another window on the Mac (MacWindow.id).
+        WindowGroup(id: "main") {
+            RootView()
+                .environment(\.repository, accounts.repository)
+                .environment(\.syncRefresh, accounts.refresh)
+                .environment(\.liveUpdates, accounts.liveUpdates)
+                // The device's calendar events in Today and Upcoming (issue #322).
+                .environment(\.calendarEvents, AppCalendarEvents.shared)
+                .environment(\.commentAccountID, accounts.commentAccountID)
+                // The screens build their models from the repository once; a sign-in or
+                // sign-out that changes it rebuilds them.
+                .id(accounts.repositoryID)
+                .signInGate(accounts)
+                // The first-run onboarding, and Show Welcome from Settings (issue #193).
+                .onboardingGate(accounts.onboarding)
+                // The app's phase (active while any scene is): `.foreground` and the poll.
+                .onChange(of: scenePhase, initial: true) { _, phase in
+                    accounts.scenePhaseChanged(phase)
+                }
+        }
+        #if os(macOS)
+        .defaultSize(width: 1_100, height: 700)
+        .commands {
+            MacCommands()
+            MacRefreshCommand(refresh: accounts.refresh)
+        }
+        #endif
+        #if os(macOS)
+        // Settings (⌘,) with toolbar tabs (WP-42).
+        Settings {
+            MacSettingsView(accounts: accounts)
+                .environment(\.calendarEvents, AppCalendarEvents.shared)
+        }
+        #endif
+    }
+}

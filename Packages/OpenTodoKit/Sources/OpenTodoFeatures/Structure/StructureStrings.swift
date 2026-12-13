@@ -1,0 +1,109 @@
+import Foundation
+
+/// The string table `Structure` (App/Shared/Structure/Structure.xcstrings): managing
+/// projects, sections and labels (issue #320) and Add to Note (issue #321). A Linux test
+/// checks that the catalog holds English and German text for exactly these keys.
+public enum StructureStrings {
+    /// The catalog's table name.
+    public static let table = "Structure"
+
+    public static let localizationKeys = [
+        // What Undo and VoiceOver say (``UndoActionText``), and the Mac's Edit › Undo names.
+        "Project added: %@",
+        "Project changed: %@",
+        "Project deleted: %@",
+        "Project moved: %@",
+        "Section added: %@",
+        "Section changed: %@",
+        "Section deleted: %@",
+        "Section moved: %@",
+        "Label added: %@",
+        "Label changed: %@",
+        "Label deleted: %@",
+        "Label moved: %@",
+        "Add Project",
+        "Edit Project",
+        "Delete Project",
+        "Move Project",
+        "Add Section",
+        "Rename Section",
+        "Delete Section",
+        "Move Section",
+        "Add Label",
+        "Edit Label",
+        "Delete Label",
+        "Move Label",
+        // Why a change was not made (``StructureFailure``).
+        "Couldn't Make the Change",
+        "OK",
+        "Enter a name.",
+        "A label named “%@” already exists.",
+        "Your role in this shared project doesn't allow this change.",
+        "The task can't move there.",
+        "It can't move any further.",
+        "It's no longer there. It may have been deleted on another device.",
+        "The text is too long to add.",
+        "This note is end-to-end encrypted. Add to it in the OpenTodo web app.",
+        "The change couldn't be saved on this device.",
+        // The colours' names (VoiceOver), in ``StructurePalette`` order.
+        "Red",
+        "Orange",
+        "Yellow",
+        "Lime",
+        "Green",
+        "Teal",
+        "Cyan",
+        "Blue",
+        "Indigo",
+        "Violet",
+        "Pink",
+        "Slate",
+        // The project and label editor.
+        "New Project",
+        "New Sub-project",
+        "New Label",
+        "Name",
+        "Inside “%@”",
+        "Colour",
+        "Without a choice, the label gets the first colour no other label uses.",
+        "Cancel",
+        "Save",
+        // Menus, swipe actions and the Mac's File menu.
+        "Add",
+        "New Project…",
+        "New Label…",
+        "New Sub-project…",
+        "Labels…",
+        "Sections…",
+        "Edit…",
+        "Delete",
+        "Delete…",
+        "Move Up",
+        "Move Down",
+        "Done",
+        "No Labels",
+        "Labels",
+        // Deleting.
+        "Delete “%@”?",
+        "Delete section “%@”?",
+        "Delete label “%@”?",
+        "It moves to the Trash with its tasks, and its sub-projects move up a level. You can restore it from the Trash.",
+        "It is deleted for every member. Copies of its open tasks go to your Inbox, and its sub-projects move up a level.",
+        "Its open tasks stay in the project, under No section.",
+        "It is taken off every task that carries it.",
+        // A project's screen after the project was deleted from it (issue #393).
+        "Project deleted",
+        "You can restore it from the Trash.",
+        // Sections.
+        "This project has no sections yet.",
+        "New Section",
+        "Sections",
+        "Rename",
+        // Add to Note (issue #321).
+        "Add to Note",
+        "Add to Note…",
+        "Text to add",
+        "It goes at the end of the note. The note itself is edited in the OpenTodo web app.",
+        "Not synced yet",
+    ]
+}

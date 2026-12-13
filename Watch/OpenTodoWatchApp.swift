@@ -1,0 +1,101 @@
+import Foundation
+import OpenTodoWatchBridge
+import SwiftUI
+
+@main
+struct OpenTodoWatchApp: App {
+    @State private var model: WatchTodayModel
+    /// The real iPhone link; `nil` in the Debug prototype.
+    private let connectivity: WatchConnectivityLink?
+    /// The iPhone's reminder notifications tapped on the Watch (issue #27).
+    @State private var reminders: WatchReminderRouter
+    #if DEBUG
+    /// The pretend iPhone, only in the Debug prototype (launch arguments, see
+    /// ``WatchPrototypeConfiguration``).
+    @State private var simulation: SimulatedPhoneLink?
+    #endif
+    @Environment(\.scenePhase) private var scenePhase
+
+    init() {
+        let calendar = Calendar.autoupdatingCurrent
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if WatchPrototypeConfiguration.isRequested(in: arguments) {
+            // WP-14 prototype: fixture snapshot and a pretend iPhone. Nothing on disk.
+            let configuration = WatchPrototypeConfiguration(arguments: arguments)
+            let link = SimulatedPhoneLink(
+                isPhoneReachable: configuration.isPhoneReachable,
+                timing: configuration.timing
+            )
+            // Fixture texts in the language the UI is shown in.
+            let uiLocale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+            let language = WatchFixtureFeed.language(for: uiLocale)
+            let now = Date()
+            let snapshot = WatchFixtureFeed.todaySnapshot(
+                language: language,
+                now: now,
+                calendar: calendar,
+                empty: configuration.isTodayEmpty
+            )
+            _simulation = State(initialValue: link)
+            let model = WatchTodayModel(snapshot: snapshot, link: link, calendar: calendar)
+            _model = State(initialValue: model)
+            _reminders = State(initialValue: Self.reminderRouter(for: model))
+            connectivity = nil
+            return
+        }
+        _simulation = State(initialValue: nil)
+        #endif
+        // The real iPhone link: the last snapshot and the change queue from disk at once,
+        // then snapshots, durable commands and acks over WatchConnectivity.
+        let link = WatchConnectivityLink()
+        let model = WatchTodayModel(store: .applicationSupport(calendar: calendar), link: link)
+        link.activate()
+        _model = State(initialValue: model)
+        connectivity = link
+        // Before any window: a tap on a notification that launched the app arrives right after.
+        _reminders = State(initialValue: Self.reminderRouter(for: model))
+    }
+
+    private static func reminderRouter(for model: WatchTodayModel) -> WatchReminderRouter {
+        let router = WatchReminderRouter()
+        router.start { [weak model] taskID in model?.completeFromReminder(taskID) }
+        return router
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            todayView
+                .sensoryFeedback(.success, trigger: model.savedFeedback)
+                .sensoryFeedback(.error, trigger: model.failureFeedback)
+                .task {
+                    // While the app runs: resends of the durable queue (backoff per
+                    // WatchResendPolicy) and the day change at the day start, whichever is
+                    // due first, at least once a minute.
+                    while !Task.isCancelled {
+                        let wait = model.refresh()
+                        try? await Task.sleep(for: .seconds(wait))
+                    }
+                }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Back from the background (the loop above was suspended): maybe a new day.
+            if phase == .active { model.refresh() }
+        }
+        // Snapshots and acks that arrive while the app is in the background (or not
+        // running): the system wakes the app, the session hands them over, the model saves
+        // them; the task ends once nothing is pending (issue #149).
+        .backgroundTask(.watchConnectivity) { [connectivity] in
+            await connectivity?.finishPendingContent()
+        }
+    }
+
+    @ViewBuilder
+    private var todayView: some View {
+        #if DEBUG
+        WatchTodayView(model: model, simulation: simulation, reminders: reminders)
+        #else
+        WatchTodayView(model: model, reminders: reminders)
+        #endif
+    }
+}

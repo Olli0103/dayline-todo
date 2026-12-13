@@ -1,0 +1,228 @@
+import Foundation
+import OpenTodoDesignSystem
+import OpenTodoModel
+import OpenTodoWatchBridge
+import Testing
+@testable import OpenTodoWatch
+
+// The Watch Today model: what it hands the link and when, and how messages from the
+// iPhone reach the observed state. The rules themselves (resend policy, state machine,
+// rows) are tested on Linux in OpenTodoWatchBridgeTests.
+
+@Suite("Watch Today model")
+@MainActor
+struct WatchTodayModelTests {
+    let clock = TestClock()
+    let outboxStorage = InMemoryWatchBridgeStorage()
+    let snapshotStorage = InMemoryWatchBridgeStorage()
+
+    /// A store on the shared storages, the way the app keeps them on disk; a second call
+    /// is a restarted Watch app.
+    func makeStore() -> WatchTodayStore {
+        WatchTodayStore(
+            outbox: WatchCommandOutbox(storage: outboxStorage, now: clock.closure),
+            snapshotStorage: snapshotStorage, calendar: referenceCalendar, now: clock.closure)
+    }
+
+    /// A model that has received the fixture snapshot from the iPhone.
+    func makeModel(reachable: Bool = true) -> (WatchTodayModel, RecordingLink) {
+        let link = RecordingLink(isPhoneReachable: reachable)
+        let model = WatchTodayModel(store: makeStore(), link: link)
+        link.receive(.snapshot(fixtureSnapshot()))
+        return (model, link)
+    }
+
+    @Test("Waiting for iPhone until the first snapshot; nothing to send at launch")
+    func waitingForPhone() {
+        let link = RecordingLink()
+        let model = WatchTodayModel(store: makeStore(), link: link)
+        #expect(model.content.isWaitingForPhone)
+        #expect(link.deliveries.isEmpty)
+        link.receive(.snapshot(fixtureSnapshot()))
+        #expect(!model.content.isWaitingForPhone)
+        #expect(model.snapshot == fixtureSnapshot())
+        #expect(model.content.today.first?.id == plumberID)
+        #expect(model.content.allRows.allSatisfy { $0.change == nil })
+    }
+
+    @Test("Every change is sent at once, together with every change not yet confirmed")
+    func changesAreSentAtOnce() {
+        let (model, link) = makeModel()
+        model.complete(plumberID)
+        #expect(model.content.row(for: plumberID)?.isCompleted == true)
+        #expect(model.content.row(for: plumberID)?.change == .savedOnWatch)
+        #expect(model.addFromDictation("Buy stamps"))
+        let ids = model.queue.changes.map(\.id)
+        #expect(ids.count == 2)
+        #expect(link.sentIDs == [[ids[0]], ids])
+        #expect(link.deliveries.allSatisfy { $0.needsGuaranteedDelivery })
+    }
+
+    @Test("Acks from the iPhone move the row to Sent to iPhone, then Synced")
+    func acksUpdateTheRow() throws {
+        let (model, link) = makeModel()
+        model.complete(plumberID)
+        let id = try #require(model.queue.changes.first?.id)
+        link.receive(.ack(.received(id)))
+        #expect(model.content.row(for: plumberID)?.change == .sentToPhone)
+        link.receive(.ack(.synced(id)))
+        #expect(model.content.row(for: plumberID)?.change == .synced)
+        #expect(model.queue.unconfirmed.isEmpty)
+    }
+
+    @Test("Out of range: the queue is handed over again when the iPhone comes back")
+    func resendWhenReachable() throws {
+        let (model, link) = makeModel(reachable: false)
+        #expect(!model.isPhoneReachable)
+        model.complete(plumberID)
+        let id = try #require(model.queue.changes.first?.id)
+        #expect(link.sentIDs == [[id]])
+        link.setPhoneReachable(true)
+        #expect(model.isPhoneReachable)
+        #expect(link.sentIDs == [[id], [id]])
+        // Once the iPhone confirmed it, coming back into range sends nothing new.
+        link.receive(.ack(.received(id)))
+        link.setPhoneReachable(false)
+        link.setPhoneReachable(true)
+        #expect(link.deliveries.count == 2)
+    }
+
+    @Test("A change still queued when the app stopped is sent again at the next launch")
+    func restoredQueueIsSentAtLaunch() throws {
+        let (model, _) = makeModel(reachable: false)
+        model.complete(plumberID)
+        let id = try #require(model.queue.changes.first?.id)
+
+        let link = RecordingLink()
+        let restarted = WatchTodayModel(store: makeStore(), link: link)
+        #expect(link.sentIDs == [[id]])
+        #expect(restarted.content.row(for: plumberID)?.change == .savedOnWatch)
+        #expect(restarted.content.row(for: plumberID)?.isCompleted == true)
+    }
+
+    @Test("Refresh resends only when the retry is due, and says how long to sleep")
+    func refreshFollowsTheResendPolicy() throws {
+        let (model, link) = makeModel()
+        #expect(model.refresh() == 60)
+        model.complete(plumberID)
+        let id = try #require(model.queue.changes.first?.id)
+        #expect(model.refresh() == WatchResendPolicy.standard.firstRetry)
+        #expect(link.deliveries.count == 1)
+        clock.advance(by: WatchResendPolicy.standard.firstRetry + 1)
+        let wait = model.refresh()
+        #expect(link.sentIDs == [[id], [id]])
+        #expect(wait >= 1 && wait <= 60)
+    }
+
+    @Test("Undo after completing: the row is open again, both changes are queued")
+    func undoAfterComplete() {
+        let (model, link) = makeModel()
+        model.complete(plumberID)
+        model.uncomplete(plumberID)
+        #expect(model.content.row(for: plumberID)?.isCompleted == false)
+        #expect(model.queue.changes.count == 2)
+        #expect(link.deliveries.count == 2)
+    }
+
+    @Test("Offline completion and reopening each announce the saved local change once")
+    func completionAnnouncements() throws {
+        let link = RecordingLink(isPhoneReachable: false)
+        var announcements: [ActionAnnouncement] = []
+        let model = WatchTodayModel(store: makeStore(), link: link) { announcements.append($0) }
+        link.receive(.snapshot(fixtureSnapshot()))
+        let title = try #require(model.content.row(for: plumberID)?.item.title)
+
+        model.complete(plumberID)
+        model.complete(plumberID)
+        model.uncomplete(plumberID)
+        model.uncomplete(plumberID)
+
+        let locale = TaskActionFeedback.appLocale
+        #expect(announcements == [
+            TaskActionFeedback.watchCompletion(title: title, isCompleted: true, isPersisted: true, locale: locale),
+            TaskActionFeedback.watchCompletion(title: title, isCompleted: false, isPersisted: true, locale: locale),
+        ])
+        #expect(model.queue.changes.count == 2)
+    }
+
+    @Test("An unwritable offline queue announces failure without claiming it was saved")
+    func queueSaveFailureAnnouncement() throws {
+        let link = RecordingLink(isPhoneReachable: false)
+        var announcements: [ActionAnnouncement] = []
+        let model = WatchTodayModel(store: makeStore(), link: link) { announcements.append($0) }
+        link.receive(.snapshot(fixtureSnapshot()))
+        let title = try #require(model.content.row(for: plumberID)?.item.title)
+        outboxStorage.setSaveFailure(CocoaError(.fileWriteUnknown))
+
+        model.complete(plumberID)
+
+        #expect(announcements == [TaskActionFeedback.watchCompletion(
+            title: title, isCompleted: true, isPersisted: false, locale: TaskActionFeedback.appLocale)])
+    }
+
+    @Test("Dictation is trimmed; a blank title is refused and nothing is sent")
+    func dictationTrimsAndRejectsBlank() {
+        let (model, link) = makeModel()
+        #expect(!model.addFromDictation("   \n"))
+        #expect(link.deliveries.isEmpty)
+        #expect(model.addFromDictation("  Buy stamps \n"))
+        #expect(model.content.addedToInbox.map(\.item.title) == ["Buy stamps"])
+        #expect(model.content.addedToInbox.first?.change == .savedOnWatch)
+        #expect(link.deliveries.count == 1)
+    }
+
+    @Test("Feedback follows accepted local actions and new failures, including a refusal after capture")
+    func feedbackEvents() throws {
+        let (model, link) = makeModel()
+        #expect(!model.addFromDictation(" "))
+        #expect(model.savedFeedback == 0)
+        model.complete(plumberID)
+        #expect(model.savedFeedback == 1)
+        #expect(model.addFromDictation("Buy stamps"))
+        #expect(model.savedFeedback == 2)
+        let id = try #require(model.queue.changes.last?.id)
+        link.receive(.ack(.received(id)))
+        #expect(model.failureFeedback == 0)
+        link.receive(.ack(.failed(id, .offline)))
+        link.receive(.ack(.failed(id, .offline)))
+        #expect(model.failureFeedback == 1)
+        link.receive(.ack(.rejected(id, reason: "invalid")))
+        link.receive(.ack(.rejected(id, reason: "invalid")))
+        link.receive(.ack(.synced(id)))
+        #expect(model.failureFeedback == 2)
+        #expect(model.savedFeedback == 2)
+    }
+
+    @Test("An older snapshot (a delayed delivery) is ignored, a newer one replaces Today")
+    func olderSnapshotIgnored() {
+        let (model, link) = makeModel()
+        link.receive(.snapshot(TodaySnapshot(generatedAt: referenceNow.addingTimeInterval(-60), items: [])))
+        #expect(!model.content.isTodayEmpty)
+        link.receive(.snapshot(TodaySnapshot(generatedAt: referenceNow.addingTimeInterval(60), items: [])))
+        #expect(model.content.isTodayEmpty)
+        #expect(model.content.updatedAt == referenceNow.addingTimeInterval(60))
+    }
+
+    @Test("A message of another schema version asks for the update and keeps Today")
+    func updateNotice() {
+        let (model, link) = makeModel()
+        #expect(model.updateNotice == nil)
+        link.receive(.incompatible(peerVersion: WatchSchema.version + 1))
+        #expect(model.updateNotice == .updateWatch)
+        #expect(!model.content.isTodayEmpty)
+        link.receive(.snapshot(fixtureSnapshot(at: referenceNow.addingTimeInterval(60))))
+        #expect(model.updateNotice == nil)
+    }
+
+    @Test("At midnight the list re-buckets without new data")
+    func dayTurns() {
+        let (model, _) = makeModel()
+        #expect(model.day == CalendarDay(year: 2026, month: 3, day: 11))
+        #expect(model.content.today.contains { $0.id == plumberID })
+        // 11:00 → 01:00 the next day.
+        clock.advance(by: 14 * 3_600)
+        model.refresh()
+        #expect(model.day == CalendarDay(year: 2026, month: 3, day: 12))
+        #expect(model.content.overdue.first { $0.id == plumberID }?.due == .overdue(days: 1))
+    }
+}

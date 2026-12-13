@@ -1,0 +1,277 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ assigned you a task" : {
+      "comment" : "A notification title: the member named (issue #334) assigned the user a task.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat dir eine Aufgabe zugewiesen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ assigned you a task"
+          }
+        }
+      }
+    },
+    "%@ commented" : {
+      "comment" : "A notification title: the member named commented on the user's task.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat kommentiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ commented"
+          }
+        }
+      }
+    },
+    "%@ completed a task" : {
+      "comment" : "A notification title: the member named completed a task assigned to the user.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat eine Aufgabe erledigt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ completed a task"
+          }
+        }
+      }
+    },
+    "%@ reopened a task" : {
+      "comment" : "A notification title: the member named reopened a task assigned to the user.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat eine Aufgabe wieder geöffnet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ reopened a task"
+          }
+        }
+      }
+    },
+    "%@: %@" : {
+      "comment" : "A comment notification's text: the task's title, then the start of the comment.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: „%@“"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: %@"
+          }
+        }
+      }
+    },
+    "A shared task" : {
+      "comment" : "A notification's text in place of a task title that can't be shown (encrypted).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine geteilte Aufgabe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A shared task"
+          }
+        }
+      }
+    },
+    "Assigned to me" : {
+      "comment" : "Settings › Notifications › Shared Tasks: a switch.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mir zugewiesen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned to me"
+          }
+        }
+      }
+    },
+    "Assigned to you" : {
+      "comment" : "A notification's title: someone else assigned the user a task.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dir zugewiesen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned to you"
+          }
+        }
+      }
+    },
+    "Comments on my tasks" : {
+      "comment" : "Settings › Notifications › Shared Tasks: a switch.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kommentare zu meinen Aufgaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comments on my tasks"
+          }
+        }
+      }
+    },
+    "Completed by a team member" : {
+      "comment" : "A notification's title: someone else completed a task assigned to the user.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von einem Teammitglied erledigt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed by a team member"
+          }
+        }
+      }
+    },
+    "Completed or reopened" : {
+      "comment" : "Settings › Notifications › Shared Tasks: a switch.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigt oder wieder geöffnet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed or reopened"
+          }
+        }
+      }
+    },
+    "New comment" : {
+      "comment" : "A notification's title: someone else commented on the user's task.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neuer Kommentar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New comment"
+          }
+        }
+      }
+    },
+    "Notifications for Dayline are off in the system Settings." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mitteilungen für Dayline sind in den Systemeinstellungen ausgeschaltet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications for Dayline are off in the system Settings."
+          }
+        }
+      }
+    },
+    "Reopened by a team member" : {
+      "comment" : "A notification's title: someone else reopened a task assigned to the user.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von einem Teammitglied wieder geöffnet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopened by a team member"
+          }
+        }
+      }
+    },
+    "Shared Tasks" : {
+      "comment" : "Settings › Notifications: the section of the team notifications.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geteilte Aufgaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared Tasks"
+          }
+        }
+      }
+    },
+    "When someone else assigns you a task, completes or reopens a task assigned to you, or comments on a task assigned to you or created by you. They arrive when this device syncs, at most one per task every five minutes." : {
+      "comment" : "Settings › Notifications › Shared Tasks: the footer.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn jemand anderes dir eine Aufgabe zuweist, eine dir zugewiesene Aufgabe erledigt oder wieder öffnet oder eine Aufgabe kommentiert, die dir zugewiesen ist oder die du erstellt hast. Sie kommen, wenn dieses Gerät synchronisiert, höchstens eine pro Aufgabe alle fünf Minuten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When someone else assigns you a task, completes or reopens a task assigned to you, or comments on a task assigned to you or created by you. They arrive when this device syncs, at most one per task every five minutes."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

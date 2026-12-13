@@ -1,0 +1,302 @@
+import Foundation
+import Observation
+import OpenTodoModel
+import OpenTodoRepository
+
+/// One group of the Today list (Overdue, the day's tasks or This Evening) with its tasks.
+public struct TodaySection: Identifiable, Hashable, Sendable {
+    public var group: TodayGroup
+    public var tasks: [TaskItem]
+
+    public init(group: TodayGroup, tasks: [TaskItem]) {
+        self.group = group
+        self.tasks = tasks
+    }
+
+    public var id: TodayGroup { group }
+}
+
+/// The Today destination: Overdue, the day's tasks and This Evening (WP-27b).
+///
+/// While the account has day parts on (``Repository/groupsTodayByDayPart()``), the buckets
+/// are in the due order by part of the day (``TodayBuckets/orderedByDayPart(calendar:)``,
+/// issue #166); grouping them under Morning and Afternoon is the screen's (#134).
+///
+/// Today follows the order the account chose (``Repository/dayOrder()``, issue #390;
+/// upstream `user_prefs.today_sort_by` and `today_sort_dir`): the day's tasks and This
+/// Evening are in it (``DayOrder/sorted(_:by:)``). In the day order (``DayOrder``) the
+/// tasks placed by hand come first, in the stored order, then the others in the due
+/// order. Rows move by hand under every order: the first move under another order
+/// switches the account to the day order, seeded with the rows as shown, as the web app
+/// does (``TaskLists/reorderInDay(_:_:)``). With day parts on, the
+/// part of the day stays the first key ("Manual order keeps the part as the first key
+/// within a day, then the stored rank", upstream OpenSpec change day-manual-order, D4).
+/// Overdue (upstream "Earlier") keeps its order.
+///
+/// Tasks assigned to someone else are left out unless "Show tasks assigned to others" is on
+/// (``TeamModel``, issue #159).
+@Observable
+@MainActor
+public final class TodayModel {
+    /// The latest Overdue, Today and This Evening sections, as the list shows them.
+    public var buckets: TodayBuckets { team?.visible(ordered) ?? ordered }
+    /// The repository's buckets in display order, others' tasks included.
+    private var ordered = TodayBuckets()
+    /// `true` once the first snapshot has arrived.
+    public private(set) var hasLoaded = false
+    /// `true` while the account has day parts on (`user_prefs.day_parts`).
+    public private(set) var usesDayParts = false
+    /// The account's day order as stored (`user_prefs.today_sort_by`, `today_sort_dir`,
+    /// `today_manual_order`).
+    public private(set) var dayOrder = DayOrderSettings.none
+
+    public let undo: UndoCoordinator
+    public let status: StatusModel
+    public let projects: ProjectsModel
+    /// The account's team, for the tasks assigned to others; `nil` shows every task.
+    public let team: TeamModel?
+    @ObservationIgnored private let repository: any Repository
+    @ObservationIgnored private let calendar: Calendar
+    /// The repository's latest buckets, before the order by part of the day.
+    @ObservationIgnored private var latest = TodayBuckets()
+
+    /// - Parameter calendar: The user's calendar: a due time is placed in a part of the day
+    ///   in its zone.
+    public init(
+        repository: any Repository, undo: UndoCoordinator, status: StatusModel, projects: ProjectsModel,
+        team: TeamModel? = nil, calendar: Calendar = .current
+    ) {
+        self.repository = repository
+        self.undo = undo
+        self.status = status
+        self.projects = projects
+        self.team = team
+        self.calendar = calendar
+    }
+
+    /// Today's badge (the sidebar's and the tab's Today count): the open tasks Today lists,
+    /// so the tasks assigned to someone else count only while "Show tasks assigned to
+    /// others" is on, as the app icon badge (owner decision of 2026-12-11, issue #334).
+    /// Upstream's sidebar count leaves them out whatever the switch says
+    /// (web/src/lib/sidebarCounts.ts v1.15.0).
+    public var badgeCount: Int { buckets.count }
+
+    public var phase: ListPhase {
+        ListPhase(hasLoaded: hasLoaded, isEmpty: buckets.isEmpty, status: status.status)
+    }
+
+    /// Every task in display order (Overdue, the day, This Evening), for scroll positions.
+    public var tasks: [TaskItem] { buckets.all }
+
+    /// The groups the list shows, in ``TodayGroup`` order (Overdue, the day, This
+    /// Evening), each with its tasks; groups without tasks are left out.
+    public var sections: [TodaySection] {
+        TodayGroup.allCases.compactMap { group in
+            let tasks = tasks(in: group)
+            return tasks.isEmpty ? nil : TodaySection(group: group, tasks: tasks)
+        }
+    }
+
+    /// The tasks of one group, in list order.
+    public func tasks(in group: TodayGroup) -> [TaskItem] {
+        switch group {
+        case .overdue: buckets.overdue
+        case .today: buckets.today
+        case .evening: buckets.evening
+        }
+    }
+
+    /// The rows that take part in the day order, in list order: the day's tasks and This
+    /// Evening, not Overdue ("Earlier and Blocked keep their order", upstream
+    /// docs/arrange-built-in-views.md v1.15.0).
+    public var dayOrderRows: [TaskItem] { buckets.today + buckets.evening }
+
+    /// The rows `task` moves among by hand, in list order, itself included: its group
+    /// (the day's tasks or This Evening) or, with day parts on, the tasks of its group in
+    /// the same part of the day ("It moves within its group", same document; a keyboard
+    /// step stops at the group's edge). `nil` for a task in Overdue or not in Today.
+    public func dayOrderGroup(of task: TaskItem) -> [TaskItem]? {
+        for rows in [buckets.today, buckets.evening] where rows.contains(where: { $0.id == task.id }) {
+            return dayOrderRuns(rows).first { run in run.contains { $0.id == task.id } }
+        }
+        return nil
+    }
+
+    /// Observes Today, the day parts setting and the day order until the calling task is
+    /// cancelled.
+    public func run() async {
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.observeDayParts() }
+            group.addTask { await self.observeDayOrder() }
+            group.addTask { await self.observeToday() }
+        }
+    }
+
+    private func observeDayOrder() async {
+        for await settings in repository.dayOrder() {
+            dayOrder = settings
+            show()
+        }
+    }
+
+    private func observeDayParts() async {
+        for await on in repository.groupsTodayByDayPart() {
+            usesDayParts = on
+            show()
+        }
+    }
+
+    private func observeToday() async {
+        for await buckets in repository.todayRows() {
+            latest = buckets
+            show()
+            hasLoaded = true
+        }
+    }
+
+    private func show() {
+        var shown = usesDayParts ? latest.orderedByDayPart(calendar: calendar) : latest
+        shown.today = arranged(shown.today)
+        shown.evening = arranged(shown.evening)
+        ordered = shown
+    }
+
+    /// `rows` (in the due order) in the account's order, each run of
+    /// ``dayOrderRuns(_:)`` by itself.
+    private func arranged(_ rows: [TaskItem]) -> [TaskItem] {
+        dayOrderRuns(rows).flatMap { DayOrder.sorted($0, by: dayOrder) }
+    }
+
+    /// `rows` split where the day order stops: all of them as one run, or with day parts
+    /// on one run per stretch of rows in the same part of the day.
+    private func dayOrderRuns(_ rows: [TaskItem]) -> [[TaskItem]] {
+        guard usesDayParts else { return rows.isEmpty ? [] : [rows] }
+        var runs: [[TaskItem]] = []
+        var last: PartOfDay?
+        for task in rows {
+            let placed = task.placedPartOfDay(calendar: calendar)
+            if !runs.isEmpty, placed == last {
+                runs[runs.count - 1].append(task)
+            } else {
+                runs.append([task])
+            }
+            last = placed
+        }
+        return runs
+    }
+
+    /// Completes the task (or reopens it) with undo toast. The row's checkmark plays
+    /// the haptic: the row stays, its circle filled, until it calls this (`TaskRow`).
+    public func toggleCompletion(of task: TaskItem) async {
+        await undo.toggleCompletion(of: task, playsFeedback: false)
+    }
+}
+
+/// The Inbox destination: open tasks without a project and without a plan.
+@Observable
+@MainActor
+public final class InboxModel {
+    /// The latest Inbox tasks, in list order.
+    public private(set) var tasks: [TaskItem] = []
+    /// `true` once the first snapshot has arrived.
+    public private(set) var hasLoaded = false
+
+    public let undo: UndoCoordinator
+    public let status: StatusModel
+    @ObservationIgnored private let repository: any Repository
+
+    public init(repository: any Repository, undo: UndoCoordinator, status: StatusModel) {
+        self.repository = repository
+        self.undo = undo
+        self.status = status
+    }
+
+    public var phase: ListPhase {
+        ListPhase(hasLoaded: hasLoaded, isEmpty: tasks.isEmpty, status: status.status)
+    }
+
+    /// Observes the Inbox until the calling task is cancelled.
+    public func run() async {
+        for await tasks in repository.inboxRows() {
+            self.tasks = tasks
+            hasLoaded = true
+        }
+    }
+
+    /// Completes the task (or reopens it) with undo toast. The row's checkmark plays
+    /// the haptic: the row stays, its circle filled, until it calls this (`TaskRow`).
+    public func toggleCompletion(of task: TaskItem) async {
+        await undo.toggleCompletion(of: task, playsFeedback: false)
+    }
+}
+
+/// One project's open tasks.
+@Observable
+@MainActor
+public final class ProjectModel {
+    public let projectID: ProjectID
+    /// The latest open tasks of the project, in list order.
+    public private(set) var tasks: [TaskItem] = []
+    /// `true` once the first snapshot has arrived.
+    public private(set) var hasLoaded = false
+
+    public let undo: UndoCoordinator
+    public let status: StatusModel
+    public let projects: ProjectsModel
+    /// The account's team: whether the project is shared and the user may only view it.
+    public let team: TeamModel?
+    @ObservationIgnored private let repository: any Repository
+
+    public init(
+        projectID: ProjectID,
+        repository: any Repository,
+        undo: UndoCoordinator,
+        status: StatusModel,
+        projects: ProjectsModel,
+        team: TeamModel? = nil
+    ) {
+        self.projectID = projectID
+        self.repository = repository
+        self.undo = undo
+        self.status = status
+        self.projects = projects
+        self.team = team
+    }
+
+    /// `true` when the project is shared: a people symbol next to its name (issue #159).
+    public var isShared: Bool { team?.isShared(projectID) ?? false }
+
+    /// `true` when the user may only view the project (a viewer, issue #159): the screen
+    /// says "You can view this project" and has no add field, no edit controls and no
+    /// reordering.
+    public var isReadOnly: Bool { team?.isReadOnly(projectID) ?? false }
+
+    /// `true` when the project is archived (issue #418): read-only as for a viewer, with a
+    /// note that says so.
+    public var isArchived: Bool { project?.isArchived ?? false }
+
+    /// The project, `nil` while unknown or after it was deleted.
+    public var project: Project? { projects.project(projectID) }
+
+    /// `true` when the project list has loaded and this project isn't in it (deleted
+    /// elsewhere, or a restored route that no longer exists).
+    public var isMissing: Bool { projects.hasLoaded && project == nil }
+
+    public var phase: ListPhase {
+        ListPhase(hasLoaded: hasLoaded, isEmpty: tasks.isEmpty, status: status.status)
+    }
+
+    /// Observes the project's tasks until the calling task is cancelled.
+    public func run() async {
+        for await tasks in repository.projectRows(projectID) {
+            self.tasks = tasks
+            hasLoaded = true
+        }
+    }
+
+    /// Completes the task (or reopens it) with undo toast. The row's checkmark plays
+    /// the haptic: the row stays, its circle filled, until it calls this (`TaskRow`).
+    public func toggleCompletion(of task: TaskItem) async {
+        await undo.toggleCompletion(of: task, playsFeedback: false)
+    }
+}

@@ -1,0 +1,186 @@
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+import OpenTodoModel
+import SwiftUI
+
+/// A project's sections (issue #320): add one at the end, rename, delete (its open tasks
+/// move to "No section") and drag to reorder, each with Undo. The iPhone opens it from the
+/// project's "…" menu, the Mac from the sidebar's context menu.
+struct SectionsEditorSheet: View {
+    let project: Project
+    let structure: StructureModel
+
+    @State private var model: ProjectSectionListModel
+    @State private var newName = ""
+    @State private var renaming: ProjectSection?
+    @State private var renameText = ""
+    @State private var deletion: StructureDeletion?
+    @State private var failure: StructureFailure?
+    @FocusState private var isNewNameFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    init(project: Project, lists: TaskLists) {
+        self.project = project
+        structure = lists.structure
+        _model = State(initialValue: lists.sectionListModel(project.id))
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(model.sections) { section in
+                        row(section)
+                    }
+                    .onMove(perform: move)
+                } footer: {
+                    if model.hasLoaded, model.sections.isEmpty {
+                        Text("This project has no sections yet.", tableName: "Structure")
+                    }
+                }
+
+                Section {
+                    HStack {
+                        TextField(text: $newName, prompt: Text("New Section", tableName: "Structure").foregroundColor(.readablePrompt)) {
+                            Text("New Section", tableName: "Structure")
+                        }
+                        .focused($isNewNameFocused)
+                        .onSubmit(add)
+                        .accessibilityIdentifier("sections-new-name")
+                        Button(action: add) {
+                            Label {
+                                Text("Add Section", tableName: "Structure")
+                            } icon: {
+                                Image(systemName: "plus.circle.fill")
+                            }
+                            .labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .accessibilityIdentifier("sections-add")
+                    }
+                }
+            }
+            #if os(iOS)
+                // Drag handles without a separate Edit step.
+                .environment(\.editMode, .constant(.active))
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .navigationTitle(Text("Sections", tableName: "Structure"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    ConfirmingBarButton(title: Text("Done", tableName: "Structure")) {
+                        dismiss()
+                    }
+                }
+            }
+            .alert(
+                Text("Rename Section", tableName: "Structure"),
+                isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+                presenting: renaming
+            ) { section in
+                TextField(text: $renameText) {
+                    Text("Name", tableName: "Structure")
+                }
+                Button {
+                    rename(section)
+                } label: {
+                    Text("Save", tableName: "Structure")
+                }
+                Button(role: .cancel) {
+                    renaming = nil
+                } label: {
+                    Text("Cancel", tableName: "Structure")
+                }
+            }
+            .structureDeletion($deletion, structure: structure)
+            .structureFailureAlert($failure)
+        }
+        #if os(macOS)
+            .frame(minWidth: 380, minHeight: 360)
+        #endif
+        .task { await model.run() }
+    }
+
+    /// At the accessibility text sizes the buttons go below the name, so the name has the
+    /// row's whole width and a short name isn't hyphenated ("Meet-ings" beside the buttons).
+    private func row(_ section: ProjectSection) -> some View {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Text(verbatim: section.name)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+            rowButtons(section)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityActions {
+            Button {
+                Task { failure = await structure.moveSection(section, .up) }
+            } label: {
+                Text("Move Up", tableName: "Structure")
+            }
+            Button {
+                Task { failure = await structure.moveSection(section, .down) }
+            } label: {
+                Text("Move Down", tableName: "Structure")
+            }
+        }
+        .accessibilityIdentifier("sections-row-\(section.id.rawValue)")
+    }
+
+    /// Rename and Delete.
+    private func rowButtons(_ section: ProjectSection) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                renameText = section.name
+                renaming = section
+            } label: {
+                Label {
+                    Text("Rename", tableName: "Structure")
+                } icon: {
+                    Image(systemName: "pencil")
+                }
+                .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("sections-rename-\(section.id.rawValue)")
+            Button(role: .destructive) {
+                deletion = .section(section)
+            } label: {
+                Label {
+                    Text("Delete", tableName: "Structure")
+                } icon: {
+                    Image(systemName: "trash")
+                }
+                .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("sections-delete-\(section.id.rawValue)")
+        }
+    }
+
+    private func add() {
+        let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        newName = ""
+        Task {
+            failure = await structure.createSection(in: project.id, name: name)
+            isNewNameFocused = true
+        }
+    }
+
+    private func rename(_ section: ProjectSection) {
+        let name = renameText
+        renaming = nil
+        Task { failure = await structure.renameSection(section, to: name) }
+    }
+
+    private func move(from source: IndexSet, to destination: Int) {
+        guard let from = source.first, destination != from, destination != from + 1 else { return }
+        let section = model.sections[from]
+        Task { failure = await structure.moveSection(section, .dropped(from: from, to: destination)) }
+    }
+}

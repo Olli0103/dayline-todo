@@ -1,0 +1,49 @@
+{
+ "tasks": [
+  {
+   "id": "00000000-0000-4000-8000-000000000001",
+   "title": "Water the plants",
+   "description": "Balcony first",
+   "due": {
+    "date": "2026-12-08",
+    "time": "09:30",
+    "tz": "Europe/Berlin"
+   },
+   "priority": 2,
+   "labels": [
+    "label-home"
+   ],
+   "completed_at": null,
+   "deleted_at": null,
+   "project_id": "project-home",
+   "section_id": null,
+   "parent_id": null,
+   "created_at": 1765000000000,
+   "position": 1765000000000,
+   "body_version": "0",
+   "evening": false,
+   "energy": null,
+   "billable": true,
+   "some_future_field": {
+    "nested": [
+     1,
+     2
+    ]
+   }
+  },
+  {
+   "id": "00000000-0000-4000-8000-000000000002",
+   "title": "Pay rent",
+   "description": "",
+   "due": {
+    "date": "2026-12-01"
+   },
+   "priority": 9,
+   "labels": [],
+   "completed_at": 1765100000000,
+   "project_id": null,
+   "created_at": 1764000000000,
+   "position": 500.5
+  }
+ ]
+}

@@ -1,0 +1,432 @@
+import XCTest
+
+#if os(iOS)
+/// Quick Add on iPhone (WP-12, #90), on the English fixture data: one-step capture into
+/// the Inbox, the draft surviving termination, "Discard this task?" only for edited
+/// drafts, a compact sheet on the keyboard with every chip visible (also at the largest
+/// text size), a long title that scrolls at the largest text size, and the target menu.
+final class QuickAddTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testRecognisesPriorityOffline() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launch(defaults: ["OpenTodoFixtureScenario": "offline", "OpenTodoResetSettings": "YES"])
+        let title = openQuickAdd(in: app)
+        app.typeText("Review p2")
+        waitForValue("Review p2", of: title)
+
+        let priority = element("quick-add-priority", in: app)
+        let clear = app.buttons["quick-add-clear-priority"]
+        waitUntil("the offline parser shows the Priority 2 chip", in: app) {
+            clear.exists && priority.exists && priority.label == "Priority 2" && clear.label == "Keep “p2” as text"
+        }
+
+        app.buttons["quick-add-cancel"].tap()
+        let discard = app.buttons["Discard"].firstMatch
+        waitUntil("the discard button appears", in: app) { discard.isHittable }
+        discard.tap()
+        waitUntil("Quick Add closes", in: app) { !title.exists }
+        draftCleanup.draftWasDiscarded()
+    }
+
+    /// Offline, the device reads a date and a time in English and in German (issue #350).
+    @MainActor
+    func testRecognisesDateAndTimeOffline() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launch(defaults: ["OpenTodoFixtureScenario": "offline", "OpenTodoResetSettings": "YES"])
+        let title = openQuickAdd(in: app)
+        app.typeText("Call Anna tomorrow 15 Uhr")
+        waitForValue("Call Anna tomorrow 15 Uhr", of: title)
+
+        let date = element("quick-add-date", in: app)
+        waitUntil("the offline parser sets the date chip to tomorrow at 15:00", in: app) {
+            // "15:00" or "3:00 PM", as the simulator's region writes the time.
+            date.exists && date.label.contains("Tomorrow")
+                && (date.label.contains("15:00") || date.label.contains("3:00"))
+        }
+
+        app.buttons["quick-add-cancel"].tap()
+        let discard = app.buttons["Discard"].firstMatch
+        waitUntil("the discard button appears", in: app) { discard.isHittable }
+        discard.tap()
+        waitUntil("Quick Add closes", in: app) { !title.exists }
+        draftCleanup.draftWasDiscarded()
+    }
+
+    @MainActor
+    func testBuyMilkLandsInInboxInOneStep() {
+        let app = launch()
+        selectTab("Inbox", in: app)
+        XCTAssertTrue(element("task-row-fixture-en-buy-milk", in: app).waitForExistence(timeout: 10))
+        let buyMilkRows = taskRows(titled: "Buy milk", in: app)
+        let before = buyMilkRows.count
+
+        let title = openQuickAdd(in: app)
+        XCTAssertFalse(app.buttons["quick-add-save"].isEnabled, "An empty title can't be saved")
+        app.typeText("Buy milk")
+        waitForValue("Buy milk", of: title)
+        app.typeText("\n")
+
+        // The confirmation goes away on its own (TransientUI.swift): check it first.
+        checkTransientUI(element("quick-add-confirmation", in: app)) {
+            let confirmation = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label CONTAINS %@", "Added to Inbox")).firstMatch
+            XCTAssertTrue(confirmation.exists, "The confirmation says where the task went")
+            XCTAssertTrue(
+                title.waitForNonExistence(timeout: 5),
+                "Return saves and closes (title is \(String(describing: title.value)))"
+            )
+            XCTAssertTrue(wait(until: buyMilkRows.count > before), "The new task is in the Inbox")
+        }
+    }
+
+    /// Letters typed one by one stay in order (issue #191): on the Mac the insertion point
+    /// jumped to the start after the first letter (`R`, `ep` → `epR`) because Quick Add
+    /// asked for the title's focus again. The pauses span the focus retries (6 × 300 ms).
+    @MainActor
+    func testLettersTypedOneByOneStayInOrder() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launch()
+        let title = openQuickAdd(in: app)
+
+        var typed = ""
+        for letter in ["R", "e", "p", "o"] {
+            app.typeText(letter)
+            typed += letter
+            waitForValue(typed, of: title, "The title reads \(typed)")
+            RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        }
+        waitForValue("Repo", of: title, "Nothing moved later")
+
+        app.buttons["quick-add-cancel"].tap()
+        let discard = app.buttons["Discard"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        draftCleanup.draftWasDiscarded()
+    }
+
+    @MainActor
+    func testKilledAppRestoresDraft() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launch()
+        let title = openQuickAdd(in: app)
+        app.typeText("Call the plumber about the leak")
+        waitForValue("Call the plumber about the leak", of: title)
+
+        // As when the user swipes the app away: it leaves the foreground first, which
+        // writes the draft at once (Quick Add writes it at most twice a second while
+        // typing, WP-61), then it is killed.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(
+            app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended,
+            "The app went to the background")
+        app.terminate()
+        // Without resetting the navigation, which would discard the draft.
+        let relaunched = XCUIApplication.launchWithFixtures(resetsNavigation: false)
+
+        let restored = element("quick-add-title", in: relaunched)
+        waitUntil("Quick Add opens again with the draft", in: relaunched) { restored.exists }
+        waitForValue("Call the plumber about the leak", of: restored, "The draft is restored")
+
+        relaunched.buttons["quick-add-cancel"].tap()
+        let discard = relaunched.buttons["Discard"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 5), "An edited draft asks before it is discarded")
+        discard.tap()
+        XCTAssertTrue(restored.waitForNonExistence(timeout: 5))
+        draftCleanup.draftWasDiscarded()
+    }
+
+    @MainActor
+    func testDiscardConfirmationOnlyForEditedDrafts() {
+        let app = launch()
+
+        // Unedited: Cancel closes at once.
+        var title = openQuickAdd(in: app)
+        app.buttons["quick-add-cancel"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Discard this task?"].exists)
+
+        // Edited: Cancel asks "Discard this task?"; Discard drops the draft.
+        title = openQuickAdd(in: app)
+        app.typeText("Buy milk")
+        waitForValue("Buy milk", of: title)
+        app.buttons["quick-add-cancel"].tap()
+        XCTAssertTrue(app.staticTexts["Discard this task?"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.exists, "Asking keeps the sheet and the text")
+        app.buttons["Discard"].firstMatch.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+
+        // The discarded text is gone.
+        title = openQuickAdd(in: app)
+        XCTAssertFalse(app.buttons["quick-add-save"].isEnabled)
+        app.buttons["quick-add-cancel"].tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSheetIsCompactOnTheKeyboard() {
+        let app = launch()
+        let sheet = openSheet(in: app)
+
+        sheet.assertVisible(in: app)
+        let title = sheet.title.frame
+        XCTAssertLessThan(title.height, 80, "The title is one line high, not a tall empty box (\(title))")
+        XCTAssertLessThan(sheet.date.frame.minY - title.maxY, 40, "The chips follow the title without a gap")
+        // On iOS 26/27 a sheet below the large detent floats with its own rounded inset: on
+        // an iPhone 18 Pro (iOS 27.0) Add's bottom was 56 pt above the keyboard (about 30 pt
+        // of system space between sheet and keyboard, about 26 pt inside the sheet: our
+        // 12 pt padding plus the sheet's inset). So the bound covers that system margin,
+        // not an edge-to-edge sheet. The sheet container isn't reachable as an element, so
+        // Add's distance to the sheet's own bottom isn't checked separately.
+        let keyboardGap = sheet.keyboard.frame.minY - sheet.add.frame.maxY
+        XCTAssertGreaterThan(keyboardGap, 0, "Add is above the keyboard")
+        XCTAssertLessThan(keyboardGap, 72, "The sheet sits on the keyboard")
+        XCTAssertLessThan(
+            sheet.keyboard.frame.minY - title.minY, 320,
+            "The sheet is only as tall as its content (title at \(title.minY), keyboard at \(sheet.keyboard.frame.minY))"
+        )
+    }
+
+    @MainActor
+    func testChipsVisibleAtLargestTextSize() {
+        let app = launch(defaults: ["UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        let sheet = openSheet(in: app)
+        sheet.assertVisible(in: app)
+    }
+
+    /// At the largest text size a long title is taller than the room above the keyboard
+    /// (issue #270): the title and chips scroll, so the title can be read from its first
+    /// word to the chips below it, while the target, Cancel and Add stay above the
+    /// keyboard.
+    @MainActor
+    func testLongTitleScrollsAtLargestTextSize() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launch(defaults: ["UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        let sheet = openSheet(in: app)
+        let long = "Sort through the boxes in the basement and take the broken lamp to the recycling centre"
+        app.typeText(long)
+        waitForValue(long, of: sheet.title)
+
+        let keyboardTop = sheet.keyboard.frame.minY
+        for (name, control) in [("Target", sheet.target), ("Cancel", sheet.cancel), ("Add", sheet.add)] {
+            XCTAssertTrue(control.isHittable, "\(name) can be tapped (\(control.frame))")
+            XCTAssertLessThanOrEqual(
+                control.frame.maxY, keyboardTop + 0.5, "\(name) isn't under the keyboard (\(control.frame))")
+        }
+        // The rows below the scrolling part start with the target.
+        let barTop = min(sheet.target.frame.minY, sheet.cancel.frame.minY)
+        let window = app.windows.firstMatch.frame
+
+        // Back to the start (the title stops moving): its first line is on screen and the
+        // chips are below the visible part, so the title really is taller than the room.
+        var lastTop = CGFloat.nan
+        XCTAssertTrue(
+            scroll(in: app, barTop: barTop, towardsEnd: false) {
+                let top = sheet.title.frame.minY
+                defer { lastTop = top }
+                return top == lastTop
+            }, "The title stops at its start (\(sheet.title.frame))")
+        XCTAssertGreaterThanOrEqual(sheet.title.frame.minY, window.minY, "The first line is on screen")
+        XCTAssertGreaterThanOrEqual(
+            sheet.date.frame.minY, barTop - 0.5, "The long title fills the room (date at \(sheet.date.frame))")
+
+        // To the end: the chips come up above the target, Cancel and Add.
+        XCTAssertTrue(
+            scroll(in: app, barTop: barTop, towardsEnd: true) {
+                sheet.date.frame.maxY <= barTop + 0.5 && sheet.date.isHittable
+            }, "The chips can be scrolled to (date at \(sheet.date.frame), rows below at \(barTop))")
+        XCTAssertLessThanOrEqual(sheet.title.frame.maxY, barTop + 0.5, "The title's end is above the rows below")
+        XCTAssertTrue(sheet.add.isHittable, "Add stays in place")
+
+        sheet.cancel.tap()
+        let discard = app.buttons["Discard"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+        XCTAssertTrue(sheet.title.waitForNonExistence(timeout: 5))
+        draftCleanup.draftWasDiscarded()
+    }
+
+    @MainActor
+    func testTargetMenuChangesTarget() {
+        let app = launch()
+        selectTab("Inbox", in: app)
+        let sheet = openSheet(in: app)
+        XCTAssertEqual(sheet.target.label, "Add to: Inbox")
+
+        sheet.target.tap()
+        let home = app.buttons.matching(NSPredicate(format: "label == %@", "Home"))
+        XCTAssertTrue(home.firstMatch.waitForExistence(timeout: 5), "The menu lists the projects")
+        let item = home.allElementsBoundByIndex.first { $0.isHittable } ?? home.firstMatch
+        item.tap()
+        let changed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", "Add to: Home"), object: sheet.target)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [changed], timeout: 5), .completed, "The target is Home (\(sheet.target.label))")
+
+        sheet.title.tap()
+        app.typeText("Water the tomatoes")
+        waitForValue("Water the tomatoes", of: sheet.title)
+        sheet.add.tap()
+        let confirmation = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS %@", "Added to Home")).firstMatch
+        checkTransientUI(confirmation, "The task went to Home") {
+            XCTAssertTrue(sheet.title.waitForNonExistence(timeout: 5), "Add saves and closes")
+        }
+    }
+
+    // MARK: - Helpers
+
+    /// Drags vertically inside Quick Add's scrolling part, just above the rows at the
+    /// bottom (`barTop`), until `done` holds; at most eight drags. `towardsEnd` moves the
+    /// content up, to the chips; otherwise down, to the title's start.
+    @MainActor
+    private func scroll(
+        in app: XCUIApplication, barTop: CGFloat, towardsEnd: Bool, until done: () -> Bool
+    ) -> Bool {
+        let window = app.windows.firstMatch.frame
+        let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
+        let x = window.width / 2
+        let near = barTop - window.minY - 30
+        let far = near - 150
+        for _ in 0..<8 {
+            if done() { return true }
+            let start = origin.withOffset(CGVector(dx: x, dy: towardsEnd ? near : far))
+            let end = origin.withOffset(CGVector(dx: x, dy: towardsEnd ? far : near))
+            start.press(forDuration: 0.1, thenDragTo: end)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        }
+        return done()
+    }
+
+    /// English fixture data on Today, without a draft an earlier run left behind.
+    @MainActor
+    private func launch(defaults: KeyValuePairs<String, String> = [:]) -> XCUIApplication {
+        .launchWithFixtures(defaults: defaults)
+    }
+
+    /// The open Quick Add sheet: its title, chips, bottom row, and the keyboard.
+    @MainActor
+    private struct Sheet {
+        let title: XCUIElement
+        let date: XCUIElement
+        let priority: XCUIElement
+        let target: XCUIElement
+        let cancel: XCUIElement
+        let add: XCUIElement
+        let keyboard: XCUIElement
+
+        var controls: [(String, XCUIElement)] {
+            [
+                ("Title", title), ("Date", date), ("Priority", priority), ("Target", target),
+                ("Cancel", cancel), ("Add", add),
+            ]
+        }
+
+        /// Each control can be tapped and lies inside the window's width and above the
+        /// keyboard: nothing is clipped or hidden.
+        func assertVisible(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+            let window = app.windows.firstMatch.frame
+            let keyboardTop = keyboard.frame.minY
+            for (name, control) in controls {
+                let frame = control.frame
+                XCTAssertTrue(control.isHittable, "\(name) can be tapped (\(frame))", file: file, line: line)
+                XCTAssertGreaterThanOrEqual(
+                    frame.minX, window.minX - 0.5, "\(name) isn't cut off on the left (\(frame))", file: file,
+                    line: line)
+                XCTAssertLessThanOrEqual(
+                    frame.maxX, window.maxX + 0.5, "\(name) isn't cut off on the right (\(frame))", file: file,
+                    line: line)
+                XCTAssertLessThanOrEqual(
+                    frame.maxY, keyboardTop + 0.5, "\(name) isn't under the keyboard (\(frame))", file: file,
+                    line: line)
+            }
+        }
+    }
+
+    /// Opens Quick Add and waits until the keyboard is up and the sheet has settled on it.
+    @MainActor
+    private func openSheet(in app: XCUIApplication) -> Sheet {
+        let title = openQuickAdd(in: app)
+        let sheet = Sheet(
+            title: title,
+            date: element("quick-add-date", in: app),
+            priority: element("quick-add-priority", in: app),
+            target: element("quick-add-target", in: app),
+            cancel: element("quick-add-cancel", in: app),
+            add: element("quick-add-save", in: app),
+            keyboard: app.keyboards.firstMatch)
+        XCTAssertTrue(sheet.keyboard.waitForExistence(timeout: 10), "The keyboard is up")
+        for (name, control) in sheet.controls {
+            XCTAssertTrue(control.waitForExistence(timeout: 5), "\(name) exists")
+        }
+        // The sheet moves with the keyboard and settles on its content height.
+        var last = CGRect.null
+        XCTAssertTrue(
+            wait(timeout: 10) {
+                let frame = sheet.add.frame
+                defer { last = frame }
+                return frame == last && frame.maxY <= sheet.keyboard.frame.minY + 0.5
+            }, "The sheet settles above the keyboard")
+        return sheet
+    }
+
+    /// Taps Add task and returns the title field, checking that it has the keyboard focus.
+    /// Each step waits for its condition, not a fixed time (UIWait.swift, issue #302).
+    @MainActor
+    private func openQuickAdd(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line)
+        -> XCUIElement
+    {
+        let title = tapAddTask(in: app, file: file, line: line)
+        // The first keyboard on a freshly booted simulator can take several seconds.
+        waitUntil("The title is focused on open", in: app, file: file, line: line) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+        return title
+    }
+
+    @MainActor
+    private func taskRows(titled title: String, in app: XCUIApplication) -> XCUIElementQuery {
+        app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'task-row-' AND label BEGINSWITH %@", title))
+    }
+
+    @MainActor
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    @MainActor
+    private func selectTab(_ name: String, in app: XCUIApplication) {
+        let tab = app.tabBars.buttons[name]
+        if tab.waitForExistence(timeout: 5) {
+            tab.tap()
+        } else {
+            app.buttons[name].firstMatch.tap()
+        }
+    }
+
+    @MainActor
+    private func wait(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return condition()
+    }
+
+    @MainActor
+    private func wait(until condition: @autoclosure () -> Bool, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return condition()
+    }
+}
+#endif

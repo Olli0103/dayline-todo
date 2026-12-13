@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+	The Share extension "Save as task" (WP-51): the App Group it shares with the app, nothing
+	else. No network, no Keychain: it reads the share sheet's text and address, reads from the
+	app's state file whether an account is signed in, and queues the new task; the app stores and
+	sends it. The group comes from the build setting OPENTODO_APP_GROUP (Config/Base.xcconfig,
+	docs/release.md). App Sandbox on the Mac comes from the build settings (project.yml).
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(OPENTODO_APP_GROUP)</string>
+	</array>
+</dict>
+</plist>

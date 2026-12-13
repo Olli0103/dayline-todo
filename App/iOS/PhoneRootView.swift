@@ -1,0 +1,450 @@
+#if os(iOS)
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+import OpenTodoFixtures
+import OpenTodoModel
+import OpenTodoRepository
+import SwiftUI
+
+/// The iPhone shell (docs/design.md, "Platform layouts"; docs/ux-concept.md §3.2): the
+/// system's floating glass tab bar with Inbox · Today · Upcoming · Projects and Search
+/// in the search role, opening on Today. The bar minimises while a list scrolls down;
+/// the bottom accessory holds Add task and Undo for the latest change.
+/// Each tab has its own navigation stack. The selected tab, every tab's path, the
+/// search text and each list's scroll position survive tab switches and relaunches
+/// (scene storage).
+///
+/// At regular width (an iPad, the iPhone Duo open; issue #314) the same shell shows the
+/// system's sidebar with the lists and projects instead of the tab bar
+/// (``WideSidebarLayout``), on the same navigation state.
+struct PhoneRootView: View {
+    @Environment(\.repository) private var repository
+
+    var body: some View {
+        PhoneShell(repository: repository)
+    }
+}
+
+/// Launch argument for UI tests: start from Today with empty paths instead of the
+/// stored navigation (`-OpenTodoResetNavigation YES`).
+private let resetsNavigation = UserDefaults.standard.bool(forKey: "OpenTodoResetNavigation")
+
+struct PhoneShell: View {
+    @State private var lists: TaskLists
+    @State private var quickAdd: QuickAddModel
+    @State private var navigation = NavigationState()
+    @State private var hasRestored = false
+    @State private var isShowingSettings = false
+    @State private var nativeUndo = NativeUndoRegistrar()
+    /// Gives the focus back to a list's row when a task's detail closes (issue #411).
+    @State private var rowFocus = RowFocusModel()
+    @State private var hiddenQuickAddConfirmation: CommandID?
+    /// What to do once the Settings sheet has closed: Sign Out, Show Welcome or Connect a
+    /// Server (the demo data, issue #193) each act over the shell, not over the sheet.
+    @State private var afterSettings: SettingsFollowUp?
+    @SceneStorage("phone.navigation") private var storedNavigation = Data()
+
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.undoManager) private var undoManager
+    @Environment(SignInGateModel.self) private var gate: SignInGateModel?
+    @Environment(OnboardingModel.self) private var onboarding: OnboardingModel?
+
+    init(repository: any Repository) {
+        let lists = TaskLists(repository: repository, toastDuration: TransientUIDuration.undoForLaunch)
+        _lists = State(initialValue: lists)
+        _quickAdd = State(initialValue: .forApp(lists: lists))
+    }
+
+    var body: some View {
+        Group {
+            if hasRestored {
+                layout.opensReminderTasks(openTask)
+            } else {
+                // One frame, so every tab starts from the restored state.
+                Color.clear.onAppear(perform: restore)
+            }
+        }
+        .quickAddSheet(quickAdd)
+        .writeFailureBanners(lists.undo)
+        .task { await lists.run() }
+        .endsLaunchSignpost(when: lists.today.hasLoaded)
+        // Task rows name time sectors ("This week") from the account's first day of
+        // the week, `user_prefs.week_start` (issue #188).
+        .environment(\.accountFirstWeekday, lists.upcoming.firstWeekday)
+        // Task rows and due labels say "Today" for the account's day, which begins at
+        // `user_prefs.day_start`, as the lists count it (issue #218).
+        .environment(\.accountDayStartMinutes, lists.upcoming.dayStartMinutes)
+        // Task rows name assignees and turn read-only in a viewer's project; project rows
+        // show the people symbol (issue #159).
+        .environment(\.teamModel, lists.team)
+        // The account's own profile picture, for the account button, Settings and
+        // Assigned to me (issue #397).
+        .ownAvatar(from: lists.team)
+        .environment(\.phoneUndo, nativeUndo)
+        .environment(\.rowFocus, rowFocus)
+        .background {
+            if undoManager == nil {
+                PhoneUndoWindow(registrar: nativeUndo)
+                    .accessibilityHidden(true)
+            }
+        }
+        .background {
+            ShellKeyboardUndo(undo: lists.undo, quickAdd: quickAdd, nativeUndo: nativeUndo)
+        }
+        .onChange(of: navigation) { old, state in
+            storedNavigation = state.encoded() ?? Data()
+            // Back from a task's detail: VoiceOver continues on its row, or on the next
+            // one when the task was completed or deleted there (issue #411). An open
+            // detail has the focus itself.
+            if let closed = state.closedTask(since: old) {
+                rowFocus.restore(closed)
+            } else if state.openTask != nil {
+                rowFocus.cancel()
+            }
+        }
+        .onChange(of: voiceOverEnabled, initial: true) { _, enabled in
+            // VoiceOver users need Undo to stay until they reach it.
+            lists.undo.autoDismissesToast = !enabled
+        }
+        .onChange(of: undoManager, initial: true) { _, manager in
+            if let manager { nativeUndo.undoManager = manager }
+        }
+        .onAppear {
+            lists.undo.onPerform = { [weak undo = lists.undo, nativeUndo, quickAdd] step in
+                quickAdd.dismissConfirmation()
+                let message = UndoActionText.announcement(for: step.action)
+                // Completions in a row are one step: it replaces the one before (issue #410).
+                nativeUndo.register(step.id, name: message, replacesPrevious: step.mergesPrevious) {
+                    [weak undo] id, isRedo in
+                    await undo?.revert(id, action: step.action, isRedo: isRedo)
+                }
+                ActionAnnouncement.success(message).post()
+            }
+            // A deletion whose item was restored from the Trash leaves ⌘Z and Shake to Undo too.
+            lists.undo.onWithdraw = { [nativeUndo] id in nativeUndo.withdraw(id) }
+            lists.undo.onRevert = { action, isRedo in
+                TaskActionFeedback.postReversal(of: action, isRedo: isRedo)
+            }
+            registerQuickAddUndo()
+        }
+        .onChange(of: quickAdd.undoFailure) { _, failure in
+            if failure != nil {
+                ActionAnnouncement.failure(String(localized: "Couldn't undo", table: "QuickAdd")).post()
+            }
+        }
+        .task(id: quickAdd.lastSaved?.id) {
+            // Only the confirmation text times out. Its Undo button stays available.
+            guard let id = quickAdd.lastSaved?.id else { return }
+            try? await Task.sleep(for: TransientUIDuration.undoForLaunch)
+            guard !Task.isCancelled, !voiceOverEnabled, quickAdd.lastSaved?.id == id else { return }
+            hiddenQuickAddConfirmation = id
+        }
+        .sensoryFeedback(.success, trigger: lists.undo.completionFeedbackCount)
+    }
+
+    private func registerQuickAddUndo() {
+        quickAdd.onSave = { [weak quickAdd, weak undo = lists.undo, nativeUndo] saved in
+            guard let quickAdd else { return }
+            undo?.dismissLatestUndo()
+            let message = QuickAddStatusText.announcement(for: saved, in: quickAdd)
+            nativeUndo.register(saved.id, name: String(localized: "Add Task", table: "QuickAdd")) {
+                [weak quickAdd] id, isRedo in
+                let inverse = await quickAdd?.undo(id)
+                if inverse != nil {
+                    let text = TaskActionFeedback.reversal(message, isRedo: isRedo, locale: TaskActionFeedback.appLocale)
+                    ActionAnnouncement.success(text).post()
+                }
+                return inverse
+            }
+            ActionAnnouncement.success(message).post()
+        }
+    }
+
+    /// The tab bar, or in a wide window the sidebar (issue #314). Both read and write
+    /// `navigation`, so switching between them (folding and unfolding an iPhone Duo)
+    /// keeps the list, the open task and the search text; Quick Add's draft lives here.
+    private var layout: some View {
+        Group {
+            if horizontalSizeClass == .regular {
+                WideSidebarLayout(
+                    lists: lists, navigation: $navigation, account: gate?.account,
+                    accessory: showsAccessory ? accessory : nil
+                ) {
+                    isShowingSettings = true
+                }
+            } else {
+                PhoneTabs(
+                    lists: lists, navigation: $navigation, account: gate?.account,
+                    accessory: accessory, showsAccessory: showsAccessory
+                ) {
+                    isShowingSettings = true
+                }
+            }
+        }
+        .sheet(isPresented: $isShowingSettings, onDismiss: followUpAfterSettings) {
+            settings
+        }
+        // Open Today, Open Inbox and a task picked in Spotlight (WP-50). Only once
+        // restored, so the stored navigation never overwrites the request.
+        .takesOpenRequests { request in
+            isShowingSettings = false
+            navigation = navigation.opening(request)
+        }
+    }
+
+    private var accessory: PhoneAccessory {
+        PhoneAccessory(
+            context: quickAddContext(navigation.selection), undo: lists.undo,
+            hidesQuickAddConfirmation: hiddenQuickAddConfirmation != nil
+                && hiddenQuickAddConfirmation == quickAdd.lastSaved?.id)
+    }
+
+    private var settings: SettingsSheet {
+        SettingsSheet(
+            account: gate?.account, status: lists.status, onSignOut: signOutAction,
+            onboarding: onboardingActions)
+    }
+
+    // MARK: - Accessory and Quick Add
+
+    /// Task detail and Trash use the full content area. Active task lists keep the accessory,
+    /// including a pushed project.
+    private var showsAccessory: Bool {
+        !navigation.path(for: navigation.selection).contains { route in
+            switch route {
+            case .task, .trash: true
+            default: false
+            }
+        }
+    }
+
+    /// Where Quick Add captures from a tab: the open project, else due today on Today,
+    /// else the marked day on Upcoming, else the Inbox. Never a project the user may only
+    /// view (issue #159): capture from there lands in the Inbox.
+    private func quickAddContext(_ destination: Destination) -> QuickAddContext {
+        var context = QuickAddContext(destination: destination, path: navigation.path(for: destination))
+        if lists.team.isReadOnly(context.initialProjectID) { context = .inbox }
+        if destination == .upcoming, context.initialProjectID == nil {
+            return .day(lists.upcoming.effectiveSelection)
+        }
+        return context
+    }
+
+    // MARK: - Settings
+
+    /// Sign Out in Settings closes the sheet first, then asks (the sign-in gate's
+    /// question, which names unsent changes) over the shell. `nil` without a gate.
+    private var signOutAction: (@MainActor () -> Void)? {
+        // On the demo data there is no account to sign out of (issue #193).
+        guard gate != nil, onboarding?.usesDemoData != true || gate?.account != nil else { return nil }
+        return closeSettings(then: .signOut)
+    }
+
+    /// Show Welcome, and Connect a Server on the demo data (issue #193); `nil` without the
+    /// onboarding (previews).
+    private var onboardingActions: SettingsOnboardingActions? {
+        guard let onboarding else { return nil }
+        return SettingsOnboardingActions(
+            isDemo: onboarding.usesDemoData && gate?.account == nil,
+            showWelcome: closeSettings(then: .showWelcome),
+            connectServer: closeSettings(then: .connectServer))
+    }
+
+    /// Closes the sheet and remembers what to do once it has closed.
+    private func closeSettings(then followUp: SettingsFollowUp) -> @MainActor () -> Void {
+        let isShowingSettings = $isShowingSettings
+        let afterSettings = $afterSettings
+        return {
+            afterSettings.wrappedValue = followUp
+            isShowingSettings.wrappedValue = false
+        }
+    }
+
+    private func followUpAfterSettings() {
+        guard let followUp = afterSettings else { return }
+        afterSettings = nil
+        switch followUp {
+        case .signOut:
+            // Counted fresh from the store, refused changes included (issue #154), like the Mac.
+            let (repository, gate) = (lists.repository, gate)
+            Task {
+                let count = await UnsentChanges.count(in: repository)
+                gate?.requestSignOut(unsentChangeCount: count)
+            }
+        case .showWelcome:
+            onboarding?.showAgain(isSignedIn: gate?.account != nil)
+        case .connectServer:
+            onboarding?.connectServer()
+        }
+    }
+
+    // MARK: - Navigation state
+
+    /// A tapped reminder notification (issue #156): the task's detail on top of the open
+    /// tab, unless it is already there.
+    private func openTask(_ id: TaskID) {
+        let path = navigation.path(for: navigation.selection)
+        guard path.last != .task(id) else { return }
+        navigation.setPath(path + [.task(id)], for: navigation.selection)
+    }
+
+    private func restore() {
+        if !resetsNavigation {
+            navigation = NavigationState.decoded(from: storedNavigation)
+        }
+        lists.search.query = navigation.searchQuery
+        hasRestored = true
+    }
+}
+
+/// Undo on a pushed task detail, where the accessory is off. Undo stays in the toolbar
+/// after its navigation subtitle ("Deadline changed", issue #178) expires. The subtitle
+/// is also what UI tests read, because XCUITest
+/// does not expose a toolbar button's accessibility value.
+struct DetailUndo: ViewModifier {
+    let undo: UndoCoordinator
+
+    func body(content: Content) -> some View {
+        content
+            // An empty subtitle shows none (as in the Inbox).
+            .navigationSubtitle(undo.toast.map { UndoActionText.text(for: $0.action) } ?? Text(verbatim: ""))
+            .toolbar { DetailUndoItem(undo: undo) }
+    }
+}
+
+/// The toolbar button of ``DetailUndo``.
+private struct DetailUndoItem: ToolbarContent {
+    let undo: UndoCoordinator
+    @Environment(\.phoneUndo) private var phoneUndo
+    @Environment(\.quickAdd) private var quickAdd
+
+    var body: some ToolbarContent {
+        if let message {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    if phoneUndo?.undo() != true {
+                        Task {
+                            if undo.latestUndo != nil { await undo.undo() }
+                            else { await quickAdd?.undoLastSave() }
+                        }
+                    }
+                } label: {
+                    Label {
+                        Text("Undo")
+                    } icon: {
+                        Image(systemName: "arrow.uturn.backward")
+                    }
+                }
+                .keyboardShortcut("z", modifiers: .command)
+                .accessibilityValue(message)
+                .accessibilityIdentifier("undo-button")
+            }
+        }
+    }
+
+    private var message: Text? {
+        if let step = undo.latestUndo { return UndoActionText.text(for: step.action) }
+        if let quickAdd, let saved = quickAdd.lastSaved { return QuickAddStatusText.text(for: saved, in: quickAdd) }
+        return nil
+    }
+}
+
+/// ⌘Z on a hardware keyboard, for the whole shell (issue #385).
+///
+/// The visible Undo buttons carry the shortcut too, but they live in the tab bar's
+/// bottom accessory and in a pushed detail's toolbar, which the system hosts apart from
+/// the shell's own view tree. Back on a list after the detail closed on Delete, ⌘Z did
+/// nothing in the UI test, while the button itself worked. This button is part of the
+/// shell itself, so the shortcut does not depend on which bar shows Undo. It is not
+/// shown, not hit and not read out; it does what the visible buttons do, on the same
+/// undo stack, and is off while there is nothing to undo, so ⌘Z stays with a text field
+/// then.
+private struct ShellKeyboardUndo: View {
+    let undo: UndoCoordinator
+    let quickAdd: QuickAddModel
+    let nativeUndo: NativeUndoRegistrar
+
+    var body: some View {
+        Button {
+            guard !nativeUndo.undo() else { return }
+            Task {
+                if undo.latestUndo != nil { await undo.undo() } else { await quickAdd.undoLastSave() }
+            }
+        } label: {
+            Text("Undo")
+        }
+        .keyboardShortcut("z", modifiers: .command)
+        .disabled(undo.latestUndo == nil && quickAdd.lastSaved == nil)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var phoneUndo: NativeUndoRegistrar?
+}
+
+#Preview("Shell") {
+    PhoneShell(repository: FixtureScenario.sample.makeRepository())
+}
+
+// iPhone Duo (issue #187): the simulator shows only the cover display (folded); the
+// inner display (open) is checked here and in the design system's DuoSnapshotTests. The
+// size classes are an assumption until checked on a device (DuoDisplay).
+#Preview("iPhone Duo, folded (466 × 678 pt)", traits: .fixedLayout(width: 466, height: 678)) {
+    PhoneShell(repository: FixtureScenario.sample.makeRepository())
+        .environment(\.horizontalSizeClass, .compact)
+        .environment(\.verticalSizeClass, .regular)
+}
+
+#Preview("iPhone Duo, open (951 × 669 pt)", traits: .fixedLayout(width: 951, height: 669)) {
+    PhoneShell(repository: FixtureScenario.sample.makeRepository())
+        .environment(\.horizontalSizeClass, .regular)
+        .environment(\.verticalSizeClass, .regular)
+}
+
+#Preview("iPhone Duo, open, German, largest text", traits: .fixedLayout(width: 951, height: 669)) {
+    PhoneShell(repository: FixtureScenario.sample.makeRepository(language: .german))
+        .environment(\.locale, Locale(identifier: "de_DE"))
+        .environment(\.horizontalSizeClass, .regular)
+        .environment(\.verticalSizeClass, .regular)
+        .dynamicTypeSize(PreviewVariant.largestTextSize)
+}
+
+#Preview("Shell, German, largest text") {
+    PhoneShell(repository: FixtureScenario.sample.makeRepository(language: .german))
+        .environment(\.locale, Locale(identifier: "de_DE"))
+        .dynamicTypeSize(PreviewVariant.largestTextSize)
+}
+
+#Preview("Offline with cache, dark, largest text") {
+    PhoneShell(repository: FixtureScenario.offline.makeRepository())
+        .previewVariant(PreviewVariant(colorScheme: .dark, dynamicTypeSize: PreviewVariant.largestTextSize))
+}
+
+#Preview("Failed sync, increased contrast") {
+    PhoneShell(repository: FixtureScenario.failingSync.makeRepository())
+        .previewVariant(PreviewVariant(increasedContrast: true, reduceTransparency: true))
+}
+
+#Preview("Empty") {
+    PhoneShell(repository: FixtureScenario.empty.makeRepository())
+}
+
+#Preview("Settings") {
+    let lists = TaskLists(repository: FixtureScenario.failingSync.makeRepository())
+    SettingsSheet(account: .placeholder, status: lists.status, onSignOut: {})
+        .task { await lists.run() }
+}
+
+#Preview("Task detail, largest text") {
+    let lists = TaskLists(repository: FixtureScenario.sample.makeRepository())
+    NavigationStack {
+        TaskDetailScreen(lists: lists, taskID: "fixture-en-long-title", initialTask: nil)
+    }
+    .task { await lists.run() }
+    .dynamicTypeSize(PreviewVariant.largestTextSize)
+}
+#endif

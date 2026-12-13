@@ -1,0 +1,846 @@
+#if os(macOS)
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+import OpenTodoModel
+import OpenTodoRepository
+import SwiftUI
+
+/// The Mac shell (docs/design.md, "Platform layouts › Mac"): a resizable
+/// three-column window. The system's floating glass sidebar (Inbox, Today, Upcoming,
+/// Projects with counts) → the task list → the task in an inspector. The unified
+/// toolbar has the title with a subtitle (Today: date and open count), Add, the
+/// inspector toggle and the search field.
+/// Every command is in the menu bar (``MacCommands``) and every core flow works with
+/// the keyboard only. Each window has its own selection, search and undo history.
+struct MacRootView: View {
+    @Environment(\.repository) private var repository
+
+    var body: some View {
+        MacShell(repository: repository)
+    }
+}
+
+/// The window group's ID, for File › New Window. Matches `WindowGroup(id:)` in
+/// `OpenTodoApp`.
+enum MacWindow {
+    static let id = "main"
+}
+
+/// Launch argument for UI tests: start on Today with the inspector shown, whatever
+/// an earlier run left behind (`-OpenTodoResetNavigation YES`).
+private let resetsNavigation = UserDefaults.standard.bool(forKey: "OpenTodoResetNavigation")
+
+/// What has keyboard focus in a window. Tab moves sidebar → list → inspector.
+enum MacFocus: Hashable {
+    case sidebar
+    case list
+    case title
+    case notes
+    /// The inspector's "Add subtask" field (issue #408).
+    case subtask
+}
+
+struct MacShell: View {
+    @State private var lists: TaskLists
+    @State private var counts: ProjectCountsModel
+    @State private var undoRegistrar: MacUndoRegistrar
+    /// The open project's list, while a project is selected.
+    @State private var project: ProjectModel?
+    /// The Completed list, while it is selected (#89).
+    @State private var completed: CompletedModel?
+    /// The open project's completed tasks, while its Show Completed is on (#168).
+    @State private var projectCompleted: CompletedModel?
+    /// Every project's Show Completed switch on this Mac (View › Show Completed, #168).
+    @State private var completedVisibility = CompletedVisibility()
+
+    @State private var sidebarSelection: SidebarItem? = .today
+    /// The list's selection: one task, or several with Shift- and Command-click (issue #194).
+    @State private var selection: Set<TaskID> = []
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var quickAdd: QuickAddModel
+    @State private var hasRestored = false
+    /// The tasks Move to Project… (⇧⌘M) is moving, while its sheet is open.
+    @State private var movingTasks: MovingTasks?
+    /// Managing projects, sections and labels (issue #320): the open sheet or dialog.
+    @State private var structureEditor: StructureEditorRoute?
+    @State private var structureDeletion: StructureDeletion?
+    @State private var sectionsProject: Project?
+    @State private var structureFailure: StructureFailure?
+    @State private var showsLabels = false
+    /// Schedule › Pick Date… asks the inspector to open its When popover (issue #318):
+    /// counts up on each request.
+    @State private var whenRequest = 0
+    /// Asks the list to scroll the selected row into view (issue #411): counts up on each
+    /// request.
+    @State private var revealRequest = 0
+    /// Narrow windows close the inspector first, then the sidebar (docs/design.md).
+    @State private var inspectorAutoHide = ColumnAutoHide(threshold: 860)
+    @State private var sidebarAutoHide = ColumnAutoHide(threshold: 640)
+
+    @SceneStorage("mac.sidebar") private var storedSidebar = SidebarItem.today.rawValue
+    @SceneStorage("mac.inspector") private var showsInspector = true
+    /// Weekend's day for Schedule › Weekend on several tasks (``WhenPreferences``).
+    @AppStorage(WhenPreferences.weekendDayKey) private var weekend = WhenWeekendDay.default
+
+    @FocusState private var focus: MacFocus?
+    @FocusState private var searchFocused: Bool
+    @Environment(\.undoManager) private var undoManager
+    @Environment(\.calendar) private var calendar
+    @Environment(\.fixedNow) private var fixedNow
+    @Environment(\.locale) private var locale
+
+    init(repository: any Repository) {
+        let lists = TaskLists(repository: repository, toastDuration: TransientUIDuration.undoForLaunch)
+        _lists = State(initialValue: lists)
+        _counts = State(initialValue: ProjectCountsModel(repository: repository))
+        _undoRegistrar = State(initialValue: MacUndoRegistrar(coordinator: lists.undo))
+        _quickAdd = State(initialValue: .forApp(lists: lists))
+    }
+
+    var body: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            MacSidebar(
+                lists: lists, counts: counts, selection: sidebarBinding,
+                editor: $structureEditor, deletion: $structureDeletion,
+                sectionsProject: $sectionsProject, failure: $structureFailure)
+                .focused($focus, equals: .sidebar)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+        } detail: {
+            MacTaskListColumn(
+                lists: lists,
+                item: sidebarSelection,
+                project: project,
+                projectCompleted: shownProjectCompleted,
+                completed: completed,
+                isSearching: isSearching,
+                selection: $selection,
+                focus: $focus,
+                actions: listActions,
+                revealRequest: revealRequest
+            )
+            // "Completed: Buy milk" with Undo at the bottom of the window (issue #410).
+            .macUndoStatus(lists.undo) { [undoRegistrar] step in undoRegistrar.undo(step) }
+            .navigationTitle(title)
+            .navigationSubtitle(subtitle)
+            .frame(minWidth: 260)
+            .inspector(isPresented: inspectorPresentation) {
+                MacInspector(
+                    lists: lists,
+                    taskID: selectedTaskID,
+                    initialTask: selectedTask,
+                    selectedCount: selectedTasks.count,
+                    focus: $focus,
+                    whenRequest: whenRequest
+                )
+                .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
+            }
+            .toolbar { toolbar }
+        }
+        // Back from the sheet, the keyboard is in the list again (issue #411).
+        .sheet(item: $movingTasks, onDismiss: focusList) { moving in
+            MacMoveToProjectSheet(tasks: moving.tasks, projects: lists.moveTargets) { projectID in
+                move(moving.tasks, toProject: projectID)
+            }
+        }
+        .sheet(item: $structureEditor) { route in
+            StructureEditorSheet(route: route, structure: lists.structure)
+        }
+        .sheet(item: $sectionsProject) { project in
+            SectionsEditorSheet(project: project, lists: lists)
+        }
+        .sheet(isPresented: $showsLabels) {
+            LabelsManagerSheet(lists: lists)
+        }
+        .structureDeletion($structureDeletion, structure: lists.structure)
+        .structureFailureAlert($structureFailure)
+        .searchable(text: searchQuery, placement: .toolbar, prompt: Text("Search", tableName: "Mac"))
+        // The store is searched once typing pauses; Return doesn't wait (#251).
+        .onSubmit(of: .search) { lists.search.submit() }
+        .searchFocused($searchFocused)
+        .frame(minWidth: 480, minHeight: 360)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            adapt(toWidth: Double(width))
+        }
+        .onChange(of: showsInspector) { _, shown in
+            if shown {
+                inspectorAutoHide.columnShown()
+            } else {
+                returnToListAfterInspector()
+            }
+        }
+        .onChange(of: columnVisibility) { _, visibility in
+            if visibility != .detailOnly { sidebarAutoHide.columnShown() }
+        }
+        // Quick Add (WP-12): draft restore, Edit ▸ Undo Add Task, Ramble and Shortcuts.
+        .quickAddHost(quickAdd)
+        .task { await lists.run() }
+        .endsLaunchSignpost(when: lists.today.hasLoaded)
+        // Task rows name time sectors ("This week") from the account's first day of
+        // the week, `user_prefs.week_start` (issue #188).
+        .environment(\.accountFirstWeekday, lists.upcoming.firstWeekday)
+        // Task rows and due labels say "Today" for the account's day, which begins at
+        // `user_prefs.day_start`, as the lists count it (issue #218).
+        .environment(\.accountDayStartMinutes, lists.upcoming.dayStartMinutes)
+        // Shared projects, viewers and assignees (issue #159).
+        .environment(\.teamModel, lists.team)
+        // The account's own profile picture, for Assigned to me (issue #397).
+        .ownAvatar(from: lists.team)
+        .task { await counts.run() }
+        .task(id: sidebarSelection) { await observeProject() }
+        .task(id: sidebarSelection) { await observeCompleted() }
+        .task(id: shownCompletedProject) { await observeProjectCompleted() }
+        .onAppear(perform: restore)
+        // A tapped reminder notification (issue #156): the task in the inspector.
+        .opensReminderTasks { id in
+            selection = [id]
+            showsInspector = true
+        }
+        .onChange(of: undoManager, initial: true) { _, manager in
+            undoRegistrar.undoManager = manager
+        }
+        .onChange(of: lists.undo.failure) { _, failure in
+            guard let failure else { return }
+            ActionAnnouncement.failure(MacWriteFailureBanner.headline(for: failure)).post()
+        }
+        // Open Today, Open Inbox and a task picked in Spotlight (WP-50).
+        .takesOpenRequests(handle)
+        .focusedSceneValue(\.macWindow, windowCommands)
+    }
+
+    // MARK: - Toolbar
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if let newTask = newTaskAction {
+            ToolbarItem(placement: .primaryAction) {
+                Button(action: newTask) {
+                    Label {
+                        Text("New Task", tableName: "Mac")
+                    } icon: {
+                        Image(systemName: "plus")
+                    }
+                    .onAccentLabel()
+                }
+                .buttonStyle(.glassProminent)
+                .help(Text("New Task (⌘N)", tableName: "Mac"))
+                .accessibilityIdentifier("toolbar-new-task")
+                // Quick Add opens as a popover from Add (docs/design.md, "Capture").
+                .quickAddPopover(quickAdd)
+            }
+            ToolbarSpacer(.fixed, placement: .primaryAction)
+        }
+        // "Show tasks assigned to others" in Today and Upcoming (issue #159, owner
+        // decision Q4), while a shared project has another member.
+        if offersOthersTasksMenu {
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    OthersTasksToggle(team: lists.team)
+                } label: {
+                    Label {
+                        TeamText.showOthersTasks
+                    } icon: {
+                        Image(systemName: "person.2")
+                    }
+                }
+                .help(TeamText.showOthersTasks)
+                .accessibilityIdentifier("toolbar-others-tasks")
+            }
+        }
+        ToolbarItem(placement: .primaryAction) {
+            Button {
+                showsInspector.toggle()
+            } label: {
+                Label {
+                    showsInspector ? Text("Hide Inspector", tableName: "Mac") : Text("Show Inspector", tableName: "Mac")
+                } icon: {
+                    Image(systemName: "sidebar.trailing")
+                }
+            }
+            .help(inspectorHelp)
+            .accessibilityIdentifier("toolbar-inspector")
+            .disabled(sidebarSelection == .trash && !isSearching)
+        }
+    }
+
+    private var offersOthersTasksMenu: Bool {
+        guard lists.team.offersOthersTasksSwitch, !isSearching else { return false }
+        return sidebarSelection == .today || sidebarSelection == .upcoming
+    }
+
+    private var inspectorPresentation: Binding<Bool> {
+        Binding {
+            showsInspector && (sidebarSelection != .trash || isSearching)
+        } set: { shown in
+            if sidebarSelection != .trash || isSearching { showsInspector = shown }
+        }
+    }
+
+    private var inspectorHelp: Text {
+        showsInspector
+            ? Text("Hide Inspector (⌥⌘I)", tableName: "Mac")
+            : Text("Show Inspector (⌥⌘I)", tableName: "Mac")
+    }
+
+    // MARK: - State
+
+    private var isSearching: Bool { !lists.search.trimmedQuery.isEmpty }
+
+    private var title: Text {
+        if isSearching { return Text("Search", tableName: "Mac") }
+        switch sidebarSelection {
+        case .inbox: return Text("Inbox", tableName: "Mac")
+        case .today, nil: return Text("Today", tableName: "Mac")
+        case .upcoming: return Text("Upcoming", tableName: "Mac")
+        case .assigned: return TeamText.assignedToMe
+        case let .project(id):
+            return lists.projects.name(for: id).map { Text(verbatim: $0) } ?? Text("Project", tableName: "Mac")
+        case .completed: return CompletedText.title
+        case .trash: return Text("Trash", tableName: "Trash")
+        }
+    }
+
+    /// Under the title, once the list has loaded: Today says the date and the open count
+    /// ("Wednesday, 11 March · 7 open", docs/ux-concept.md §3.3); the other lists say
+    /// the open count.
+    private var subtitle: Text {
+        let isLoaded: Bool
+        switch sidebarSelection {
+        case .today: isLoaded = lists.today.hasLoaded
+        case .inbox: isLoaded = lists.inbox.hasLoaded
+        case .upcoming: isLoaded = lists.upcoming.hasLoaded
+        case .assigned: isLoaded = lists.assigned.hasLoaded
+        case .project: isLoaded = project?.hasLoaded ?? false
+        case .completed: isLoaded = completed?.hasLoaded ?? false
+        case .trash, nil: isLoaded = false
+        }
+        guard isLoaded, !isSearching else { return Text(verbatim: "") }
+        // All of them, those after Show More included (#168).
+        if sidebarSelection == .completed { return CompletedText.count(completed?.totalCount ?? 0) }
+        if sidebarSelection == .today {
+            // The account's day, which begins at its day start, as the list does (issue #218).
+            let day = DayStart(minutes: lists.upcoming.dayStartMinutes).accountTime(fixedNow ?? Date(), in: calendar)
+            let date = day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale))
+            return Text("\(date) · \(visibleTasks.count) open", tableName: "Mac")
+        }
+        // A project's completed rows (Show Completed) are not open tasks.
+        var openCount = visibleTasks.count
+        if case .project = sidebarSelection { openCount = project?.tasks.count ?? 0 }
+        return Text("\(openCount) open tasks", tableName: "Mac")
+    }
+
+    /// The rows the list column shows, in display order.
+    private var visibleTasks: [TaskItem] {
+        if isSearching { return lists.search.results }
+        switch sidebarSelection {
+        case .today: return lists.today.tasks
+        case .inbox: return lists.inbox.tasks
+        case .upcoming: return lists.upcoming.tasks
+        case .assigned: return lists.assigned.tasks
+        case .project: return (project?.tasks ?? []) + (shownProjectCompleted?.tasks ?? [])
+        case .completed: return completed?.tasks ?? []
+        case .trash, nil: return []
+        }
+    }
+
+    /// The selected project, when its View › Show Completed is on (#168): its completed
+    /// tasks are observed below the open ones.
+    private var shownCompletedProject: ProjectID? {
+        guard case let .project(id) = sidebarSelection, completedVisibility.showsCompleted(in: id) else { return nil }
+        return id
+    }
+
+    /// The project selected in the sidebar, if any.
+    private var selectedProjectID: ProjectID? {
+        guard case let .project(id) = sidebarSelection else { return nil }
+        return id
+    }
+
+    /// ``projectCompleted`` while it belongs to the selected project and its switch is on,
+    /// so another project's rows never show for a moment after a switch.
+    private var shownProjectCompleted: CompletedModel? {
+        guard let id = shownCompletedProject, let projectCompleted, projectCompleted.scope == .project(id) else {
+            return nil
+        }
+        return projectCompleted
+    }
+
+    private var selectedTask: TaskItem? {
+        guard let selectedTaskID else { return nil }
+        return visibleTasks.first { $0.id == selectedTaskID }
+    }
+
+    /// The one selected task's ID; `nil` with none or several. A single ID counts before its
+    /// list has loaded (a task opened from a notification or Spotlight).
+    private var selectedTaskID: TaskID? {
+        if selection.count == 1 { return selection.first }
+        let tasks = selectedTasks
+        return tasks.count == 1 ? tasks[0].id : nil
+    }
+
+    /// The selected tasks the list shows, in display order (issue #194).
+    private var selectedTasks: [TaskItem] {
+        BulkSelection(selection, in: visibleTasks).tasks
+    }
+
+    private var sidebarBinding: Binding<SidebarItem?> {
+        Binding {
+            sidebarSelection
+        } set: { item in
+            guard item != sidebarSelection else { return }
+            select(item)
+        }
+    }
+
+    private var searchQuery: Binding<String> {
+        Binding {
+            lists.search.query
+        } set: { query in
+            let wasSearching = isSearching
+            lists.search.query = query
+            if wasSearching != isSearching { selection = [] }
+        }
+    }
+
+    private func select(_ item: SidebarItem?) {
+        sidebarSelection = item
+        selection = []
+        lists.search.query = ""
+        if let item { storedSidebar = item.rawValue }
+    }
+
+    private func restore() {
+        guard !hasRestored else { return }
+        hasRestored = true
+        lists.undo.onPerform = { [undoRegistrar] performed in
+            undoRegistrar.register(performed)
+        }
+        if resetsNavigation {
+            showsInspector = true
+            storedSidebar = SidebarItem.today.rawValue
+        }
+        sidebarSelection = SidebarItem(rawValue: storedSidebar) ?? .today
+    }
+
+    private func observeProject() async {
+        guard case let .project(id) = sidebarSelection else {
+            project = nil
+            return
+        }
+        let model = lists.projectModel(id)
+        project = model
+        await model.run()
+    }
+
+    private func observeCompleted() async {
+        guard sidebarSelection == .completed else {
+            completed = nil
+            return
+        }
+        let model = lists.completedModel()
+        completed = model
+        await model.run()
+    }
+
+    /// Shows what an App Intent or Spotlight asks for: Today or the Inbox, or a task in its
+    /// list (its project, the Inbox, Today or Upcoming) with the inspector open.
+    private func handle(_ request: OpenRequest) {
+        // A request taken as the window appears comes before the stored list is restored.
+        restore()
+        switch request {
+        case .today:
+            select(.today)
+        case .inbox:
+            select(.inbox)
+        case let .task(id):
+            let (repository, calendar) = (lists.repository, calendar)
+            Task {
+                var found: TaskItem?
+                for await task in repository.task(id) {
+                    found = task
+                    break
+                }
+                guard let task = found else { return }
+                select(.home(of: task, now: Date(), calendar: calendar))
+                reveal(id, focusing: .list)
+            }
+        }
+    }
+
+    /// Observes the selected project's completed tasks while its Show Completed is on.
+    private func observeProjectCompleted() async {
+        guard let id = shownCompletedProject else {
+            projectCompleted = nil
+            return
+        }
+        let model = lists.completedModel(.project(id))
+        projectCompleted = model
+        await model.run()
+    }
+
+    /// Narrow windows: the inspector closes first, then the sidebar. Each comes back
+    /// when the window is wide enough again, unless the user changed it meanwhile.
+    private func adapt(toWidth width: Double) {
+        if let visible = inspectorAutoHide.update(width: width, isVisible: showsInspector) {
+            showsInspector = visible
+        }
+        if let visible = sidebarAutoHide.update(width: width, isVisible: columnVisibility != .detailOnly) {
+            columnVisibility = visible ? .all : .detailOnly
+        }
+    }
+
+    // MARK: - Actions
+
+    /// ⌘N, the toolbar's Add button and the empty states' Add task: Quick Add in the
+    /// selected project, due today on Today, on the selected task's day (else tomorrow)
+    /// in Upcoming, otherwise the Inbox.
+    private var newTaskAction: (() -> Void)? {
+        let context = captureContext
+        return { [quickAdd] in quickAdd.present(in: context) }
+    }
+
+    /// File › New Task with Ramble…: `nil` (item hidden) until Ramble exists (WP-52).
+    /// Until then Ramble is only reachable from the chip in Quick Add, behind
+    /// `--ramble-available`.
+    private var newTaskWithRambleAction: (() -> Void)? { nil }
+
+    private var captureContext: QuickAddContext {
+        guard !isSearching else { return .inbox }
+        switch sidebarSelection {
+        case .today: return .today
+        case .upcoming: return .day(upcomingCaptureDay)
+        // Not into a project the user may only view (issue #159, Q6).
+        case let .project(id): return lists.team.isReadOnly(id) ? .inbox : .project(id)
+        case .inbox, .assigned, .completed, .trash, nil: return .inbox
+        }
+    }
+
+    /// Upcoming captures on the day of the selected task, else on the first day the
+    /// list offers (tomorrow), as Upcoming's Add task does on iPhone
+    /// (docs/design.md, "Capture": "Upcoming day (that day)").
+    private var upcomingCaptureDay: CalendarDay {
+        let model = lists.upcoming
+        if let selectedTaskID,
+            let section = model.sections.first(where: { section in
+                section.tasks.contains { $0.id == selectedTaskID }
+            })
+        {
+            return section.day
+        }
+        return model.effectiveSelection
+    }
+
+    private var listActions: MacListActions {
+        MacListActions(
+            toggleCompletion: { toggleCompletion(of: $0) },
+            retrySync: { Task { await lists.status.retryFailedChanges() } },
+            editTitle: { editTitle(of: $0) },
+            selectionCommands: { selectionCommands(for: $0) },
+            newTask: newTaskAction
+        )
+    }
+
+    private var windowCommands: MacWindowCommands {
+        let failedChanges = lists.status.status?.failedChangeCount ?? 0
+        return MacWindowCommands(
+            newTask: newTaskAction,
+            newTaskWithRamble: newTaskWithRambleAction,
+            focusSearch: { searchFocused = true },
+            show: { item in
+                // View › Inbox / Today / Upcoming / Completed: show the list and put the
+                // keyboard in it.
+                select(item)
+                Task {
+                    await Task.yield()
+                    focus = .list
+                }
+            },
+            showsCompleted: selectedProjectID.map { completedVisibility.showsCompleted(in: $0) },
+            toggleShowsCompleted: {
+                guard let id = selectedProjectID else { return }
+                // Completed rows leave the list with the switch: no selection is left on one.
+                let leavesSelection = completedVisibility.showsCompleted(in: id) && selectedTask?.isCompleted == true
+                completedVisibility.toggle(in: id)
+                if leavesSelection, !isSearching { selection = [] }
+            },
+            isInspectorShown: showsInspector,
+            toggleInspector: { showsInspector.toggle() },
+            undo: undoRegistrar.menu.state,
+            performUndo: { [menu = undoRegistrar.menu] in menu.perform($0) },
+            selection: menuSelection.map { tasks in
+                var commands = selectionCommands(for: tasks)
+                // Task › Delete (⌘⌫) acts on the selection wherever the keyboard focus is in
+                // the window (issue #422), except where ⌘⌫ deletes text: in a field with
+                // the insertion point, and under a sheet or Quick Add. What this view knows
+                // (the title, the notes, the search field, its own sheets) dims the item, so
+                // the key goes to the field; the fields it doesn't know (a comment, a new
+                // subtask) are asked about when the command runs (``MacSelectionKeys``).
+                if isEditingKnownTextField || isCovered {
+                    commands.delete = nil
+                } else if let deleteSelection = commands.delete {
+                    commands.delete = { MacSelectionKeys.delete(deleteSelection) }
+                }
+                return commands
+            },
+            retrySync: failedChanges > 0 ? { Task { await lists.status.retryFailedChanges() } } : nil,
+            newProject: { structureEditor = .newProject(parent: nil) },
+            manageLabels: { showsLabels = true }
+        )
+    }
+
+    /// The title, the notes, the "Add subtask" field or the search field has the insertion
+    /// point.
+    private var isEditingKnownTextField: Bool {
+        focus == .title || focus == .notes || focus == .subtask || searchFocused
+    }
+
+    /// Quick Add or one of the window's sheets is in front of the list.
+    private var isCovered: Bool {
+        quickAdd.isPresented || movingTasks != nil || structureEditor != nil || sectionsProject != nil
+            || showsLabels || structureDeletion != nil
+    }
+
+    /// The tasks the Task menu acts on: the selected one, or the selected ones the list
+    /// shows; `nil` without any.
+    private var menuSelection: [TaskItem]? {
+        let selected = BulkSelection(selection, in: visibleTasks)
+        // A task in a project the user may only view has no Task menu actions (issue #159).
+        return selected.isWritable(in: lists.team.team) ? selected.tasks : nil
+    }
+
+    /// The Task menu's and the context menu's actions on one task, or on several (issue
+    /// #194).
+    private func selectionCommands(for tasks: [TaskItem]) -> MacSelectionCommands {
+        guard tasks.count == 1, let task = tasks.first else {
+            return bulkCommands(for: BulkSelection(Set(tasks.map(\.id)), in: tasks))
+        }
+        let calendar = calendar
+        return MacSelectionCommands(
+            isCompleted: task.isCompleted,
+            isSkipped: task.isSkippedOccurrence,
+            sharedProject: SharedValue(task.projectID),
+            projectOptions: lists.moveTargets,
+            toggleCompletion: { toggleCompletion(of: task) },
+            skip: task.canActOnOccurrence ? { Task { await lists.undo.skip(task) } } : nil,
+            editTitle: { editTitle(of: task.id) },
+            schedule: { option in Task { await lists.schedule(task, option, calendar: calendar) } },
+            pickDate: { reveal(task.id, focusing: nil, pickingWhen: true) },
+            move: { projectID in move([task], toProject: projectID) },
+            pickProject: { movingTasks = MovingTasks(tasks: [task]) },
+            priority: task.priority,
+            setPriority: { level in Task { await lists.setPriority([task], level) } },
+            delete: task.canDelete ? { delete(task) } : nil
+        )
+    }
+
+    /// The actions on several selected tasks (issue #194): each applies to all of them as
+    /// one Edit › Undo step, with one Retry when storing fails (``BulkSelection``,
+    /// ``TaskLists/completeAll(_:)`` and the other bulk actions).
+    private func bulkCommands(for selection: BulkSelection) -> MacSelectionCommands {
+        let tasks = selection.tasks
+        let offered = selection.commands
+        let (calendar, weekend) = (calendar, weekend)
+        var applyWhen: ((WhenChoice) -> Void)?
+        if offered.contains(.when) {
+            applyWhen = { choice in
+                Task { await lists.applyWhenToAll(choice, to: tasks, calendar: calendar, weekend: weekend) }
+            }
+        }
+        return MacSelectionCommands(
+            isCompleted: selection.isAllCompleted,
+            isSkipped: selection.isAllSkipped,
+            canToggleCompletion: offered.contains(.complete) || offered.contains(.reopen),
+            sharedProject: selection.sharedProject,
+            projectOptions: lists.moveTargets,
+            toggleCompletion: { toggleCompletion(of: selection) },
+            applyWhen: applyWhen,
+            move: { projectID in move(tasks, toProject: projectID) },
+            pickProject: { movingTasks = MovingTasks(tasks: tasks) },
+            priority: selection.sharedPriority,
+            setPriority: { level in Task { await lists.setPriority(tasks, level) } },
+            delete: offered.contains(.delete) ? { delete(selection) } : nil
+        )
+    }
+
+    /// Moves one task, or several as one undo step (issue #194), to a project or out of
+    /// every project. When they leave the list (the Inbox, or their project), the
+    /// selection moves to the row below them and the keyboard stays in the list, as after
+    /// Delete (issue #411).
+    private func move(_ tasks: [TaskItem], toProject projectID: ProjectID?) {
+        let ids = Set(tasks.map(\.id))
+        let leavesList = !isSearching && sidebarSelection?.losesTask(movedTo: projectID) == true
+        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        Task {
+            let moved: Bool
+            if tasks.count == 1, let task = tasks.first {
+                moved = await lists.move(task, toProject: projectID)
+            } else {
+                moved = await lists.moveAll(tasks, toProject: projectID).succeeded
+            }
+            if moved, leavesList, selection == ids {
+                selectNext(neighbour)
+            }
+        }
+    }
+
+    /// The selected tasks left the list: the row that took their place is selected and
+    /// the keyboard is in the list, so the next key acts on the next task (issue #411).
+    private func selectNext(_ neighbour: TaskID?) {
+        selection = neighbour.map { [$0] } ?? []
+        // Not out of a text field the user is typing in, or from under a sheet.
+        if !searchFocused, !isCovered { focusList() }
+    }
+
+    /// Puts the keyboard in the task list, once the current update is done.
+    private func focusList() {
+        Task {
+            await Task.yield()
+            focus = .list
+        }
+    }
+
+    /// The inspector closed (⌥⌘I, the toolbar, or a narrow window): the selected row is
+    /// scrolled into view, and the keyboard goes to the list when it was in the inspector,
+    /// which is gone (issue #411). It stays in the sidebar and in the search field.
+    private func returnToListAfterInspector() {
+        revealRequest += 1
+        guard focus != .sidebar, focus != .list, !searchFocused, !isCovered else { return }
+        Task {
+            await Task.yield()
+            focus = .list
+            // The field that had the insertion point goes away with the inspector's
+            // animation and can take the focus with it: ask once more after that.
+            try? await Task.sleep(for: .milliseconds(350))
+            if focus == nil, !searchFocused, !isCovered { focus = .list }
+        }
+    }
+
+    /// Deletes several selected tasks, each with its subtree, as one undo step (issue
+    /// #194). The selection moves to the row below them, as after one.
+    private func delete(_ selected: BulkSelection) {
+        let ids = Set(selected.tasks.map(\.id))
+        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        Task {
+            let outcome = await lists.deleteAll(selected.tasks)
+            if outcome.succeeded, selection == ids {
+                selectNext(neighbour)
+            }
+        }
+    }
+
+    /// Completes the open tasks of several selected ones, or reopens them when all are
+    /// completed (issue #194), as one undo step. When they leave the list, the selection
+    /// moves to the row below them, so Space can be pressed again.
+    private func toggleCompletion(of selected: BulkSelection) {
+        let reopening = selected.isAllCompleted
+        let inCompleted = sidebarSelection == .completed && !isSearching
+        let keepsBoth = shownProjectCompleted != nil && !isSearching
+        let leavesList = !keepsBoth && (inCompleted ? reopening : !reopening && !isSearching)
+        let ids = Set(selected.tasks.map(\.id))
+        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        Task {
+            let outcome = reopening ? await lists.reopenAll(selected.tasks) : await lists.completeAll(selected.tasks)
+            if outcome.succeeded, outcome.changed > 0, leavesList, selection == ids {
+                selectNext(neighbour)
+            }
+        }
+    }
+
+    /// Deletes a task with its subtree (issue #148): no confirmation, Edit › Undo Delete
+    /// restores it. The selection moves to the neighbour, as after completing.
+    private func delete(_ task: TaskItem) {
+        let neighbour = TaskSelection.neighbour(of: task.id, in: visibleTasks.map(\.id))
+        Task {
+            let stored = await lists.delete(task)
+            if stored, selection == [task.id] {
+                selectNext(neighbour)
+            }
+        }
+    }
+
+    /// Completes (or reopens) a task. When the selected task leaves the list, the
+    /// selection moves to its neighbour, so Space can be pressed again.
+    private func toggleCompletion(of task: TaskItem) {
+        // Not in a project the user may only view (issue #159, Q6).
+        guard !lists.team.isReadOnly(task) else { return }
+        let inCompleted = sidebarSelection == .completed && !isSearching
+        // A project with Show Completed on keeps both kinds of rows (#168).
+        let keepsBoth = shownProjectCompleted != nil && !isSearching
+        // Should a reopening be refused, the Completed list and a project's completed rows
+        // say why under the row (#89); nothing is written. Since #221 every completed task
+        // can be reopened.
+        if inCompleted || keepsBoth, task.isCompleted, CompletedModel.reopenRefusal(for: task) != nil { return }
+        // Search and a project with Show Completed keep the task (in its other part);
+        // Completed drops reopened ones, every other list completed ones.
+        let leavesList = !keepsBoth && (inCompleted ? task.isCompleted : !task.isCompleted && !isSearching)
+        let neighbour = TaskSelection.neighbour(of: task.id, in: visibleTasks.map(\.id))
+        Task {
+            let stored = await lists.undo.toggleCompletion(of: task, playsFeedback: false)
+            if stored, leavesList, selection == [task.id] {
+                selectNext(neighbour)
+            }
+        }
+    }
+
+    /// Return on a row: shows the inspector and puts the cursor in the title.
+    private func editTitle(of id: TaskID) {
+        reveal(id, focusing: .title)
+    }
+
+    /// Selects the task, shows the inspector and focuses one of its fields, or opens its
+    /// When popover.
+    private func reveal(_ id: TaskID, focusing field: MacFocus?, pickingWhen: Bool = false) {
+        selection = [id]
+        let wasShown = showsInspector
+        showsInspector = true
+        inspectorAutoHide.columnShown()
+        Task {
+            // Let the inspector (or the new task's detail) appear first.
+            if !wasShown { try? await Task.sleep(for: .milliseconds(200)) }
+            await Task.yield()
+            if let field { focus = field }
+            if pickingWhen { whenRequest += 1 }
+        }
+    }
+}
+
+/// The tasks Move to Project… (⇧⌘M) moves: one, or several (issue #194).
+struct MovingTasks: Identifiable {
+    let id = UUID()
+    let tasks: [TaskItem]
+}
+
+#Preview("Window") {
+    MacShell(repository: FixtureScenario.sample.makeRepository())
+        .frame(width: 1_100, height: 700)
+}
+
+#Preview("Window, German") {
+    MacShell(repository: FixtureScenario.sample.makeRepository(language: .german))
+        .environment(\.locale, Locale(identifier: "de_DE"))
+        .frame(width: 1_100, height: 700)
+}
+
+#Preview("Narrow window") {
+    MacShell(repository: FixtureScenario.sample.makeRepository())
+        .frame(width: 560, height: 600)
+}
+
+#Preview("Offline with cache, dark") {
+    MacShell(repository: FixtureScenario.offline.makeRepository())
+        .previewVariant(PreviewVariant(colorScheme: .dark))
+        .frame(width: 1_100, height: 700)
+}
+
+#Preview("Failed sync, increased contrast, reduced transparency") {
+    MacShell(repository: FixtureScenario.failingSync.makeRepository())
+        .previewVariant(PreviewVariant(increasedContrast: true, reduceTransparency: true))
+        .frame(width: 1_100, height: 700)
+}
+
+#Preview("Empty") {
+    MacShell(repository: FixtureScenario.empty.makeRepository())
+        .frame(width: 1_100, height: 700)
+}
+#endif

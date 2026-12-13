@@ -1,0 +1,929 @@
+import Foundation
+import OpenTodoAPI
+import OpenTodoCredentials
+import OpenTodoModel
+import Synchronization
+
+/// Why storing or reading an account failed. Never carries a secret.
+public enum AccountStorageError: Error, Hashable, Sendable {
+    /// The Keychain refused (for example: the device was not unlocked since it started).
+    case credentials(CredentialStoreError)
+    /// The account list could not be read or written.
+    case registry
+
+    /// The build is signed without the entitlements the Keychain needs (a Mac Release
+    /// build without a provisioning profile, security review S10): a signing error, not
+    /// something the user can fix by trying again.
+    public var isSigningProblem: Bool {
+        if case let .credentials(error) = self { return error.isMissingEntitlement }
+        return false
+    }
+}
+
+/// Stores accounts and their credentials, and runs what changes them: sign-in, the
+/// Cloudflare Access re-login after an expired session, "needs sign-in" from sync, and
+/// sign-out (docs/architecture.md, "Authentication and access"; issue #16).
+///
+/// - The account list (no secrets) lives in an ``AccountRegistry``; the OpenTodo token and
+///   the Access credential live in the ``CredentialStore`` (the Keychain), keyed by the
+///   account's ``AccountID``.
+/// - Each account's local data lives in its ``AccountDataFolder``, `<dataDirectory>/<account
+///   ID>/`: the SQLite store, the Quick Add draft and the iPhone's ledger of Watch commands.
+///   Sign-out deletes that folder (issue #123).
+/// - **One account per device** (owner decision D7, issue #154): a sign-in as another
+///   OpenTodo user (``isAnotherAccount(_:)``, only possible through the token flow of "Sign
+///   in again") replaces the stored account after the app's warning, and sign-out leaves no
+///   account. A second account left by an earlier build is forgotten at launch.
+/// - **The same account only with a confirmed identity** (security review S18): a new
+///   sign-in keeps the stored account's ID, and with it the local data and unsent changes,
+///   only when both sides name the same non-empty OpenTodo user ID on the same server. An
+///   unknown ID on either side is another account.
+/// - **Sign-out is recorded first** (security review S02): ``beginSignOut(_:)`` takes the
+///   account off the list and writes a ``PendingSignOut`` before anything is deleted;
+///   ``finishPendingSignOuts()`` deletes and clears the record. What could not be deleted
+///   stays on record and is tried again at the next launch and before the next account is
+///   stored. An account on record is never opened again.
+/// - **Local data stays out of backups** (security review S07, owner decision 2026-12-11:
+///   "start clean"): the data directory, and with it every account's database, outbox,
+///   drafts and Watch ledger, is marked as excluded from backup when the manager starts
+///   and before an account is stored. A restore to a new device brings no local copy and
+///   no unsent changes; the credentials never leave the device anyway.
+/// - **An account list that cannot be read is an unavailable store** (security review
+///   S03, ``isStoreAvailable``): the launch shows no account, deletes nothing as left over
+///   and never writes the list or the Keychain, so the stored account is intact when the
+///   list can be read again. It is read again by itself (``reloadStore()``: when the app
+///   becomes active, when the device is unlocked, before a sign-in is stored).
+/// - **A Keychain that cannot be read says nothing about the token** (issue #387): the
+///   account's clients send no request until it can be read (``AccountAuth``), nothing is
+///   marked as rejected, and ``credentialsProblem(for:)`` says why.
+/// - **A stored "token rejected" is checked once more** (``recheckRejectedToken(_:)``): a
+///   token that is in the Keychain and that the server accepts makes the account active
+///   again, so one wrong verdict does not last until the user pastes the token again.
+/// - **A sign-in that could not be stored is never deleted as left over**: its data folder
+///   is marked (``AccountDataFolder/unsavedSignIn``), kept by later launches, and handed
+///   back to the same user's next sign-in.
+public final class AccountManager: Sendable {
+    /// Deletes an account's data folder; deleting a folder that is not there succeeds.
+    public typealias RemoveFolder = @Sendable (URL) throws -> Void
+
+    /// ``RemoveFolder`` on the disk.
+    public static let removeFolderFromDisk: RemoveFolder = { url in
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
+
+    /// Keeps a folder out of the device's backups (iCloud and computer backups; Time
+    /// Machine on the Mac).
+    public typealias ExcludeFromBackup = @Sendable (URL) throws -> Void
+
+    /// ``ExcludeFromBackup`` on the disk: `URLResourceValues.isExcludedFromBackup`. Does
+    /// nothing where there are no such backups (Linux).
+    public static let excludeFromBackupOnDisk: ExcludeFromBackup = { url in
+        #if canImport(Darwin)
+        var url = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try url.setResourceValues(values)
+        #endif
+    }
+
+    private struct State {
+        var list: AccountList
+        var auths: [AccountID: AccountAuth] = [:]
+        var isAvailable: Bool
+        /// The signed-out accounts whose credentials or folder the last try could not delete.
+        var undeleted: Set<AccountID> = []
+        /// The last error of the Keychain, for diagnostics.
+        var lastCredentialError: CredentialStoreError?
+    }
+
+    /// `false` when the account list could not be read at launch: no account is shown,
+    /// nothing is deleted as left over, and neither the list nor the Keychain is written.
+    /// ``reloadStore()`` reads it again; a sign-in that still finds it unavailable works in
+    /// memory only.
+    public var isStoreAvailable: Bool { state.withLock { $0.isAvailable } }
+
+    private let registry: any AccountRegistry
+    private let credentials: any CredentialStore
+    private let presenter: (any AccessLoginPresenter)?
+    private let browserPresenter: (any AccessLoginPresenter)?
+    private let transport: any HTTPTransport
+    private let environment: ClientEnvironment
+    private let dataDirectory: URL?
+    private let removeFolder: RemoveFolder
+    private let excludeFromBackup: ExcludeFromBackup
+    private let state: Mutex<State>
+
+    /// Loads the account list and checks the current account's credentials: a missing
+    /// token marks it `tokenRejected`, a missing or expired Access credential (mode B)
+    /// `accessExpired`. A Keychain that cannot be read yet (before the first unlock) changes
+    /// nothing: only an item that is known to be missing counts (issue #387). Credentials
+    /// of accounts no longer in the list (left behind, for example,
+    /// by a deleted app whose Keychain items survived) are deleted, and so are their data
+    /// folders, but only when the list could be read (``isStoreAvailable``).
+    ///
+    /// A sign-out that did not finish (``PendingSignOut``) is finished first: its account
+    /// stays off the list whatever the file says, and its credentials, data folder and
+    /// Access login web data are deleted again.
+    ///
+    /// Only the current account is kept (issue #154): a second account that an earlier
+    /// build stored (the token flow returned another user, or sign-out made an older account
+    /// current) is taken off the list, so its credentials and data folder go with the
+    /// orphans. The current account and its data are never touched.
+    ///
+    /// - Parameters:
+    ///   - presenter: the Access login in the app's web view.
+    ///   - browserPresenter: the Access login in the system browser ("mode T", issue #115),
+    ///     used for "Sign in again" when the account last signed in there.
+    ///   - transport: for the Access re-login's check; not paused.
+    ///   - dataDirectory: the folder that holds one folder of local data per account;
+    ///     `nil` keeps no files (tests).
+    ///   - removeFolder: deletes a data folder (tests: a deletion that fails).
+    ///   - excludeFromBackup: keeps the data directory out of backups (tests: a recorder).
+    public init(
+        registry: any AccountRegistry,
+        credentials: any CredentialStore,
+        presenter: (any AccessLoginPresenter)?,
+        browserPresenter: (any AccessLoginPresenter)? = nil,
+        transport: any HTTPTransport,
+        environment: ClientEnvironment = .live,
+        dataDirectory: URL? = nil,
+        removeFolder: @escaping RemoveFolder = AccountManager.removeFolderFromDisk,
+        excludeFromBackup: @escaping ExcludeFromBackup = AccountManager.excludeFromBackupOnDisk
+    ) {
+        self.registry = registry
+        self.credentials = credentials
+        self.presenter = presenter
+        self.browserPresenter = browserPresenter
+        self.transport = transport
+        self.environment = environment
+        self.dataDirectory = dataDirectory
+        self.removeFolder = removeFolder
+        self.excludeFromBackup = excludeFromBackup
+        let loaded = try? registry.load()
+        state = Mutex(State(list: Self.withoutSignedOut(loaded ?? AccountList()), isAvailable: loaded != nil))
+        // Existing installs too: the folder an earlier build created is marked at every launch.
+        keepDataOutOfBackups(creating: false)
+        checkCurrentAccount()
+        // Only with a list that was read: an unreadable one must not cost credentials or data.
+        if loaded != nil { finishLaunch() }
+    }
+
+    /// `list` without the accounts whose sign-out is on record: they are never opened again.
+    private static func withoutSignedOut(_ list: AccountList) -> AccountList {
+        var list = list
+        let signedOut = Set(list.pendingSignOuts.map(\.id))
+        guard !signedOut.isEmpty else { return list }
+        list.accounts.removeAll { signedOut.contains($0.id) }
+        if let current = list.currentID, signedOut.contains(current) { list.currentID = nil }
+        return list
+    }
+
+    /// What a launch does with a list that was read: one account, unfinished sign-outs
+    /// finished, nothing left over.
+    private func finishLaunch() {
+        keepOnlyCurrentAccount()
+        retryPendingSignOuts(sparing: nil)
+        removeOrphanedCredentials()
+        removeOrphanedDataFolders()
+    }
+
+    /// Reads the account list again after a launch that could not (``isStoreAvailable``),
+    /// and then does what the launch would have done. Only while this launch has no
+    /// account of its own: one signed in meanwhile is kept, in memory, until the app is
+    /// opened again.
+    /// - Returns: whether the store is available now.
+    @discardableResult
+    public func reloadStore() -> Bool {
+        if isStoreAvailable { return true }
+        guard let loaded = try? registry.load() else { return false }
+        let adopted = state.withLock { state -> Bool in
+            guard !state.isAvailable, state.list.accounts.isEmpty else { return state.isAvailable }
+            state.list = Self.withoutSignedOut(loaded)
+            state.isAvailable = true
+            state.undeleted = []
+            return true
+        }
+        guard adopted else { return false }
+        checkCurrentAccount()
+        finishLaunch()
+        return true
+    }
+
+    /// Marks the data directory as excluded from backup (security review S07). Before an
+    /// account is stored it is created first (`creating`), so everything the account keeps
+    /// in it is covered from the first file on; a launch marks the one that is there. A
+    /// failure changes nothing else; the next launch marks it again.
+    private func keepDataOutOfBackups(creating: Bool) {
+        guard let dataDirectory else { return }
+        if creating {
+            try? FileManager.default.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
+        }
+        guard FileManager.default.fileExists(atPath: dataDirectory.path) else { return }
+        try? excludeFromBackup(dataDirectory)
+    }
+
+    // MARK: - Reading
+
+    /// The account the UI shows, if any.
+    public var currentAccount: StoredAccount? { state.withLock { $0.list.current } }
+
+    /// Every stored account.
+    public var accounts: [StoredAccount] { state.withLock { $0.list.accounts } }
+
+    /// Whether a signed-out account's credentials or data could not be deleted yet
+    /// (``PendingSignOut``).
+    public var hasPendingSignOut: Bool { state.withLock { !$0.list.pendingSignOuts.isEmpty } }
+
+    /// Whether the last try could not delete a signed-out account's credentials or data
+    /// folder: what the app tells the user about. (``hasPendingSignOut`` is also `true`
+    /// for the moment in which only the Access login web data is still being discarded.)
+    public var hasUnfinishedSignOut: Bool { state.withLock { !$0.undeleted.isEmpty } }
+
+    /// The folder of `account`'s local data, or `nil` without a data directory.
+    public func dataFolder(for account: AccountID) -> AccountDataFolder? {
+        dataDirectory.map { AccountDataFolder(url: $0.appendingPathComponent(account.rawValue, isDirectory: true)) }
+    }
+
+    /// Where `account`'s SQLite store lives, or `nil` without a data directory.
+    public func databaseURL(for account: AccountID) -> URL? {
+        dataFolder(for: account)?.database
+    }
+
+    /// The credentials of `account` for its API client. Shared per account, so an Access
+    /// re-login reaches every client of that account.
+    public func authProvider(for account: AccountID) -> AccountAuth {
+        if let existing = state.withLock({ $0.auths[account] }) { return existing }
+        // A Keychain that cannot be read is not "no token": the provider reads again before
+        // its first request and sends nothing until it can (issue #387).
+        let auth = AccountAuth(accountID: account, readingFrom: credentials, now: environment.now)
+        return state.withLock { state in
+            if let existing = state.auths[account] { return existing }
+            if let error = auth.readError { state.lastCredentialError = error }
+            state.auths[account] = auth
+            return auth
+        }
+    }
+
+    /// Why `account`'s credentials could not be read from the Keychain, while they still
+    /// cannot (before the first unlock, a Keychain that refuses); `nil` once they are
+    /// known. The account's clients send no request until then.
+    public func credentialsProblem(for account: AccountID) -> CredentialStoreError? {
+        let error = authProvider(for: account).readError
+        if let error { state.withLock { $0.lastCredentialError = error } }
+        return error
+    }
+
+    /// Reads `account`'s credentials again after a try that could not.
+    /// - Returns: whether they are known now.
+    @discardableResult
+    public func retryCredentials(for account: AccountID) -> Bool {
+        let auth = authProvider(for: account)
+        let known = auth.reloadIfNeeded()
+        if let error = auth.readError { state.withLock { $0.lastCredentialError = error } }
+        return known
+    }
+
+    /// The Keychain's last error in this launch (its `OSStatus`, never a secret), for
+    /// Settings › Copy Diagnostics; `nil` when every call worked.
+    public var lastCredentialError: CredentialStoreError? { state.withLock { $0.lastCredentialError } }
+
+    /// The API client of `account` over `transport` (the app passes its pausable one).
+    public func client(for account: StoredAccount, transport: any HTTPTransport) -> OpenTodoClient? {
+        guard let server = ServerConfiguration(baseURL: account.account.server.url) else { return nil }
+        return OpenTodoClient(
+            server: server, transport: transport, auth: authProvider(for: account.id), environment: environment)
+    }
+
+    /// Whether storing `result` would replace the current account (issue #154): it signed
+    /// in to another server, as another OpenTodo user, or without a user ID that confirms
+    /// it is the same one (``hasUnconfirmedIdentity(_:)``, security review S18). `false`
+    /// without a current account. The app warns before it replaces.
+    public func isAnotherAccount(_ result: SignInResult) -> Bool {
+        guard let current = currentAccount else { return false }
+        return !Self.isSameAccount(current.account, result.account)
+    }
+
+    /// Whether `result` counts as another account (``isAnotherAccount(_:)``) only because
+    /// nothing confirms who it is: the same server, but the stored account or the sign-in
+    /// has no OpenTodo user ID (a profile stored by an early build, an answer of
+    /// `GET /api/v1/me` without `user.id`). The app words its question for that.
+    public func hasUnconfirmedIdentity(_ result: SignInResult) -> Bool {
+        guard let current = currentAccount, current.account.server == result.account.server else { return false }
+        return Self.confirmedUserID(current.account) == nil || Self.confirmedUserID(result.account) == nil
+    }
+
+    /// Records the OpenTodo user ID that `account`'s own repository learned from the server
+    /// while its credentials worked (`AccountIdentity`, issue #159), so a profile stored
+    /// without one has a confirmed identity at its next sign-in. Changes nothing when the
+    /// account already has an ID, or `userID` is empty.
+    /// - Returns: the account as stored now, or `nil` when nothing changed.
+    @discardableResult
+    public func confirmIdentity(of account: AccountID, userID: String) -> StoredAccount? {
+        guard !userID.isEmpty else { return nil }
+        let changed = state.withLock { state -> StoredAccount? in
+            guard var stored = state.list[account], Self.confirmedUserID(stored.account) == nil else { return nil }
+            stored.account.userID = userID
+            state.list[account] = stored
+            return stored
+        }
+        if changed != nil { persist() }
+        return changed
+    }
+
+    // MARK: - Changing
+
+    /// Stores a finished sign-in and makes it the current, and only, account.
+    ///
+    /// A sign-in to the account already stored for the same server with the same,
+    /// non-empty user ID keeps that account's ID, so its local data and unsent changes stay.
+    /// Another account (``isAnotherAccount(_:)``, which includes one whose identity nothing
+    /// confirms) gets a new ID and replaces the stored one: the stored one is signed out
+    /// (``PendingSignOut``), so its entry, credentials and data folder are deleted before
+    /// the new credentials are stored, and its unsent changes are never sent with them. The
+    /// app signs the old account out first, after its warning (``AccountSession``), so this
+    /// is the safety net that keeps one account per device.
+    ///
+    /// What an earlier sign-out could not delete is deleted first.
+    ///
+    /// Both credentials are stored as accepted: the sign-in's `GET /api/v1/me` answered 2xx
+    /// with them. The Access credential's expiry is read from its JWT.
+    ///
+    /// The account is usable even when storing fails (a refusing Keychain): it is then kept
+    /// in memory for this launch, and `problem` says what could not be written. With an
+    /// unavailable store (``isStoreAvailable``) nothing is written at all.
+    @discardableResult
+    public func store(_ result: SignInResult) -> (account: StoredAccount, problem: AccountStorageError?) {
+        let now = environment.now()
+        let existing = state.withLock { state -> StoredAccount? in
+            let existing = state.list.accounts.first { Self.isSameAccount($0.account, result.account) }
+            let replaced = state.list.accounts.filter { $0.id != existing?.id }
+            Self.signOut(replaced, in: &state)
+            return existing
+        }
+        // The replaced account and whatever an earlier sign-out left go before the new
+        // credentials are stored. The new account's own server keeps its login web data.
+        if hasPendingSignOut {
+            persist()
+            retryPendingSignOuts(sparing: result.account.server)
+        }
+        // The new account's folder is created in a directory that is out of the backups.
+        keepDataOutOfBackups(creating: true)
+        var account = result.account
+        if account.connectionMode == .accessLogin, account.accessLoginRoute == nil {
+            account.accessLoginRoute = existing?.account.accessLoginRoute
+        }
+        // The same user's earlier sign-in that could not be stored gets its folder back.
+        let id = existing?.id ?? unsavedSignIn(of: account) ?? .generate()
+        let stored = StoredAccount(
+            id: id, account: account, status: .active, signedInAt: existing?.signedInAt ?? now,
+            statusChange: AccountStatusChange(.signedIn, at: now))
+        let token = StoredCredential(value: result.credentials.apiToken.revealedValue, acceptedAt: now)
+        let access = result.credentials.access.flatMap { Self.storedAccess($0, acceptedAt: now) }
+        authProvider(for: stored.id).update(token: token, access: access)
+        guard isStoreAvailable else {
+            state.withLock { state in
+                state.list.accounts = [stored]
+                state.list.currentID = stored.id
+            }
+            // In memory only. Its folder is marked, so the launch that can read the list
+            // again does not delete it, with its unsent changes, as left over.
+            markUnsavedSignIn(stored)
+            return (stored, .registry)
+        }
+        var problem: AccountStorageError?
+        do {
+            try credentials.setCredential(token, .openTodoToken, for: stored.id)
+            if let access {
+                try credentials.setCredential(access, .accessToken, for: stored.id)
+            } else {
+                try credentials.removeCredential(.accessToken, for: stored.id)
+            }
+        } catch {
+            state.withLock { $0.lastCredentialError = error }
+            problem = .credentials(error)
+        }
+        do {
+            try update { list in
+                list.accounts = [stored]
+                list.currentID = stored.id
+            }
+            // On the list now: no longer an unsaved sign-in, and nobody else's is kept.
+            removeUnsavedSignIns(sparing: nil)
+        } catch {
+            problem = problem ?? error
+            markUnsavedSignIn(stored)
+        }
+        return (stored, problem)
+    }
+
+    // MARK: - Sign-ins that could not be stored
+
+    /// What ``AccountDataFolder/unsavedSignIn`` holds: who signed in. No secret.
+    private struct UnsavedSignIn: Codable {
+        var server: ServerAddress
+        var userID: String?
+    }
+
+    /// Marks `account`'s data folder as belonging to a sign-in that is not on the stored
+    /// list. Best effort: without the mark the folder is deleted as left over, as before.
+    private func markUnsavedSignIn(_ account: StoredAccount) {
+        guard let folder = dataFolder(for: account.id),
+            let data = try? JSONEncoder().encode(
+                UnsavedSignIn(server: account.account.server, userID: account.account.userID))
+        else { return }
+        try? FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
+        try? data.write(to: folder.unsavedSignIn, options: .atomic)
+    }
+
+    /// The marked data folders (``markUnsavedSignIn(_:)``) and who each belongs to.
+    private func unsavedSignIns() -> [(id: AccountID, folder: AccountDataFolder, owner: UnsavedSignIn?)] {
+        guard let dataDirectory,
+            let folders = try? FileManager.default.contentsOfDirectory(at: dataDirectory, includingPropertiesForKeys: nil)
+        else { return [] }
+        return folders.compactMap { url in
+            let folder = AccountDataFolder(url: url)
+            guard let data = try? Data(contentsOf: folder.unsavedSignIn) else { return nil }
+            return (AccountID(rawValue: url.lastPathComponent), folder, try? JSONDecoder().decode(UnsavedSignIn.self, from: data))
+        }
+    }
+
+    /// The ID of the marked folder that belongs to `account`: the same server and the same
+    /// confirmed user ID (security review S18: nothing less says it is the same user).
+    private func unsavedSignIn(of account: SignedInAccount) -> AccountID? {
+        guard let userID = Self.confirmedUserID(account) else { return nil }
+        let pending = Set(state.withLock { $0.list.pendingSignOuts.map(\.id) })
+        return unsavedSignIns().first { entry in
+            entry.owner?.server == account.server && entry.owner?.userID == userID && !pending.contains(entry.id)
+        }?.id
+    }
+
+    /// Takes the mark off the current account's folder and deletes every other marked
+    /// folder: after a sign-in was stored (one account per device), and at sign-out, which
+    /// leaves nothing of anyone on the device. `sparing` keeps one folder as it is.
+    private func removeUnsavedSignIns(sparing: AccountID?) {
+        let current = currentAccount?.id
+        for entry in unsavedSignIns() where entry.id != sparing {
+            if entry.id == current {
+                try? FileManager.default.removeItem(at: entry.folder.unsavedSignIn)
+            } else {
+                try? removeFolder(entry.folder.url)
+            }
+        }
+    }
+
+    /// Sign-out leaves no sign-in that could not be stored either: their marked folders
+    /// are deleted. The account that is signed in now, if any, keeps its folder.
+    public func removeUnsavedSignIns() {
+        removeUnsavedSignIns(sparing: currentAccount?.id)
+    }
+
+    // MARK: - Needs sign-in
+
+    /// Records that `account` needs a new sign-in because of `error` (from sync). Does
+    /// nothing for errors that need none, or when the account is already marked.
+    /// - Returns: the account's new status, or `nil` when nothing changed.
+    @discardableResult
+    public func markNeedsSignIn(_ account: AccountID, because error: AppError) -> AccountStatus? {
+        guard let status = AccountStatus(signInError: error) else { return nil }
+        return setStatus(status, of: account, because: .sync, error: error) ? status : nil
+    }
+
+    /// What the check of a stored "token rejected" found (``recheckRejectedToken(_:)``).
+    public enum TokenRecheck: Hashable, Sendable {
+        /// The server accepted the token: the account is active again.
+        case accepted
+        /// The verdict stands: no token is stored, or the server turned it down again.
+        case rejected
+        /// Nothing was learned (offline, the Keychain cannot be read, Access wants a
+        /// login): worth another try later.
+        case undecided
+    }
+
+    /// Checks an account that is stored as `tokenRejected` once more (issue #387): with a
+    /// token in the Keychain, `GET /api/v1/me` is asked with it (and the account's Access
+    /// credential). A 2xx for a token that may sync makes the account active again.
+    ///
+    /// A status that was stored wrongly (a Keychain that could not be read was taken for a
+    /// missing token by an earlier build) so heals at the next launch instead of lasting
+    /// until the user pastes the token again. A token that was turned down for its scope
+    /// is not asked about: `me` answers such a token too.
+    ///
+    /// The request goes over the manager's transport, which follows no redirect, to the
+    /// account's own server only.
+    public func recheckRejectedToken(_ account: AccountID) async -> TokenRecheck {
+        guard let stored = state.withLock({ $0.list[account] }), stored.status == .tokenRejected,
+            let server = ServerConfiguration(baseURL: stored.account.server.url)
+        else { return .undecided }
+        if stored.statusChange?.errorCode == Self.errorCode(.insufficientScope) { return .rejected }
+        let auth = authProvider(for: account)
+        guard auth.reloadIfNeeded() else {
+            if let error = auth.readError { state.withLock { $0.lastCredentialError = error } }
+            return .undecided
+        }
+        guard let token = auth.currentToken else { return .rejected }
+        var providers: [any AuthProvider] = [
+            OpenTodoTokenAuth(token: OpenTodoAPI.Secret(token.value), previouslyAccepted: token.wasAccepted)
+        ]
+        if let access = auth.currentAccess {
+            providers.append(CloudflareAccessAuth(.accessToken(OpenTodoAPI.Secret(access))))
+        }
+        let check = OpenTodoClient(
+            server: server, transport: transport, auth: ComposedAuth(providers), retryPolicy: .never,
+            environment: environment)
+        do {
+            let me = try await check.me()
+            guard TokenScope(serverValue: me.auth?.scope ?? "").canSync else { return .rejected }
+        } catch {
+            let appError = LiveSignInService.appError(error)
+            return AccountStatus(signInError: appError) == .tokenRejected ? .rejected : .undecided
+        }
+        // Only when nothing else changed the account meanwhile.
+        guard state.withLock({ $0.list[account]?.status }) == .tokenRejected else { return .undecided }
+        setStatus(.active, of: account, because: .recheck)
+        return .accepted
+    }
+
+    /// The Cloudflare Access login again for an account whose Access session ended, keeping
+    /// its OpenTodo token, local data and unsent changes.
+    ///
+    /// Runs the login web view, then `GET /api/v1/me` with the account's token and the new
+    /// Access credential. On success the credential is stored and the account is active.
+    /// If OpenTodo no longer accepts the token, the account becomes `tokenRejected` and the
+    /// error is thrown. Throws nothing and changes nothing when the user cancels.
+    ///
+    /// **The token is the one the account's clients use** (``AccountAuth``), read from the
+    /// Keychain only when none is loaded: an account whose sign-in the Keychain could not
+    /// keep works for this launch from memory, and a Keychain that cannot be read right now
+    /// says nothing about the token. Only a token that is in neither place is missing.
+    ///
+    /// **A login that hands back the credential that stopped working** is not a new login:
+    /// the web view's store of this launch still held the ended session's cookie (or the
+    /// browser's session returned the same token). When Access turns that one down again,
+    /// the login runs once more in a fresh session, instead of ending at "Sign in again"
+    /// every time.
+    ///
+    /// With `freshSession` ("Sign in with another account" after Access denied the identity
+    /// that logged in), the server's login web view data is discarded first, so the login
+    /// starts from Access's login page in a new, empty store of the app's own; no browser
+    /// cookie is ever used. The check goes over `transport`, which follows no redirect, so
+    /// neither credential can be sent to another host.
+    ///
+    /// The login runs where the account's last one ran (``SignedInAccount/accessLoginRoute``):
+    /// the system browser for an account that signed in there, the web view otherwise. In the
+    /// browser, `freshSession` uses a private browser session for this one login.
+    /// - Returns: `false` when the user closed the login.
+    public func reauthenticateAccess(_ account: AccountID, freshSession: Bool = false) async throws(AppError) -> Bool {
+        guard let stored = state.withLock({ $0.list[account] }),
+            !stored.account.server.usesHTTP,
+            let presenter = stored.account.accessLoginRoute == .systemBrowser ? browserPresenter ?? presenter : presenter,
+            let server = ServerConfiguration(baseURL: stored.account.server.url)
+        else { throw .contract() }
+        let auth = authProvider(for: account)
+        // What the clients sent until now: the credential that stopped working.
+        let ended = auth.currentAccess
+        var freshSession = freshSession
+        while true {
+            let value: Secret
+            switch await presenter.logIn(at: stored.account.server, freshSession: freshSession) {
+            case let .token(token): value = token
+            case .cancelled: return false
+            case let .failed(error): throw error
+            }
+            let token: (value: String, wasAccepted: Bool)
+            switch tokenInUse(of: account, auth: auth) {
+            case let .token(found):
+                token = found
+            case .missing:
+                setStatus(.tokenRejected, of: account, because: .tokenMissing)
+                throw .unauthorized
+            case .unreadable:
+                // The Keychain cannot be read right now: that says nothing about the
+                // token, so nothing is marked. The login is tried again later.
+                throw .contract()
+            }
+            let check = OpenTodoClient(
+                server: server, transport: transport,
+                auth: ComposedAuth(
+                    OpenTodoTokenAuth(token: OpenTodoAPI.Secret(token.value), previouslyAccepted: token.wasAccepted),
+                    CloudflareAccessAuth(.accessToken(OpenTodoAPI.Secret(value.revealedValue)))),
+                retryPolicy: .never, environment: environment)
+            do {
+                _ = try await check.me()
+            } catch {
+                let appError = LiveSignInService.appError(error)
+                if !freshSession, value.revealedValue == ended, AccountStatus(signInError: appError) == .accessExpired {
+                    freshSession = true
+                    continue
+                }
+                if AccountStatus(signInError: appError) == .tokenRejected {
+                    setStatus(.tokenRejected, of: account, because: .accessLogin, error: appError)
+                }
+                throw appError
+            }
+            let now = environment.now()
+            guard let access = Self.storedAccess(.loginToken(value), acceptedAt: now) else { throw .contract() }
+            do {
+                try credentials.setCredential(access, .accessToken, for: account)
+            } catch {
+                // Keep going for this session; the next launch asks again.
+            }
+            auth.updateAccess(access, adopting: token)
+            setStatus(.active, of: account, because: .signedIn)
+            return true
+        }
+    }
+
+    /// The OpenTodo token of `account` for the Access re-login's check: the one its clients
+    /// send, or the Keychain's when none is loaded.
+    private func tokenInUse(of account: AccountID, auth: AccountAuth) -> TokenInUse {
+        if let token = auth.currentToken { return .token(token) }
+        do {
+            guard let stored = try credentials.credential(.openTodoToken, for: account) else { return .missing }
+            return .token((stored.value, stored.wasAccepted))
+        } catch {
+            state.withLock { $0.lastCredentialError = error }
+            return .unreadable
+        }
+    }
+
+    private enum TokenInUse {
+        case token((value: String, wasAccepted: Bool))
+        /// Neither loaded nor in the Keychain.
+        case missing
+        /// Not loaded, and the Keychain could not be read.
+        case unreadable
+    }
+
+    /// Forgets `account`: ``beginSignOut(_:)``, then ``finishPendingSignOuts()``. The
+    /// caller has warned about unsent changes and closed the account's repository.
+    /// - Returns: whether everything was deleted; `false` leaves a ``PendingSignOut``.
+    @discardableResult
+    public func signOut(_ account: AccountID) async -> Bool {
+        beginSignOut(account)
+        return await finishPendingSignOuts()
+    }
+
+    /// The first half of a sign-out, done at once and without waiting: `account` is taken
+    /// off the list and recorded as signed out (``PendingSignOut``), and that is written
+    /// before this returns, so a launch after an interruption finishes the deletion instead
+    /// of opening the account again (security review S02).
+    ///
+    /// Sign-out leaves no account (issue #154): it never makes another stored account
+    /// current. Should another one still be stored, it is signed out too.
+    /// - Returns: whether the record was written. When it was not (the list cannot be
+    ///   written), the deletion still runs; only a launch before it ends would find the
+    ///   account again.
+    @discardableResult
+    public func beginSignOut(_ account: AccountID) -> Bool {
+        state.withLock { state in
+            Self.signOut(state.list.accounts, in: &state)
+            if !state.list.pendingSignOuts.contains(where: { $0.id == account }) {
+                state.list.pendingSignOuts.append(PendingSignOut(id: account))
+            }
+            state.auths[account] = nil
+        }
+        return persist()
+    }
+
+    /// The second half of a sign-out: deletes what the device keeps of every account on
+    /// record (``PendingSignOut``): its credentials, its local data folder
+    /// (``AccountDataFolder``: the database, the Quick Add draft, the Watch command ledger)
+    /// and the Access login web view's data for its server. An account whose credentials
+    /// and folder are gone comes off the record; one that could not be deleted stays, for
+    /// the next launch or the next sign-in.
+    /// - Returns: whether nothing is left on record.
+    @discardableResult
+    public func finishPendingSignOuts() async -> Bool {
+        let pending = state.withLock { $0.list.pendingSignOuts }
+        guard !pending.isEmpty else { return true }
+        let deleted = deleteData(of: pending)
+        if let presenter {
+            for server in serversToDiscard(pending, sparing: nil) { await presenter.discardSession(for: server) }
+        }
+        clearPending(deleted)
+        return !hasPendingSignOut
+    }
+
+    // MARK: - Helpers
+
+    /// The account's OpenTodo user ID when it is known and not empty: what confirms who an
+    /// account is.
+    private static func confirmedUserID(_ account: SignedInAccount) -> String? {
+        guard let id = account.userID, !id.isEmpty else { return nil }
+        return id
+    }
+
+    /// What tells one account from another on this device: the same server and the same
+    /// confirmed OpenTodo user ID. Without one on both sides nothing says the two are the
+    /// same user, so they are not (security review S18).
+    private static func isSameAccount(_ stored: SignedInAccount, _ other: SignedInAccount) -> Bool {
+        guard stored.server == other.server, let id = confirmedUserID(stored) else { return false }
+        return id == confirmedUserID(other)
+    }
+
+    /// Takes `accounts` off the list and puts them on record as signed out; their clients'
+    /// auth goes at once.
+    private static func signOut(_ accounts: [StoredAccount], in state: inout State) {
+        for account in accounts {
+            state.list[account.id] = nil
+            state.auths[account.id] = nil
+            if !state.list.pendingSignOuts.contains(where: { $0.id == account.id }) {
+                state.list.pendingSignOuts.append(PendingSignOut(id: account.id, server: account.account.server))
+            }
+        }
+        if state.list.current == nil { state.list.currentID = nil }
+    }
+
+    /// Deletes the credentials and the data folder of each account on record.
+    /// - Returns: those of which nothing is left.
+    private func deleteData(of pending: [PendingSignOut]) -> [PendingSignOut] {
+        state.withLock { state in
+            for entry in pending { state.auths[entry.id] = nil }
+        }
+        let deleted = pending.filter { entry in
+            var deleted = true
+            do {
+                try credentials.removeAll(for: entry.id)
+            } catch {
+                deleted = false
+            }
+            if let folder = dataFolder(for: entry.id) {
+                do {
+                    try removeFolder(folder.url)
+                } catch {
+                    deleted = false
+                }
+            }
+            return deleted
+        }
+        let ids = Set(deleted.map(\.id))
+        state.withLock { state in
+            for entry in pending {
+                if ids.contains(entry.id) {
+                    state.undeleted.remove(entry.id)
+                } else {
+                    state.undeleted.insert(entry.id)
+                }
+            }
+        }
+        return deleted
+    }
+
+    /// The servers whose Access login web data goes with `pending`: never the current
+    /// account's, nor `sparing` (the server of the account that is being stored).
+    private func serversToDiscard(_ pending: [PendingSignOut], sparing: ServerAddress?) -> Set<ServerAddress> {
+        var servers = Set(pending.compactMap(\.server))
+        if let sparing { servers.remove(sparing) }
+        if let current = currentAccount?.account.server { servers.remove(current) }
+        return servers
+    }
+
+    private func clearPending(_ deleted: [PendingSignOut]) {
+        guard !deleted.isEmpty else { return }
+        let ids = Set(deleted.map(\.id))
+        let changed = state.withLock { state -> Bool in
+            let count = state.list.pendingSignOuts.count
+            state.list.pendingSignOuts.removeAll { ids.contains($0.id) }
+            return state.list.pendingSignOuts.count != count
+        }
+        if changed { persist() }
+    }
+
+    /// Tries the deletion of every account on record again, without waiting (launch, and
+    /// before another account is stored). The web data is discarded in the background; the
+    /// record is cleared after it.
+    private func retryPendingSignOuts(sparing: ServerAddress?) {
+        let pending = state.withLock { $0.list.pendingSignOuts }
+        guard !pending.isEmpty else { return }
+        let deleted = deleteData(of: pending)
+        let servers = serversToDiscard(pending, sparing: sparing)
+        guard let presenter, !servers.isEmpty else {
+            clearPending(deleted)
+            return
+        }
+        Task {
+            for server in servers { await presenter.discardSession(for: server) }
+            self.clearPending(deleted)
+        }
+    }
+
+    private static func storedAccess(_ credential: AccessCredential, acceptedAt: Date) -> StoredCredential? {
+        guard case let .loginToken(token) = credential else { return nil }
+        return StoredCredential(
+            value: token.revealedValue, expiresAt: AccessTokenClaims.expiry(of: token.revealedValue),
+            acceptedAt: acceptedAt)
+    }
+
+    /// Sets `account`'s status and records why (``AccountStatusChange``).
+    @discardableResult
+    private func setStatus(
+        _ status: AccountStatus, of account: AccountID, because reason: AccountStatusChange.Reason,
+        error: AppError? = nil
+    ) -> Bool {
+        let now = environment.now()
+        let changed = state.withLock { state -> Bool in
+            guard var stored = state.list[account], stored.status != status else { return false }
+            stored.status = status
+            stored.statusChange = AccountStatusChange(reason, errorCode: error.map(Self.errorCode), at: now)
+            state.list[account] = stored
+            return true
+        }
+        if changed { persist() }
+        return changed
+    }
+
+    /// The case name of an error that asks for a sign-in, as kept in ``AccountStatusChange``.
+    static func errorCode(_ error: AppError) -> String {
+        switch error {
+        case .unauthorized: "unauthorized"
+        case .expired: "expired"
+        case .insufficientScope: "insufficientScope"
+        case .accessGate: "accessGate"
+        case .accessExpired: "accessExpired"
+        default: "other"
+        }
+    }
+
+    private func update(_ change: (inout AccountList) -> Void) throws(AccountStorageError) {
+        state.withLock { change(&$0.list) }
+        guard persist() else { throw .registry }
+    }
+
+    /// Writes the list. Never with an unavailable store: a list that could not be read
+    /// must not be replaced by what this launch knows (security review S03).
+    /// - Returns: whether it was written.
+    @discardableResult
+    private func persist() -> Bool {
+        // Under the lock, so two writers can't store their lists in the wrong order.
+        state.withLock { state in
+            guard state.isAvailable else { return false }
+            return (try? registry.save(state.list)) != nil
+        }
+    }
+
+    private func checkCurrentAccount() {
+        guard let current = currentAccount, current.status == .active else { return }
+        do {
+            guard try credentials.credential(.openTodoToken, for: current.id) != nil else {
+                setStatus(.tokenRejected, of: current.id, because: .tokenMissing)
+                return
+            }
+            guard current.account.connectionMode == .accessLogin else { return }
+            let access = try credentials.credential(.accessToken, for: current.id)
+            if access == nil {
+                setStatus(.accessExpired, of: current.id, because: .accessMissing)
+            } else if access?.isExpired(at: environment.now()) == true {
+                setStatus(.accessExpired, of: current.id, because: .accessExpired)
+            }
+        } catch {
+            // Locked Keychain: nothing is known, so nothing is marked. The account's
+            // clients read it again before their next request (``AccountAuth``).
+            state.withLock { $0.lastCredentialError = error }
+        }
+    }
+
+    /// Takes every account but the current one off the list (issue #154) and puts the
+    /// others on record as signed out; the launch then deletes their credentials and data
+    /// folders, and the Access login web data of a server that the kept account doesn't
+    /// use. A list without a valid current ID (this app never writes one) keeps its first
+    /// account, the one earlier builds showed.
+    private func keepOnlyCurrentAccount() {
+        let changed = state.withLock { state -> Bool in
+            let list = state.list
+            guard let kept = list.accounts.first(where: { $0.id == list.currentID }) ?? list.accounts.first else {
+                return false
+            }
+            guard list.accounts.count > 1 || list.currentID != kept.id else { return false }
+            Self.signOut(list.accounts.filter { $0.id != kept.id }, in: &state)
+            state.list.currentID = kept.id
+            return true
+        }
+        if changed { persist() }
+    }
+
+    private func removeOrphanedCredentials() {
+        let known = Set(state.withLock { $0.list.accounts.map(\.id) })
+        guard let stored = try? credentials.accountsWithCredentials() else { return }
+        for orphan in stored.subtracting(known) { try? credentials.removeAll(for: orphan) }
+    }
+
+    /// Deletes the data folders of accounts that are not in the list: left behind when a
+    /// sign-out's deletion failed or was cut short, or written again by a late Watch
+    /// command or draft after it. Never the folder of a sign-in that could not be stored
+    /// (``AccountDataFolder/unsavedSignIn``).
+    private func removeOrphanedDataFolders() {
+        guard let dataDirectory,
+            let folders = try? FileManager.default.contentsOfDirectory(
+                at: dataDirectory, includingPropertiesForKeys: [.isDirectoryKey])
+        else { return }
+        let known = Set(state.withLock { $0.list.accounts.map(\.id.rawValue) })
+        for folder in folders where !known.contains(folder.lastPathComponent) {
+            guard (try? folder.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true else { continue }
+            // A sign-in that could not be stored (issue #387): kept for its user's next
+            // sign-in, deleted at sign-out or when another account is stored.
+            if FileManager.default.fileExists(atPath: AccountDataFolder(url: folder).unsavedSignIn.path) { continue }
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+}

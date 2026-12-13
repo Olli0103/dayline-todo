@@ -1,0 +1,80 @@
+import Foundation
+import Observation
+import OpenTodoFeatures
+import OpenTodoRepository
+#if os(iOS)
+import UIKit
+#endif
+
+/// Connects the App Intents of WP-50 (Complete Task, Open Today, Open Inbox) and Spotlight
+/// to the running app. The repository the intents use is ``QuickAddIntentBridge``'s, which
+/// follows the account; this bridge adds what those intents need besides it:
+///
+/// - **Open requests:** Open Today, Open Inbox and a task picked in Spotlight ask a window
+///   to show a place (``PendingOpenRequests``: the latest wins, one window takes it).
+/// - **Spotlight:** the index follows the signed-in live account (``follow(_:)`` from
+///   `AppAccounts`): filled with the account's open tasks, cleared at sign-out and before
+///   another account's tasks go in. Fixture data is never indexed (issue #185): on it the
+///   index is cleared, as at sign-out, while the intents still use the fixtures.
+/// - **Sending a change made from Siri:** the system may launch the app in the background
+///   for an intent and suspend it right after; ``syncAfterWrite()`` asks for a little
+///   background time so the change reaches the server.
+@Observable
+@MainActor
+final class AppIntentBridge {
+    static let shared = AppIntentBridge()
+
+    /// Requests from intents and Spotlight; windows observe ``PendingOpenRequests/count``.
+    private(set) var openRequests = PendingOpenRequests()
+    /// The account's sync triggers (`AppAccounts.connect()`); `nil` on fixture data.
+    @ObservationIgnored var sync: SyncScheduler?
+    @ObservationIgnored private let spotlight = SpotlightTaskIndexer(index: CoreSpotlightTaskIndex())
+
+    /// The live account's repository, or `nil` while signed out or on fixture data: Spotlight
+    /// follows it.
+    func follow(_ repository: (any Repository)?) {
+        spotlight.follow(repository)
+    }
+
+    /// Asks a window to show `request`.
+    func request(_ request: OpenRequest) {
+        openRequests.request(request)
+    }
+
+    /// Takes the waiting request, if any. Only one window gets it.
+    func takeOpenRequest() -> OpenRequest? {
+        openRequests.take()
+    }
+
+    /// Sends the account's changes now, with background time on iPhone, after an intent
+    /// wrote without the app on screen. Returns at once.
+    func syncAfterWrite() {
+        guard let sync, sync.isAttached else { return }
+        #if os(iOS)
+        let time = BackgroundTime()
+        time.identifier = UIApplication.shared.beginBackgroundTask(withName: "Sync after Shortcut") {
+            MainActor.assumeIsolated { time.end() }
+        }
+        Task {
+            await sync.refresh()
+            time.end()
+        }
+        #else
+        Task { await sync.refresh() }
+        #endif
+    }
+}
+
+#if os(iOS)
+/// The background time the system grants for one sync after an intent.
+@MainActor
+private final class BackgroundTime {
+    var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+#endif

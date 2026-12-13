@@ -1,0 +1,469 @@
+# XcodeGen spec for OpenTodo.xcodeproj.
+#
+# The generated OpenTodo.xcodeproj is committed, so a clean clone builds with
+# plain `xcodebuild`. Regenerate it only when targets, settings or packages
+# change:  xcodegen generate
+#
+# App, Watch and test sources are folder-synchronized groups (syncedFolder):
+# adding, moving or deleting a file inside them does not touch project.pbxproj.
+name: OpenTodo
+
+options:
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "26.0"
+    macOS: "26.0"
+    watchOS: "26.0"
+  groupSortPosition: top
+  generateEmptyDirectories: true
+  knownRegions: [en, de, Base]
+
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+    SWIFT_EMIT_LOC_STRINGS: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
+    DEAD_CODE_STRIPPING: YES
+    # The version is kept here. The build number stays 1 in the repository: release builds
+    # get theirs at archive time (scripts/release/archive.sh, docs/release.md).
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  OpenTodoKit:
+    path: Packages/OpenTodoKit
+  # Snapshot tests of the app's screens (OpenTodoSnapshotTests, issue #252). The same
+  # version as OpenTodoKit's design-system snapshot tests, so Package.resolved keeps one pin.
+  SnapshotTesting:
+    url: https://github.com/pointfreeco/swift-snapshot-testing
+    exactVersion: 1.19.7
+
+targets:
+  OpenTodo:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: App/Shared
+        type: syncedFolder
+      - path: App/iOS
+        type: syncedFolder
+      - path: App/macOS
+        type: syncedFolder
+      # Code shared with the widget extension (WP-51): the App Group and the Quick Add
+      # control's intent.
+      - path: Extensions/Shared
+        type: syncedFolder
+    settings:
+      base:
+        PRODUCT_NAME: OpenTodo
+        PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_APP)
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/OpenTodo-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Dayline
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        TARGETED_DEVICE_FAMILY: "1"
+        # Mac entitlements from build settings: App Sandbox, outgoing connections and reading
+        # the calendars (issue #322: calendar events in Today and Upcoming, opt-in).
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
+        ENABLE_RESOURCE_ACCESS_CALENDARS: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        # Signing (docs/release.md): automatic, team and bundle ID prefix from the untracked
+        # Config/Local.xcconfig. The entitlements file holds the App Group shared with the
+        # widget extension (WP-51): App/OpenTodo.entitlements, or the Keychain-sharing variant
+        # when Local.xcconfig names it (Config/Base.xcconfig). XcodeGen's iOS default identity
+        # ("iPhone Developer") does not name a Mac certificate.
+        CODE_SIGN_ENTITLEMENTS: $(OPENTODO_APP_ENTITLEMENTS_FILE)
+        "CODE_SIGN_IDENTITY[sdk=macosx*]": Apple Development
+        # App/Shared/AppIcon.icon (Icon Composer, iOS and macOS; WP-39). The synced folder
+        # adds it to the target; the name must match the file name without extension.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # App/Shared/Assets.xcassets/AccentColor: Iris, the default accent (issue #319), for
+        # system UI that the chosen accent (`.appAccent()`) does not reach.
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - package: OpenTodoKit
+        product: OpenTodoModel
+      - package: OpenTodoKit
+        product: OpenTodoRepository
+      - package: OpenTodoKit
+        product: OpenTodoFixtures
+      - package: OpenTodoKit
+        product: OpenTodoDesignSystem
+      - package: OpenTodoKit
+        product: OpenTodoFeatures
+      # The iPhone side of the Watch link (App/iOS/WatchLink, WP-32).
+      - package: OpenTodoKit
+        product: OpenTodoWatchBridge
+      # The App Group folder shared with the widgets (App/Shared/Extensions, WP-51).
+      - package: OpenTodoKit
+        product: OpenTodoExtensionBridge
+      - target: OpenTodoWatch
+        destinationFilters: [iOS]
+      # The widget extension (WP-51), embedded in the iPhone and the Mac app (PlugIns).
+      - target: OpenTodoWidgets
+      # The Share extension "Save as task" (WP-51), embedded the same way.
+      - target: OpenTodoShare
+
+  OpenTodoWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Watch
+        type: syncedFolder
+    settings:
+      base:
+        PRODUCT_NAME: OpenTodoWatch
+        PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WATCH)
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Dayline
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER_APP)
+        INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
+        # Watch/AppIcon.icon (Icon Composer, watchOS; WP-39), added by the synced folder.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: OpenTodoKit
+        product: OpenTodoModel
+      - package: OpenTodoKit
+        product: OpenTodoFixtures
+      # The row's priority tint and VoiceOver priority, shared with iPhone (WP-38).
+      - package: OpenTodoKit
+        product: OpenTodoDesignSystem
+      - package: OpenTodoKit
+        product: OpenTodoWatchBridge
+      # The New Task complication's link into the app (ExtensionLink, WP-51).
+      - package: OpenTodoKit
+        product: OpenTodoExtensionBridge
+      # The New Task complication (WP-51), embedded in the Watch app (PlugIns).
+      - target: OpenTodoWatchComplication
+
+  # Widgets and the Quick Add control (WP-51; docs/architecture.md, "Widgets and
+  # extensions"). Reads the app's Today state from the App Group folder and queues
+  # completions there; no network, no credentials, no database.
+  OpenTodoWidgets:
+    type: app-extension
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Extensions/Widgets
+        type: syncedFolder
+      - path: Extensions/Shared
+        type: syncedFolder
+    settings:
+      base:
+        PRODUCT_NAME: OpenTodoWidgets
+        PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WIDGETS)
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/OpenTodoWidgets-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: OpenTodo
+        TARGETED_DEVICE_FAMILY: "1"
+        # The App Group only (Extensions/OpenTodoWidgets.entitlements); on the Mac also App
+        # Sandbox, which every app extension needs. Signed like the app (docs/release.md).
+        CODE_SIGN_ENTITLEMENTS: Extensions/OpenTodoWidgets.entitlements
+        "CODE_SIGN_IDENTITY[sdk=macosx*]": Apple Development
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+        # The widgets' strings are looked up by key, in the Widgets and Extensions tables.
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
+    dependencies:
+      - package: OpenTodoKit
+        product: OpenTodoModel
+      - package: OpenTodoKit
+        product: OpenTodoWatchBridge
+      - package: OpenTodoKit
+        product: OpenTodoExtensionBridge
+      # Due wording, completion circle and empty state, as in the app.
+      - package: OpenTodoKit
+        product: OpenTodoDesignSystem
+
+  # The Share extension "Save as task" (WP-51; docs/architecture.md, "Widgets and
+  # extensions"). Turns shared text or a web address into a new Inbox task and queues it in
+  # the App Group folder for the app; no network, no credentials, no database.
+  OpenTodoShare:
+    type: app-extension
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Extensions/Share
+        type: syncedFolder
+      # The App Group only; the Quick Add control's intent belongs to the widgets.
+      - path: Extensions/Shared
+        type: syncedFolder
+        excludes:
+          - QuickAddControlIntent.swift
+          - Extensions.xcstrings
+          # Needs the design system, which the Share extension doesn't link.
+          - TodayWidgetContentView.swift
+    settings:
+      base:
+        PRODUCT_NAME: OpenTodoShare
+        PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_SHARE)
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/OpenTodoShare-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: OpenTodo
+        TARGETED_DEVICE_FAMILY: "1"
+        # The App Group only (Extensions/OpenTodoShare.entitlements); on the Mac also App
+        # Sandbox, and no outgoing connections. Signed like the app (docs/release.md).
+        CODE_SIGN_ENTITLEMENTS: Extensions/OpenTodoShare.entitlements
+        "CODE_SIGN_IDENTITY[sdk=macosx*]": Apple Development
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+        # Looked up by key in the Share table.
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
+    dependencies:
+      - package: OpenTodoKit
+        product: OpenTodoModel
+      - package: OpenTodoKit
+        product: OpenTodoExtensionBridge
+
+  # The New Task complication on the Watch (WP-51): opens the Watch app's dictation screen.
+  # Shows no data: no App Group, no network, no credentials.
+  OpenTodoWatchComplication:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: Extensions/WatchComplication
+        type: syncedFolder
+    settings:
+      base:
+        PRODUCT_NAME: OpenTodoWatchComplication
+        PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WATCH_COMPLICATION)
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/OpenTodoWatchComplication-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: OpenTodo
+        SKIP_INSTALL: YES
+        # Looked up by key in the WatchComplication table.
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
+    dependencies:
+      - package: OpenTodoKit
+        product: OpenTodoExtensionBridge
+
+  # Design prototype on static fixture data (docs/ux-concept.md). Not shipped: no
+  # repository, no network. Opens on the screen named by --screen=<name>.
+  OpenTodoDesignLab:
+    type: application
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: DesignLab
+        type: syncedFolder
+    settings:
+      base:
+        PRODUCT_NAME: OpenTodoDesignLab
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.opentodo.designlab
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: DesignLab
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_APP_SANDBOX: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # No app icon: the prototype is never shipped.
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        # Prototype strings are looked up by key ("Add task" and "Add Task" both exist).
+        STRING_CATALOG_GENERATE_SYMBOLS: NO
+    dependencies:
+      - package: OpenTodoKit
+        product: OpenTodoModel
+      - package: OpenTodoKit
+        product: OpenTodoFixtures
+      - package: OpenTodoKit
+        product: OpenTodoDesignSystem
+
+  OpenTodoTests:
+    type: bundle.unit-test
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Tests/OpenTodoTests
+        type: syncedFolder
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).tests
+        # The app bundle has a different layout on macOS.
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo
+        "TEST_HOST[sdk=macosx*]": $(BUILT_PRODUCTS_DIR)/OpenTodo.app/Contents/MacOS/OpenTodo
+        BUNDLE_LOADER: $(TEST_HOST)
+    dependencies:
+      - target: OpenTodo
+
+  OpenTodoUITests:
+    type: bundle.ui-testing
+    supportedDestinations: [iOS, macOS]
+    sources:
+      - path: Tests/OpenTodoUITests
+        type: syncedFolder
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        # Follows the running test for the shared launch helper (UITestObserver.swift, #302).
+        INFOPLIST_KEY_NSPrincipalClass: OpenTodoUITestObserver
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).uitests
+        TEST_TARGET_NAME: OpenTodo
+    dependencies:
+      - target: OpenTodo
+
+  # Snapshot tests of the app's own screens (issue #252): Quick Add, the When picker, the
+  # task detail and its Deadline sheet, Settings, Projects and Upcoming, in English and
+  # German, light, dark and the largest text size. Hosted by the app, so the screens'
+  # internal views are reachable (@testable import OpenTodo) and a real window draws them,
+  # Liquid Glass included. iPhone only; run by their own scheme on the pinned simulator
+  # (docs/workflow.md, "Snapshot tests"), never by the OpenTodo scheme or Xcode Cloud. The
+  # references are in Tests/__Snapshots__, outside this synchronized folder, so they are
+  # not copied into the bundle.
+  OpenTodoSnapshotTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/OpenTodoSnapshotTests
+        type: syncedFolder
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).snapshottests
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo
+        BUNDLE_LOADER: $(TEST_HOST)
+    dependencies:
+      - target: OpenTodo
+      - package: SnapshotTesting
+        product: SnapshotTesting
+
+  # Logic tests of the Watch app (issue #42): launch options, fixture feed, the pretend
+  # iPhone and the Today model. Hosted by the Watch app, so @testable import OpenTodoWatch
+  # sees its types and the package modules it links. The Watch's queue, rows and
+  # formatting live in OpenTodoWatchBridge and are tested on Linux.
+  OpenTodoWatchTests:
+    type: bundle.unit-test
+    platform: watchOS
+    sources:
+      - path: Tests/OpenTodoWatchTests
+        type: syncedFolder
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).watchtests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenTodoWatch.app/OpenTodoWatch
+        BUNDLE_LOADER: $(TEST_HOST)
+    dependencies:
+      - target: OpenTodoWatch
+
+  OpenTodoWatchSnapshotTests:
+    type: bundle.unit-test
+    platform: watchOS
+    sources:
+      - path: Tests/OpenTodoWatchSnapshotTests
+        type: syncedFolder
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).watchsnapshottests
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenTodoWatch.app/OpenTodoWatch
+        BUNDLE_LOADER: $(TEST_HOST)
+    dependencies:
+      - target: OpenTodoWatch
+      - package: SnapshotTesting
+        product: SnapshotTesting
+
+schemes:
+  OpenTodo:
+    build:
+      targets:
+        OpenTodo: all
+    test:
+      config: Debug
+      targets:
+        - OpenTodoTests
+        - OpenTodoUITests
+    run:
+      config: Debug
+  # The app's screen snapshots (issue #252): only on the pinned iPhone simulator, so they
+  # are not part of the OpenTodo scheme's tests.
+  OpenTodoSnapshots:
+    build:
+      targets:
+        OpenTodo: all
+    test:
+      config: Debug
+      targets:
+        - OpenTodoSnapshotTests
+  # The Mac UI tests (scripts/ci/mac-ui-tests.sh). Their own scheme, because Xcode's automatic
+  # screen capture is off here: on a Mac it records the whole desktop, other apps included,
+  # and keeps the recording of a failed test in the result bundle (docs/workflow.md,
+  # "macOS UI tests").
+  OpenTodoMacUI:
+    build:
+      targets:
+        OpenTodo: all
+    test:
+      config: Debug
+      captureScreenshotsAutomatically: false
+      # OpenTodoTests is here only to be built and signed with the app: its bundle sits inside
+      # OpenTodo.app (the app hosts it), and an unsigned one left there by the unit test build
+      # makes signing the app fail. mac-ui-tests.sh runs the UI test classes only.
+      targets:
+        - OpenTodoTests
+        - OpenTodoUITests
+  OpenTodoWatch:
+    build:
+      targets:
+        OpenTodoWatch: all
+    test:
+      config: Debug
+      targets:
+        - OpenTodoWatchTests
+    run:
+      config: Debug
+  OpenTodoWatchSnapshots:
+    build:
+      targets:
+        OpenTodoWatch: all
+    test:
+      config: Debug
+      commandLineArguments:
+        "--prototype": true
+      targets:
+        - OpenTodoWatchSnapshotTests
+  # Pick the screen in Edit Scheme › Run › Arguments (one --screen at a time).
+  OpenTodoDesignLab:
+    build:
+      targets:
+        OpenTodoDesignLab: all
+    run:
+      config: Debug
+      commandLineArguments:
+        "--screen=iphone-today": true
+        "--screen=iphone-inbox": false
+        "--screen=iphone-upcoming": false
+        "--screen=iphone-projects": false
+        "--screen=iphone-project": false
+        "--screen=iphone-detail": false
+        "--screen=iphone-when": false
+        "--screen=iphone-quickadd": false
+        "--screen=iphone-search": false
+        "--screen=iphone-settings": false
+        "--screen=iphone-empty": false
+        "--screen=mac-main": false
+        "--screen=mac-project": false
+        "--screen=mac-upcoming": false
+        "--screen=mac-settings": false
+        "--screen=mac-quickentry": false
+        "--dark": false
+        "--ax5": false
+        "--contrast": false
+        "-AppleLanguages (de)": false

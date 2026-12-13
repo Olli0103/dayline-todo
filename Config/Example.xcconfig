@@ -1,0 +1,29 @@
+// Copy this file to Config/Local.xcconfig (untracked) and fill in your values:
+//   cp Config/Example.xcconfig Config/Local.xcconfig
+//
+// Never commit Local.xcconfig. It is listed in .gitignore.
+// What a TestFlight build needs here: docs/release.md.
+
+// Reverse-DNS prefix for all bundle IDs. The iPhone and Mac app use the prefix itself,
+// the Watch app $(BUNDLE_ID_PREFIX).watchkitapp.
+BUNDLE_ID_PREFIX = com.example.opentodo
+
+// Apple Developer Team ID (10 characters, developer.apple.com › Account › Membership).
+// Leave empty for unsigned simulator builds.
+DEVELOPMENT_TEAM =
+
+// Default server URL pre-filled at sign-in. Debug builds only: Release builds (every
+// archive and TestFlight build) ignore it. Optional.
+// xcconfig treats "//" as a comment, so write the scheme as https:/$()/
+// Example: OPENTODO_SERVER_URL = https:/$()/todo.example.com
+OPENTODO_SERVER_URL =
+
+// Keychain access group for the sign-in credentials. Optional; leave both lines empty to use
+// the app's default group (no Keychain entitlement; the app then signs with
+// App/OpenTodo.entitlements, which holds only the App Group of the widgets). The extensions
+// need no credentials, so nothing requires a shared group. A shared group needs the Keychain
+// Sharing entitlement and therefore DEVELOPMENT_TEAM; set both lines:
+//   OPENTODO_KEYCHAIN_ACCESS_GROUP = $(DEVELOPMENT_TEAM).$(BUNDLE_ID_PREFIX)
+//   OPENTODO_APP_ENTITLEMENTS = App/OpenTodo-KeychainSharing.entitlements
+OPENTODO_KEYCHAIN_ACCESS_GROUP =
+OPENTODO_APP_ENTITLEMENTS =

@@ -1,0 +1,403 @@
+import Foundation
+import OpenTodoAPI
+import OpenTodoModel
+import OpenTodoPersistence
+
+/// One planned request and the outbox ops it carries.
+struct ExchangePlan: Sendable {
+    var request: SyncRequest
+    /// The outbox ops in `request.ops`, in the same order.
+    var sent: [PendingOp]
+    var cursor: Int64
+    var unsendable: [SyncDiagnostic]
+    /// Values skipped while deriving rows of kinds this version added (``ExchangeApplier/catchUpRows(in:)``).
+    var caughtUp: [SyncDiagnostic] = []
+
+    /// The features every request names (docs/sync.md v1.15.0, "Exchange"; docs/
+    /// build-a-client.md, "Send the right features"): `clock_skew` (refused instead of
+    /// clamped, then restamped), `invalid_ops` (one bad op refused alone), `backfill_ack`
+    /// (catch-up pages resent until acknowledged). `latest_docs` is added during a first copy.
+    static let features = ["clock_skew", "invalid_ops", "backfill_ack"]
+
+    /// Plans the next request in its own transaction: picks the batch, marks ops that
+    /// cannot be sent as failed, and marks the batch as sent (no longer cancellable by
+    /// undo) before it leaves (docs/build-a-client.md, "Retry without losing or
+    /// duplicating": "Remove an entry only after the answer is in").
+    static func prepare(
+        in tx: any LocalStoreTransaction, opLimit: Int, byteLimit: Int, timeZone: TimeZone, now: Date
+    ) throws -> ExchangePlan {
+        let caughtUp = try ExchangeApplier.catchUpRows(in: tx)
+        let checkpoint = try tx.syncCheckpoint()
+        let metadata = try SyncMetadata.read(tx)
+        var unsendable: [SyncDiagnostic] = []
+        var batch: [PendingOp] = []
+        var wire: [SyncOp] = []
+        while wire.isEmpty {
+            batch = try OutboxBatchPlanner.nextBatch(in: tx, limit: opLimit, byteLimit: byteLimit)
+            if batch.isEmpty { break }
+            var bad: [OpID] = []
+            for op in batch {
+                if let sync = OutboxBatchPlanner.wireOp(op, deviceID: checkpoint.deviceID) {
+                    wire.append(sync)
+                } else {
+                    bad.append(op.id)
+                    unsendable.append(.unsendableOp(entity: op.entity, field: op.field))
+                }
+            }
+            if !bad.isEmpty {
+                try tx.markOpsFailed(bad, error: .contract())
+                let badSet = Set(bad)
+                batch.removeAll { badSet.contains($0.id) }
+            }
+        }
+        try tx.markOpsSent(batch.map(\.id))
+        var features = features
+        if !metadata.firstCopyComplete { features.append("latest_docs") }
+        let offset = timeZone.secondsFromGMT(for: now) / 60
+        let request = SyncRequest(
+            device: checkpoint.deviceID, cursor: checkpoint.cursor, ops: wire, features: features,
+            backfillAck: metadata.backfillAck, tzOffset: min(840, max(-840, offset)))
+        return ExchangePlan(
+            request: request, sent: batch, cursor: checkpoint.cursor, unsendable: unsendable, caughtUp: caughtUp)
+    }
+}
+
+/// What applying one answer did.
+struct ExchangeResult: Sendable {
+    var hasMore = false
+    /// The server was restored from a backup: everything was re-emitted, cursor 0.
+    var regenerated = false
+    /// A temporary refusal (`rate_limited`): the ops stay pending, the run stops.
+    var temporary: AppError?
+    /// Ops refused with `clock_skew` and restamped, to be resent in this run.
+    var restamped = 0
+    var acknowledged = 0
+    var pulled = 0
+    var refused: [OpRejection] = []
+    var diagnostics: [SyncDiagnostic] = []
+    /// Changes others made that may be worth a notification (issue #159, ``TeamSignals``).
+    var signals: [TeamSignal] = []
+}
+
+/// Applies one answer of `POST /api/v1/sync` in one ``LocalStore`` transaction, so that
+/// the outbox, the registers, the rows, the cursor, the clock and the engine's metadata
+/// change together or not at all (docs/sync.md v1.15.0, "Exchange", client loop step 2:
+/// "on success delete those outbox rows, apply the returned ops with the winner rule,
+/// store the new cursor"; architecture.md, "Data flow").
+enum ExchangeApplier {
+    static func apply(
+        _ response: SyncResponse, sent: [PendingOp], receivedAt: Date, in tx: any LocalStoreTransaction
+    ) throws -> ExchangeResult {
+        var result = ExchangeResult()
+        let checkpoint = try tx.syncCheckpoint()
+        var metadata = try SyncMetadata.read(tx)
+        let answer = Classification(response, sent: sent)
+        result.acknowledged = answer.acknowledged.count
+        result.refused = answer.final
+
+        // The workspace directory (issue #196): replaced by every answer that lists it.
+        if let workspaces = response.workspaces {
+            try WorkspaceDirectory.store(workspaces, in: tx)
+        }
+        // The shared projects with roles and members (issue #159): replaced likewise.
+        if let memberships = response.memberships {
+            try TeamDirectory.store(memberships, in: tx)
+        }
+
+        // "The only stale-cursor case is a changed generation": re-emit every stored field
+        // with its stored clock, keep the outbox, cursor 0, pull from zero (Log generation).
+        let generation = response.generation.isEmpty ? nil : response.generation
+        if let generation, let stored = checkpoint.generation, generation != stored {
+            try tx.resetForNewGeneration(generation, now: receivedAt)
+            try tx.acknowledgeOps(answer.acknowledged)
+            try settleRefusals(answer, in: tx)
+            metadata.backfillAck = 0
+            metadata.firstCopyComplete = false
+            try metadata.write(tx)
+            try adjustClock(serverTime: response.serverTime, receivedAt: receivedAt, restamping: answer, in: tx)
+            result.diagnostics = try materialize(answer.touched(), purged: [], in: tx)
+            result.regenerated = true
+            result.restamped = answer.clockSkew.count
+            return result
+        }
+
+        // Purges: the markers, plus what the server purges with them, plus projects that
+        // left `memberships`.
+        var purged = response.purged.map { EntityRef(kind: EntityKind(rawValue: $0.entity), id: $0.entityId) }
+        var purgedProjects = Set(purged.filter { $0.kind == .project }.map(\.id))
+        if let memberships = response.memberships {
+            let listed = Set(memberships.compactMap(\.projectId))
+            if let known = metadata.sharedProjects {
+                for project in known.subtracting(listed) {
+                    purged.append(EntityRef(kind: .project, id: project))
+                    purgedProjects.insert(project)
+                }
+            }
+            metadata.sharedProjects = listed
+        }
+        if !purgedProjects.isEmpty {
+            purged += try tasks(inProjects: purgedProjects, pulled: response.ops, in: tx)
+        }
+        // "Purging a task purges its comments" (docs/sync.md, "Comments"), here also for the
+        // tasks of a shared project this account left (issue #159).
+        let markedComments = Set(purged.filter { $0.kind == .comment })
+        purged += try comments(ofTasks: Set(purged.filter { $0.kind == .task }.map(\.id)), in: tx)
+            .filter { !markedComments.contains($0) }
+        let purgedSet = Set(purged)
+
+        let received = response.ops.map { op in
+            ReceivedOp(
+                id: OpID(op.id), entity: EntityRef(kind: EntityKind(rawValue: op.entity), id: op.entityId),
+                field: op.field, value: JSONCoding.encode(op.value), ts: op.ts, device: op.device)
+        }
+        result.pulled = received.count
+
+        // Before the purge removes them: purged tasks with changes not sent yet get a
+        // one-time notice (issue #299).
+        try PurgedUnsentChanges.record(purged: purged, in: tx)
+
+        // A stale answer (another request on the same store got further) never moves the
+        // cursor back; its ops are a subset of what is applied, and LWW is idempotent.
+        try tx.applyServerChanges(
+            ServerChanges(
+                acknowledged: answer.acknowledged, rejected: [], ops: received, purged: purged,
+                cursor: max(checkpoint.cursor, response.cursor), generation: generation, syncedAt: receivedAt))
+        try settleRefusals(answer, in: tx)
+
+        var touched = answer.touched()
+        touched.formUnion(received.map(\.entity))
+        result.diagnostics = try materialize(touched, purged: purgedSet, in: tx)
+
+        // Issue #159: who created which task, and what others changed. Not from a first
+        // copy or a new member's catch-up pages: those replay history, not news.
+        try TeamSignals.recordAuthors(response.ops, in: tx)
+        if metadata.firstCopyComplete, response.backfillSeq == nil {
+            result.signals = try TeamSignals.collect(response.ops, deviceID: checkpoint.deviceID, in: tx)
+        }
+
+        try adjustClock(serverTime: response.serverTime, receivedAt: receivedAt, restamping: answer, in: tx)
+        result.restamped = answer.clockSkew.count
+
+        if let backfill = response.backfillSeq { metadata.backfillAck = backfill }
+        if !response.hasMore { metadata.firstCopyComplete = true }
+        try metadata.write(tx)
+
+        result.hasMore = response.hasMore
+        if !answer.rateLimited.isEmpty { result.temporary = .rateLimited(retryAfter: nil) }
+        return result
+    }
+
+    /// The answer, op by op (docs/build-a-client.md, "Classify what came back"): every
+    /// sent op not in `rejected` was stored or already stored.
+    struct Classification {
+        var acknowledged: [OpID] = []
+        /// "A final verdict on that op": `forbidden`, `scope_change`, `not_a_member`,
+        /// `cycle`, `not_in_scope`, `invalid_reminder`, `invalid_planned_end`,
+        /// `invalid_day`, `append_taken`, `invalid`, and any reason not known ("Treat it as
+        /// final and surface it").
+        var final: [OpRejection] = []
+        /// `unknown_field`: "keep an `unknown_field` op and offer it again".
+        var unknownField: [OpID] = []
+        /// `clock_skew`: "Correct the clock, restamp the op (same id, new `ts`), and resend
+        /// in the same run".
+        var clockSkew: [PendingOp] = []
+        /// `rate_limited`: "Keep the op and retry after a backoff".
+        var rateLimited: [OpID] = []
+        var sentByID: [OpID: PendingOp] = [:]
+
+        init(_ response: SyncResponse, sent: [PendingOp]) {
+            sentByID = Dictionary(sent.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var rejected = Set<OpID>()
+            for rejection in response.rejected {
+                let id = OpID(rejection.id)
+                guard let op = sentByID[id], rejected.insert(id).inserted else { continue }
+                switch rejection.reason {
+                case "clock_skew": clockSkew.append(op)
+                case "rate_limited": rateLimited.append(id)
+                case "unknown_field": unknownField.append(id)
+                default: final.append(OpRejection(opID: id, reason: rejection.reason))
+                }
+            }
+            acknowledged = sent.map(\.id).filter { !rejected.contains($0) }
+        }
+
+        /// Entities whose rows may change: everything sent.
+        func touched() -> Set<EntityRef> {
+            Set(sentByID.values.map(\.entity))
+        }
+    }
+
+    /// Final refusals are kept as rejected for the UI ("Drop it, keep a record, and tell
+    /// the user"); ops without a command (re-emitted after a restore, not user input) are
+    /// dropped, and so are those of projects, sections and labels (issue #320) and of
+    /// notes (copied when a shared project is deleted, issue #334), which no task's refused
+    /// changes list: their command's outcome records the refusal and the rows go back to
+    /// the server's values. `unknown_field` ops are kept as failed and offered again on
+    /// Retry.
+    private static func settleRefusals(_ answer: Classification, in tx: any LocalStoreTransaction) throws {
+        try tx.markOpsRejected(answer.final)
+        let structureKinds: Set<EntityKind> = [.project, .section, .label, "note"]
+        let reemitted = answer.final.map(\.opID).filter { id in
+            guard let op = answer.sentByID[id] else { return false }
+            return op.commandID == nil || structureKinds.contains(op.entity.kind)
+        }
+        try tx.removePendingOps(reemitted)
+        try tx.markOpsFailed(answer.unknownField, error: .contract())
+    }
+
+    /// Tasks the server purges with a purged project: "Purging a project purges every
+    /// task … that references it in the same scope" (docs/sync.md, "Purge"); and "a device
+    /// purges a project (and its tasks) that it knew as shared and that is no longer
+    /// listed" (docs/sync.md, "Sharing scopes"). Found by their confirmed `project_id`.
+    private static func tasks(
+        inProjects projects: Set<String>, pulled: [SyncOp], in tx: any LocalStoreTransaction
+    ) throws -> [EntityRef] {
+        var tasks = Set<String>()
+        for register in try tx.fieldRegisters()
+        where register.entity.kind == .task && register.field == TaskField.projectID.rawValue {
+            if let project = (try? JSONDecoder().decode(String?.self, from: register.value)) ?? nil,
+                projects.contains(project)
+            {
+                tasks.insert(register.entity.id)
+            }
+        }
+        for op in pulled where op.entity == EntityKind.task.rawValue && op.field == TaskField.projectID.rawValue {
+            if case let .string(project) = op.value, projects.contains(project) { tasks.insert(op.entityId) }
+        }
+        return tasks.sorted().map { EntityRef(kind: .task, id: $0) }
+    }
+
+    /// The comments of purged tasks, found by their confirmed `task_id` (issue #159).
+    private static func comments(ofTasks tasks: Set<String>, in tx: any LocalStoreTransaction) throws -> [EntityRef] {
+        guard !tasks.isEmpty else { return [] }
+        var comments: [EntityRef] = []
+        for register in try tx.fieldRegisters()
+        where register.entity.kind == .comment && register.field == CommentField.taskID.rawValue {
+            if let task = (try? JSONDecoder().decode(String?.self, from: register.value)) ?? nil, tasks.contains(task) {
+                comments.append(register.entity)
+            }
+        }
+        return comments.sorted()
+    }
+
+    /// Entity kinds whose rows this version materializes but an earlier one only kept as
+    /// registers (sections and labels, WP-27).
+    static let catchUpKinds: [EntityKind] = [.section, .label]
+    private static let caughtUpKey = "materialized_kinds"
+
+    /// Once per store: derives the rows of ``catchUpKinds`` entities whose registers were
+    /// stored before this version materialized them; their tables start empty (migration
+    /// v4) and the server does not send those ops again. Runs in the planning transaction.
+    static func catchUpRows(in tx: any LocalStoreTransaction) throws -> [SyncDiagnostic] {
+        let done = try tx.syncMetadata(caughtUpKey)
+            .flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []
+        let missing = Set(catchUpKinds.map(\.rawValue)).subtracting(done)
+        guard !missing.isEmpty else { return [] }
+        let entities = Set(try tx.fieldRegisters().map(\.entity).filter { missing.contains($0.kind.rawValue) })
+        let diagnostics = try materialize(entities, purged: [], in: tx)
+        try tx.setSyncMetadata(JSONCoding.encode((Set(done).union(missing)).sorted()), for: caughtUpKey)
+        return diagnostics
+    }
+
+    /// Re-derives the rows of touched tasks, projects, sections, labels, saved locations,
+    /// reminders and comments (``RowMaterializer``). Saved locations and reminders stored before
+    /// this version are derived by the store's migration v7, not by ``catchUpRows(in:)``.
+    static func materialize(
+        _ touched: Set<EntityRef>, purged: Set<EntityRef>, in tx: any LocalStoreTransaction
+    ) throws -> [SyncDiagnostic] {
+        var diagnostics: [SyncDiagnostic] = []
+        for entity in touched.sorted() where !purged.contains(entity) {
+            let pending = try tx.pendingOps(.entity(entity), limit: nil)
+            let winners = RowMaterializer.winners(registers: try tx.fieldRegisters(of: entity), pending: pending)
+            switch entity.kind {
+            case .task:
+                let id = TaskID(entity.id)
+                let current = try tx.task(id)
+                let (row, skipped) = RowMaterializer.task(id, current: current, winners: winners)
+                diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
+                guard let row else { continue }
+                if let current, RowMaterializer.sameStoredValues(current, row) { continue }
+                try tx.upsertTask(row)
+            case .project:
+                let id = ProjectID(entity.id)
+                let current = try tx.project(id)
+                let currentDeletedAt = try tx.projectDeletedAt(id)
+                let (row, deletedAt, skipped) = RowMaterializer.project(
+                    id, current: current, currentDeletedAt: currentDeletedAt, winners: winners)
+                diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
+                guard let row else { continue }
+                if row != current { try tx.upsertProject(row) }
+                if deletedAt != currentDeletedAt || current == nil { try tx.setProjectDeletedAt(id, deletedAt) }
+            case .section:
+                let id = SectionID(entity.id)
+                let current = try tx.section(id)
+                let (row, skipped) = RowMaterializer.section(id, current: current, winners: winners)
+                diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
+                if let row, row != current { try tx.upsertSection(row) }
+            case .label:
+                let id = LabelID(entity.id)
+                let current = try tx.label(id)
+                let (row, skipped) = RowMaterializer.label(id, current: current, winners: winners)
+                diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
+                if let row, row != current { try tx.upsertLabel(row) }
+            case .place:
+                let id = PlaceID(entity.id)
+                let current = try tx.place(id)
+                let (row, skipped) = RowMaterializer.place(id, current: current, winners: winners)
+                diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
+                if let row, row != current { try tx.upsertPlace(row) }
+            case .reminder:
+                let id = ReminderID(entity.id)
+                let current = try tx.reminder(id)
+                let (row, skipped) = RowMaterializer.reminder(id, current: current, winners: winners)
+                diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
+                if let row, row != current { try tx.upsertReminder(row) }
+            case .comment:
+                let id = CommentID(entity.id)
+                let current = try tx.comment(id)
+                if winners.isEmpty {
+                    // A new comment the server refused for good (no register, only refused
+                    // ops): it exists nowhere, so the thread stops showing it.
+                    if current != nil { try tx.removeComment(id) }
+                    continue
+                }
+                let (row, skipped) = RowMaterializer.comment(id, current: current, winners: winners)
+                diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
+                if let row, row != current { try tx.upsertComment(row) }
+            default:
+                continue
+            }
+        }
+        return diagnostics
+    }
+
+    /// The clock rules after an exchange (docs/sync.md v1.15.0, "Clocks"): adopt
+    /// `serverTime − now` as offset when the skew is over two seconds, else zero; bring a
+    /// `last` more than five minutes ahead of `serverTime` back to it. Ops refused with
+    /// `clock_skew` are stamped again: `last` restarts from `serverTime` when it is more
+    /// than 2.5 minutes ahead, "ops that shared a timestamp share the new one, their order
+    /// is kept".
+    private static func adjustClock(
+        serverTime: Int64, receivedAt: Date, restamping answer: Classification, in tx: any LocalStoreTransaction
+    ) throws {
+        var checkpoint = try tx.syncCheckpoint()
+        let skew = serverTime - JSONCoding.milliseconds(receivedAt)
+        checkpoint.clock.offset = abs(skew) > 2_000 ? skew : 0
+        if checkpoint.clock.last > serverTime + 5 * 60_000 { checkpoint.clock.last = serverTime }
+        if !answer.clockSkew.isEmpty {
+            if checkpoint.clock.last > serverTime + 150_000 { checkpoint.clock.last = serverTime }
+            var groups: [(ts: Int64, ids: [OpID])] = []
+            for op in answer.clockSkew.sorted(by: { $0.sequence < $1.sequence }) {
+                if let last = groups.last, last.ts == op.ts {
+                    groups[groups.count - 1].ids.append(op.id)
+                } else {
+                    groups.append((op.ts, [op.id]))
+                }
+            }
+            for group in groups {
+                try tx.setTimestamp(checkpoint.clock.tick(now: receivedAt), ofOps: group.ids)
+            }
+        }
+        try tx.setSyncCheckpoint(checkpoint)
+    }
+}

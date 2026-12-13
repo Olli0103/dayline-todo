@@ -1,0 +1,238 @@
+import Foundation
+import Observation
+import OpenTodoRepository
+import OpenTodoSync
+
+/// Where a ``SyncScheduler`` sends its triggers: the signed-in account's repository.
+public struct SyncTarget: Sendable {
+    /// Reports a reason to sync (``SyncEngine/trigger(_:)``); returns at once.
+    public var trigger: @Sendable (SyncTrigger) async -> Void
+    /// Runs a full sync now and waits for it (pull to refresh, ⌘R).
+    public var refresh: @Sendable () async -> Void
+    /// Stops the engine's pending debounce and retry timers (sign-out).
+    public var cancelScheduledRuns: @Sendable () async -> Void
+
+    public init(
+        trigger: @escaping @Sendable (SyncTrigger) async -> Void,
+        refresh: @escaping @Sendable () async -> Void,
+        cancelScheduledRuns: @escaping @Sendable () async -> Void
+    ) {
+        self.trigger = trigger
+        self.refresh = refresh
+        self.cancelScheduledRuns = cancelScheduledRuns
+    }
+
+    /// The triggers of a ``LiveRepository``'s ``SyncEngine``.
+    public static func live(_ repository: LiveRepository) -> SyncTarget {
+        SyncTarget(
+            trigger: { await repository.syncEngine.trigger($0) },
+            refresh: { await repository.refresh() },
+            cancelScheduledRuns: { await repository.syncEngine.cancelScheduledRuns() })
+    }
+}
+
+/// Sleeping, injected so that tests control the poll timer.
+public struct SyncSchedulerClock: Sendable {
+    public var sleep: @Sendable (Duration) async throws -> Void
+
+    public init(sleep: @escaping @Sendable (Duration) async throws -> Void) {
+        self.sleep = sleep
+    }
+
+    /// `Task.sleep`, allowed to be up to a tenth late (3 s of the 30 s poll, 30 s of the
+    /// 5 min one, as much of a wait before the live-updates stream reconnects): none of
+    /// them needs an exact time, and with a tolerance the system can fire the timer
+    /// together with others instead of waking the device for it alone (issue #414).
+    public static let system = SyncSchedulerClock { try await Task.sleep(for: $0, tolerance: $0 / 10) }
+}
+
+/// Turns what the app sees (launch, scenes becoming active, the network path, the user's
+/// refresh) into the sync engine's triggers (docs/architecture.md, "Data flow"; upstream
+/// docs/sync.md v1.15.0, "Exchange": "on `online`, when the tab becomes visible, … and
+/// periodically (every 30 s, relaxed to 5 min while live updates are connected)").
+///
+/// - ``attach(_:)``: `.launch` once the account's repository is open.
+/// - ``setSceneActive(_:)``: `.foreground` whenever the app becomes active, and
+///   `.periodic` every 30 s while it is active (5 min while a live channel is connected).
+/// - ``networkPathChanged(isSatisfied:)``: `.networkAvailable` when the path becomes
+///   satisfied again (not for the first report: `.launch` covers that).
+/// - ``liveWakeUp(cursor:)``: `.pushHint(cursor:)` from the live-updates stream
+///   (``LiveUpdates``): an `ops` event, or a (re)connection with no cursor.
+/// - ``backgroundPoll()``: `.periodic` from the Mac's 5 min timer while no scene is
+///   active (issue #377); ``systemDidWake()``: `.networkAvailable` after sleep.
+/// - ``refresh()``: a full sync the caller waits for (pull to refresh, ⌘R).
+/// - ``setPaused(_:)``: no triggers, no poll and no refresh while the account needs a new
+///   sign-in ("Sign in again", issue #139). Its transport is paused then, so every run
+///   would only fail on the device; signing in again resumes the poll.
+/// - ``detach()``: no more triggers; the caller cancels the engine's scheduled runs
+///   (sign-out).
+///
+/// Local changes are reported by `LiveRepository` itself. `.pushHint(cursor:)` comes only
+/// from the live-updates stream (push is blocked upstream, server-contract.md, "Push");
+/// ``LiveUpdates`` also calls ``setLiveChannelConnected(_:)`` while the stream delivers,
+/// which relaxes the poll to 5 min.
+///
+/// The scheduler lives as long as the app; the target changes with the account. Triggers
+/// reach the target in the order they were sent.
+@Observable
+@MainActor
+public final class SyncScheduler {
+    /// The poll interval in the foreground.
+    public static let foregroundInterval: Duration = .seconds(30)
+    /// The poll interval while a live channel is connected.
+    public static let liveChannelInterval: Duration = .seconds(5 * 60)
+
+    /// `true` while a repository is attached: refresh does something.
+    public private(set) var isAttached = false
+    /// `true` while the app is active (any scene is in the foreground).
+    public private(set) var isSceneActive = false
+    /// `true` while the live-updates stream is connected (``LiveUpdates``).
+    public private(set) var isLiveChannelConnected = false
+    /// `true` while the account needs a new sign-in (``setPaused(_:)``): nothing is sent.
+    public private(set) var isPaused = false
+
+    @ObservationIgnored private let clock: SyncSchedulerClock
+    @ObservationIgnored private var target: SyncTarget?
+    @ObservationIgnored private var isNetworkSatisfied: Bool?
+    @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private var lastSend: Task<Void, Never>?
+
+    public init(clock: SyncSchedulerClock = .system) {
+        self.clock = clock
+    }
+
+    /// The poll interval now: 30 s, or 5 min while a live channel is connected.
+    public var pollInterval: Duration {
+        isLiveChannelConnected ? Self.liveChannelInterval : Self.foregroundInterval
+    }
+
+    // MARK: - Target
+
+    /// Starts sending triggers to `target` (the repository is open): `.launch` at once,
+    /// and the poll while the app is active. Replaces an attached target.
+    public func attach(_ target: SyncTarget) {
+        self.target = target
+        isAttached = true
+        send(.launch)
+        restartPoll()
+    }
+
+    /// Stops sending triggers and returns the target that was attached, so the caller can
+    /// cancel its scheduled runs (``SyncTarget/cancelScheduledRuns``) before deleting its
+    /// data.
+    @discardableResult
+    public func detach() -> SyncTarget? {
+        let detached = target
+        target = nil
+        isAttached = false
+        restartPoll()
+        return detached
+    }
+
+    // MARK: - Events
+
+    /// The app became active (`.foreground` and the poll) or stopped being active (the
+    /// poll stops). Repeats of the same state do nothing.
+    public func setSceneActive(_ isActive: Bool) {
+        guard isActive != isSceneActive else { return }
+        isSceneActive = isActive
+        if isActive { send(.foreground) }
+        restartPoll()
+    }
+
+    /// The network path's status. `.networkAvailable` when it becomes satisfied after
+    /// having been unsatisfied; the first report only records it.
+    public func networkPathChanged(isSatisfied: Bool) {
+        defer { isNetworkSatisfied = isSatisfied }
+        if isSatisfied, isNetworkSatisfied == false { send(.networkAvailable) }
+    }
+
+    /// Pauses every trigger, the poll and ``refresh()`` while the account needs a new
+    /// sign-in, and resumes them once it is signed in again (issue #139). While paused,
+    /// the account's transport lets no request leave the device, so a run would only fail
+    /// locally. An attached target stays attached. Resuming restarts the poll and sends
+    /// nothing itself: whoever resumes runs the sync that is due (the account session
+    /// retries the failed changes). Repeats of the same state do nothing.
+    public func setPaused(_ isPaused: Bool) {
+        guard isPaused != self.isPaused else { return }
+        self.isPaused = isPaused
+        restartPoll()
+    }
+
+    /// Whether a live channel is connected: the poll relaxes to 5 min while it is.
+    public func setLiveChannelConnected(_ isConnected: Bool) {
+        guard isConnected != isLiveChannelConnected else { return }
+        isLiveChannelConnected = isConnected
+        restartPoll()
+    }
+
+    /// A wake-up from the live-updates stream: `.pushHint(cursor:)`. With a cursor the
+    /// engine skips the run when it already has that cursor and nothing waits to be sent;
+    /// `nil` (the stream (re)connected, so wake-ups may have been missed) always runs.
+    /// Nothing is sent without a target or while paused.
+    public func liveWakeUp(cursor: Int64?) {
+        send(.pushHint(cursor: cursor))
+    }
+
+    /// The poll while no scene is active (issue #377): the Mac's timer, about every 5 min
+    /// while the app runs, also without a window. Sends `.periodic`, upstream's cadence
+    /// while the live channel is connected, and the fallback when the server offers no
+    /// stream. Nothing while a scene is active (the poll above runs then), without a
+    /// target or while paused. `true` when a trigger was sent.
+    @discardableResult
+    public func backgroundPoll() -> Bool {
+        guard !isSceneActive, target != nil, !isPaused else { return false }
+        send(.periodic)
+        return true
+    }
+
+    /// The computer woke from sleep (issue #377): the timers slept with it, so the
+    /// engine's backoff is cleared and a run starts at once (`.networkAvailable`). If the
+    /// network is not back yet the run fails like any other and the path's next report
+    /// starts another.
+    public func systemDidWake() {
+        send(.networkAvailable)
+    }
+
+    /// Runs a full sync and waits for it; returns at once without a target or while
+    /// paused.
+    public func refresh() async {
+        guard let target, !isPaused else { return }
+        await target.refresh()
+    }
+
+    /// Waits until every trigger sent so far has reached the target.
+    public func waitUntilTriggersSent() async {
+        await lastSend?.value
+    }
+
+    // MARK: - Private
+
+    private func send(_ trigger: SyncTrigger) {
+        guard let target, !isPaused else { return }
+        let previous = lastSend
+        lastSend = Task {
+            await previous?.value
+            await target.trigger(trigger)
+        }
+    }
+
+    private func restartPoll() {
+        poll?.cancel()
+        poll = nil
+        guard isSceneActive, target != nil, !isPaused else { return }
+        let interval = pollInterval
+        let sleep = clock.sleep
+        poll = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await sleep(interval)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, let self, !self.isPaused else { return }
+                self.send(.periodic)
+            }
+        }
+    }
+}

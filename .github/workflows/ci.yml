@@ -17,7 +17,45 @@ defaults:
     shell: bash
 
 jobs:
+  scope:
+    name: Change scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.classify.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout-cone-mode: false
+      - name: Check both sides of renames and all changed paths
+        id: classify
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          e = os.environ
+          full = True
+          if e["GITHUB_EVENT_NAME"] in ("pull_request", "push") and e["BASE"].strip("0"):
+              sep = "..." if e["GITHUB_EVENT_NAME"] == "pull_request" else ".."
+              diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
+                                              e["BASE"] + sep + e["HEAD"], "--"])
+              paths = diff.rstrip(b"\0").split(b"\0")
+              full = not all(p == b"README.md" or p.startswith((b"website/", b"docs/"))
+                             for p in paths)
+          print("Full CI" if full else "Documentation and site checks")
+          with open(e["GITHUB_OUTPUT"], "a") as out:
+              print("full=" + str(full).lower(), file=out)
+          PY
+
   linux:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: Linux (swift test + lint)
     runs-on: ubuntu-24.04
     container: swift:6.4-noble
@@ -58,6 +96,8 @@ jobs:
           scripts/ci/lint.sh
 
   macos:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: macOS (Xcode 27)
     runs-on: xcode-27
     timeout-minutes: 210

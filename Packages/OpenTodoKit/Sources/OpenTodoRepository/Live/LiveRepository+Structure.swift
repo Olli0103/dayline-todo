@@ -1,0 +1,136 @@
+import Foundation
+import OpenTodoModel
+import OpenTodoPersistence
+import OpenTodoSync
+
+/// A structure change performed in this session (issue #320), for undo.
+struct StructureStep: Sendable {
+    /// The field writes it queued; empty while it is being performed.
+    var writes: [FieldWrite]
+    var isUndone = false
+
+    /// The task that took `id`'s place in one of `steps` (issue #334): its copy while the
+    /// step stands, its original once the step is undone.
+    static func replacement(of id: TaskID, in steps: [(writes: [FieldWrite], isUndone: Bool)]) -> TaskID? {
+        for step in steps {
+            let copies = StructurePlanner.taskCopies(in: step.writes)
+            if !step.isUndone, let copy = copies[id.rawValue] { return TaskID(copy) }
+            if step.isUndone, let original = copies.first(where: { $0.value == id.rawValue })?.key {
+                return TaskID(original)
+            }
+        }
+        return nil
+    }
+}
+
+extension LiveRepository {
+    // MARK: - Projects, sections and labels (issue #320)
+
+    @discardableResult
+    public func perform(_ command: StructureCommand) async throws -> CommandID {
+        if structureSteps[command.id] != nil { return command.id }
+        // Reserve the ID before the first suspension, so a concurrent duplicate returns.
+        structureSteps[command.id] = StructureStep(writes: [])
+        let now = clock.now()
+        let me = identity.current
+        do {
+            let writes = try await store.write { tx in
+                let snapshot = try LocalStructure.snapshot(for: command.intent, me: me, in: tx)
+                let writes = try StructurePlanner.plan(command.intent, in: snapshot, now: now)
+                if !writes.isEmpty { try LocalStructure.apply(writes, commandID: command.id, now: now, in: tx) }
+                return writes
+            }
+            structureSteps[command.id] = StructureStep(writes: writes)
+            if writes.isEmpty { return command.id }
+        } catch {
+            structureSteps[command.id] = nil
+            throw error
+        }
+        await syncEngine.trigger(.localChange)
+        return command.id
+    }
+
+    /// The copy that took the place of `id` in a move across scopes made here, or the
+    /// original again once that move is undone (``Repository/replacement(of:)``).
+    public func replacement(of id: TaskID) async -> TaskID? {
+        StructureStep.replacement(of: id, in: structureSteps.values.map { ($0.writes, $0.isUndone) })
+    }
+
+    /// Writes the previous values of a structure change back as a new change (an entity
+    /// it created goes to the trash). Always queued as ops, also when the original has not
+    /// been sent yet: dropping a create's ops would leave its row behind.
+    func undoStructure(_ commandID: CommandID) async throws -> CommandID {
+        guard let step = structureSteps[commandID] else { throw CommandError.unknownCommand(commandID) }
+        guard !step.isUndone else { throw CommandError.alreadyUndone(commandID) }
+        let inverse = StructurePlanner.inverse(of: step.writes, now: clock.now())
+        guard !inverse.isEmpty else { throw StructureError.nothingToUndo }
+        structureSteps[commandID]?.isUndone = true
+        let inverseID = CommandID.generate()
+        let now = clock.now()
+        do {
+            try await store.write { tx in
+                try LocalStructure.apply(inverse, commandID: inverseID, now: now, in: tx)
+            }
+        } catch {
+            structureSteps[commandID]?.isUndone = false
+            throw error
+        }
+        structureSteps[inverseID] = StructureStep(writes: inverse)
+        await syncEngine.trigger(.localChange)
+        return inverseID
+    }
+
+    // MARK: - Note appends (issue #321)
+
+    /// Re-read now, after every change of the outbox (an append queued here) and after
+    /// every sync activity (one pulled or folded elsewhere), without repeats.
+    public nonisolated func noteAppends(of taskID: TaskID) -> AsyncStream<[NoteAppend]> {
+        let store = store
+        let activity = syncEngine.activity()
+        let outbox = store.observeOutbox()
+        let (stream, continuation) = AsyncStream.makeStream(of: [NoteAppend].self, bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            let feeders = Task {
+                await withDiscardingTaskGroup { group in
+                    group.addTask { for await _ in activity { change.yield() } }
+                    group.addTask { for await _ in outbox { change.yield() } }
+                }
+                change.finish()
+            }
+            var last: [NoteAppend]?
+            for await _ in changes {
+                let value = (try? await store.write { tx in try LocalStructure.noteAppends(of: taskID, in: tx) }) ?? []
+                guard value != last else { continue }
+                last = value
+                continuation.yield(value)
+            }
+            feeders.cancel()
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// Queues `appends.<appendID>` on the task (upstream docs/sync.md v1.15.0, "Mergeable
+    /// documents", rule 5): the same op the append route writes, sent through sync like
+    /// every change, so it works offline. The server checks the receipt rules
+    /// (`append_taken`, `too_many_appends`, `too_large`, `forbidden`); a refusal keeps the op
+    /// as a refused change, as for any other field. Not undoable.
+    public func appendToNote(_ taskID: TaskID, text: String, appendID: String) async throws {
+        let text = try NoteAppend.validated(text)
+        guard NoteAppend.isValidID(appendID) else { throw NoteAppendError.notAllowed }
+        let now = clock.now()
+        try await store.write { tx in
+            guard let task = try tx.task(taskID), !task.isDeleted else { throw NoteAppendError.notFound }
+            if task.areNotesEncrypted || task.isTitleEncrypted { throw NoteAppendError.encrypted }
+            if try !Team(me: nil, memberships: TeamDirectory.read(tx)).canWriteTasks(in: task.projectID) {
+                throw NoteAppendError.notAllowed
+            }
+            let op = LocalStructure.appendOp(text, appendID: appendID, to: taskID)
+            guard try tx.pendingOps(.entity(op.entity), limit: nil).allSatisfy({ $0.field != op.field }) else { return }
+            try tx.applyLocalChange(LocalChange(commandID: CommandID(appendID), ops: [op], now: now))
+        }
+        await syncEngine.trigger(.localChange)
+    }
+}

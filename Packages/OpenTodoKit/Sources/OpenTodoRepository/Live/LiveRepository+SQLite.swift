@@ -1,0 +1,63 @@
+import Foundation
+import OpenTodoAPI
+import OpenTodoModel
+import OpenTodoPersistence
+
+extension LiveRepository {
+    /// Opens the app's database at `fileURL` (creating the file and its parent folder if
+    /// needed) and returns a repository on it. The app wiring itself is WP-24.
+    ///
+    /// - Parameters:
+    ///   - fileURL: the SQLite file, for example `<Application Support>/OpenTodo/<server
+    ///     profile>/store.sqlite`, one database per server profile and account. Keep it in
+    ///     Application Support (not Caches: the outbox must never be purged by the system).
+    ///   - client: the API client for that server profile.
+    ///   - userID: the signed-in account's ID on the server (issue #159), `nil` when unknown.
+    public static func open(
+        databaseAt fileURL: URL,
+        client: OpenTodoClient,
+        clock: LiveRepositoryClock = .system,
+        calendar: Calendar = .current,
+        options: Options = Options(),
+        dayChanges: DayChangeSignal? = nil,
+        userID: UserID? = nil
+    ) throws -> LiveRepository {
+        let store = try openStore(at: fileURL)
+        return LiveRepository(
+            store: store, client: client, clock: clock, calendar: calendar, options: options, dayChanges: dayChanges,
+            userID: userID, avatarFolder: avatarFolder(forDatabaseAt: fileURL))
+    }
+
+    /// Where the profile pictures of the account whose database is at `fileURL` are cached
+    /// (issue #397): `Avatars/` beside the database, in the account's data folder, so they
+    /// stay out of backups and are deleted with the account's data at sign-out.
+    public static func avatarFolder(forDatabaseAt fileURL: URL) -> URL {
+        AvatarStore.folder(forDatabaseAt: fileURL)
+    }
+
+    /// Opens (or creates) the SQLite store at `fileURL`, creating the parent folder first.
+    ///
+    /// File protection (iOS and watchOS): the folder gets
+    /// `FileProtectionType.completeUntilFirstUserAuthentication`, and the database files
+    /// created in it (the main file, `-wal`, `-shm`) inherit it. The data is encrypted
+    /// until the user unlocks the device once after a restart, and readable afterwards
+    /// even while the device is locked. Stricter `.complete` would make every write fail
+    /// while locked: background refresh, a Watch command or a notification action
+    /// arriving on a locked iPhone could then not store the change, and SQLite cannot
+    /// reopen its WAL. The macOS app relies on FileVault.
+    public static func openStore(at fileURL: URL) throws -> SQLiteLocalStore {
+        let folder = fileURL.deletingLastPathComponent()
+        let fileManager = FileManager.default
+        #if os(iOS) || os(watchOS)
+        let attributes: [FileAttributeKey: Any] = [
+            .protectionKey: FileProtectionType.completeUntilFirstUserAuthentication
+        ]
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true, attributes: attributes)
+        // An existing folder keeps its class unless it is set again.
+        try fileManager.setAttributes(attributes, ofItemAtPath: folder.path)
+        #else
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        #endif
+        return try SQLiteLocalStore(fileURL: fileURL)
+    }
+}

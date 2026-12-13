@@ -1,0 +1,191 @@
+import CoreFoundation
+import Foundation
+import OpenTodoExtensionBridge
+import OpenTodoFeatures
+import OpenTodoRepository
+import WidgetKit
+
+/// The app's side of the App Group folder it shares with the widget extension (WP-51;
+/// docs/architecture.md, "Widgets and extensions"). One for the app's lifetime.
+///
+/// - **Today state:** while a live account is open, its Today list is written to the
+///   folder (``SharedTodayPublisher``) and the widgets reload when it changed. Sign-out
+///   writes the signed-out state and empties the queue.
+/// - **Queue:** a completion queued by a widget, or a task saved from the share sheet, is
+///   taken into the account's repository (``ExtensionCommandIntake``), which sends it like
+///   any other change. Taken in when the account opens, when a scene becomes active, at
+///   every background run and on the way to the background (issue #377), and at once when an extension tells the running app (a Darwin
+///   notification).
+/// - **Open requests:** the New Task control asks the app to open Quick Add; taken when a
+///   scene becomes active.
+///
+/// Only ever started for a live account (`AppLaunchMode.sharesDataWithExtensions`):
+/// fixture data and the fake sign-in never read or write the shared folder, so demo tasks
+/// never reach the widgets of a device that has a live account.
+@MainActor
+final class AppExtensionLink {
+    static let shared = AppExtensionLink()
+
+    /// Set by the first ``follow(_:account:ledger:)``; `nil` before, and when the build has
+    /// no App Group.
+    private var container: SharedContainer?
+    private var isFollowing = false
+    private var publisher: SharedTodayPublisher?
+    private var publishing: Task<Void, Never>?
+    /// The latest change of account, in order: the previous publisher stops before the
+    /// folder is reset and before the next account's Today list is written.
+    private var transition: Task<Void, Never>?
+    private var intake: ExtensionCommandIntake?
+    /// The repository the publisher follows, for ``publishNow()``.
+    private var repository: (any Repository)?
+    private var isObserving = false
+    private var isActive = false
+
+    private init() {}
+
+    /// The open account's repository (`AppAccounts`, live mode only).
+    ///
+    /// - Parameters:
+    ///   - repository: the open account's repository; `nil` while none is open.
+    ///   - account: the signed-in account's ID; `nil` once signed out, which resets the folder
+    ///     (signed-out state, empty queue). While the account has no open repository (an
+    ///     account switch, a database that could not be opened) the widgets show the
+    ///     signed-out state and the queue is kept; the next account drops what is not its own.
+    ///   - ledger: where the IDs of the commands taken in are kept
+    ///     (`AccountDataFolder.extensionCommandLedger`).
+    func follow(_ repository: (any Repository)?, account: String?, ledger: URL?) {
+        if !isFollowing {
+            isFollowing = true
+            container = AppGroup.container
+            // The shared folder holds the account's Today list: out of backups, like the
+            // account's data (security review S07).
+            container?.keepOutOfBackups(AccountManager.excludeFromBackupOnDisk)
+            observeQueue()
+        }
+        publishing?.cancel()
+        publishing = nil
+        intake = nil
+        self.repository = nil
+        guard let container else { return }
+        let previous = publisher
+        publisher = nil
+        let before = transition
+        guard let account, let repository else {
+            let signedOut = account == nil
+            transition = Task {
+                await before?.value
+                await previous?.stop()
+                if signedOut {
+                    try? container.reset()
+                } else {
+                    _ = try? container.writeState(.signedOut)
+                }
+                AppExtensionLink.reloadWidgets()
+            }
+            return
+        }
+        let live = repository as? LiveRepository
+        let next = SharedTodayPublisher(
+            container: container, account: SharedAccount(id: account),
+            dayStartMinutes: { live?.dayStartMinutes },
+            onChange: { Task { @MainActor in AppExtensionLink.reloadWidgets() } })
+        publisher = next
+        self.repository = repository
+        let today = repository.today()
+        let started = Task {
+            await before?.value
+            await previous?.stop()
+        }
+        transition = started
+        publishing = Task {
+            await started.value
+            await next.run(today: today)
+        }
+        intake = ExtensionCommandIntake(
+            container: container, accountID: account, repository: repository, ledgerFile: ledger)
+        Task { await takeIn() }
+    }
+
+    /// The app's scene phase (`AppAccounts`). Becoming active takes in the queue and a
+    /// waiting New Task request.
+    func scenePhaseChanged(isActive: Bool) {
+        self.isActive = isActive
+        guard isActive else { return }
+        Task { await takeIn() }
+        takeOpenRequest()
+    }
+
+    /// Opens Quick Add for a fresh New Task request, while the app is in front and an
+    /// account is open; a request that finds the app signed out is dropped.
+    private func takeOpenRequest() {
+        guard isActive, let container else { return }
+        if container.takeOpenRequest(now: Date()) != nil, intake != nil {
+            QuickAddIntentBridge.shared.requestQuickAdd()
+        }
+    }
+
+    /// Takes the queued commands into the open account's repository and sends what was
+    /// stored. Returns once they are stored.
+    ///
+    /// - Parameter sendsChanges: `false` when the caller runs a sync right after (a
+    ///   background run, the flush on the way to the background; issue #377).
+    func takeIn(sendsChanges: Bool = true) async {
+        guard let intake else { return }
+        let report = await intake.takeIn()
+        if report.hasChanges, sendsChanges {
+            AppIntentBridge.shared.syncAfterWrite()
+        }
+    }
+
+    /// After a background sync (issue #377): writes the open account's Today list as it is
+    /// now, without the publisher's usual wait (the app may be suspended before it). The
+    /// publisher compares it with the stored state and reloads the Today widget (its
+    /// `onChange`) only when what the widget shows changed, which saves WidgetKit's reload
+    /// budget. Nothing while no account is open: the signed-out state was written when the
+    /// account closed.
+    func publishNow() async {
+        guard let publisher, let repository else { return }
+        // The stream's first value is the list as stored now.
+        for await buckets in repository.today() {
+            await publisher.publishNow(buckets)
+            break
+        }
+    }
+
+    /// Shows what a tapped widget asks for (`onOpenURL`); `false` for any other URL.
+    @discardableResult
+    static func open(_ url: URL) -> Bool {
+        guard let link = ExtensionLink(url: url) else { return false }
+        switch link {
+        case .today: AppIntentBridge.shared.request(.today)
+        case .task(let id): AppIntentBridge.shared.request(.task(id))
+        case .quickAdd: QuickAddIntentBridge.shared.requestQuickAdd()
+        }
+        return true
+    }
+
+    private static func reloadWidgets() {
+        WidgetCenter.shared.reloadTimelines(ofKind: "TodayWidget")
+    }
+
+    /// Listens for the "queue changed" notification of a widget or the New Task control
+    /// while the app runs. Never removed: the link lives as long as the app.
+    private func observeQueue() {
+        guard !isObserving, container != nil else { return }
+        isObserving = true
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(), Unmanaged.passUnretained(self).toOpaque(),
+            { _, _, _, _, _ in
+                Task { @MainActor in
+                    await AppExtensionLink.shared.queueChanged()
+                }
+            },
+            AppGroup.queueChangedNotificationName as CFString, nil, .deliverImmediately)
+    }
+
+    private func queueChanged() async {
+        // The control's intent may run after the app became active (it opens the app first).
+        takeOpenRequest()
+        await takeIn()
+    }
+}

@@ -1,0 +1,230 @@
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+import OpenTodoModel
+import SwiftUI
+
+/// What the project or label editor (``StructureEditorSheet``) is for (issue #320).
+enum StructureEditorRoute: Identifiable, Hashable {
+    /// A new project; a sub-project of `parent` when given.
+    case newProject(parent: Project?)
+    case editProject(Project)
+    case newLabel
+    case editLabel(TaskLabel)
+
+    var id: String {
+        switch self {
+        case let .newProject(parent): "new-project-" + (parent?.id.rawValue ?? "")
+        case let .editProject(project): "edit-project-" + project.id.rawValue
+        case .newLabel: "new-label"
+        case let .editLabel(label): "edit-label-" + label.id.rawValue
+        }
+    }
+}
+
+/// Creates or edits a project or a label (issue #320): its name and its colour, from the
+/// OpenTodo web app's palette (upstream web/src/ui/tokens/palette.ts v1.15.0). Colours are
+/// plain tinted swatches in the content layer, no glass (docs/design.md, "Visuals").
+/// Save stays open with the reason when the change is refused (a label name that is
+/// taken, a role that does not allow it).
+struct StructureEditorSheet: View {
+    let route: StructureEditorRoute
+    let structure: StructureModel
+
+    @State private var name: String
+    @State private var color: String?
+    @State private var failure: StructureFailure?
+    @State private var isSaving = false
+    @FocusState private var isNameFocused: Bool
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetFocusesField) private var focusesField
+
+    init(route: StructureEditorRoute, structure: StructureModel) {
+        self.route = route
+        self.structure = structure
+        switch route {
+        case let .newProject(parent):
+            _name = State(initialValue: "")
+            // A sub-project starts in its parent's colour; a new top-level project in a
+            // random colour of the palette, as the web app picks one.
+            _color = State(initialValue: parent?.color ?? StructurePalette.randomProjectColor())
+        case let .editProject(project):
+            _name = State(initialValue: project.name)
+            _color = State(initialValue: project.color)
+        case .newLabel:
+            _name = State(initialValue: "")
+            _color = State(initialValue: nil)
+        case let .editLabel(label):
+            _name = State(initialValue: label.name)
+            _color = State(initialValue: label.color)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField(text: $name, prompt: Text("Name", tableName: "Structure").foregroundColor(.readablePrompt)) {
+                        Text("Name", tableName: "Structure")
+                    }
+                    .focused($isNameFocused)
+                    .onSubmit(save)
+                    .accessibilityIdentifier("structure-name-field")
+                } footer: {
+                    if case let .newProject(parent?) = route {
+                        Text("Inside “\(parent.name)”", tableName: "Structure")
+                    }
+                }
+
+                Section {
+                    StructureColorGrid(colors: palette, selection: $color)
+                } header: {
+                    Text("Colour", tableName: "Structure")
+                } footer: {
+                    if isLabel, color == nil {
+                        Text("Without a choice, the label gets the first colour no other label uses.", tableName: "Structure")
+                    }
+                }
+
+                if let failure {
+                    Section {
+                        Label {
+                            Text(verbatim: StructureText.failure(failure))
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                        }
+                        .accessibilityIdentifier("structure-failure")
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(title)
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .cancel) {
+                        dismiss()
+                    } label: {
+                        barButtonLabel(Text("Cancel", tableName: "Structure"), systemImage: "xmark")
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    ConfirmingBarButton(title: Text("Save", tableName: "Structure"), action: save)
+                    .disabled(!canSave)
+                    .accessibilityIdentifier("structure-save")
+                }
+            }
+        }
+        #if os(macOS)
+            .frame(minWidth: 380, minHeight: 340)
+        #endif
+        .onAppear { if focusesField { isNameFocused = true } }
+    }
+
+    private var isLabel: Bool {
+        switch route {
+        case .newLabel, .editLabel: true
+        case .newProject, .editProject: false
+        }
+    }
+
+    /// The twelve hues for projects and labels alike, as the web app's colour swatches
+    /// offer them (upstream web/src/app/menus/projectAppearance.tsx v1.15.0, `HUES`).
+    private var palette: [String] { StructurePalette.labelColors }
+
+    private var canSave: Bool {
+        !isSaving && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var title: Text {
+        switch route {
+        case .newProject(nil): Text("New Project", tableName: "Structure")
+        case .newProject: Text("New Sub-project", tableName: "Structure")
+        case .editProject: Text("Edit Project", tableName: "Structure")
+        case .newLabel: Text("New Label", tableName: "Structure")
+        case .editLabel: Text("Edit Label", tableName: "Structure")
+        }
+    }
+
+    private func save() {
+        guard canSave else { return }
+        isSaving = true
+        Task {
+            let failure: StructureFailure?
+            switch route {
+            case let .newProject(parent):
+                failure = await structure.createProject(name: name, color: color, parentID: parent?.id)
+            case let .editProject(project):
+                failure = await structure.editProject(project, name: name, color: color)
+            case .newLabel:
+                failure = await structure.createLabel(name: name, color: color)
+            case let .editLabel(label):
+                failure = await structure.editLabel(label, name: name, color: color)
+            }
+            isSaving = false
+            if let failure {
+                self.failure = failure
+                ActionAnnouncement.failure(StructureText.failure(failure)).post()
+            } else {
+                dismiss()
+            }
+        }
+    }
+}
+
+/// The palette as tinted swatches; the chosen one carries a check mark. A colour that is
+/// not in the palette (set elsewhere) is shown first, so the current choice stays visible.
+struct StructureColorGrid: View {
+    let colors: [String]
+    @Binding var selection: String?
+
+    @Environment(\.colorSchemeContrast) private var contrast
+    @ScaledMetric(relativeTo: .body) private var size: CGFloat = 32
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: size + 12), spacing: 8)], spacing: 12) {
+            ForEach(shown, id: \.self) { hex in
+                let fill = UserColor.parse(hex) ?? SRGBColor(hex: 0x808080)
+                Button {
+                    selection = hex
+                } label: {
+                    Circle()
+                        .fill(fill.swiftUIColor)
+                        .frame(width: size, height: size)
+                        .overlay {
+                            if isSelected(hex), contrast == .increased {
+                                Circle().strokeBorder(Color.primary, lineWidth: 2)
+                            }
+                        }
+                        .overlay {
+                            if isSelected(hex) {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.bold))
+                                    .foregroundStyle(UserColor.selectionMark(on: fill).swiftUIColor)
+                            }
+                        }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: StructureText.colorName(hex)))
+                .accessibilityAddTraits(isSelected(hex) ? .isSelected : [])
+                .accessibilityIdentifier("structure-color-\(hex)")
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private var shown: [String] {
+        guard let selection, !colors.contains(where: { $0.caseInsensitiveCompare(selection) == .orderedSame }) else {
+            return colors
+        }
+        return [selection] + colors
+    }
+
+    private func isSelected(_ hex: String) -> Bool {
+        selection?.caseInsensitiveCompare(hex) == .orderedSame
+    }
+}

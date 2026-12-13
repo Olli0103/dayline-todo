@@ -1,0 +1,385 @@
+import Foundation
+import OpenTodoFeatures
+import OpenTodoModel
+import OpenTodoRepository
+import SwiftUI
+
+// How the app presents Quick Add. One `QuickAddModel` per window:
+//
+//   iPhone (PhoneShell):
+//     content.quickAddSheet(quickAdd)                       // sheet + everything below
+//     tabView.quickAddAccessory(context: …)                 // the "Add Task" accessory
+//   Mac (window root and toolbar):
+//     content.quickAddHost(quickAdd)                        // restore, undo, Ramble, Shortcuts
+//     addButton.quickAddPopover(quickAdd)                   // popover from the Add button
+//     quickAdd.present(in: context)                         // ⌘N and the Add button
+//
+// Views below `quickAddHost` find the model as `@Environment(\.quickAdd)`.
+
+/// Launch arguments for Quick Add.
+///
+/// - `--ramble-available`: shows the Ramble chip, which opens a placeholder until
+///   Ramble exists (WP-52), so its placement can be judged.
+/// - `-OpenTodoResetQuickAddDraft YES` (and `-OpenTodoResetNavigation YES`, which UI
+///   tests pass for a clean start): forget a stored draft at launch.
+enum QuickAddLaunchOptions {
+    static let isRambleAvailable = ProcessInfo.processInfo.arguments.contains("--ramble-available")
+
+    static let resetsDraft =
+        UserDefaults.standard.bool(forKey: "OpenTodoResetQuickAddDraft")
+        || UserDefaults.standard.bool(forKey: "OpenTodoResetNavigation")
+}
+
+/// The draft stores Quick Add uses, which follow the account like the repository does
+/// (issue #123): the signed-in account's drafts in its data folder, deleted at sign-out
+/// (`AccountSession.quickAddDraftStore` and `quickEntryDraftStore`), or the fixtures' own
+/// files. `AppAccounts` sets them from `OpenTodoApp.init()` and whenever the account's
+/// repository changes, before the windows and the Mac's Quick Entry panel are rebuilt on
+/// the new repository.
+///
+/// Every window's Quick Add shares one `CoalescingQuickAddDraftStore` around the account's
+/// store, and the Mac's Quick Entry panel has one of its own (`QuickAddDraftSlot`), so
+/// typing writes the file at most twice a second, not on every keystroke (WP-61, issue #32;
+/// issue #253), and every window reads the same unwritten text. `flush()` writes both at
+/// once: when the app leaves the foreground or resigns active (`AppAccounts.scenePhaseChanged`,
+/// `OpenTodoApp`) and before it terminates (`OpenTodoApp`). The Quick Entry panel, which
+/// takes typing while the app stays inactive, also writes its draft when it closes or
+/// stops being the key window (`flushQuickEntry()`, `QuickEntryController`).
+@MainActor
+enum AppQuickAddDraft {
+    private static let windows = QuickAddDraftSlot()
+    private static let quickEntry = QuickAddDraftSlot()
+
+    /// The windows' Quick Add draft.
+    static var store: CoalescingQuickAddDraftStore { windows.store }
+    /// The draft of the Mac's Quick Entry panel, apart from the windows' one.
+    static var quickEntryStore: CoalescingQuickAddDraftStore { quickEntry.store }
+
+    /// Quick Add's drafts go to `windows` and Quick Entry's to `quickEntry` from now on.
+    /// What the previous stores have not written yet is written first, each into its own
+    /// account (a closed account's store drops it).
+    static func use(windows: any QuickAddDraftStore, quickEntry: any QuickAddDraftStore) {
+        self.windows.use(windows)
+        self.quickEntry.use(quickEntry)
+    }
+
+    /// Writes the drafts that are only in memory: the windows' and Quick Entry's.
+    static func flush() {
+        windows.flush()
+        quickEntry.flush()
+    }
+
+    /// Writes Quick Entry's draft that is only in memory.
+    static func flushQuickEntry() {
+        quickEntry.flush()
+    }
+
+    /// Where the app kept its one draft before issue #123, outside any account.
+    static var unscopedFile: URL { applicationSupport.appendingPathComponent("QuickAdd/draft.json") }
+    /// Where the Mac kept Quick Entry's draft before it followed the account, outside any
+    /// account.
+    static var unscopedQuickEntryFile: URL {
+        applicationSupport.appendingPathComponent("QuickAdd/quick-entry-draft.json")
+    }
+
+    fileprivate static var applicationSupport: URL {
+        (try? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? FileManager.default.temporaryDirectory
+    }
+}
+
+extension FileQuickAddDraftStore {
+    /// The draft file on fixture data, apart from every account's. Forgets the draft once
+    /// at launch when a launch argument asks for it (``QuickAddLaunchOptions/resetsDraft``).
+    static let fixtures: FileQuickAddDraftStore = {
+        let store = FileQuickAddDraftStore(
+            url: AppQuickAddDraft.applicationSupport.appendingPathComponent("OpenTodo/Fixtures/QuickAdd/draft.json"))
+        if QuickAddLaunchOptions.resetsDraft { store.save(nil) }
+        return store
+    }()
+
+    /// Quick Entry's draft file on fixture data, next to ``fixtures`` and apart from every
+    /// account's. Forgotten at launch under the same launch arguments.
+    static let quickEntryFixtures: FileQuickAddDraftStore = {
+        let store = FileQuickAddDraftStore(
+            url: AppQuickAddDraft.applicationSupport.appendingPathComponent(
+                "OpenTodo/Fixtures/QuickAdd/quick-entry-draft.json"))
+        if QuickAddLaunchOptions.resetsDraft { store.save(nil) }
+        return store
+    }()
+}
+
+extension QuickAddModel {
+    /// Quick Add for one window, on the window's repository and projects, with the
+    /// account's draft (``AppQuickAddDraft``) and the shared parser selection (issue #350).
+    static func forApp(lists: TaskLists) -> QuickAddModel {
+        let model = QuickAddModel(
+            repository: lists.repository, projects: lists.projects, store: AppQuickAddDraft.store,
+            parsing: QuickAddRecognition.parser(for: lists.repository),
+            recognitionEnabled: { QuickAddRecognitionPreference.isEnabled() })
+        // No project the user may only view is offered (issue #159).
+        model.team = lists.team
+        return model
+    }
+}
+
+extension EnvironmentValues {
+    /// The window's Quick Add, set by `quickAddHost(_:)`. `nil` outside it.
+    var quickAdd: QuickAddModel? {
+        get { self[QuickAddKey.self] }
+        set { self[QuickAddKey.self] = newValue }
+    }
+
+    /// The namespace the Add task control and the sheet share for the zoom transition.
+    var quickAddNamespace: Namespace.ID? {
+        get { self[QuickAddNamespaceKey.self] }
+        set { self[QuickAddNamespaceKey.self] = newValue }
+    }
+}
+
+private struct QuickAddKey: EnvironmentKey {
+    static var defaultValue: QuickAddModel? { nil }
+}
+
+private struct QuickAddNamespaceKey: EnvironmentKey {
+    static var defaultValue: Namespace.ID? { nil }
+}
+
+extension View {
+    /// The window-level parts of Quick Add, on both platforms: the model in the
+    /// environment, a draft left when the app was terminated opens again, the Ramble
+    /// chip (behind `--ramble-available` for now), Shortcuts' Open Quick Add, and on
+    /// the Mac Edit ▸ Undo Add Task, also for tasks saved from the Quick Entry panel
+    /// (issue #106). Presenting is separate: `quickAddSheet(_:)` on
+    /// iPhone, `quickAddPopover(_:)` on the Mac's Add button.
+    func quickAddHost(_ model: QuickAddModel) -> some View {
+        modifier(QuickAddHostModifier(model: model))
+    }
+
+    /// iPhone: ``quickAddHost(_:)`` plus the Quick Add sheet, as tall as its content and
+    /// sitting on the keyboard (``QuickAddView`` sets the detent), growing from the Add
+    /// task accessory.
+    func quickAddSheet(_ model: QuickAddModel) -> some View {
+        modifier(QuickAddSheetModifier(model: model)).quickAddHost(model)
+    }
+
+    /// Mac: Quick Add as a popover from this view, the toolbar's Add button. Return
+    /// saves, Esc cancels (asking first for an edited draft).
+    func quickAddPopover(_ model: QuickAddModel) -> some View {
+        modifier(QuickAddPopoverModifier(model: model))
+    }
+}
+
+/// Implements `View.quickAddHost(_:)`.
+private struct QuickAddHostModifier: ViewModifier {
+    let model: QuickAddModel
+
+    @Namespace private var namespace
+    @State private var isShowingRamble = false
+    @State private var opensRamble = false
+    @State private var bridge = QuickAddIntentBridge.shared
+    @Environment(\.repository) private var repository
+    #if os(macOS)
+    @Environment(\.undoManager) private var undoManager
+    @Environment(\.appearsActive) private var appearsActive
+    private let quickEntrySaves = QuickEntryController.shared.undoHandoff
+    #endif
+
+    /// Restores a draft in one window only, once per launch.
+    @MainActor private static var didRestore = false
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.quickAdd, model)
+            .environment(\.quickAddNamespace, namespace)
+            .background {
+                Color.clear
+                    .sheet(isPresented: $isShowingRamble) {
+                        RamblePlaceholderView()
+                    }
+            }
+            .onAppear(perform: setUp)
+            .onChange(of: bridge.openRequestCount) { _, _ in openForShortcut() }
+            .onChange(of: model.lastSaved, registerUndo)
+            #if os(macOS)
+            .onChange(of: quickEntrySaves.pendingCount, initial: true) { takeQuickEntrySaves() }
+            .onChange(of: appearsActive) { takeQuickEntrySaves() }
+            #endif
+            .onChange(of: model.isPresented) { _, isPresented in
+                guard !isPresented, opensRamble else { return }
+                opensRamble = false
+                Task {
+                    // Let Quick Add finish closing before the next presentation.
+                    try? await Task.sleep(for: .milliseconds(400))
+                    isShowingRamble = true
+                }
+            }
+    }
+
+    private func setUp() {
+        QuickAddIntentBridge.shared.register(repository)
+        if QuickAddLaunchOptions.isRambleAvailable, model.rambleAction == nil {
+            let opensRamble = $opensRamble
+            model.rambleAction = { opensRamble.wrappedValue = true }
+        }
+        if !Self.didRestore {
+            Self.didRestore = true
+            model.presentRestoredDraft()
+        }
+        openForShortcut()
+    }
+
+    private func openForShortcut() {
+        guard QuickAddIntentBridge.shared.consumeOpenRequest() else { return }
+        model.present(in: .inbox)
+    }
+
+    /// On the Mac, a saved task goes onto the window's undo stack (Edit ▸ Undo Add
+    /// Task). The iPhone shows the confirmation in its accessory instead.
+    private func registerUndo(_ old: QuickAddSavedTask?, _ saved: QuickAddSavedTask?) {
+        #if os(macOS)
+        guard let saved, let undoManager else { return }
+        QuickAddUndoTarget(undo: { [model] in await model.undo($0) }, undoManager: undoManager).register(saved.id)
+        #endif
+    }
+
+    #if os(macOS)
+    /// Tasks saved from the Quick Entry panel go onto the undo stack of the window the
+    /// user works in, like tasks saved from its own Quick Add: the active window takes
+    /// what the panel saved, when the panel saves or once a window becomes active (the
+    /// panel may have saved over another app, or with no window open). Only one window
+    /// takes each task (``QuickAddUndoHandoff``).
+    private func takeQuickEntrySaves() {
+        guard appearsActive, let undoManager, quickEntrySaves.pendingCount > 0 else { return }
+        for entry in quickEntrySaves.take() {
+            QuickAddUndoTarget(undo: entry.undo, undoManager: undoManager).register(entry.saved.id)
+        }
+    }
+    #endif
+}
+
+/// Implements `View.quickAddSheet(_:)`. Reads the namespace that `quickAddHost(_:)`,
+/// applied outside it, provides.
+private struct QuickAddSheetModifier: ViewModifier {
+    @Bindable var model: QuickAddModel
+
+    @Environment(\.quickAddNamespace) private var namespace
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $model.isPresented) {
+                QuickAddView(model: model, style: .sheet)
+                    .interactiveDismissDisabled(model.isEdited || model.isSaving)
+                    .modifier(ZoomTransition(sourceID: model.sourceID, namespace: namespace))
+            }
+    }
+}
+
+/// Implements `View.quickAddPopover(_:)`.
+private struct QuickAddPopoverModifier: ViewModifier {
+    @Bindable var model: QuickAddModel
+
+    func body(content: Content) -> some View {
+        content
+            .popover(isPresented: $model.isPresented, arrowEdge: .bottom) {
+                QuickAddView(model: model, style: .popover)
+                    .frame(width: 440)
+                    .interactiveDismissDisabled(model.isEdited || model.isSaving)
+            }
+    }
+}
+
+/// Lets the sheet grow out of the control that opened it (iPhone).
+private struct ZoomTransition: ViewModifier {
+    let sourceID: String?
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if let sourceID, let namespace {
+            content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// Marks the view the Quick Add sheet zooms out of.
+struct QuickAddTransitionSource: ViewModifier {
+    let id: String
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if let namespace {
+            content.matchedTransitionSource(id: id, in: namespace)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+#if os(macOS)
+/// Registers the creation of a task with the window's `UndoManager`, so Edit ▸ Undo
+/// Add Task (⌘Z) removes it and Redo (⇧⌘Z) brings it back. The repository gives
+/// every undo a fresh command ID, so each step waits for the ID of the step before.
+/// Every step reverts through `undo`: ``QuickAddModel/undo(_:)`` of the model that
+/// saved the task (the window's, or the Quick Entry panel's).
+@MainActor
+private final class QuickAddUndoTarget {
+    private let undo: @MainActor @Sendable (CommandID) async -> CommandID?
+    private weak var undoManager: UndoManager?
+
+    init(undo: @escaping @MainActor @Sendable (CommandID) async -> CommandID?, undoManager: UndoManager) {
+        self.undo = undo
+        self.undoManager = undoManager
+    }
+
+    func register(_ commandID: CommandID) {
+        register(Task<CommandID?, Never> { commandID })
+    }
+
+    private func register(_ command: Task<CommandID?, Never>) {
+        guard let undoManager else { return }
+        // A save is registered after its asynchronous write, outside the event that
+        // started it, and the Quick Entry panel's saves can be registered several at
+        // once. So each gets an undo group of its own, with event grouping paused while
+        // it is built (as in `MacUndoRegistrar`); otherwise one ⌘Z would remove them
+        // all. While an undo or redo runs, its group is already open and the step
+        // becomes the opposite one in it.
+        let needsGroup = undoManager.groupingLevel == 0
+        let groupsByEvent = undoManager.groupsByEvent
+        if needsGroup {
+            undoManager.groupsByEvent = false
+            undoManager.beginUndoGrouping()
+        }
+        // The handler keeps this target alive while the step is on the stack.
+        undoManager.registerUndo(withTarget: self) { _ in
+            MainActor.assumeIsolated { self.revert(command) }
+        }
+        undoManager.setActionName(String(localized: "Add Task", table: "QuickAdd"))
+        if needsGroup {
+            undoManager.endUndoGrouping()
+            undoManager.groupsByEvent = groupsByEvent
+        }
+    }
+
+    /// Runs while undoing or redoing, so the step registered here becomes the
+    /// opposite one (Redo after an Undo, and the other way round).
+    private func revert(_ command: Task<CommandID?, Never>) {
+        let undo = undo
+        register(
+            Task<CommandID?, Never> { @MainActor in
+                guard let id = await command.value else { return nil }
+                return await undo(id)
+            })
+    }
+}
+#endif
