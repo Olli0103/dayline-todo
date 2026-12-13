@@ -18,6 +18,23 @@
         }
       }
     },
+    "%@ Set When: %@?" : {
+      "comment" : "The When suggestion chip at accessibility text sizes: the calendar symbol as the first character, then the date (\"Set When: Fri, 14:00?\").",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Wann festlegen: %@?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Set When: %@?"
+          }
+        }
+      }
+    },
     "Add" : {
       "localizations" : {
         "de" : {

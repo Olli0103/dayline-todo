@@ -4,20 +4,21 @@ import Foundation
 /// task detail offers as a suggestion while its title is edited, and what a task dictated
 /// on the Watch gets.
 ///
-/// The words are read by the same grammar as Quick Add's offline parser
-/// (`LocalQuickAddParser`, OpenTodoFeatures), in English and German: today, tomorrow,
-/// the day after tomorrow, weekdays, "next Friday", "in 3 days", "in 2 weeks", explicit
-/// dates (12/24, 24.12., 24. Dezember) and times (3pm, 15:00, 15 Uhr, at noon, mittags,
-/// abends). The rules are the parser's too:
+/// The words are read by the same grammar as Quick Add's on-device parser
+/// (`LocalQuickAddParser`, OpenTodoFeatures), in English and German: today, tomorrow and
+/// their short forms, weekdays, "next Friday", offsets ("in 3 days", "+3d", "in 2 hours"),
+/// "next week", explicit dates (12/24, 24.12., 24. Dezember, 2026-12-24, 24th) and times
+/// (3pm, 15:00, 15 Uhr, at 10, at noon, mittags, abends); the list is in
+/// docs/architecture.md, "Quick Add". The rules are the parser's too:
 ///
 /// - Today is the account's day: `calendar`'s zone and the day start decide it.
-/// - A weekday is its next occurrence after today; a date without a year is the next
-///   valid one on or after today.
+/// - A weekday is its next occurrence after today, with "next" the weekday of next week;
+///   a date without a year is the next valid one on or after today.
 /// - A time alone is the next occurrence of that wall-clock minute. A timed due is
 ///   floating, as on the server's parse route.
-/// - Nothing is found when the line is ambiguous (two dates, a slash date that could be
-///   read both ways) or holds a repeat phrase ("every Monday"): a rule is more than a
-///   date, and neither surface sets one.
+/// - Nothing is found when the line names two dates or two different times, or holds
+///   repeat words ("every Monday"): a rule is more than a date, and neither surface sets
+///   one. A slash date that could be read both ways (3/4) is not a date.
 /// - Quotes, links and `#`/`@` references shield their contents.
 public struct LocalDuePhrase: Hashable, Sendable {
     /// What the words mean.
@@ -42,10 +43,10 @@ public struct LocalDuePhrase: Hashable, Sendable {
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = calendar.timeZone
         let today = dayStart.day(of: now, in: gregorian)
-        guard let phrases = LocalQuickAddGrammar(line: line, today: today).phrases(), phrases.repeats.isEmpty
-        else { return nil }
-        let date = phrases.dates.first
-        let time = phrases.times.first
+        let phrases = LocalQuickAddGrammar(line: line, today: today, now: now, calendar: gregorian).phrases()
+        guard !phrases.hasDueConflict, !phrases.hasRepeatWords else { return nil }
+        let date = phrases.date
+        let time = phrases.time
 
         let day: CalendarDay
         if let date {
@@ -59,7 +60,9 @@ public struct LocalDuePhrase: Hashable, Sendable {
         due = Due(date: day, time: time?.value)
         namesDay = date != nil
 
-        let found = [date?.range, time?.range].compactMap { $0 }.sorted { $0.lowerBound < $1.lowerBound }
+        // "in 2 hours" is the day and the time in the same words.
+        let ranges = date?.range == time?.range ? [date?.range] : [date?.range, time?.range]
+        let found = ranges.compactMap { $0 }.sorted { $0.lowerBound < $1.lowerBound }
         words = found.map { String(line[$0]) }
 
         var removed = found

@@ -28,7 +28,7 @@ public struct TodaySection: Identifiable, Hashable, Sendable {
 /// tasks placed by hand come first, in the stored order, then the others in the due
 /// order. Rows move by hand under every order: the first move under another order
 /// switches the account to the day order, seeded with the rows as shown, as the web app
-/// does (``TaskLists/reorderInDay(_:_:)``). With day parts on, the
+/// does (``TaskLists/reorderInDay(_:_:page:)``). With day parts on, the
 /// part of the day stays the first key ("Manual order keeps the part as the first key
 /// within a day, then the stored rank", upstream OpenSpec change day-manual-order, D4).
 /// Overdue (upstream "Earlier") keeps its order.

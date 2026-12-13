@@ -21,8 +21,9 @@ enum WhenPickerMode {
 /// - **iPhone** (``Style/sheet``): a sheet at the large detent
 ///   (``SwiftUI/View/whenSheetPresentation()``), so the quick choices and the calendar
 ///   are both on screen without scrolling (issue #406: the choices used to be two-line
-///   tiles that filled a medium sheet and hid the calendar). The time and the note on
-///   Someday follow the calendar. A quick choice, a day in the calendar or No
+///   tiles that filled a medium sheet and hid the calendar). The time (a switch,
+///   **Include Time**, and below it the **Time** itself) and the note on Someday follow
+///   the calendar. A quick choice, a day in the calendar or No
 ///   Date applies at once and closes the sheet ("A tap sets the date and closes the
 ///   sheet; a task keeps its time", upstream docs/phone-screens.md v1.15.0). Set a time
 ///   first to apply it with the day; Done (✓, shown only while a changed time waits,
@@ -182,7 +183,9 @@ struct WhenPickerView: View {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.l) {
+                    // 12 pt between the parts: with 16 the note on Someday ended inside the
+                    // sheet's bottom corner on an iPhone 17 (issue #428).
+                    VStack(alignment: .leading, spacing: Spacing.m) {
                         if dynamicTypeSize.isAccessibilitySize {
                             chooseDateRow(proxy)
                         }
@@ -357,11 +360,13 @@ struct WhenPickerView: View {
         .accessibilityIdentifier("when-calendar")
     }
 
+    /// The switch says what it does ("Include Time" / "Mit Uhrzeit"), the row below it
+    /// names its value ("Time" / "Uhrzeit"); both used to be called "Time" (issue #428).
     private var timeRow: some View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle(isOn: hasTimeBinding) {
                 Label {
-                    Text("Time", tableName: "When")
+                    Text("Include Time", tableName: "When")
                 } icon: {
                     Image(systemName: "clock")
                         .foregroundStyle(.secondary)
@@ -392,9 +397,17 @@ struct WhenPickerView: View {
 /// for the current plan, and a ring for the popover's keyboard highlight. VoiceOver reads
 /// the name with the full date.
 ///
-/// The name stays on one line while it fits: first with the weekday, then without it.
-/// Only a name that is wider than the tile wraps, between its words ("Nächste Woche" in
-/// a narrow column, any name at the largest text sizes).
+/// The name stays on one line while it fits. The weekday follows it on that line where
+/// there is room ("Wochenende  Sa"), and moves below the name where there is not
+/// ("Nächste Woche" over "Mo" in a German two-column tile, issue #428): every dated
+/// choice says its weekday in every language. At the accessibility text sizes, where the
+/// choices fill the screen in one column, a weekday that does not fit its line is left
+/// out instead. Only a name that is wider than the tile wraps, between its words (any
+/// name at the largest text sizes).
+///
+/// The name takes the room between the symbol and what follows it; there is no spacer,
+/// which cost a second gap ("Nächste Woche" was half a point too wide for its tile and
+/// wrapped, and "Wochenende" lost its weekday).
 struct WhenChoiceTile: View {
     let choice: WhenChoice
     let detail: String?
@@ -404,13 +417,22 @@ struct WhenChoiceTile: View {
     let action: () -> Void
 
     @Environment(\.locale) private var locale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @ScaledMetric(relativeTo: .callout) private var symbolWidth: CGFloat = 22
+
+    /// Between the symbol's column and the name. More at the accessibility text sizes:
+    /// a wide symbol (Weekend's sofa) is wider than its column and touched the name
+    /// there (issue #428).
+    private var symbolSpacing: CGFloat { dynamicTypeSize.isAccessibilitySize ? Spacing.l : Spacing.s }
 
     var body: some View {
         Button(action: action) {
             ViewThatFits(in: .horizontal) {
                 label(showsDetail: true, wraps: false)
-                if detail != nil {
+                if let detail {
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        stackedLabel(detail: detail)
+                    }
                     label(showsDetail: false, wraps: false)
                 }
                 label(showsDetail: false, wraps: true)
@@ -425,26 +447,56 @@ struct WhenChoiceTile: View {
     }
 
     private func label(showsDetail: Bool, wraps: Bool) -> some View {
-        HStack(alignment: .center, spacing: Spacing.s) {
-            Image(systemName: choice.symbolName)
-                .font(.callout)
-                .foregroundStyle(choice.tint)
-                .frame(width: symbolWidth, alignment: .center)
-            name(wraps: wraps)
-            Spacer(minLength: 0)
-            if showsDetail, let detail {
-                Text(verbatim: detail)
-                    .font(.footnote)
-                    // 4.5:1 on the tile's fill in both appearances (design review W-2).
-                    .foregroundStyle(.secondaryTextOnFill)
-                    .lineLimit(1)
-                    .fixedSize()
+        HStack(alignment: .center, spacing: symbolSpacing) {
+            symbol
+            HStack(alignment: .center, spacing: Spacing.s) {
+                name(wraps: wraps)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if showsDetail, let detail {
+                    detailText(detail)
+                }
+                checkmark
             }
-            if isCurrent {
-                Image(systemName: "checkmark")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.tint)
+        }
+    }
+
+    /// The name with its weekday below it, for a tile too narrow for both on one line.
+    private func stackedLabel(detail: String) -> some View {
+        HStack(alignment: .center, spacing: symbolSpacing) {
+            symbol
+            HStack(alignment: .center, spacing: Spacing.s) {
+                VStack(alignment: .leading, spacing: 0) {
+                    name(wraps: false)
+                    detailText(detail)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                checkmark
             }
+        }
+    }
+
+    private var symbol: some View {
+        Image(systemName: choice.symbolName)
+            .font(.callout)
+            .foregroundStyle(choice.tint)
+            .frame(width: symbolWidth, alignment: .center)
+    }
+
+    private func detailText(_ detail: String) -> some View {
+        Text(verbatim: detail)
+            .font(.footnote)
+            // 4.5:1 on the tile's fill in both appearances (design review W-2).
+            .foregroundStyle(.secondaryTextOnFill)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
+    @ViewBuilder
+    private var checkmark: some View {
+        if isCurrent {
+            Image(systemName: "checkmark")
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.tint)
         }
     }
 

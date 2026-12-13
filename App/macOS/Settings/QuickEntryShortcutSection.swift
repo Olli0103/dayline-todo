@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import SwiftUI
 
@@ -84,7 +85,7 @@ struct QuickEntryShortcutSection: View {
             Group {
                 if model.isRecording {
                     Text("Type the shortcut", tableName: "Settings")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 } else if let shortcut = model.shortcut {
                     Text(verbatim: shortcut.displayString)
                         .monospacedDigit()
@@ -95,7 +96,16 @@ struct QuickEntryShortcutSection: View {
             .frame(minWidth: 140)
         }
         .accessibilityLabel(accessibilityLabel)
+        // Voice Control: the field's text as shown, then what it does (issue #413).
+        .accessibilityInputLabels(inputLabels)
         .accessibilityIdentifier("settings-quick-entry-shortcut")
+    }
+
+    private var inputLabels: [Text] {
+        if model.isRecording { return [Text("Type the shortcut", tableName: "Settings")] }
+        let record = Text("Record Shortcut", tableName: "Settings")
+        guard let shortcut = model.shortcut else { return [record] }
+        return [Text(verbatim: shortcut.displayString), record]
     }
 
     private var accessibilityLabel: Text {

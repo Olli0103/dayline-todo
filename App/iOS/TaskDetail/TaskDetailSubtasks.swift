@@ -41,6 +41,8 @@ struct TaskDetailSubtasks: View {
                 .accessibilityHint(Text(verbatim: presentation.actionName))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { onToggle(subtask) }
+                // The same under its name in VoiceOver's actions; the hint alone named it.
+                .accessibilityAction(named: Text(verbatim: presentation.actionName)) { onToggle(subtask) }
                 .accessibilityIdentifier("task-detail-subtask-\(subtask.id.rawValue)")
             }
             if canAdd {

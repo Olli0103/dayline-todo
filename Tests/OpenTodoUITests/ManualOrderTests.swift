@@ -3,9 +3,9 @@ import XCTest
 #if os(iOS)
 /// Sorting by hand on iPhone (issue #390) on the English fixture data: Move Up and Move
 /// Down in a row's context menu in the Inbox and in Today (in the day order, and in the
-/// due order, where the first move switches to the day order), a drag in the Inbox that
-/// reorders and triggers no swipe action, and a section heading's menu on a long press
-/// (issue #389).
+/// due order, where the first move switches to the day order) and within a day of
+/// Upcoming, a drag in the Inbox that reorders and triggers no swipe action, and a
+/// section heading's menu on a long press (issue #389).
 final class ManualOrderTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -98,6 +98,32 @@ final class ManualOrderTests: XCTestCase {
         XCTAssertFalse(labelled("Move Up", in: app).exists, "The day's first task cannot move up")
     }
 
+    /// Upcoming shares Today's day order: a task moves within its day, here the two
+    /// all-day tasks of the day after tomorrow, and Undo restores the due order.
+    @MainActor
+    func testUpcomingContextMenuMovesUpWithinTheDayAndUndoRestores() {
+        let app = launch()
+        tab("Upcoming", in: app).tap()
+        let table = element("task-row-fixture-en-book-table", in: app)
+        let membership = element("task-row-fixture-en-cancel-membership", in: app)
+        scrollTo(membership, in: app)
+        XCTAssertTrue(table.waitForExistence(timeout: 5))
+        XCTAssertLessThan(table.frame.minY, membership.frame.minY, "The due order of the day")
+
+        membership.press(forDuration: 1.2)
+        let moveUp = button("row-action-move-up", label: "Move Up", in: app)
+        XCTAssertTrue(moveUp.waitForExistence(timeout: 5), "Upcoming's context menu offers Move Up")
+        XCTAssertFalse(labelled("Move Down", in: app).exists, "The day's last task cannot move down")
+        moveUp.tap()
+
+        let undo = app.buttons["undo-button"]
+        checkTransientUI(undo, "The move can be undone") {
+            XCTAssertTrue(wait { membership.frame.minY < table.frame.minY }, "The task moved one place up in its day")
+        }
+        undo.tap()
+        XCTAssertTrue(wait { table.frame.minY < membership.frame.minY }, "Undo restores Upcoming's due order")
+    }
+
     @MainActor
     func testOverdueRowHasNoMoveActions() {
         let app = XCUIApplication.launchWithFixtures(defaults: ["OpenTodoFixtureScenario": "dayOrder"])
@@ -120,10 +146,18 @@ final class ManualOrderTests: XCTestCase {
         XCTAssertTrue(ideas.waitForExistence(timeout: 5))
         XCTAssertLessThan(milk.frame.minY, ideas.frame.minY)
 
-        // Press, then drag straight up to just above the first row.
+        // Press, then drag straight up into the upper part of the first row, where a
+        // finger lets go to put a row first. Not above the row: a point over no row is
+        // not a place in the list, and the list may refuse a drop there.
         let start = ideas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let end = milk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.25))
+        let end = milk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
         start.press(forDuration: 1.0, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+        // What the drag left on screen (a lifted row, an open menu, the order), for the
+        // report while the drag is a known failure.
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        screen.name = "Inbox after the drag"
+        screen.lifetime = .keepAlways
+        add(screen)
 
         // Known failure: on iPhone a drag does not reorder the list yet (issue #390, open).
         // Strict: once the drag works, this reports it, and the expectation is removed.

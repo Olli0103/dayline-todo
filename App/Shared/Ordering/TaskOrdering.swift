@@ -33,14 +33,16 @@ struct TaskReorderActions: Sendable {
         }
     }
 
-    /// The moves of `task` in Today's day order; `nil` when it cannot move (Overdue, or
+    /// The moves of `task` in the day order of `page`: among its group in Today, or its
+    /// day in Upcoming. `nil` when it cannot move (Overdue, Upcoming's planned part, or
     /// alone in its group).
     @MainActor
-    static func day(_ task: TaskItem, lists: TaskLists) -> TaskReorderActions? {
-        let (up, down) = (lists.canReorderInDay(task, .up), lists.canReorderInDay(task, .down))
+    static func day(_ task: TaskItem, lists: TaskLists, page: DayOrderPage = .today) -> TaskReorderActions? {
+        let up = lists.canReorderInDay(task, .up, page: page)
+        let down = lists.canReorderInDay(task, .down, page: page)
         guard up || down else { return nil }
         return TaskReorderActions(canMoveUp: up, canMoveDown: down) { step in
-            Task { await lists.reorderInDay(task, step) }
+            Task { await lists.reorderInDay(task, step, page: page) }
         }
     }
 }
@@ -90,10 +92,16 @@ extension View {
     /// or a project sorted by date or priority), and VoiceOver's **Move to…** with
     /// `targets`. A task that cannot move (completed, or a viewer's task of a shared
     /// project) gets none of them.
+    ///
+    /// With `dayOrder` (a row of a day of Upcoming, issue #390) Move Up and Move Down are
+    /// the day order's, within the row's day; the order is the user's own, so a viewer's
+    /// task keeps those two and can be moved within its day, and only the drag to another
+    /// place and Move to… need the right to edit it.
     func taskOrdering(
-        _ task: TaskItem, lists: TaskLists, list: [TaskItem]?, targets: [TaskMoveTarget] = []
+        _ task: TaskItem, lists: TaskLists, list: [TaskItem]?, targets: [TaskMoveTarget] = [],
+        dayOrder: DayOrderPage? = nil
     ) -> some View {
-        modifier(TaskOrdering(task: task, lists: lists, list: list, targets: targets))
+        modifier(TaskOrdering(task: task, lists: lists, list: list, targets: targets, dayOrder: dayOrder))
     }
 
     /// Makes a row of Today's day order draggable and gives VoiceOver and the row's
@@ -108,15 +116,16 @@ extension View {
 #if os(macOS)
 extension View {
     /// A row of the Mac's task list: ``dayOrdering(_:lists:)`` in Today's day order, else
-    /// ``taskOrdering(_:lists:list:targets:)``.
+    /// ``taskOrdering(_:lists:list:targets:dayOrder:)`` (with the day order in a day of
+    /// Upcoming).
     @ViewBuilder
     func macOrdering(
-        _ task: TaskItem, lists: TaskLists, isDayOrder: Bool, list: [TaskItem]?, targets: [TaskMoveTarget]
+        _ task: TaskItem, lists: TaskLists, dayOrder: DayOrderPage?, list: [TaskItem]?, targets: [TaskMoveTarget]
     ) -> some View {
-        if isDayOrder {
+        if dayOrder == .today {
             dayOrdering(task, lists: lists)
         } else {
-            taskOrdering(task, lists: lists, list: list, targets: targets)
+            taskOrdering(task, lists: lists, list: list, targets: targets, dayOrder: dayOrder)
         }
     }
 }
@@ -127,10 +136,12 @@ extension DynamicViewContent {
     /// down among `rows`, the rows of this `ForEach`. `move` gets the dragged task and
     /// where it goes in `rows` as shown (which still hold it), as a drop does.
     ///
-    /// A row's `draggable` alone starts no drag in an iPhone list (the tester's report in
-    /// issue #390: sorting by hand did nothing); a list with a move action does. Drops
-    /// from another list still arrive through ``taskInsertDestination(lists:_:)``. The
-    /// Mac's list drags without it, so this adds nothing there.
+    /// Added for the tester's report in issue #390 (sorting by hand did nothing with the
+    /// rows' `draggable` and the insert destination alone). Whether the drag reorders on
+    /// iPhone with it is not confirmed on a Simulator yet (docs/architecture.md, "iPhone
+    /// lists"). Drops from another list still arrive through
+    /// ``taskInsertDestination(lists:_:)``. The Mac's list drags without it, so this adds
+    /// nothing there.
     func taskMove(
         _ rows: [TaskItem], isEnabled: Bool = true, _ move: @escaping @MainActor (TaskItem, Int) async -> Void
     ) -> some DynamicViewContent {
@@ -188,6 +199,8 @@ private struct TaskOrdering: ViewModifier {
     let lists: TaskLists
     let list: [TaskItem]?
     let targets: [TaskMoveTarget]
+    /// The page whose day order moves the row (Upcoming), or `nil`.
+    var dayOrder: DayOrderPage?
 
     @State private var choosesTarget = false
     #if os(iOS)
@@ -201,20 +214,36 @@ private struct TaskOrdering: ViewModifier {
         return lists.canMove(task)
     }
 
-    /// Move Up and Move Down for the row's context menu, in manual order only.
+    /// Move Up and Move Down for the row's context menu and VoiceOver: the day order's
+    /// in a day of Upcoming, else the list's in manual order only.
     private var reorderActions: TaskReorderActions? {
-        list.flatMap { TaskReorderActions.list(task, in: $0, lists: lists) }
+        if let dayOrder { return TaskReorderActions.day(task, lists: lists, page: dayOrder) }
+        return list.flatMap { TaskReorderActions.list(task, in: $0, lists: lists) }
+    }
+
+    /// The day order is the user's own: an open task they may only view still moves
+    /// within its day (not while selecting).
+    private var allowsDayOrderOnly: Bool {
+        #if os(iOS)
+        if selection?.isActive == true { return false }
+        #endif
+        return dayOrder != nil && !task.isCompleted && !task.isDeleted
     }
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if allowsOrdering {
+            let actions = reorderActions
             content
                 .draggable(TaskDragItem(task))
-                // The list's own reorder (``taskMove(_:isEnabled:_:)``) only in manual order.
-                .moveDisabled(list == nil)
-                .environment(\.taskReorderActions, reorderActions)
+                // The list's own reorder (``taskMove(_:isEnabled:_:)``) only in manual
+                // order and in the day order.
+                .moveDisabled(list == nil && dayOrder == nil)
+                .environment(\.taskReorderActions, actions)
                 .accessibilityActions {
+                    if dayOrder != nil, let actions {
+                        TaskReorderMenuItems(actions: actions)
+                    }
                     if let list, lists.canReorder(task, in: list, .up) {
                         Button {
                             Task { await lists.reorder(task, in: list, .up) }
@@ -252,6 +281,16 @@ private struct TaskOrdering: ViewModifier {
                     Button(role: .cancel) {
                     } label: {
                         Text("Cancel", tableName: "Ordering")
+                    }
+                }
+        } else if allowsDayOrderOnly {
+            let actions = reorderActions
+            content
+                .moveDisabled(actions == nil)
+                .environment(\.taskReorderActions, actions)
+                .accessibilityActions {
+                    if let actions {
+                        TaskReorderMenuItems(actions: actions)
                     }
                 }
         } else {

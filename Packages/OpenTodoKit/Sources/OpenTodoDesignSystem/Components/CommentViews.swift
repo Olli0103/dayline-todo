@@ -219,7 +219,8 @@ public struct CommentComposer: View {
         return ZStack(alignment: .topLeading) {
             if wrapsPlaceholder && text.isEmpty {
                 Text(verbatim: placeholder)
-                    .foregroundStyle(.tertiary)
+                    // An enabled field's cue, readable like the other prompts (issue #413).
+                    .foregroundStyle(Color.readablePrompt)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
             }

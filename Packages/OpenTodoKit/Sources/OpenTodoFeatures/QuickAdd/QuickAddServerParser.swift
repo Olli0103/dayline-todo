@@ -10,7 +10,7 @@ import OpenTodoRepository
 /// `now` from the device", docs/api.md v1.15.0, "Quick-add parse").
 ///
 /// The answer is mapped to Quick Add's tokens by ``QuickAddParseMapping``. A failure throws
-/// so ``FallbackQuickAddParser`` can use the local parser when appropriate.
+/// so ``LocalFirstQuickAddParser`` keeps what the device read.
 public struct ServerQuickAddParser: QuickAddParsing {
     /// Asks the server about one line, with the device's date and wall time.
     public typealias Ask = @Sendable (_ line: String, _ today: CalendarDay, _ now: WallTime) async throws
@@ -37,11 +37,16 @@ public struct ServerQuickAddParser: QuickAddParsing {
     }
 
     public func parse(_ line: String) async throws -> QuickAddParseResult? {
+        guard let answer = try await answer(for: line) else { return nil }
+        return QuickAddParseMapping.result(for: answer, line: line)
+    }
+
+    /// The route's answer for `line` as sent; `nil` for a line that is not sent.
+    public func answer(for line: String) async throws -> QuickAddParseAnswer? {
         let moment = now()
         let clock = calendar.dateComponents([.hour, .minute], from: moment)
         let wallTime = WallTime(hour: clock.hour ?? 0, minute: clock.minute ?? 0)
-        guard let answer = try await ask(line, CalendarDay(moment, in: calendar), wallTime) else { return nil }
-        return QuickAddParseMapping.result(for: answer, line: line)
+        return try await ask(line, CalendarDay(moment, in: calendar), wallTime)
     }
 }
 
@@ -89,6 +94,50 @@ public enum QuickAddParseMapping {
             }
         }
         return QuickAddParseResult(tokens: tokens.sorted { $0.range.lowerBound < $1.range.lowerBound })
+    }
+
+    /// The server's reading of `line` with the device's (`local`) for the words the server
+    /// left alone (issue #427, "merge, do not replace"):
+    ///
+    /// - Every token of the server stays. Words under any of its chips, mapped or not
+    ///   (`deadline`, `label`, `estimate`, …), are the server's; only an `unmatched` chip,
+    ///   a `#name` it found no project for, is free.
+    /// - For an option the server did not set, the device's tokens are added when all of
+    ///   their words are free: `tom` when the server does not know it, or the device's own
+    ///   match for an unmatched `#name`.
+    /// - A due date the device read from more words than the server (the server's date
+    ///   words plus free ones, as in "tom at 09:00" when the server reads only the time)
+    ///   replaces the server's: one date from all the words, not two from parts.
+    /// - A hint of the device about words the server did read is dropped.
+    public static func result(for answer: QuickAddParseAnswer, line: String, adding local: QuickAddParseResult?)
+        -> QuickAddParseResult
+    {
+        var result = result(for: answer, line: line)
+        guard let local else { return result }
+        let offsets = UTF16Offsets(line)
+        let claimed =
+            answer.chips.filter { $0.kind != "unmatched" }.compactMap(offsets.characters) + result.tokens.map(\.range)
+        func isFree(_ token: QuickAddToken) -> Bool { !claimed.contains { $0.overlaps(token.range) } }
+        for option in QuickAddOption.allCases {
+            let device = local.tokens.filter { $0.option == option }
+            let server = result.tokens.filter { $0.option == option }
+            guard !device.isEmpty else { continue }
+            if server.isEmpty {
+                if device.allSatisfy(isFree) { result.tokens += device }
+            } else if option == .due {
+                let coversServer = server.allSatisfy { token in device.contains { $0.range.overlaps(token.range) } }
+                let onlyOwnWords = device.allSatisfy { token in
+                    isFree(token) || server.contains { $0.range.overlaps(token.range) }
+                }
+                if coversServer, onlyOwnWords, device.contains(where: isFree) {
+                    result.tokens.removeAll { $0.option == .due }
+                    result.tokens += device
+                }
+            }
+        }
+        result.tokens.sort { $0.range.lowerBound < $1.range.lowerBound }
+        result.hints = local.hints.filter { hint in !result.tokens.contains { $0.range.overlaps(hint.range) } }
+        return result
     }
 
     /// What `chip` sets. A `recurrence` chip carries `fields.due` as the rule's first date

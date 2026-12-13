@@ -23,7 +23,7 @@ public struct StructureSnapshot: Sendable {
     public var taskParents: [String: String]
     /// The standalone notes of the shared project being deleted, as stored (issue #334).
     public var noteRecords: [EntityRecord]
-    /// The account's stored day order (issue #390), for ``StructureIntent/placeInDayOrder(_:_:shown:)``.
+    /// The account's stored day order (issue #390), for ``StructureIntent/placeInDayOrder(_:_:shown:page:pins:)``.
     public var dayOrder: DayOrderSettings
     /// The IDs of ``dayOrder`` whose tasks are open (not completed, not deleted): a move
     /// keeps them in the list while Today does not show them.
@@ -273,11 +273,12 @@ public enum StructurePlanner {
         case let .moveTaskAcrossScopes(id, placement):
             return try moveAcrossScopes(id, to: placement, in: snapshot, now: nowMillis, newID: newID)
 
-        case let .placeInDayOrder(id, placement, shown):
-            let stored = snapshot.dayOrder
+        case let .placeInDayOrder(id, placement, shown, page, pins):
+            // The page's own sort fields; the list is shared.
+            let stored = snapshot.dayOrder.page(page)
             guard
                 let patch = DayOrder.patch(
-                    stored, shown: shown.map(\.rawValue), moving: id.rawValue, to: placement,
+                    stored, shown: shown.map(\.rawValue), moving: id.rawValue, to: placement, pins: pins,
                     isOpen: snapshot.openDayOrderTasks.contains)
             else { throw .cannotMove }
             let row = DayOrder.preferencesID
@@ -288,11 +289,11 @@ public enum StructurePlanner {
             if patch.switchesToManual {
                 writes.append(
                     FieldWrite(
-                        .userPreferences, row, "today_sort_by", .string(DayOrderSettings.manualSort),
+                        .userPreferences, row, page.sortByField, .string(DayOrderSettings.manualSort),
                         previous: .string(stored.sortBy)))
                 writes.append(
                     FieldWrite(
-                        .userPreferences, row, "today_sort_dir", .string(DayOrderSettings.ascending),
+                        .userPreferences, row, page.sortDirectionField, .string(DayOrderSettings.ascending),
                         previous: .string(stored.sortDirection)))
             }
             return writes

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Resolves ``DesignString`` keys from the module's String Catalog for a locale.
 ///
@@ -15,6 +16,12 @@ import Foundation
 ///    a missing key falls back to the English text (``DesignString/defaultValue``).
 ///
 /// Arguments are formatted with `locale`, so numbers follow the user's region.
+///
+/// A text is looked up in the bundle once per key and language and then remembered
+/// (issue #414): every task row asks for several texts each time its `body` runs, and the
+/// lookup finds the language's `.lproj` on disk and opens it as a bundle each time. The
+/// bundle's texts and the app's own language cannot change while the app runs, so a
+/// remembered text never goes stale.
 struct Localizer: Sendable {
     var locale: Locale
 
@@ -26,6 +33,27 @@ struct Localizer: Sendable {
 
     /// The unformatted text of `key` in `language` (a language code such as `de`).
     static func format(for key: DesignString, language: String?) -> String {
+        let cacheKey = FormatKey(key: key, language: language)
+        if let cached = formats.withLock({ $0[cacheKey] }) { return cached }
+        // Outside the lock: two threads may both look it up, and both find the same text.
+        let format = lookUp(key, language: language)
+        formats.withLock { $0[cacheKey] = format }
+        return format
+    }
+
+    /// How many texts are remembered (tests).
+    static var rememberedFormatCount: Int { formats.withLock { $0.count } }
+
+    private struct FormatKey: Hashable {
+        let key: DesignString
+        let language: String?
+    }
+
+    /// At most one entry per key and language the app showed.
+    private static let formats = Mutex<[FormatKey: String]>([:])
+
+    /// ``format(for:language:)`` from the bundle, not remembered.
+    static func lookUp(_ key: DesignString, language: String?) -> String {
         let bundle = Bundle.module
         if let language {
             if let path = bundle.path(forResource: language, ofType: "lproj"),

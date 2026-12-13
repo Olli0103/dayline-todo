@@ -155,8 +155,8 @@ struct LiveUpdatesTests {
         try await waitUntil { server.opens == 8 }
     }
 
-    @Test("A connection that delivered an event resets the backoff; its end goes back to the 30 s poll")
-    func resetAfterEvent() async throws {
+    @Test("A connection that held for a minute resets the backoff; its end goes back to the 30 s poll")
+    func resetAfterStableConnection() async throws {
         server.script([.offline, .offline, .stream])
         let (scheduler, live) = make()
         live.setEnabled(true)
@@ -168,11 +168,71 @@ struct LiveUpdatesTests {
         server.send(.ping)
         try await waitUntil { live.isConnected }
 
+        liveSleeper.advance(by: 60)
         server.end()
         try await waitUntil { liveSleeper.pending == [.seconds(1)] }
         #expect(!scheduler.isLiveChannelConnected)
         #expect(scheduler.pollInterval == .seconds(30))
         try await waitUntil { pollSleeper.pending == [.seconds(30)] }
+    }
+
+    @Test("A stream that is cut right after it connects keeps backing off: 1, 2, 4 … 30 s (issue #414)")
+    func flappingStream() async throws {
+        let (scheduler, live) = make()
+        live.setEnabled(true)
+        for (attempt, seconds) in [1, 2, 4, 8, 16, 30, 30].enumerated() {
+            try await waitUntil { server.hasOpenConnection }
+            server.send(.ping)
+            try await waitUntil { live.isConnected }
+            #expect(scheduler.isLiveChannelConnected)
+            // Cut after 59 s: less than two pings and some delay.
+            liveSleeper.advance(by: 59)
+            server.end()
+            try await waitUntil { liveSleeper.pending == [.seconds(seconds)] }
+            #expect(live.state == .waiting(.seconds(seconds)))
+            #expect(!scheduler.isLiveChannelConnected, "The 30 s poll covers the gaps")
+            #expect(server.opens == attempt + 1)
+            liveSleeper.fire()
+        }
+        // Every connection still catches up with one exchange.
+        try await waitUntil { server.hasOpenConnection }
+        try await waitUntil { await wakeUps() == Array(repeating: .pushHint(cursor: nil), count: 7) }
+
+        // Once a connection holds, the next failure starts at 1 s again.
+        server.send(.ping)
+        try await waitUntil { live.isConnected }
+        liveSleeper.advance(by: 61)
+        server.end()
+        try await waitUntil { liveSleeper.pending == [.seconds(1)] }
+    }
+
+    @Test("A flapping stream's backoff starts over when the network comes back or the Mac wakes")
+    func flappingStreamFreshStart() async throws {
+        let (_, live) = make()
+        live.setEnabled(true)
+        for seconds in [1, 2, 4] {
+            try await waitUntil { server.hasOpenConnection }
+            server.send(.ping)
+            try await waitUntil { live.isConnected }
+            server.end()
+            try await waitUntil { liveSleeper.pending == [.seconds(seconds)] }
+            if seconds < 4 { liveSleeper.fire() }
+        }
+        live.systemDidWake()
+        try await waitUntil { server.hasOpenConnection }
+        server.send(.ping)
+        try await waitUntil { live.isConnected }
+        server.end()
+        try await waitUntil { liveSleeper.pending == [.seconds(1)] }
+    }
+
+    @Test("Held for a minute or not; a clock set back counts as not held")
+    func stability() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(!LiveUpdates.isStable(from: start, to: start))
+        #expect(!LiveUpdates.isStable(from: start, to: start.addingTimeInterval(59.9)))
+        #expect(LiveUpdates.isStable(from: start, to: start.addingTimeInterval(60)))
+        #expect(!LiveUpdates.isStable(from: start, to: start.addingTimeInterval(-3_600)))
     }
 
     @Test("A connection that ends before any event counts as a failure")

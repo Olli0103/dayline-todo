@@ -1,6 +1,22 @@
 import Foundation
 
-/// The account's stored day order (issue #390): the three `user_prefs` fields Today reads.
+/// A page that shows the day order (issue #390): Today or Upcoming. They share the list
+/// (`today_manual_order`), and each has its own sort fields: "The sort fields of the day
+/// order's page" are `<page>_sort_by` and `<page>_sort_dir` (upstream
+/// web/src/lib/viewOrderMove.ts v1.15.0, `sortFields`; internal/sync/ops.go v1.15.0,
+/// `user_prefs`: `upcoming_sort_by` has the "same values as today_sort_by").
+public enum DayOrderPage: String, Hashable, Sendable, CaseIterable {
+    case today
+    case upcoming
+
+    /// The page's `user_prefs` field for the order it shows.
+    public var sortByField: String { "\(rawValue)_sort_by" }
+    /// The page's `user_prefs` field for the order's direction.
+    public var sortDirectionField: String { "\(rawValue)_sort_dir" }
+}
+
+/// The account's stored day order (issue #390): the `user_prefs` fields Today and
+/// Upcoming read.
 ///
 /// Upstream internal/sync/ops.go v1.15.0, `user_prefs`: `today_sort_by` ("due", …,
 /// "position" (the day order); empty or unknown reads as "due"), `today_sort_dir` ("asc"
@@ -13,12 +29,35 @@ public struct DayOrderSettings: Hashable, Sendable {
     /// `today_sort_dir` as stored.
     public var sortDirection: String
     /// `today_manual_order` as stored: the IDs of the tasks placed by hand, in order.
+    /// Today and Upcoming share it.
     public var order: [String]
+    /// `upcoming_sort_by` as stored: Upcoming's own choice, with the values of ``sortBy``.
+    public var upcomingSortBy: String
+    /// `upcoming_sort_dir` as stored.
+    public var upcomingSortDirection: String
 
-    public init(sortBy: String = "", sortDirection: String = "", order: [String] = []) {
+    public init(
+        sortBy: String = "", sortDirection: String = "", order: [String] = [], upcomingSortBy: String = "",
+        upcomingSortDirection: String = ""
+    ) {
         self.sortBy = sortBy
         self.sortDirection = sortDirection
         self.order = order
+        self.upcomingSortBy = upcomingSortBy
+        self.upcomingSortDirection = upcomingSortDirection
+    }
+
+    /// The settings as `page` reads them: ``sortBy`` and ``sortDirection`` are that
+    /// page's (`today_…` or `upcoming_…`), with the shared ``order``. ``sort``,
+    /// ``isDescending`` and ``isManual`` of the result are the page's.
+    public func page(_ page: DayOrderPage) -> DayOrderSettings {
+        switch page {
+        case .today: self
+        case .upcoming:
+            DayOrderSettings(
+                sortBy: upcomingSortBy, sortDirection: upcomingSortDirection, order: order,
+                upcomingSortBy: upcomingSortBy, upcomingSortDirection: upcomingSortDirection)
+        }
     }
 
     /// Nothing stored: Today in its due order.
@@ -245,9 +284,14 @@ public enum DayOrder {
     ///     tasks, not Overdue), in display order.
     ///   - isOpen: Whether a stored ID the page does not show is an open task: it keeps
     ///     its place then, and is dropped otherwise.
+    ///   - pins: The task comes from another group (a line in another day of Upcoming,
+    ///     whose date is written with the place): "A task that changes group is pinned at
+    ///     the line even where the sequence already agrees" (upstream `dropInDay`), so a
+    ///     task never placed is stored through its row, where a plain move would write
+    ///     nothing.
     public static func patch(
         _ settings: DayOrderSettings, shown: [String], moving moved: String, to placement: Placement,
-        isOpen: (String) -> Bool
+        pins: Bool = false, isOpen: (String) -> Bool
     ) -> Patch? {
         let manual = settings.isManual
         let stored = unique(settings.order.filter { !$0.isEmpty })
@@ -262,12 +306,20 @@ public enum DayOrder {
         let alive = Set(hidden.filter(isOpen))
         let explicit = Set(stored)
         if manual {
-            guard
-                let next = plan(
-                    sequence: sequence, stored: stored, moving: moved, to: placement, keep: alive.contains,
-                    explicit: explicit)
-            else { return nil }
-            return Patch(order: next, switchesToManual: false)
+            if let next = plan(
+                sequence: sequence, stored: stored, moving: moved, to: placement, keep: alive.contains,
+                explicit: explicit)
+            {
+                return Patch(order: next, switchesToManual: false)
+            }
+            // "The drop already agrees with the fallback sequence. Pin it anyway" (upstream
+            // `orderPatch`): the rows through the moved task, then the other placements.
+            guard pins, !stored.contains(moved) else { return nil }
+            let through = Array(sequence[...movedIndex])
+            let placed = Set(through)
+            let pinned = through + stored.filter { !placed.contains($0) && (onPage.contains($0) || alive.contains($0)) }
+            let next = bounded(pinned, pinned: [moved, anchor], explicit: explicit, hidden: Set(hidden))
+            return next == stored ? nil : Patch(order: next, switchesToManual: false)
         }
         // The first move seeds the shown order only through the moved task and its anchor;
         // the rows below read as unplaced, and every placement already stored stays.

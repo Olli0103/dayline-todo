@@ -12,6 +12,12 @@ import SwiftUI
 ///
 /// The chip says the date as the When chip will say it (``DuePresentation``). VoiceOver
 /// reads it with the full date and says that the title stays.
+///
+/// At the accessibility text sizes the chip's words wrap (four lines at the largest
+/// size), and the chip is a rounded rectangle (``Chip``, issue #428). There its symbol is
+/// part of the text, as large as the words, and its × follows the text size too; in a
+/// column of their own the symbol and the × stopped growing at the first accessibility
+/// size and looked lost beside four lines of text.
 struct TaskDetailWhenSuggestionChip: View {
     let model: TaskDetailModel
 
@@ -25,6 +31,9 @@ struct TaskDetailWhenSuggestionChip: View {
     @Environment(\.fixedNow) private var fixedNow
     /// The accent the user chose (issue #296), as the When chip's tint.
     @Environment(\.accentColorChoice) private var accent
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private static let symbol = "calendar.badge.plus"
 
     var body: some View {
         if isRecognitionOn, let suggestion = model.whenSuggestion(calendar: calendar) {
@@ -37,16 +46,23 @@ struct TaskDetailWhenSuggestionChip: View {
             ) {
                 model.dismissWhenSuggestion(calendar: calendar)
             }
-            Chip(tint: accent.dynamicColor, clear: dismiss) {
+            // The × follows the text at every size; its column keeps its width.
+            Chip(tint: accent.dynamicColor, clear: dismiss, clearSymbolLimit: .accessibility5) {
                 Button {
                     Task { await model.applyWhenSuggestion(calendar: calendar) }
                 } label: {
-                    ChipLabel(
-                        title: Text("Set When: \(presentation.displayText)?", tableName: "TaskDetail"),
-                        symbol: "calendar.badge.plus", symbolStyle: .tint)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        InlineSymbolChipLabel(title: inlineTitle(presentation.displayText))
+                    } else {
+                        ChipLabel(
+                            title: Text("Set When: \(presentation.displayText)?", tableName: "TaskDetail"),
+                            symbol: Self.symbol, symbolStyle: .tint)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text("Set When: \(presentation.accessibilityLabel)?", tableName: "TaskDetail"))
+                // Voice Control: the chip's text as shown (issue #413).
+                .accessibilityInputLabels([Text("Set When: \(presentation.displayText)?", tableName: "TaskDetail")])
                 .accessibilityHint(
                     Text("Uses the date in the title. The title stays as it is.", tableName: "TaskDetail")
                 )
@@ -59,5 +75,12 @@ struct TaskDetailWhenSuggestionChip: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// The chip's words with its symbol as their first character, in the accent the chip
+    /// is tinted with ("Set When: Fri, 14:00?" after the calendar symbol).
+    private func inlineTitle(_ when: String) -> Text {
+        let symbol = Text(Image(systemName: Self.symbol)).foregroundStyle(accent.dynamicColor)
+        return Text("\(symbol) Set When: \(when)?", tableName: "TaskDetail")
     }
 }

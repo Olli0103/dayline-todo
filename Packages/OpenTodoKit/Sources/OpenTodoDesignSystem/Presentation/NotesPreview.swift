@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The start of a task's notes as one line of plain text, for the muted line under a task
 /// row's title (owner decision of 2026-12-11). Pure, so it is tested on Linux.
@@ -30,6 +31,16 @@ public enum NotesPreview {
         let text = words.joined(separator: " ")
         guard !text.isEmpty else { return nil }
         return truncated(text, to: maximumLength, hasMore: wasCut)
+    }
+
+    /// ``text(for:maximumLength:)`` at the default length, remembered per notes text: a
+    /// list row asks for its preview every time its `body` runs (when it scrolls into
+    /// view, when anything in its list changes, and once a minute for the due texts), and
+    /// taking the markup off again each time is work on the main thread while scrolling
+    /// (issue #414). The same notes always give the same preview, so nothing can go stale.
+    public static func cachedText(for notes: String?) -> String? {
+        guard let notes, !notes.isEmpty else { return nil }
+        return NotesPreviewCache.shared.text(for: notes)
     }
 
     /// `true` when `preview` says nothing the title doesn't: the same text, whatever the
@@ -256,4 +267,57 @@ public enum NotesPreview {
         while let last = kept.last, last.isWhitespace || ",;:".contains(last) { kept.removeLast() }
         return String(kept) + "…"
     }
+}
+
+/// The previews of the notes that list rows showed lately (``NotesPreview/cachedText(for:)``).
+///
+/// - Keyed by the notes' text, so an edited note has a new entry and the old one is
+///   simply not asked for again.
+/// - More than ``limit`` entries empty the cache rather than grow it; a list on screen
+///   needs a few dozen.
+/// - Notes longer than ``longestCachedNotes`` bytes are not kept (a key holds on to its
+///   text, and notes can be 64 KB); their preview is worked out each time, which reads
+///   only their start.
+/// - Safe from any thread: the Watch snapshot and the widgets make row texts off the main
+///   thread.
+final class NotesPreviewCache: Sendable {
+    static let shared = NotesPreviewCache()
+
+    /// How many previews are kept at most.
+    let limit: Int
+    /// The longest notes, in UTF-8 bytes, whose preview is kept.
+    let longestCachedNotes: Int
+
+    init(limit: Int = 1_024, longestCachedNotes: Int = 4_096) {
+        self.limit = limit
+        self.longestCachedNotes = longestCachedNotes
+    }
+
+    /// The preview of `notes` (not empty), or `nil` when there is nothing to show.
+    func text(for notes: String) -> String? {
+        guard notes.utf8.count <= longestCachedNotes else { return NotesPreview.text(for: notes) }
+        if let cached = state.withLock({ $0.previews[notes] }) { return cached }
+        // Outside the lock: two threads may both work it out, and both get the same text.
+        let preview = NotesPreview.text(for: notes)
+        state.withLock { state in
+            if state.previews.count >= limit { state.previews.removeAll(keepingCapacity: true) }
+            state.previews[notes] = .some(preview)
+            state.computed += 1
+        }
+        return preview
+    }
+
+    /// How many previews are kept.
+    var count: Int { state.withLock { $0.previews.count } }
+
+    /// How many previews were worked out and stored so far.
+    var computedCount: Int { state.withLock { $0.computed } }
+
+    private struct State {
+        /// `.some(nil)`: notes without a preview (only markup).
+        var previews: [String: String?] = [:]
+        var computed = 0
+    }
+
+    private let state = Mutex(State())
 }

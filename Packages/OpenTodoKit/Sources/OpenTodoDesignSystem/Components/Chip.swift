@@ -5,6 +5,10 @@ import SwiftUI
 /// of 2026-12-10): a capsule around a control (a button or a menu with a ``ChipLabel``),
 /// with an optional × that clears the property.
 ///
+/// - **A capsule on one line, a rounded rectangle on several** (issue #428,
+///   ``ChipOutline``): a chip whose text wraps keeps the one-line capsule's corners and
+///   gets a little room above and below its text. A capsule around four lines was a tall
+///   pill whose curve cut into the first and last line.
 /// - **Tinted, never glass.** A set property fills the capsule with its colour at 14 %
 ///   opacity; an unset one with the system's tertiary fill. No material and no Liquid
 ///   Glass: glass stays out of the content layer (docs/design.md "Visual language").
@@ -17,32 +21,57 @@ public struct Chip<Content: View>: View {
 
     private let tint: Color?
     private let clear: ChipClear?
+    private let clearSymbolLimit: DynamicTypeSize
     private let content: Content
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// One line of the chip's text at the current text size, rounded up: the text's own
+    /// line is never taller (``ChipMetrics/textLineHeight``).
+    @ScaledMetric(relativeTo: .subheadline) private var lineHeight: CGFloat = ChipMetrics.textLineHeight
 
     /// - Parameters:
     ///   - tint: The property's colour; `nil` for an unset chip (neutral fill).
     ///   - clear: The ×; `nil` for none.
+    ///   - clearSymbolLimit: The largest text size the ×'s symbol follows. Its column
+    ///     stops growing at ``ChipMetrics/largestSymbolSize`` either way, so a larger
+    ///     symbol takes no room from the text. The default keeps the symbol at that
+    ///     size too.
     ///   - content: The control.
-    public init(tint: Color?, clear: ChipClear? = nil, @ViewBuilder content: () -> Content) {
+    public init(
+        tint: Color?, clear: ChipClear? = nil, clearSymbolLimit: DynamicTypeSize = ChipMetrics.largestSymbolSize,
+        @ViewBuilder content: () -> Content
+    ) {
         self.tint = tint
         self.clear = clear
+        self.clearSymbolLimit = clearSymbolLimit
         self.content = content()
     }
 
+    /// The height of this chip with its text on one line (``ChipOutline``).
+    private var oneLineHeight: CGFloat {
+        ChipOutline.oneLineHeight(minimumHeight: ChipMetrics.height, lineHeight: lineHeight)
+    }
+
+    private var outline: ChipShape { ChipShape(oneLineHeight: oneLineHeight) }
+
     public var body: some View {
-        HStack(spacing: ChipMetrics.clearSpacing) {
-            content
-            if let clear {
-                ChipClearButton(clear: clear)
-                    // The × and its width stop growing with the symbols; the text grows on.
-                    .dynamicTypeSize(...ChipMetrics.largestSymbolSize)
+        ChipMultilineInset(oneLineHeight: oneLineHeight, inset: ChipMetrics.multilineInset) {
+            HStack(spacing: ChipMetrics.clearSpacing) {
+                content
+                if let clear {
+                    ChipClearButton(clear: clear, symbolSize: min(dynamicTypeSize, clearSymbolLimit))
+                        // The ×'s width stops growing with the symbols; the text grows on.
+                        .dynamicTypeSize(...ChipMetrics.largestSymbolSize)
+                }
             }
         }
         .padding(.leading, ChipMetrics.padding)
         .padding(.trailing, clear == nil ? ChipMetrics.padding : ChipMetrics.clearTrailingPadding)
         .frame(minHeight: ChipMetrics.height)
-        .background(fill, in: .capsule)
-        .contentShape(.capsule)
+        .background(fill, in: outline)
+        // Increase Contrast: the faint fill alone is no boundary (issue #413).
+        .controlOutline(in: outline)
+        .contentShape(outline)
     }
 
     private var fill: AnyShapeStyle {
@@ -54,11 +83,67 @@ public struct Chip<Content: View>: View {
     }
 }
 
+/// A chip's outline (``ChipOutline``): the system's capsule while the chip is as tall as
+/// one line, a rounded rectangle with the one-line capsule's radius when it is taller.
+struct ChipShape: InsettableShape {
+    /// The height of the chip with its text on one line.
+    let oneLineHeight: CGFloat
+    /// How far a stroke drawn with ``inset(by:)`` (the Increase Contrast outline) moves in.
+    var insetAmount: CGFloat = 0
+
+    func path(in rect: CGRect) -> Path {
+        // Capsule or rounded rectangle is decided on the chip's own size, then drawn inset.
+        let drawn = rect.insetBy(dx: insetAmount, dy: insetAmount)
+        guard ChipOutline.isMultiline(height: rect.height, oneLineHeight: oneLineHeight) else {
+            // The very capsule a one-line chip always had.
+            return Capsule().path(in: drawn)
+        }
+        let radius = ChipOutline.cornerRadius(height: rect.height, oneLineHeight: oneLineHeight)
+        return RoundedRectangle(cornerRadius: max(0, radius - insetAmount), style: .continuous)
+            .path(in: drawn)
+    }
+
+    func inset(by amount: CGFloat) -> ChipShape {
+        var shape = self
+        shape.insetAmount += amount
+        return shape
+    }
+}
+
+/// Gives a chip's content room above and below once its text wraps (``ChipOutline``): on
+/// one line the minimum height centres the text, on several the text would reach the
+/// chip's top and bottom edge. A one-line chip is laid out as without this.
+private struct ChipMultilineInset: Layout {
+    let oneLineHeight: CGFloat
+    let inset: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        var size = content.sizeThatFits(proposal)
+        if ChipOutline.isMultiline(height: size.height, oneLineHeight: oneLineHeight) {
+            size.height += 2 * inset
+        }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let content = subviews.first else { return }
+        // The width the chip got; the content's own height, centred in it.
+        content.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center,
+            proposal: ProposedViewSize(width: bounds.width, height: nil))
+    }
+}
+
 /// The × of a chip: at least ``ChipMetrics/clearWidth`` wide (44 pt on iPhone), scaled
 /// with the text up to the size the caller caps it to, so at large text sizes it keeps
 /// its distance from the value (design review Q-3: at AX5 "Heute×" touched).
+///
+/// The symbol itself follows the text up to `symbolSize`, inside that width (issue #428).
 private struct ChipClearButton: View {
     let clear: ChipClear
+    /// The text size the symbol is drawn at.
+    let symbolSize: DynamicTypeSize
 
     @ScaledMetric(relativeTo: .caption) private var width: CGFloat = ChipMetrics.clearWidth
 
@@ -66,6 +151,7 @@ private struct ChipClearButton: View {
         Button(action: clear.action) {
             Image(systemName: "xmark")
                 .font(.caption.weight(.bold))
+                .environment(\.dynamicTypeSize, symbolSize)
                 .foregroundStyle(.secondary)
                 .frame(minWidth: max(width, ChipMetrics.clearWidth), minHeight: ChipMetrics.height)
                 .contentShape(.rect)
@@ -119,6 +205,29 @@ public struct ChipLabel<Style: ShapeStyle>: View {
         .font(.subheadline.weight(.medium))
         .frame(minHeight: ChipMetrics.height)
         .contentShape(.rect)
+    }
+}
+
+/// A ``ChipLabel`` whose symbol is part of its text (issue #428): the caller's `Text`
+/// starts with the symbol (`Text(Image(systemName:))`, interpolated), so the symbol is as
+/// large as the words at every text size and the words get the whole width of the chip.
+/// For a chip that stands alone and wraps at the accessibility text sizes; in a row of
+/// chips ``ChipLabel`` keeps the symbols in one column.
+public struct InlineSymbolChipLabel: View {
+    private let title: Text
+
+    /// - Parameter title: The symbol and the words, as one text.
+    public init(title: Text) {
+        self.title = title
+    }
+
+    public var body: some View {
+        title
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .font(.subheadline.weight(.medium))
+            .frame(minHeight: ChipMetrics.height)
+            .contentShape(.rect)
     }
 }
 
@@ -258,6 +367,14 @@ public enum ChipMetrics {
 
     /// The room between a chip's value and its ×.
     public static let clearSpacing: CGFloat = Spacing.xs
+
+    /// One line of the chip's text (subheadline) at the default text size. Scaled with
+    /// the text it is an upper bound of the line at every size: the system's line is 1.33
+    /// times the font size here and less at the larger sizes.
+    public static let textLineHeight: CGFloat = 20
+
+    /// The room above and below the text of a chip whose text wraps (``ChipOutline``).
+    public static let multilineInset: CGFloat = Spacing.s
 
     #if os(macOS)
     public static let height: CGFloat = 28

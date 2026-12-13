@@ -31,11 +31,18 @@ public struct SyncTarget: Sendable {
     }
 }
 
-/// Sleeping, injected so that tests control the poll timer.
+/// Sleeping and the time, injected so that tests control the poll timer and the
+/// live-updates stream's reconnects.
 public struct SyncSchedulerClock: Sendable {
     public var sleep: @Sendable (Duration) async throws -> Void
+    /// The time now: how long a live-updates connection stayed up (``LiveUpdates``).
+    public var now: @Sendable () -> Date
 
-    public init(sleep: @escaping @Sendable (Duration) async throws -> Void) {
+    public init(
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: @escaping @Sendable (Duration) async throws -> Void
+    ) {
+        self.now = now
         self.sleep = sleep
     }
 

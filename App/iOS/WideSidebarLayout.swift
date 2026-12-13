@@ -503,7 +503,8 @@ extension View {
                 if let accessory = bar.accessory {
                     accessory
                         .frame(maxWidth: 520, minHeight: 48)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        // Opaque with Reduce Transparency, outlined with Increase Contrast (#413).
+                        .controlSurface(in: .capsule, isInteractive: true)
                         .padding(.horizontal, Spacing.l)
                         .padding(.vertical, Spacing.s)
                 }

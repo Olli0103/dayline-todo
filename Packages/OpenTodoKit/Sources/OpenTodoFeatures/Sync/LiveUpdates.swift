@@ -35,8 +35,11 @@ public struct LiveUpdatesSource: Sendable {
 ///   (the engine also skips a cursor it already has); an older or repeated cursor sends
 ///   nothing. Pings only keep the connection.
 /// - **Failures:** a connection that ends, fails or never delivers an event is tried
-///   again after 1 s, doubling to 30 s (``retryDelay(afterFailures:)``); the first event of
-///   a connection resets that. 503 `busy` and 429 wait the server's `Retry-After` when it
+///   again after 1 s, doubling to 30 s (``retryDelay(afterFailures:)``). A connection that
+///   stayed up for ``stableConnection`` after its first event resets that; one that
+///   connects and is cut again sooner does not, so a stream that a proxy or a restarting server keeps cutting
+///   is not opened, with an exchange each time, every second for as long as the app runs
+///   (issue #414). 503 `busy` and 429 wait the server's `Retry-After` when it
 ///   sends one (at most 5 min). Failures that retrying soon cannot fix (the credentials
 ///   need a sign-in, the server refuses or lacks the stream, an answer this client cannot
 ///   read) wait 5 min. While no stream delivers, the scheduler polls every 30 s, so a
@@ -65,6 +68,11 @@ public final class LiveUpdates {
     /// server's `Retry-After`.
     public static let longRetryDelay: Duration = .seconds(5 * 60)
 
+    /// How long a connection has to stay up after its first event before its end counts
+    /// as a first failure again: two of the server's 25 s pings and some delay. A shorter one keeps
+    /// the backoff it was opened with.
+    public static let stableConnection: Duration = .seconds(60)
+
     /// The delay after `failures` failures in a row (at least one): 1, 2, 4, 8, 16, then
     /// 30 s (server-contract.md, "Rate limits": "backoff 1 s doubling to 30 s").
     public static func retryDelay(afterFailures failures: Int) -> Duration {
@@ -87,6 +95,8 @@ public final class LiveUpdates {
     /// Changes with every restart, so a stale connection never touches the state.
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var failures = 0
+    /// When the open connection delivered its first event; `nil` while none has.
+    @ObservationIgnored private var connectedAt: Date?
     /// The newest cursor the account's stream reported.
     @ObservationIgnored private var lastCursor: Int64?
 
@@ -158,6 +168,7 @@ public final class LiveUpdates {
         run = nil
         generation += 1
         failures = 0
+        connectedAt = nil
         scheduler.setLiveChannelConnected(false)
         guard let source, isEnabled, !isPaused else {
             state = .off
@@ -207,6 +218,10 @@ public final class LiveUpdates {
         }
         guard id == generation, !Task.isCancelled else { return nil }
         scheduler.setLiveChannelConnected(false)
+        // Only a connection that held counts as a fresh start; one that was cut right
+        // after it connected goes on with the backoff it was opened with.
+        if let connectedAt, Self.isStable(from: connectedAt, to: clock.now()) { failures = 0 }
+        connectedAt = nil
         failures += 1
         let delay = max(serverDelay ?? .zero, Self.retryDelay(afterFailures: failures))
         state = .waiting(delay)
@@ -216,7 +231,7 @@ public final class LiveUpdates {
     private func receive(_ event: SyncEvent) {
         if state != .connected {
             state = .connected
-            failures = 0
+            connectedAt = clock.now()
             scheduler.setLiveChannelConnected(true)
             // Upstream runs an exchange on every (re)connection of the live channel: what
             // happened while it was down sent no wake-up.
@@ -230,6 +245,12 @@ public final class LiveUpdates {
             lastCursor = cursor
         }
         scheduler.liveWakeUp(cursor: cursor)
+    }
+
+    /// Whether a connection that delivered from `start` to `end` held for
+    /// ``stableConnection``. A clock that was set back counts as not held.
+    static func isStable(from start: Date, to end: Date) -> Bool {
+        end.timeIntervalSince(start) >= TimeInterval(stableConnection.components.seconds)
     }
 
     /// A server's `Retry-After`, at most ``longRetryDelay``.

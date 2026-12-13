@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoRepository
 import SwiftUI
@@ -180,11 +181,11 @@ private struct TrashRow: View {
                 if let projectName = item.projectName {
                     Text(verbatim: projectName)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 Text("Deleted \(deletionDate)", tableName: "Trash")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .fixedSize(horizontal: false, vertical: true)
         }

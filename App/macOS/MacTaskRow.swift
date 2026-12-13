@@ -38,6 +38,9 @@ struct MacTaskRow: View {
     let onRetrySync: () -> Void
     /// Commands bound to this task. Viewer rows have no mutation commands.
     var commands: MacSelectionCommands?
+    /// Opens the task in the inspector, as Return and a double-click do; also for a row
+    /// the user may only view.
+    var onOpen: (() -> Void)?
     @Environment(\.whenPresenter) private var whenPresenter
 
     var body: some View {
@@ -71,8 +74,25 @@ struct MacTaskRow: View {
                 onToggleCompletion: onToggleCompletion,
                 onRetrySync: onRetrySync
             )
+            // VoiceOver's default action (VO-Space) opens the task like Return and a
+            // double-click do; without it the row had named actions but nothing to press
+            // (issue #413, the Accessibility Inspector's action warning).
+            .accessibilityAction {
+                onOpen?()
+            }
             .accessibilityActions {
                 if let commands {
+                    // The context menu's Edit Title and Skip, which had no counterpart here.
+                    if let editTitle = commands.editTitle {
+                        Button(action: editTitle) {
+                            Text("Edit Title", tableName: "Mac")
+                        }
+                    }
+                    if let skip = commands.skip {
+                        Button(action: skip) {
+                            Text("Skip", tableName: "Mac")
+                        }
+                    }
                     if let whenPresenter {
                         Button {
                             whenPresenter.present([task], anchor: .task(task.id))

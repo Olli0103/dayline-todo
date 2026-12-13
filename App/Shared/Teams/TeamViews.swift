@@ -199,6 +199,10 @@ struct AssigneeChoices: View {
                             .foregroundStyle(.secondaryText)
                     }
                 }
+                // Every row's separator starts at the name. Left to the list it starts
+                // at the row's first text: the name under Unassigned's symbol, but the
+                // initial inside a member's circle (issue #428).
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 Spacer(minLength: 8)
                 if isCurrent {
                     Image(systemName: "checkmark")
