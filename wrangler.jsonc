@@ -1,0 +1,11 @@
+// Cloudflare Workers static assets for the Dayline website (dayline-todo.app). See website/README.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dayline-todo",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./website",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  }
+}

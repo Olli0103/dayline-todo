@@ -1,0 +1,143 @@
+import Foundation
+import Observation
+import OpenTodoExtensionBridge
+import UniformTypeIdentifiers
+
+/// The Share extension's state ("Save as task", WP-51): reads what the share sheet hands
+/// over, offers it as an Inbox task to confirm, and queues it in the App Group folder for the
+/// app (``SharedContainer/queueSharedTask(_:at:taskID:commandID:)``). The app stores it in the
+/// account's Inbox and sends it, like a widget completion; the extension holds no
+/// credentials, uses no network and opens no database.
+///
+/// What becomes the title and the notes is ``SharedTaskDraft`` (tested on Linux).
+@Observable
+@MainActor
+final class ShareModel {
+    enum Phase: Hashable {
+        case loading
+        /// The draft is shown for the user to confirm.
+        case editing
+        /// No account is signed in on this device: nothing can be saved.
+        case signedOut
+        /// The app's state is of another build: open the app once.
+        case openAppFirst
+        /// Neither text nor a web address was shared.
+        case nothingToSave
+    }
+
+    private(set) var phase: Phase = .loading
+    var title = ""
+    var notes = ""
+    /// The last save could not be written into the App Group folder.
+    private(set) var saveFailed = false
+
+    private let context: NSExtensionContext?
+    private let container: SharedContainer?
+
+    init(context: NSExtensionContext?, container: SharedContainer? = AppGroup.container) {
+        self.context = context
+        self.container = container
+    }
+
+    /// The draft as the user edited it.
+    var draft: SharedTaskDraft {
+        SharedTaskDraft(title: title, notes: notes)
+    }
+
+    var canSave: Bool {
+        phase == .editing && draft.canSave
+    }
+
+    /// Checks the account first (a signed-out device says so at once), then reads the items.
+    func load() async {
+        guard phase == .loading else { return }
+        // A build without the App Group (unsigned) cannot reach the app: as signed out.
+        switch container?.shareDestination() ?? .signedOut {
+        case .signedOut:
+            phase = .signedOut
+            return
+        case .openAppFirst:
+            phase = .openAppFirst
+            return
+        case .inbox:
+            break
+        }
+        let items = await Self.read(context?.inputItems ?? [])
+        guard let draft = SharedTaskDraft(items: items) else {
+            phase = .nothingToSave
+            return
+        }
+        title = draft.title
+        notes = draft.notes ?? ""
+        phase = .editing
+    }
+
+    /// Queues the task and closes the share sheet; tells a running app to take it in at once.
+    func save() {
+        guard canSave, let container else { return }
+        saveFailed = false
+        do {
+            switch try container.queueSharedTask(draft, at: Date()) {
+            case .queued:
+                AppGroup.notifyApp()
+                context?.completeRequest(returningItems: nil, completionHandler: nil)
+            case .notSignedIn:
+                phase = .signedOut
+            case .openAppFirst:
+                phase = .openAppFirst
+            case .titleMissing:
+                break
+            }
+        } catch {
+            saveFailed = true
+        }
+    }
+
+    func cancel() {
+        context?.cancelRequest(withError: CocoaError(.userCancelled))
+    }
+
+    // MARK: - Reading the share sheet's items
+
+    /// The texts, web addresses and title of the share sheet's items. An item's content text
+    /// comes first (Safari puts the page title there), then its attachments in order.
+    private static func read(_ inputItems: [Any]) async -> SharedItems {
+        var items = SharedItems()
+        for case let item as NSExtensionItem in inputItems {
+            if items.title == nil, let title = item.attributedTitle?.string, !title.isEmpty {
+                items.title = title
+            }
+            if let text = item.attributedContentText?.string, !text.isEmpty {
+                items.texts.append(text)
+            }
+            for provider in item.attachments ?? [] {
+                if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
+                    if let url = await loadURL(provider) { items.urls.append(url) }
+                } else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+                    if let text = await loadText(provider) { items.texts.append(text) }
+                }
+            }
+        }
+        return items
+    }
+
+    // The completion handlers are `@Sendable`: the item provider calls them on a queue of its
+    // own, and a handler made on the main actor would be checked to run there.
+    private static func loadURL(_ provider: NSItemProvider) async -> URL? {
+        guard provider.canLoadObject(ofClass: URL.self) else { return nil }
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: URL.self) { @Sendable url, _ in
+                continuation.resume(returning: url)
+            }
+        }
+    }
+
+    private static func loadText(_ provider: NSItemProvider) async -> String? {
+        guard provider.canLoadObject(ofClass: String.self) else { return nil }
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadObject(ofClass: String.self) { @Sendable text, _ in
+                continuation.resume(returning: text)
+            }
+        }
+    }
+}

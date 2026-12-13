@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+	The OpenTodo app (iPhone and Mac): the App Group it shares with its widget extension
+	(WP-51), from the build setting OPENTODO_APP_GROUP (Config/Base.xcconfig, docs/release.md).
+	Used unless Local.xcconfig sets OPENTODO_APP_ENTITLEMENTS to
+	App/OpenTodo-KeychainSharing.entitlements, which has the same group plus the Keychain group.
+	App Sandbox and outgoing connections on the Mac come from build settings (project.yml).
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>$(OPENTODO_APP_GROUP)</string>
+	</array>
+</dict>
+</plist>

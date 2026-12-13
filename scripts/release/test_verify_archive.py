@@ -1,0 +1,809 @@
+#!/usr/bin/env python3
+"""Tests for verify_archive.py on hand-made archive folders (no Xcode needed).
+
+Run: python3 -m unittest discover -s scripts/release -p 'test_*.py'
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import plistlib
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import verify_archive  # noqa: E402
+
+GROUPS = verify_archive.APP_GROUPS
+
+BUNDLE_ID = "org.sample.todo"
+BUILD = "20261208.905"
+IOS_GROUP = "group.org.sample.todo"
+MAC_GROUP = "ABCDE12345.org.sample.todo"
+PRIVACY = {
+    "NSPrivacyTracking": False,
+    "NSPrivacyTrackingDomains": [],
+    "NSPrivacyCollectedDataTypes": [],
+    "NSPrivacyAccessedAPITypes": [],
+}
+
+
+def write_plist(path: Path, value: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as file:
+        plistlib.dump(value, file)
+
+
+def app_info(**overrides) -> dict:
+    info = {
+        "CFBundleIdentifier": BUNDLE_ID,
+        "CFBundleShortVersionString": "0.1.0",
+        "CFBundleVersion": BUILD,
+        "ITSAppUsesNonExemptEncryption": False,
+        "OpenTodoDefaultServerURL": "",
+        "OpenTodoKeychainAccessGroup": "",
+        "NSLocalNetworkUsageDescription": "Sync tasks with your local server.",
+        "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True},
+        "OpenTodoAppGroup": IOS_GROUP,
+    }
+    info.update(overrides)
+    return info
+
+
+def mac_info(**overrides) -> dict:
+    return app_info(**{"OpenTodoAppGroup": MAC_GROUP, **overrides})
+
+
+def widgets_info(app: dict, **overrides) -> dict:
+    """The widget extension's Info.plist matching the app's."""
+    info = {
+        "CFBundleIdentifier": f"{app['CFBundleIdentifier']}.widgets",
+        "CFBundleShortVersionString": app["CFBundleShortVersionString"],
+        "CFBundleVersion": BUILD,
+        "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+        "OpenTodoAppGroup": app.get("OpenTodoAppGroup", ""),
+    }
+    info.update(overrides)
+    return info
+
+
+def share_info(app: dict, **overrides) -> dict:
+    """The Share extension's Info.plist matching the app's."""
+    info = {
+        "CFBundleIdentifier": f"{app['CFBundleIdentifier']}.share",
+        "CFBundleShortVersionString": app["CFBundleShortVersionString"],
+        "CFBundleVersion": BUILD,
+        "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"},
+        "OpenTodoAppGroup": app.get("OpenTodoAppGroup", ""),
+    }
+    info.update(overrides)
+    return info
+
+
+def complication_info(watch: dict, **overrides) -> dict:
+    """The Watch complication's Info.plist matching the Watch app's (no App Group)."""
+    info = {
+        "CFBundleIdentifier": f"{watch['CFBundleIdentifier']}.widgets",
+        "CFBundleShortVersionString": "0.1.0",
+        "CFBundleVersion": BUILD,
+        "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+    }
+    info.update(overrides)
+    return info
+
+
+def watch_info(**overrides) -> dict:
+    info = {
+        "CFBundleIdentifier": f"{BUNDLE_ID}.watchkitapp",
+        "CFBundleShortVersionString": "0.1.0",
+        "CFBundleVersion": BUILD,
+        "WKCompanionAppBundleIdentifier": BUNDLE_ID,
+    }
+    info.update(overrides)
+    return info
+
+
+class VerifyArchiveTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._temp = tempfile.TemporaryDirectory()
+        self.root = Path(self._temp.name)
+        self.archive = self.root / "OpenTodo.xcarchive"
+
+    def tearDown(self) -> None:
+        self._temp.cleanup()
+
+    @property
+    def app(self) -> Path:
+        return self.archive / "Products" / "Applications" / "OpenTodo.app"
+
+    def make_ios(
+        self, info: dict | None = None, watch: dict | None = None, watch_privacy: bool = True,
+        widgets: dict | None = None, with_widgets: bool = True, widgets_privacy: bool = True,
+        share: dict | None = None, with_share: bool = True, share_privacy: bool = True,
+        complication: dict | None = None, with_complication: bool = True, complication_privacy: bool = True,
+    ) -> None:
+        info = info or app_info()
+        watch = watch or watch_info()
+        write_plist(self.app / "Info.plist", info)
+        write_plist(self.app / "PrivacyInfo.xcprivacy", PRIVACY)
+        (self.app / "OpenTodo").write_bytes(b"\x00binary\x00")
+        watch_app = self.app / "Watch" / "OpenTodoWatch.app"
+        write_plist(watch_app / "Info.plist", watch)
+        if watch_privacy:
+            write_plist(watch_app / "PrivacyInfo.xcprivacy", PRIVACY)
+        if with_complication:
+            extension = watch_app / "PlugIns" / "OpenTodoWatchComplication.appex"
+            write_plist(extension / "Info.plist", complication or complication_info(watch))
+            if complication_privacy:
+                write_plist(extension / "PrivacyInfo.xcprivacy", PRIVACY)
+        for name, present, extension_info, privacy in (
+            ("OpenTodoWidgets.appex", with_widgets, widgets or widgets_info(info), widgets_privacy),
+            ("OpenTodoShare.appex", with_share, share or share_info(info), share_privacy),
+        ):
+            if not present:
+                continue
+            extension = self.app / "PlugIns" / name
+            write_plist(extension / "Info.plist", extension_info)
+            if privacy:
+                write_plist(extension / "PrivacyInfo.xcprivacy", PRIVACY)
+
+    def make_mac(
+        self, info: dict | None = None, widgets: dict | None = None, with_widgets: bool = True,
+        widgets_privacy: bool = True, share: dict | None = None, with_share: bool = True,
+        share_privacy: bool = True,
+    ) -> None:
+        info = info or mac_info()
+        contents = self.app / "Contents"
+        write_plist(contents / "Info.plist", info)
+        write_plist(contents / "Resources" / "PrivacyInfo.xcprivacy", PRIVACY)
+        (contents / "MacOS").mkdir(parents=True)
+        (contents / "MacOS" / "OpenTodo").write_bytes(b"\x00binary\x00")
+        for name, present, extension_info, privacy in (
+            ("OpenTodoWidgets.appex", with_widgets, widgets or widgets_info(info), widgets_privacy),
+            ("OpenTodoShare.appex", with_share, share or share_info(info), share_privacy),
+        ):
+            if not present:
+                continue
+            extension = contents / "PlugIns" / name / "Contents"
+            write_plist(extension / "Info.plist", extension_info)
+            if privacy:
+                write_plist(extension / "Resources" / "PrivacyInfo.xcprivacy", PRIVACY)
+
+    def entitlements(self, name: str, value: dict) -> Path:
+        path = self.root / f"{name}.entitlements.plist"
+        write_plist(path, value)
+        return path
+
+    def run_verify(self, platform: str, **kwargs) -> tuple[int, str]:
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            failures = verify_archive.verify(self.archive, platform, BUILD, **kwargs)
+        return failures, output.getvalue()
+
+    # A clean archive
+
+    def test_clean_ios_archive_passes(self) -> None:
+        self.make_ios()
+        failures, output = self.run_verify(
+            "ios",
+            app_entitlements=self.entitlements(
+                "app", {"application-identifier": "X.y", GROUPS: [IOS_GROUP]}),
+            watch_entitlements=self.entitlements("watch", {}),
+            widgets_entitlements=self.entitlements("widgets", {GROUPS: [IOS_GROUP]}),
+            share_entitlements=self.entitlements("share", {GROUPS: [IOS_GROUP]}),
+            complication_entitlements=self.entitlements("complication", {}))
+        self.assertEqual(failures, 0, output)
+        self.assertNotIn("FAIL", output)
+        self.assertIn("ok    ios: OpenTodoWidgets.appex embedded in the app", output)
+        self.assertIn("ok    ios: OpenTodoShare.appex embedded in the app", output)
+        self.assertIn("ok    ios: OpenTodoWatchComplication.appex embedded in the Watch app", output)
+        self.assertIn("ok    ios: Share extension has no push entitlement", output)
+        self.assertIn("ok    ios: Watch complication has no Keychain access group", output)
+
+    def test_clean_mac_archive_passes(self) -> None:
+        self.make_mac()
+        mac = {
+            "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True,
+            "com.apple.application-identifier": "X.y", GROUPS: [MAC_GROUP],
+        }
+        failures, output = self.run_verify(
+            "macos", app_entitlements=self.entitlements("app", mac),
+            widgets_entitlements=self.entitlements(
+                "widgets", {"com.apple.security.app-sandbox": True, GROUPS: [MAC_GROUP]}),
+            share_entitlements=self.entitlements(
+                "share", {"com.apple.security.app-sandbox": True, GROUPS: [MAC_GROUP]}))
+        self.assertEqual(failures, 0, output)
+        self.assertIn("ok    macos: OpenTodoWidgets.appex embedded in the app", output)
+        self.assertIn("ok    macos: Share extension makes no outgoing connections", output)
+        self.assertNotIn("Watch complication", output, "the Mac app has no Watch app")
+
+    def test_release_app_plist_matches_the_local_transport_policy(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        info = verify_archive.load_plist(root / "Config/OpenTodo-Info.plist")
+        self.make_ios(app_info(
+            NSAppTransportSecurity=info["NSAppTransportSecurity"],
+            NSLocalNetworkUsageDescription=info["NSLocalNetworkUsageDescription"],
+        ))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 0, output)
+
+    def test_extra_ats_keys_fail_for_the_app(self) -> None:
+        for key, value in {
+            "NSAllowsArbitraryLoads": True,
+            "NSAllowsArbitraryLoadsInWebContent": True,
+            "NSAllowsArbitraryLoadsForMedia": True,
+            "NSExceptionDomains": {"10.0.0.0/8": {"NSExceptionAllowsInsecureHTTPLoads": True}},
+        }.items():
+            with self.subTest(key=key):
+                info = app_info()
+                info["NSAppTransportSecurity"][key] = value
+                self.make_ios(info)
+                failures, output = self.run_verify("ios")
+                self.assertEqual(failures, 1, output)
+                self.assertIn("FAIL  ios: ATS sets only NSAllowsLocalNetworking", output)
+
+    def test_missing_local_network_settings_fail_for_the_app(self) -> None:
+        self.make_mac(app_info(NSAppTransportSecurity={}, NSLocalNetworkUsageDescription=" "))
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  macos: ATS sets only NSAllowsLocalNetworking", output)
+        self.assertIn("FAIL  macos: local network purpose set", output)
+
+    def test_local_network_settings_fail_for_the_watch(self) -> None:
+        self.make_ios(watch=watch_info(
+            NSAppTransportSecurity={"NSAllowsLocalNetworking": True},
+            NSLocalNetworkUsageDescription="Sync tasks with your local server.",
+        ))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  ios: Watch app uses default ATS", output)
+        self.assertIn("FAIL  ios: Watch app has no local network purpose", output)
+
+    # Server address
+
+    def test_server_url_in_info_plist_fails(self) -> None:
+        self.make_mac(mac_info(OpenTodoDefaultServerURL="https://todo.sample.test"))
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 1)
+        self.assertIn("FAIL  macos: no default server URL", output)
+        self.assertNotIn("todo.sample.test", output, "the host must never be printed")
+
+    def test_whitespace_server_url_passes(self) -> None:
+        self.make_ios(app_info(OpenTodoDefaultServerURL="  "))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 0, output)
+
+    def test_debug_host_anywhere_in_the_app_fails_without_printing_it(self) -> None:
+        self.make_ios()
+        (self.app / "OpenTodo").write_bytes(b"\x00prefix TODO.DebugHost.TEST/api\x00")
+        failures, output = self.run_verify("ios", forbidden_text="https://todo.debughost.test/")
+        self.assertEqual(failures, 1)
+        self.assertIn("found in 1 file(s)", output)
+        self.assertNotIn("debughost", output.lower())
+
+    def test_forbidden_text_without_scheme_is_a_host(self) -> None:
+        self.assertEqual(verify_archive.forbidden_needles("todo.sample.test/x"), [b"todo.sample.test"])
+        self.assertEqual(verify_archive.forbidden_needles("  "), [])
+        self.assertEqual(verify_archive.forbidden_needles("https://Todo.Sample.test:8443"), [b"todo.sample.test"])
+
+    # Build number, bundle IDs, versions
+
+    def test_wrong_build_number_fails(self) -> None:
+        self.make_ios(app_info(CFBundleVersion="1"), watch_info(CFBundleVersion="1"))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 2, output)
+
+    def test_placeholder_bundle_id_fails(self) -> None:
+        info = mac_info()
+        self.make_mac(mac_info(CFBundleIdentifier="com.example.opentodo"), widgets=widgets_info(info))
+        failures, output = self.run_verify("macos")
+        # The widget extension's ID no longer matches either.
+        self.assertEqual(failures, 2, output)
+        self.assertIn("bundle ID is not the placeholder", output)
+
+    def test_watch_bundle_id_and_companion_must_match_the_app(self) -> None:
+        self.make_ios(watch=watch_info(CFBundleIdentifier="org.other.watchkitapp", WKCompanionAppBundleIdentifier="x"))
+        failures, _ = self.run_verify("ios")
+        self.assertEqual(failures, 2)
+
+    # Expected bundle ID (issue #180: archives signed as an outdated ID passed every check)
+
+    def test_bundle_ids_are_hidden_with_no_expected_id(self) -> None:
+        self.make_ios()
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 0, output)
+        self.assertNotIn(BUNDLE_ID, output)
+
+    def test_expected_bundle_id_passes_on_ios_and_mac(self) -> None:
+        self.make_ios()
+        failures, output = self.run_verify("ios", expected_bundle_id=BUNDLE_ID)
+        self.assertEqual(failures, 0, output)
+        self.assertIn("ok    ios: app bundle ID matches the expected ID", output)
+        self.assertIn("ok    ios: Watch bundle ID matches the expected ID", output)
+
+        self.archive = self.root / "Mac.xcarchive"
+        self.make_mac()
+        failures, output = self.run_verify("macos", expected_bundle_id=BUNDLE_ID)
+        self.assertEqual(failures, 0, output)
+        self.assertIn("ok    macos: app bundle ID matches the expected ID", output)
+
+    def test_archive_with_another_bundle_id_fails_without_exposing_signing_values(self) -> None:
+        old = "test.sentinel.archived"
+        team = "SYNTEAM002"
+        self.make_ios(
+            app_info(CFBundleIdentifier=old, OpenTodoKeychainAccessGroup=f"{team}.{old}"),
+            watch_info(CFBundleIdentifier=f"{old}.watchkitapp", WKCompanionAppBundleIdentifier=old))
+        failures, output = self.run_verify(
+            "ios", expected_bundle_id=BUNDLE_ID,
+            app_entitlements=self.entitlements(
+                "sentinel", {"keychain-access-groups": [f"{team}.{old}"], GROUPS: [IOS_GROUP]}))
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  ios: app bundle ID matches the expected ID", output)
+        self.assertIn("FAIL  ios: Watch bundle ID matches the expected ID", output)
+        for sentinel in (BUNDLE_ID, old, team):
+            self.assertNotIn(sentinel, output)
+        # Without an expected ID the same archive passes: only the placeholder is caught.
+        failures, _ = self.run_verify("ios")
+        self.assertEqual(failures, 0)
+
+    def test_mac_archive_with_another_bundle_id_fails(self) -> None:
+        self.make_mac(app_info(CFBundleIdentifier="org.sample.oldtodo"))
+        failures, output = self.run_verify("macos", expected_bundle_id=BUNDLE_ID)
+        self.assertEqual(failures, 1, output)
+        self.assertIn("FAIL  macos: app bundle ID matches the expected ID", output)
+        self.assertNotIn("org.sample.oldtodo", output)
+
+    def test_watch_with_another_bundle_id_fails_against_the_expected_id(self) -> None:
+        self.make_ios(watch=watch_info(CFBundleIdentifier=f"{BUNDLE_ID}.watch"))
+        failures, output = self.run_verify("ios", expected_bundle_id=BUNDLE_ID)
+        # Not the app's plus .watchkitapp, and not the expected Watch ID.
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  ios: Watch bundle ID matches the expected ID", output)
+        self.assertNotIn(BUNDLE_ID, output)
+        self.assertIn("ok    ios: app bundle ID matches the expected ID", output)
+
+    def test_expected_bundle_id_must_be_an_app_bundle_id(self) -> None:
+        problem = verify_archive.expected_bundle_id_problem
+        self.assertIsNone(problem("com.example.opentodo"))
+        self.assertIsNone(problem("com.example-name.open-todo2"))
+        self.assertIn("without .watchkitapp", problem("com.example.opentodo.watchkitapp"))
+        for bad in ("opentodo", "com.example.", "com example.opentodo", ".com.example", ""):
+            self.assertIsNotNone(problem(bad), bad)
+
+    def test_watch_version_must_match_the_app(self) -> None:
+        self.make_ios(watch=watch_info(CFBundleShortVersionString="0.2.0"))
+        failures, _ = self.run_verify("ios")
+        self.assertEqual(failures, 1)
+
+    def test_missing_watch_app_fails(self) -> None:
+        self.make_mac()
+        # An iOS check on a Mac-shaped bundle finds neither Info.plist nor Watch app.
+        failures, _ = self.run_verify("ios")
+        self.assertGreaterEqual(failures, 1)
+
+    def test_missing_archive_app_fails(self) -> None:
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 1)
+        self.assertIn("archive contains OpenTodo.app", output)
+
+    # Export compliance and privacy
+
+    def test_encryption_key_missing_fails(self) -> None:
+        info = mac_info()
+        del info["ITSAppUsesNonExemptEncryption"]
+        self.make_mac(info)
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 1)
+        self.assertIn("FAIL  macos: ITSAppUsesNonExemptEncryption is NO: ", output)
+        self.assertIn('docs/release.md, "Export compliance"', output)
+
+    # Only a Boolean false is the recorded answer: YES would need Apple's documentation code,
+    # and a string "NO" is not what App Store Connect reads.
+
+    def encryption_answer_fails(self, value: object) -> None:
+        info = mac_info()
+        info["ITSAppUsesNonExemptEncryption"] = value
+        self.make_mac(info)
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 1)
+        self.assertIn("FAIL  macos: ITSAppUsesNonExemptEncryption is NO", output)
+
+    def test_encryption_answer_yes_fails(self) -> None:
+        self.encryption_answer_fails(True)
+
+    def test_encryption_answer_as_text_fails(self) -> None:
+        self.encryption_answer_fails("NO")
+
+    def test_encryption_message_claims_no_system_only_basis(self) -> None:
+        self.make_mac()
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 0)
+        self.assertIn("ok    macos: ITSAppUsesNonExemptEncryption is NO", output)
+        source = Path(verify_archive.__file__).read_text(encoding="utf-8").lower()
+        for claim in ("os-only", "only https", "no encryption of its own (", "no cryptographic code"):
+            self.assertNotIn(claim, source)
+
+    def test_missing_watch_privacy_manifest_fails(self) -> None:
+        self.make_ios(watch_privacy=False)
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 1)
+        self.assertIn("Watch app has a privacy manifest", output)
+
+    def test_tracking_privacy_manifest_fails(self) -> None:
+        self.make_mac()
+        write_plist(self.app / "Contents" / "Resources" / "PrivacyInfo.xcprivacy", {**PRIVACY, "NSPrivacyTracking": True})
+        failures, _ = self.run_verify("macos")
+        self.assertEqual(failures, 1)
+
+    # Entitlements
+
+    def test_push_entitlement_fails(self) -> None:
+        self.make_ios()
+        failures, _ = self.run_verify(
+            "ios", app_entitlements=self.entitlements("app", {"aps-environment": "production", GROUPS: [IOS_GROUP]}))
+        self.assertEqual(failures, 1)
+
+    def test_mac_without_sandbox_or_network_fails(self) -> None:
+        self.make_mac()
+        failures, _ = self.run_verify(
+            "macos", app_entitlements=self.entitlements(
+                "app", {"com.apple.application-identifier": "X.y", GROUPS: [MAC_GROUP]}))
+        self.assertEqual(failures, 2)
+
+    def test_mac_app_needs_an_application_identifier_for_its_keychain(self) -> None:
+        # Signed without a provisioning profile: the data protection keychain would refuse,
+        # and a Release build never falls back to the login keychain (security review S10).
+        self.make_mac()
+        mac = {
+            "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True,
+            GROUPS: [MAC_GROUP],
+        }
+        for method in ("", "developer-id", "debugging"):
+            failures, output = self.run_verify(
+                "macos", app_entitlements=self.entitlements("app", mac), export_method=method)
+            self.assertEqual(failures, 1, f"{method}: {output}")
+            self.assertIn("FAIL  macos: app is signed with an application identifier", output)
+        # A Keychain access group gives the app the data protection keychain too.
+        failures, output = self.run_verify(
+            "macos", app_entitlements=self.entitlements("app", {**mac, "keychain-access-groups": ["X.y"]}))
+        self.assertEqual(failures, 0, output)
+        self.assertIn("ok    macos: app is signed with an application identifier", output)
+        # The iPhone app is not asked: iOS has no other keychain.
+        self.make_ios()
+        failures, output = self.run_verify("ios", app_entitlements=self.entitlements("app", {GROUPS: [IOS_GROUP]}))
+        self.assertNotIn("application identifier", output)
+
+    def test_mac_archive_without_a_profile_is_left_to_the_app_store_connect_export(self) -> None:
+        # What `xcodebuild archive` with automatic signing makes: signed for development, no
+        # provisioning profile, no application identifier. The App Store Connect export signs
+        # the app again with a distribution profile, so this is not a failure; the report says
+        # that the check was not made instead of calling it passed.
+        self.make_mac()
+        mac = {
+            "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True,
+            GROUPS: [MAC_GROUP],
+        }
+        failures, output = self.run_verify(
+            "macos", app_entitlements=self.entitlements("app", mac), export_method="app-store-connect")
+        self.assertEqual(failures, 0, output)
+        self.assertIn("skip  macos: app is signed with an application identifier", output)
+        self.assertNotIn("ok    macos: app is signed with an application identifier", output)
+        # The other entitlement checks still run.
+        self.assertIn("ok    macos: app is sandboxed", output)
+        failures, output = self.run_verify(
+            "macos", app_entitlements=self.entitlements("app", {GROUPS: [MAC_GROUP]}),
+            export_method="app-store-connect")
+        self.assertEqual(failures, 2, output)
+
+    def test_mac_archive_with_a_profile_needs_the_application_identifier_whatever_the_export(self) -> None:
+        # A profile is embedded, so the signature is meant to be complete: entitlements that
+        # still lack the application identifier are a signing error, not a step left to do.
+        self.make_mac()
+        (self.app / "Contents" / "embedded.provisionprofile").write_bytes(b"profile")
+        mac = {
+            "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True,
+            GROUPS: [MAC_GROUP],
+        }
+        failures, output = self.run_verify(
+            "macos", app_entitlements=self.entitlements("app", mac), export_method="app-store-connect")
+        self.assertEqual(failures, 1, output)
+        self.assertIn("FAIL  macos: app is signed with an application identifier", output)
+        failures, output = self.run_verify(
+            "macos", app_entitlements=self.entitlements(
+                "app", {**mac, "com.apple.application-identifier": "X.y"}),
+            export_method="app-store-connect")
+        self.assertEqual(failures, 0, output)
+        self.assertIn("ok    macos: app is signed with an application identifier", output)
+
+    def test_export_method_argument_reaches_the_check(self) -> None:
+        self.make_mac()
+        mac = {
+            "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True,
+            GROUPS: [MAC_GROUP],
+        }
+        arguments = [
+            "--archive", str(self.archive), "--platform", "macos", "--build-number", BUILD,
+            "--app-entitlements", str(self.entitlements("app", mac))]
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(verify_archive.main(arguments), 1)
+            self.assertEqual(verify_archive.main([*arguments, "--export-method", "app-store-connect"]), 0)
+
+    def test_signed_app_entitlements_need_an_application_identifier_or_keychain_group(self) -> None:
+        # The app as distributed (Xcode Cloud): this one check, without an archive.
+        sandbox = {"com.apple.security.app-sandbox": True, "com.apple.security.network.client": True}
+        for index, key in enumerate(verify_archive.APP_IDENTIFIER_ENTITLEMENTS):
+            value = ["ABCDE12345.org.sample.todo"] if key == "keychain-access-groups" else "ABCDE12345.org.sample.todo"
+            path = self.entitlements(f"signed{index}", {**sandbox, key: value})
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+                code = verify_archive.main(["--signed-app-entitlements", str(path)])
+            # Only an explicit Keychain access group passes: build 20261213.904 had the
+            # application identifier alone and its keychain refused with -34018.
+            self.assertEqual(code, 0 if key == "keychain-access-groups" else 1, key)
+            self.assertIn("ok    macos: distributed app is signed with an application identifier", output.getvalue())
+            group_line = "macos: distributed app declares a Keychain access group"
+            self.assertIn(("ok    " if key == "keychain-access-groups" else "FAIL  ") + group_line, output.getvalue())
+            self.assertNotIn("ABCDE12345", output.getvalue())
+
+        both = {**sandbox, "com.apple.application-identifier": "ABCDE12345.org.sample.todo",
+                "keychain-access-groups": ["ABCDE12345.org.sample.todo"]}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                verify_archive.main(["--signed-app-entitlements", str(self.entitlements("both", both))]), 0)
+
+        for name, value in (("none", sandbox), ("empty", {**sandbox, "keychain-access-groups": []})):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+                code = verify_archive.main(["--signed-app-entitlements", str(self.entitlements(name, value))])
+            self.assertEqual(code, 1, name)
+            self.assertIn("FAIL  macos: distributed app is signed with an application identifier", output.getvalue())
+
+    def test_signed_app_entitlements_that_cannot_be_read_fail(self) -> None:
+        empty = self.root / "empty.plist"
+        empty.write_bytes(b"")
+        for path in (empty, self.root / "missing.plist"):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(verify_archive.main(["--signed-app-entitlements", str(path)]), 1)
+            self.assertIn("FAIL  macos: distributed app entitlements readable", output.getvalue())
+
+    def test_signed_app_entitlements_run_alone_and_an_archive_check_needs_its_arguments(self) -> None:
+        path = self.entitlements("signed", {"application-identifier": "ABCDE12345.org.sample.todo"})
+        for arguments in (
+            ["--signed-app-entitlements", str(path), "--platform", "macos"],
+            ["--archive", str(self.archive), "--platform", "macos"],
+            [],
+        ):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+                verify_archive.main(arguments)
+            self.assertEqual(raised.exception.code, 2, arguments)
+
+    def test_keychain_group_must_be_in_the_entitlements(self) -> None:
+        group = "ABCDE12345.org.sample.todo"
+        self.make_ios(app_info(OpenTodoKeychainAccessGroup=group))
+        failures, output = self.run_verify("ios", app_entitlements=self.entitlements("app", {GROUPS: [IOS_GROUP]}))
+        self.assertEqual(failures, 1)
+        self.assertIn("OPENTODO_APP_ENTITLEMENTS", output)
+        self.assertNotIn(group, output)
+
+        failures, _ = self.run_verify(
+            "ios", app_entitlements=self.entitlements(
+                "app2", {"keychain-access-groups": [group], GROUPS: [IOS_GROUP]}))
+        self.assertEqual(failures, 0)
+
+    # App Group and the widget extension (WP-51)
+
+    def test_app_without_app_group_fails(self) -> None:
+        self.make_ios(app_info(OpenTodoAppGroup=""))
+        failures, output = self.run_verify("ios")
+        # The app has none, so the extensions' cannot match it either.
+        self.assertEqual(failures, 3, output)
+        self.assertIn("FAIL  ios: app has an App Group", output)
+
+    def test_ios_app_group_must_be_an_ios_group(self) -> None:
+        self.make_ios(app_info(OpenTodoAppGroup=MAC_GROUP))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 3, output)
+        self.assertNotIn(MAC_GROUP, output, "the group (team, prefix) must never be printed")
+
+    def test_mac_group_without_team_fails(self) -> None:
+        self.make_mac(mac_info(OpenTodoAppGroup=".org.sample.todo"))
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 3, output)
+
+    def test_app_group_must_be_in_the_app_entitlements(self) -> None:
+        self.make_ios()
+        failures, output = self.run_verify("ios", app_entitlements=self.entitlements("app", {}))
+        self.assertEqual(failures, 1)
+        self.assertIn("FAIL  ios: app entitlements contain the App Group", output)
+
+    def test_missing_widget_extension_fails(self) -> None:
+        for platform, make in (("ios", self.make_ios), ("macos", self.make_mac)):
+            with self.subTest(platform=platform):
+                self.tearDown()
+                self.setUp()
+                make(with_widgets=False)
+                failures, output = self.run_verify(platform)
+                self.assertEqual(failures, 1, output)
+                self.assertIn(f"FAIL  {platform}: OpenTodoWidgets.appex embedded in the app", output)
+
+    def test_widget_extension_must_match_the_app(self) -> None:
+        info = app_info()
+        self.make_ios(info, widgets=widgets_info(
+            info, CFBundleIdentifier="org.other.widgets", CFBundleShortVersionString="0.2.0",
+            CFBundleVersion="1", OpenTodoAppGroup="group.org.other"))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 4, output)
+
+    def test_widget_extension_must_be_a_widgetkit_extension(self) -> None:
+        info = mac_info()
+        self.make_mac(info, widgets=widgets_info(
+            info, NSExtension={"NSExtensionPointIdentifier": "com.apple.share-services"}))
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 1)
+        self.assertIn("is a WidgetKit extension", output)
+
+    def test_widget_extension_needs_a_privacy_manifest(self) -> None:
+        self.make_mac(widgets_privacy=False)
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 1)
+        self.assertIn("widget extension has a privacy manifest", output)
+
+    def test_widget_entitlements_hold_the_group_and_no_credentials(self) -> None:
+        keychain = "ABCDE12345.org.sample.todo"
+        self.make_ios(app_info(OpenTodoKeychainAccessGroup=keychain))
+        widgets = {"aps-environment": "production", "keychain-access-groups": [keychain]}
+        failures, output = self.run_verify("ios", widgets_entitlements=self.entitlements("widgets", widgets))
+        self.assertEqual(failures, 3, output)
+        self.assertIn("FAIL  ios: widget extension entitlements contain the App Group", output)
+        self.assertIn("FAIL  ios: widget extension cannot read the app's Keychain access group", output)
+
+    def test_mac_widget_extension_is_sandboxed_without_network(self) -> None:
+        self.make_mac()
+        widgets = {"com.apple.security.network.client": True, GROUPS: [MAC_GROUP]}
+        failures, output = self.run_verify("macos", widgets_entitlements=self.entitlements("widgets", widgets))
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  macos: widget extension is sandboxed", output)
+        self.assertIn("FAIL  macos: widget extension makes no outgoing connections", output)
+
+    # The Share extension (WP-51)
+
+    def test_missing_share_extension_fails(self) -> None:
+        for platform, make in (("ios", self.make_ios), ("macos", self.make_mac)):
+            with self.subTest(platform=platform):
+                self.tearDown()
+                self.setUp()
+                make(with_share=False)
+                failures, output = self.run_verify(platform)
+                self.assertEqual(failures, 1, output)
+                self.assertIn(f"FAIL  {platform}: OpenTodoShare.appex embedded in the app", output)
+
+    def test_share_extension_must_match_the_app(self) -> None:
+        info = mac_info()
+        self.make_mac(info, share=share_info(
+            info, CFBundleIdentifier=f"{BUNDLE_ID}.sharing", CFBundleShortVersionString="0.2.0",
+            CFBundleVersion="1", OpenTodoAppGroup="ABCDE12345.org.other"))
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 4, output)
+        self.assertIn("FAIL  macos: Share extension bundle ID is the app's plus .share", output)
+        self.assertIn("FAIL  macos: Share extension uses the app's App Group", output)
+        self.assertNotIn("ABCDE12345", output, "the group (team) must never be printed")
+
+    def test_share_extension_must_be_a_share_extension(self) -> None:
+        info = app_info()
+        self.make_ios(info, share=share_info(
+            info, NSExtension={"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 1, output)
+        self.assertIn("FAIL  ios: Share extension is a Share extension", output)
+
+    def test_share_extension_needs_a_privacy_manifest(self) -> None:
+        self.make_ios(share_privacy=False)
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 1, output)
+        self.assertIn("FAIL  ios: Share extension has a privacy manifest", output)
+
+    def test_share_entitlements_hold_the_group_and_no_credentials(self) -> None:
+        keychain = "ABCDE12345.org.sample.todo"
+        self.make_ios(app_info(OpenTodoKeychainAccessGroup=keychain))
+        share = {"aps-environment": "production", "keychain-access-groups": [keychain]}
+        failures, output = self.run_verify("ios", share_entitlements=self.entitlements("share", share))
+        self.assertEqual(failures, 3, output)
+        self.assertIn("FAIL  ios: Share extension entitlements contain the App Group", output)
+        self.assertIn("FAIL  ios: Share extension has no push entitlement", output)
+        self.assertIn("FAIL  ios: Share extension cannot read the app's Keychain access group", output)
+        self.assertNotIn(keychain, output)
+
+    def test_mac_share_extension_is_sandboxed_without_network(self) -> None:
+        self.make_mac()
+        share = {"com.apple.security.network.client": True, GROUPS: [MAC_GROUP]}
+        failures, output = self.run_verify("macos", share_entitlements=self.entitlements("share", share))
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  macos: Share extension is sandboxed", output)
+        self.assertIn("FAIL  macos: Share extension makes no outgoing connections", output)
+
+    # The Watch complication (WP-51)
+
+    def test_missing_watch_complication_fails(self) -> None:
+        self.make_ios(with_complication=False)
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 1, output)
+        self.assertIn("FAIL  ios: OpenTodoWatchComplication.appex embedded in the Watch app", output)
+
+    def test_watch_complication_must_match_the_watch_app(self) -> None:
+        watch = watch_info()
+        self.make_ios(watch=watch, complication=complication_info(
+            watch, CFBundleIdentifier=f"{BUNDLE_ID}.widgets", CFBundleShortVersionString="0.2.0",
+            CFBundleVersion="1"))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 3, output)
+        self.assertIn("FAIL  ios: Watch complication bundle ID is the Watch app's plus .widgets", output)
+        self.assertIn("FAIL  ios: Watch complication version matches the Watch app", output)
+        self.assertIn(f"FAIL  ios: Watch complication build number is {BUILD}", output)
+
+    def test_watch_complication_must_be_a_widgetkit_extension_with_a_privacy_manifest(self) -> None:
+        watch = watch_info()
+        self.make_ios(
+            watch=watch, complication_privacy=False,
+            complication=complication_info(watch, NSExtension={"NSExtensionPointIdentifier": "com.apple.other"}))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  ios: Watch complication is a WidgetKit extension", output)
+        self.assertIn("FAIL  ios: Watch complication has a privacy manifest", output)
+
+    def test_watch_complication_holds_no_push_or_keychain_entitlement(self) -> None:
+        self.make_ios()
+        complication = {"aps-environment": "development", "keychain-access-groups": ["ABCDE12345.x"]}
+        failures, output = self.run_verify(
+            "ios", complication_entitlements=self.entitlements("complication", complication))
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  ios: Watch complication has no push entitlement", output)
+        self.assertIn("FAIL  ios: Watch complication has no Keychain access group", output)
+        # It needs no App Group, so none is asked for.
+        self.assertNotIn("Watch complication entitlements contain the App Group", output)
+
+    # Command line
+
+    def test_main_passes_the_extension_entitlements(self) -> None:
+        self.make_ios()
+        base = ["--archive", str(self.archive), "--platform", "ios", "--build-number", BUILD]
+        share = self.entitlements("share", {"aps-environment": "production", GROUPS: [IOS_GROUP]})
+        complication = self.entitlements("complication", {"aps-environment": "production"})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+            failed = verify_archive.main(
+                [*base, "--share-entitlements", str(share), "--complication-entitlements", str(complication)])
+        self.assertEqual(failed, 1)
+        self.assertIn("FAIL  ios: Share extension has no push entitlement", output.getvalue())
+        self.assertIn("FAIL  ios: Watch complication has no push entitlement", output.getvalue())
+
+    def test_main_exit_status(self) -> None:
+        self.make_ios()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ok = verify_archive.main(["--archive", str(self.archive), "--platform", "ios", "--build-number", BUILD])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            failed = verify_archive.main(["--archive", str(self.archive), "--platform", "ios", "--build-number", "7"])
+        self.assertEqual((ok, failed), (0, 1))
+
+    def test_main_expect_bundle_id(self) -> None:
+        self.make_ios()
+        base = ["--archive", str(self.archive), "--platform", "ios", "--build-number", BUILD]
+        with contextlib.redirect_stdout(io.StringIO()):
+            ok = verify_archive.main([*base, "--expect-bundle-id", BUNDLE_ID])
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            failed = verify_archive.main([*base, "--expect-bundle-id", "org.sample.other"])
+        self.assertEqual((ok, failed), (0, 1))
+
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as raised:
+            verify_archive.main([*base, "--expect-bundle-id", f"{BUNDLE_ID}.watchkitapp"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("without .watchkitapp", errors.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

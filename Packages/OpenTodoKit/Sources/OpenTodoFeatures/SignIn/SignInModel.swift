@@ -1,0 +1,471 @@
+import Foundation
+import Observation
+import OpenTodoModel
+
+/// The first-launch sign-in flow (docs/design.md, flow 1; docs/cloudflare.md):
+///
+///     server address → probe → [Access login (B) | service token (C) | –  (A)] → API token → done
+///
+/// A pure state machine over a ``SignInService``: views bind to the text fields, call
+/// the `submit…` methods and ``recover(_:)``, and show ``step``, ``activity``,
+/// ``error`` and ``inputProblem``. No SwiftUI, so every transition is tested on Linux.
+///
+/// Secrets: the typed API token and service token live in the text properties only
+/// until they are accepted; then those properties are cleared and the values exist
+/// only inside ``result`` as ``Secret``s, which never print their value.
+@Observable
+@MainActor
+public final class SignInModel {
+    /// The screen of the flow.
+    public enum Step: Hashable, Sendable {
+        /// Enter the server address.
+        case server
+        /// Cloudflare Access allows both login and service token: pick one.
+        case accessChoice
+        /// Mode B: explanation, "Continue in Browser" (when offered) and the login in the app.
+        case accessLogin
+        /// Mode C: Client ID and Client Secret.
+        case serviceToken
+        /// Paste the OpenTodo API token.
+        case apiToken
+        /// Signed in.
+        case done
+    }
+
+    /// Work in progress; the screen shows progress and blocks the submit button.
+    public enum Activity: Hashable, Sendable {
+        case probing
+        case accessLogin
+        case checkingServiceToken
+        case checkingToken
+    }
+
+    /// Input the app rejects before (or after) asking the server. Not an ``AppError``:
+    /// nothing went wrong on the network.
+    public enum InputProblem: Hashable, Sendable {
+        case server(ServerAddress.Problem)
+        /// Client ID or Client Secret is empty.
+        case incompleteServiceToken
+        case emptyToken
+        /// The token works but cannot sync (`read` or `agent` scope); a Full token is needed.
+        case tokenCannotSync(TokenScope)
+    }
+
+    /// A text field the screen should focus.
+    public enum Field: Hashable, Sendable {
+        case server
+        case serviceTokenClientID
+        case serviceTokenClientSecret
+        case apiToken
+    }
+
+    /// What the user can do about an ``error``. Mirrors the design system's
+    /// `ErrorAction`, which the views map one to one.
+    public enum Recovery: Hashable, Sendable {
+        case retry
+        case signIn
+        case useServiceToken
+        case signInWithAnotherAccount
+        case pasteTokenAgain
+    }
+
+    // MARK: Input
+
+    /// The server address as typed.
+    public var serverText: String
+    /// Mode C, Client ID as typed.
+    public var serviceTokenClientID = ""
+    /// Mode C, Client Secret as typed. Shown only in a secure field.
+    public var serviceTokenClientSecret = ""
+    /// The OpenTodo API token as typed. Shown only in a secure field.
+    public var apiToken = ""
+
+    // MARK: State
+
+    public private(set) var step: Step = .server
+    /// Earlier steps, for ``goBack()``.
+    public private(set) var history: [Step] = []
+    public private(set) var activity: Activity?
+    /// The last failure, shown on the current step with its actions.
+    public private(set) var error: AppError?
+    public private(set) var inputProblem: InputProblem?
+    /// The field to focus, set on every step change and after recovery.
+    public private(set) var fieldToFocus: Field?
+    /// The normalised address, once the probe has started.
+    public private(set) var server: ServerAddress?
+    public private(set) var probe: ServerProbe?
+    /// The mode the flow is heading for, once the probe (or the user's choice) has
+    /// decided it.
+    public private(set) var connectionMode: ConnectionMode?
+    /// Set when the flow is ``Step/done``.
+    public private(set) var result: SignInResult?
+    /// Where the latest Access login ran or runs (mode B): the web view or the system
+    /// browser. The screen shows progress on that button; "Sign in", "Sign in with another
+    /// account" and Retry use it again, and the account remembers it for "Sign in again".
+    public private(set) var accessLoginRoute: AccessLoginRoute?
+
+    /// Called by ``finish()`` with the result. The gate stores the account; WP-21 puts
+    /// the credentials in the Keychain.
+    public var onFinish: (@MainActor (SignInResult) -> Void)?
+
+    private let service: any SignInService
+    private var accessCredential: AccessCredential?
+    private var lastAttempt: Attempt?
+
+    private enum Attempt: Hashable {
+        case probe
+        case accessLogin(freshSession: Bool, route: AccessLoginRoute)
+        case serviceToken
+        case apiToken
+    }
+
+    /// - Parameters:
+    ///   - service: Probe, Access login and token checks.
+    ///   - defaultServer: Pre-filled address, for example from the Info.plist key
+    ///     `OpenTodoDefaultServerURL`. Empty when there is none.
+    public init(service: any SignInService, defaultServer: String = "") {
+        self.service = service
+        serverText = defaultServer.trimmingCharacters(in: .whitespacesAndNewlines)
+        fieldToFocus = .server
+    }
+
+    // MARK: Derived
+
+    /// The Access methods the server allows, most preferred first; empty in mode A.
+    public var accessMethods: [AccessMethod] {
+        guard case let .cloudflareAccess(methods) = probe?.protection else { return [] }
+        return methods
+    }
+
+    /// Whether the Access login step can offer the service token as an alternative.
+    public var offersServiceTokenAlternative: Bool { accessMethods.contains(.serviceToken) }
+
+    /// Whether the service token step can offer the Access login as an alternative.
+    public var offersLoginAlternative: Bool { accessMethods.contains(.login) }
+
+    /// Whether the Access login step offers the system browser ("Continue in Browser",
+    /// issue #115) next to the login inside the app.
+    public var offersBrowserLogin: Bool { service.offersBrowserAccessLogin }
+
+    public var isWorking: Bool { activity != nil }
+
+    public var canGoBack: Bool { !history.isEmpty && !isWorking && step != .done }
+
+    /// What the user can do about the current ``error``, most important first, in the
+    /// design system's order (`ErrorPresentation`). Empty when only going back helps.
+    public var recoveries: [Recovery] {
+        guard let error else { return [] }
+        return Self.recoveries(for: error)
+    }
+
+    /// The recoveries for `error`, matching the design system's `ErrorPresentation`.
+    public static func recoveries(for error: AppError) -> [Recovery] {
+        switch error {
+        case .offline, .tunnelUnavailable, .timeout, .challenge, .rateLimited, .server: [.retry]
+        case .accessGate: [.signIn, .useServiceToken]
+        case .accessExpired, .expired: [.signIn]
+        case .accessDenied: [.signInWithAnotherAccount]
+        case .unauthorized, .insufficientScope: [.pasteTokenAgain]
+        case .contract: []
+        }
+    }
+
+    // MARK: Actions
+
+    /// Normalises the typed address and probes it.
+    public func submitServer() async {
+        guard !isWorking, step == .server else { return }
+        let address: ServerAddress
+        do {
+            address = try ServerAddress(parsing: serverText)
+        } catch {
+            inputProblem = .server(error)
+            self.error = nil
+            fieldToFocus = .server
+            return
+        }
+        serverText = address.signInText
+        server = address
+        await runProbe()
+    }
+
+    /// Picks login or service token when the server allows both.
+    public func choose(_ method: AccessMethod) {
+        guard !isWorking, step == .accessChoice || step == .accessLogin || step == .serviceToken else { return }
+        accessCredential = nil
+        connectionMode = method.connectionMode
+        move(to: method == .login ? .accessLogin : .serviceToken)
+    }
+
+    /// Starts the Cloudflare Access login (mode B) in the app's web view or, with
+    /// `.systemBrowser`, in the system browser (when ``offersBrowserLogin``).
+    public func signInWithCloudflare(route: AccessLoginRoute = .webView) async {
+        guard !isWorking, step == .accessLogin else { return }
+        guard route == .webView || offersBrowserLogin else { return }
+        await runAccessLogin(freshSession: false, route: route)
+    }
+
+    /// Checks the entered service token (mode C).
+    public func submitServiceToken() async {
+        guard !isWorking, step == .serviceToken else { return }
+        await runServiceTokenCheck()
+    }
+
+    /// Checks the pasted OpenTodo API token.
+    public func submitAPIToken() async {
+        guard !isWorking, step == .apiToken else { return }
+        await runTokenCheck()
+    }
+
+    /// Carries out what the user picked on the error banner. Only the current
+    /// ``recoveries`` are accepted.
+    public func recover(_ recovery: Recovery) async {
+        guard !isWorking, recoveries.contains(recovery) else { return }
+        switch recovery {
+        case .retry:
+            await retry()
+        case .signIn:
+            if error == .unauthorized || error == .expired {
+                pasteTokenAgain()
+            } else {
+                accessCredential = nil
+                connectionMode = .accessLogin
+                go(to: .accessLogin)
+                await runAccessLogin(freshSession: false, route: accessLoginRoute ?? .webView)
+            }
+        case .useServiceToken:
+            accessCredential = nil
+            connectionMode = .accessServiceToken
+            go(to: .serviceToken)
+            error = nil
+            fieldToFocus = .serviceTokenClientID
+        case .signInWithAnotherAccount:
+            accessCredential = nil
+            connectionMode = .accessLogin
+            go(to: .accessLogin)
+            await runAccessLogin(freshSession: true, route: accessLoginRoute ?? .webView)
+        case .pasteTokenAgain:
+            pasteTokenAgain()
+        }
+    }
+
+    /// Returns to the previous step. Credentials obtained on or after that step are
+    /// dropped, so they are entered again.
+    public func goBack() {
+        guard canGoBack, let previous = history.popLast() else { return }
+        show(previous)
+    }
+
+    /// Hides the error banner.
+    public func dismissError() {
+        error = nil
+    }
+
+    /// Hands the result to ``onFinish``. Called by the done screen's button.
+    public func finish() {
+        guard step == .done, let result else { return }
+        onFinish?(result)
+    }
+
+    // MARK: Steps
+
+    private func runProbe() async {
+        guard let server else { return }
+        begin(.probing, attempt: .probe)
+        defer { activity = nil }
+        let found: ServerProbe
+        do {
+            found = try await service.probe(server)
+        } catch {
+            fail(error)
+            return
+        }
+        probe = found
+        accessCredential = nil
+        switch found.protection {
+        case .tunnelOnly:
+            connectionMode = .tunnelOnly
+            move(to: .apiToken)
+        case let .cloudflareAccess(methods) where methods.count > 1:
+            connectionMode = nil
+            move(to: .accessChoice)
+        case let .cloudflareAccess(methods):
+            let method = methods.first ?? .login
+            connectionMode = method.connectionMode
+            move(to: method == .login ? .accessLogin : .serviceToken)
+        }
+    }
+
+    private func runAccessLogin(freshSession: Bool, route: AccessLoginRoute) async {
+        guard let server else { return }
+        accessLoginRoute = route
+        begin(.accessLogin, attempt: .accessLogin(freshSession: freshSession, route: route))
+        defer { activity = nil }
+        let outcome: AccessLoginOutcome
+        do {
+            outcome = try await service.signInWithAccess(at: server, freshSession: freshSession, route: route)
+        } catch {
+            fail(error)
+            return
+        }
+        switch outcome {
+        case let .signedIn(credential):
+            accessCredential = credential
+            connectionMode = credential.connectionMode
+            move(to: .apiToken)
+        case .cancelled:
+            break
+        }
+    }
+
+    private func runServiceTokenCheck() async {
+        guard let server else { return }
+        let clientID = serviceTokenClientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let clientSecret = serviceTokenClientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clientID.isEmpty, !clientSecret.isEmpty else {
+            inputProblem = .incompleteServiceToken
+            error = nil
+            fieldToFocus = clientID.isEmpty ? .serviceTokenClientID : .serviceTokenClientSecret
+            return
+        }
+        let token = ServiceToken(clientID: Secret(clientID), clientSecret: Secret(clientSecret))
+        begin(.checkingServiceToken, attempt: .serviceToken)
+        defer { activity = nil }
+        do {
+            try await service.verifyServiceToken(token, at: server)
+        } catch {
+            fail(error)
+            return
+        }
+        accessCredential = .serviceToken(token)
+        connectionMode = .accessServiceToken
+        serviceTokenClientID = ""
+        serviceTokenClientSecret = ""
+        move(to: .apiToken)
+    }
+
+    private func runTokenCheck() async {
+        guard let server, let connectionMode else { return }
+        let typed = apiToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else {
+            inputProblem = .emptyToken
+            error = nil
+            fieldToFocus = .apiToken
+            return
+        }
+        let token = Secret(typed)
+        begin(.checkingToken, attempt: .apiToken)
+        defer { activity = nil }
+        let info: TokenInfo
+        do {
+            info = try await service.validateToken(token, at: server, access: accessCredential)
+        } catch {
+            fail(error)
+            return
+        }
+        guard info.scope.canSync else {
+            inputProblem = .tokenCannotSync(info.scope)
+            apiToken = ""
+            fieldToFocus = .apiToken
+            return
+        }
+        apiToken = ""
+        result = SignInResult(
+            account: SignedInAccount(
+                server: server,
+                connectionMode: connectionMode,
+                accountName: info.accountName,
+                tokenName: info.tokenName,
+                serverVersion: info.serverVersion ?? probe?.serverVersion,
+                userID: info.userID,
+                accessLoginRoute: connectionMode == .accessLogin ? accessLoginRoute ?? .webView : nil
+            ),
+            credentials: SignInCredentials(apiToken: token, access: accessCredential)
+        )
+        move(to: .done)
+    }
+
+    private func retry() async {
+        switch lastAttempt {
+        case .probe:
+            if step == .server { await runProbe() }
+        case let .accessLogin(freshSession, route):
+            if step == .accessLogin { await runAccessLogin(freshSession: freshSession, route: route) }
+        case .serviceToken:
+            if step == .serviceToken { await runServiceTokenCheck() }
+        case .apiToken:
+            if step == .apiToken { await runTokenCheck() }
+        case nil:
+            break
+        }
+    }
+
+    private func pasteTokenAgain() {
+        apiToken = ""
+        go(to: .apiToken)
+        error = nil
+        inputProblem = nil
+        fieldToFocus = .apiToken
+    }
+
+    // MARK: Transitions
+
+    private func begin(_ activity: Activity, attempt: Attempt) {
+        self.activity = activity
+        lastAttempt = attempt
+        error = nil
+        inputProblem = nil
+    }
+
+    private func fail(_ error: AppError) {
+        self.error = error
+        fieldToFocus = nil
+    }
+
+    /// Goes forward to `step`.
+    private func move(to next: Step) {
+        guard next != step else { return }
+        history.append(step)
+        show(next)
+    }
+
+    /// Goes to `target`: back to it if it is an earlier step, forward otherwise.
+    private func go(to target: Step) {
+        if target == step { return }
+        if let index = history.lastIndex(of: target) {
+            history.removeSubrange(index...)
+            show(target)
+        } else {
+            move(to: target)
+        }
+    }
+
+    private func show(_ next: Step) {
+        step = next
+        error = nil
+        inputProblem = nil
+        switch next {
+        case .server:
+            probe = nil
+            connectionMode = nil
+            accessCredential = nil
+            accessLoginRoute = nil
+            fieldToFocus = .server
+        case .accessChoice:
+            accessCredential = nil
+            connectionMode = nil
+            fieldToFocus = nil
+        case .accessLogin:
+            accessCredential = nil
+            fieldToFocus = nil
+        case .serviceToken:
+            accessCredential = nil
+            fieldToFocus = .serviceTokenClientID
+        case .apiToken:
+            fieldToFocus = .apiToken
+        case .done:
+            serviceTokenClientSecret = ""
+            fieldToFocus = nil
+        }
+    }
+}

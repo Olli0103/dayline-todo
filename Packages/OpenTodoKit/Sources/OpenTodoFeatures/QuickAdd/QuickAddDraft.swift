@@ -1,0 +1,268 @@
+import Foundation
+import OpenTodoModel
+
+/// Where Quick Add was opened, which decides where a task lands unless the user picks
+/// something else (docs/design.md, "Capture"): the open project, Today (due today),
+/// an Upcoming day (due that day), otherwise the Inbox.
+public enum QuickAddContext: Hashable, Sendable, Codable {
+    /// No project, no due date: the task lands in the Inbox.
+    case inbox
+    /// No project, due today (all-day): the task lands in Today.
+    case today
+    /// No project, due on this day (all-day): for a day in Upcoming.
+    case day(CalendarDay)
+    /// The task lands in this project, without a due date.
+    case project(ProjectID)
+
+    /// The context of a screen: the innermost project on the navigation path, else
+    /// Today for the Today destination, else the Inbox (Inbox, Projects, Search).
+    public init(destination: Destination, path: [ListRoute]) {
+        for route in path.reversed() {
+            if case let .project(id) = route {
+                self = .project(id)
+                return
+            }
+        }
+        self = destination == .today ? .today : .inbox
+    }
+
+    /// The project a new task in this context starts with.
+    public var initialProjectID: ProjectID? {
+        if case let .project(id) = self { return id }
+        return nil
+    }
+
+    /// The due date a new task in this context starts with, on `today`.
+    public func initialDue(today: CalendarDay) -> Due? {
+        switch self {
+        case .today: .allDay(today)
+        case let .day(day): .allDay(day)
+        case .inbox, .project: nil
+        }
+    }
+}
+
+/// The task being captured, as Quick Add keeps it while the user types and as it is
+/// stored so it survives the app being terminated.
+///
+/// It keeps the IDs of the task and of its `create` command from the first keystroke
+/// until it is saved or discarded, so retrying a failed save sends the same command
+/// (docs/architecture.md, "Data flow": IDs are generated once and stay stable).
+public struct QuickAddDraft: Hashable, Sendable, Codable {
+    /// Where capture started.
+    public var context: QuickAddContext
+    public var title: String
+    /// `nil`: no project.
+    public var projectID: ProjectID?
+    /// `nil`: no due date.
+    public var due: Due?
+    /// Listed under This Evening in Today: the When chip's This Evening (issue #121). A
+    /// context never starts with it, so `true` is an edit.
+    public var evening: Bool
+    /// `start`: Someday from the When chip (issue #121), else `nil`. A context never
+    /// starts with one, so a value is an edit.
+    public var start: StartValue?
+    /// 1 (highest) to 4 (no priority, the default).
+    public var priority: Int
+    /// The repeat rule (issue #312), canonical (``RepeatRule/canonical``) or as the
+    /// server's parse route wrote it; `nil` for none. A context never starts with one, so
+    /// a value is an edit. Saved only with a due date (``taskDraft``).
+    public var recurrence: String?
+    /// The project the context started with; a different ``projectID`` is an edit.
+    public var initialProjectID: ProjectID?
+    /// The due date the context started with; a different ``due`` is an edit.
+    public var initialDue: Due?
+    public var taskID: TaskID
+    public var commandID: CommandID
+    /// Recognised words in ``title``, highlighted and left out of the saved title.
+    /// Empty without parsing.
+    public var tokens: [QuickAddToken]
+    /// Words the user kept as text (× on a chip): parsing that finds them again is
+    /// ignored, so they stay in the title.
+    public var keptAsText: [QuickAddToken]
+    /// The options that recognised words set, as opposed to the context or the user.
+    public var optionsFromWords: Set<QuickAddOption>
+
+    public init(
+        context: QuickAddContext,
+        title: String = "",
+        projectID: ProjectID? = nil,
+        due: Due? = nil,
+        evening: Bool = false,
+        start: StartValue? = nil,
+        priority: Int = TaskItem.defaultPriority,
+        recurrence: String? = nil,
+        initialProjectID: ProjectID? = nil,
+        initialDue: Due? = nil,
+        taskID: TaskID = .generate(),
+        commandID: CommandID = .generate(),
+        tokens: [QuickAddToken] = [],
+        keptAsText: [QuickAddToken] = [],
+        optionsFromWords: Set<QuickAddOption> = []
+    ) {
+        self.context = context
+        self.title = title
+        self.projectID = projectID
+        self.due = due
+        self.evening = evening
+        self.start = start
+        self.priority = priority
+        self.recurrence = recurrence
+        self.initialProjectID = initialProjectID
+        self.initialDue = initialDue
+        self.taskID = taskID
+        self.commandID = commandID
+        self.tokens = tokens
+        self.keptAsText = keptAsText
+        self.optionsFromWords = optionsFromWords
+    }
+
+    /// Reads drafts stored before recognised words, `evening`, `start` and `recurrence`
+    /// existed, too.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        context = try container.decode(QuickAddContext.self, forKey: .context)
+        title = try container.decode(String.self, forKey: .title)
+        projectID = try container.decodeIfPresent(ProjectID.self, forKey: .projectID)
+        due = try container.decodeIfPresent(Due.self, forKey: .due)
+        evening = try container.decodeIfPresent(Bool.self, forKey: .evening) ?? false
+        start = try container.decodeIfPresent(StartValue.self, forKey: .start)
+        priority = try container.decode(Int.self, forKey: .priority)
+        recurrence = try container.decodeIfPresent(String.self, forKey: .recurrence)
+        initialProjectID = try container.decodeIfPresent(ProjectID.self, forKey: .initialProjectID)
+        initialDue = try container.decodeIfPresent(Due.self, forKey: .initialDue)
+        taskID = try container.decode(TaskID.self, forKey: .taskID)
+        commandID = try container.decode(CommandID.self, forKey: .commandID)
+        tokens = try container.decodeIfPresent([QuickAddToken].self, forKey: .tokens) ?? []
+        keptAsText = try container.decodeIfPresent([QuickAddToken].self, forKey: .keptAsText) ?? []
+        optionsFromWords = try container.decodeIfPresent(Set<QuickAddOption>.self, forKey: .optionsFromWords) ?? []
+    }
+
+    /// A fresh, unedited draft for `context`, with the context's project and due date.
+    public static func new(for context: QuickAddContext, today: CalendarDay) -> QuickAddDraft {
+        let project = context.initialProjectID
+        let due = context.initialDue(today: today)
+        return QuickAddDraft(
+            context: context, projectID: project, due: due, initialProjectID: project, initialDue: due)
+    }
+
+    /// `true` when the project, the plan (due date, This Evening, Someday), the
+    /// priority or the repeat rule differs from how the context started.
+    public var hasChangedOptions: Bool {
+        projectID != initialProjectID || due != initialDue || evening || start != nil
+            || priority != TaskItem.defaultPriority || recurrence != nil
+    }
+
+    /// `true` when the user typed a title or changed an option: closing then asks
+    /// "Discard this task?", and the draft is stored to survive termination. Blank
+    /// titles don't count.
+    public var isEdited: Bool {
+        !taskDraft.trimmedTitle.isEmpty || hasChangedOptions
+    }
+
+    /// The title that is saved: ``title`` without the recognised words.
+    public var savedTitle: String {
+        QuickAddLine.title(title, removing: tokens)
+    }
+
+    /// The draft as the model's ``TaskDraft``. The repeat rule is saved in the form a 1.0
+    /// client reads when one means the same (``RepeatRule/stored(due:)``), and only with a
+    /// due date; a rule this client cannot read is saved as the server wrote it.
+    public var taskDraft: TaskDraft {
+        let rule = due.flatMap { due in
+            recurrence.map { RepeatRule.parse($0)?.stored(due: due.date) ?? $0 }
+        }
+        return TaskDraft(
+            title: savedTitle, due: due, priority: priority, projectID: projectID, evening: evening, start: start,
+            recurrence: rule)
+    }
+
+    /// The tokens recognised for `option`.
+    public func tokens(for option: QuickAddOption) -> [QuickAddToken] {
+        tokens.filter { $0.option == option }
+    }
+
+    /// Keeps the recognised words for `option` as text: no longer highlighted, saved in
+    /// the title, and ignored when parsing finds them again. The option itself stays as
+    /// it is; the caller sets it.
+    mutating func keepWordsAsText(for option: QuickAddOption) {
+        keptAsText += tokens(for: option)
+        tokens.removeAll { $0.option == option }
+        optionsFromWords.remove(option)
+    }
+
+    /// Sets `option` back to how the context started.
+    mutating func resetToContext(_ option: QuickAddOption) {
+        switch option {
+        case .due:
+            due = initialDue
+            evening = false
+            start = nil
+        case .priority: priority = TaskItem.defaultPriority
+        case .project: projectID = initialProjectID
+        case .recurrence: recurrence = nil
+        }
+    }
+
+    /// Plans the draft with a When choice (Quick Add's date chip, issue #121): the fields
+    /// ``WhenChoice`` lists for a task, with one difference: a dated choice other than
+    /// This Evening turns `evening` off, because a new task has no day part of its own to
+    /// keep; the latest choice is the plan.
+    mutating func apply(_ choice: WhenChoice, time: WhenTime, planner: WhenPlanner) {
+        switch choice {
+        case .someday:
+            // Parking a task ends its repetition, and a rule needs a due date (upstream
+            // docs/recurrence.md v1.15.0).
+            due = nil
+            evening = false
+            start = .someday
+            recurrence = nil
+        case .noDate:
+            due = nil
+            evening = false
+            start = nil
+            recurrence = nil
+        case .today, .thisEvening, .tomorrow, .weekend, .nextWeek, .date:
+            guard let newDue = planner.due(for: choice, time: time, existing: due) else { return }
+            due = newDue
+            evening = choice == .thisEvening
+            start = nil
+        }
+    }
+
+    /// The task the `create` command creates.
+    public func task(createdAt: Date) -> TaskItem {
+        TaskItem(draft: taskDraft, id: taskID, createdAt: createdAt)
+    }
+}
+
+/// A task that Quick Add has just created, for the confirmation with Undo.
+public struct QuickAddSavedTask: Identifiable, Hashable, Sendable {
+    /// The ID of the `create` command, which Undo reverts.
+    public let id: CommandID
+    /// The task as created.
+    public let task: TaskItem
+
+    public init(id: CommandID, task: TaskItem) {
+        self.id = id
+        self.task = task
+    }
+}
+
+/// Recognises dates and tokens typed into the title (docs/design.md, "Capture").
+/// ``QuickAddRecognition`` selects how the app parses. Saving uses the tokens
+/// already available and never waits for a parse.
+public protocol QuickAddParsing: Sendable {
+    /// What was recognised in `line`, or `nil` for nothing.
+    func parse(_ line: String) async throws -> QuickAddParseResult?
+}
+
+/// What a ``QuickAddParsing`` recognised in one line, mapped to Quick Add's own shape.
+public struct QuickAddParseResult: Hashable, Sendable {
+    /// The recognised words, each with what it sets and where it is in the line.
+    public var tokens: [QuickAddToken]
+
+    public init(tokens: [QuickAddToken] = []) {
+        self.tokens = tokens
+    }
+}

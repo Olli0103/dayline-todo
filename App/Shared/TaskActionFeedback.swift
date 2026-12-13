@@ -1,0 +1,53 @@
+import Foundation
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+
+extension UndoActionText {
+    /// The app's status text, also announced by both window shells after a write.
+    static func announcement(for action: UndoAction) -> String {
+        switch action {
+        case let .completed(title):
+            TaskActionFeedback.completion(title: title, isCompleted: true, locale: TaskActionFeedback.appLocale)
+        case let .reopened(title):
+            TaskActionFeedback.completion(title: title, isCompleted: false, locale: TaskActionFeedback.appLocale)
+        default:
+            localized(action)
+        }
+    }
+
+    static func localized(_ action: UndoAction) -> String {
+        // An encrypted title is named "Encrypted title", never by its stored value.
+        let text = UndoActionText(action.showingTitles { TaskTitlePresentation.text($0) })
+        let format = Bundle.main.localizedString(forKey: text.key, value: nil, table: text.table)
+        return text.filling(format, locale: .current)
+    }
+}
+
+extension TaskActionFeedback {
+    /// For changes with a known inverse, say what was restored or reopened. Other
+    /// edits report the reversal with the original change's description.
+    @MainActor
+    static func postReversal(of action: UndoAction, isRedo: Bool) {
+        let locale = appLocale
+        let text: String
+        switch (isRedo, action) {
+        case (false, let .completed(title)):
+            text = completion(title: title, isCompleted: false, locale: locale)
+        case (false, let .completedOccurrence(occurrence)):
+            text = completion(title: occurrence.title, isCompleted: false, locale: locale)
+        case (false, let .reopened(title)):
+            text = completion(title: title, isCompleted: true, locale: locale)
+        case (false, let .completedTasks(count)):
+            text = UndoActionText.localized(.reopenedTasks(count: count))
+        case (false, let .reopenedTasks(count)):
+            text = UndoActionText.localized(.completedTasks(count: count))
+        case (false, let .deleted(title)):
+            text = restored(title: title, locale: locale)
+        case (false, let .deletedTasks(count)):
+            text = restored(count: count, locale: locale)
+        default:
+            text = reversal(UndoActionText.announcement(for: action), isRedo: isRedo, locale: locale)
+        }
+        ActionAnnouncement.success(text).post()
+    }
+}

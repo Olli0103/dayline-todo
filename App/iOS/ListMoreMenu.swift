@@ -1,0 +1,29 @@
+#if os(iOS)
+import OpenTodoFeatures
+import SwiftUI
+
+/// The "…" menu of Inbox, Today, Upcoming and Search: **Select** (issue #366), as in Mail
+/// and Reminders, and on Today and Upcoming "Show tasks assigned to others" (issue #159,
+/// owner decision Q4) while a shared project has another member
+/// (``TeamModel/offersOthersTasksSwitch``). A project's own "…" menu has the same Select.
+struct ListMoreMenu: View {
+    /// The window's team, for the lists that offer the others' tasks switch.
+    var team: TeamModel?
+
+    var body: some View {
+        Menu {
+            PhoneSelectTasksButton()
+            if let team {
+                OthersTasksToggle(team: team)
+            }
+        } label: {
+            Label {
+                Text("More", tableName: "Projects")
+            } icon: {
+                Image(systemName: "ellipsis")
+            }
+        }
+        .accessibilityIdentifier("list-more-menu")
+    }
+}
+#endif

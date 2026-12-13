@@ -1,0 +1,93 @@
+import XCTest
+
+#if os(iOS)
+/// iPhone Search (WP-36) on the English fixture data: "Go to" and the on-device line
+/// for a blank query; the search field shown as soon as the tab opens (#129); results
+/// grouped as tasks, then projects; and the last row,
+/// "Add '…' as Task", opening Quick Add with the query as the title.
+final class SearchTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testGroupsAndAddAsTaskPrefillsQuickAdd() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launch()
+        openSearchTab(in: app)
+
+        // Blank query: projects to go to, and what Search sends (nothing).
+        XCTAssertTrue(element("search-go-to", in: app).waitForExistence(timeout: 10), "A blank query offers Go to")
+        XCTAssertTrue(element("search-project-fixture-en-project-home", in: app).exists)
+        XCTAssertTrue(element("search-on-device", in: app).exists, "The on-device line is shown")
+
+        // The field is there when the tab opens: no tapping the tab again, no pulling the
+        // list down (issue #129).
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "The Search tab shows its search field")
+        XCTAssertTrue(field.isHittable, "The search field is visible without pulling the list down")
+        if !hasKeyboardFocus(field) { field.tap() }
+        app.typeText("garden")
+
+        // Tasks, then projects.
+        let tasks = element("search-group-tasks", in: app)
+        let projects = element("search-group-projects", in: app)
+        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "Matching tasks have a group")
+        XCTAssertTrue(projects.waitForExistence(timeout: 5), "Matching projects have a group")
+        XCTAssertEqual(tasks.label, "Tasks", "VoiceOver reads the group's name")
+        XCTAssertEqual(projects.label, "Projects")
+        XCTAssertLessThan(tasks.frame.minY, projects.frame.minY, "Tasks come before projects")
+        XCTAssertTrue(element("task-row-fixture-en-paint-shed", in: app).exists)
+        XCTAssertTrue(element("search-project-fixture-en-project-garden", in: app).exists)
+
+        // The last row adds the query as a task.
+        let add = app.buttons["search-add-task"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertEqual(add.label, "Add “garden” as Task")
+        XCTAssertLessThan(projects.frame.minY, add.frame.minY, "Add as task is the last row")
+        add.tap()
+
+        let title = element("quick-add-title", in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Quick Add opens")
+        waitForValue("garden", of: title, "The title is the query")
+
+        // Leave nothing behind: the prefilled draft counts as edited.
+        app.buttons["quick-add-cancel"].tap()
+        let discard = app.buttons["Discard"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        draftCleanup.draftWasDiscarded()
+    }
+
+    // MARK: - Helpers
+
+    /// English fixture data on Today, with no search text or draft from an earlier run.
+    @MainActor
+    private func launch() -> XCUIApplication {
+        .launchWithFixtures()
+    }
+
+    @MainActor
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// Selects the Search tab: its tab bar button, or the search field the system may
+    /// show in the tab bar in its place.
+    @MainActor
+    private func openSearchTab(in app: XCUIApplication) {
+        let tab = app.tabBars.buttons["Search"]
+        if tab.waitForExistence(timeout: 10) {
+            tab.tap()
+        } else {
+            app.searchFields.firstMatch.tap()
+        }
+    }
+
+    @MainActor
+    private func hasKeyboardFocus(_ element: XCUIElement) -> Bool {
+        (element.value(forKey: "hasKeyboardFocus") as? Bool) ?? false
+    }
+}
+#endif

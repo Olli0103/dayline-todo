@@ -1,0 +1,124 @@
+import Foundation
+import OpenTodoModel
+import Testing
+@testable import OpenTodoDesignSystem
+
+@Suite("Keep Server's Version and the purge notice (issue #299)")
+struct RefusedChangePresentationTests {
+    static let english = Locale(identifier: "en_US")
+    static let german = Locale(identifier: "de_DE")
+    static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        return calendar
+    }()
+    /// Wednesday 11 March 2026, 09:00 in Berlin.
+    static let now = calendar.date(from: DateComponents(year: 2026, month: 3, day: 11, hour: 9))!
+
+    @Test("Only a refused change offers Keep Server's Version")
+    func onlyRefused() {
+        #expect(SyncStatusPresentation(.rejected(reason: "forbidden"), locale: Self.english).canKeepServerVersion)
+        for state: SyncState in [.synced, .notSynced, .savedOnWatch, .sentToPhone, .failed(.offline)] {
+            #expect(!SyncStatusPresentation(state, locale: Self.english).canKeepServerVersion)
+        }
+        #expect(RefusedChangePresentation.actionTitle(locale: Self.english) == "Keep Server's Version…")
+        #expect(RefusedChangePresentation.actionTitle(locale: Self.german) == "Version des Servers behalten …")
+    }
+
+    @Test("The sheet lists the user's values field by field, in English and German")
+    func rows() {
+        let items = [
+            RefusedChangeItem(field: .title, value: .text("Buy oat milk")),
+            RefusedChangeItem(field: .when, value: .someday),
+            RefusedChangeItem(field: .priority, value: .priority(TaskItem.defaultPriority)),
+            RefusedChangeItem(field: .completion, value: .completed(false)),
+            RefusedChangeItem(field: .reminder, value: .locationReminder(arrive: true, radiusMeters: 150)),
+        ]
+        let english = RefusedChangePresentation(
+            items: items, reason: "forbidden", now: Self.now, calendar: Self.calendar, locale: Self.english)
+        #expect(english.title == "Refused Change")
+        #expect(english.rowsTitle == "Your Change")
+        #expect(english.keepTitle == "Keep Server's Version")
+        #expect(english.cancelTitle == "Cancel")
+        #expect(english.keepFailedText == "Your change couldn't be removed. Try again.")
+        #expect(english.noRowsText == nil)
+        #expect(!english.reason.isEmpty)
+        #expect(!english.explanation.isEmpty)
+        #expect(!english.keepFooter.isEmpty)
+        #expect(english.rows.map(\.title) == ["Title", "When", "Priority", "Status", "Reminder"])
+        #expect(english.rows.map(\.value) == ["Buy oat milk", "Someday", "No priority", "Open", "When I arrive · Within 150 m"])
+        #expect(english.rows.map(\.id) == [0, 1, 2, 3, 4])
+
+        let german = RefusedChangePresentation(
+            items: items, reason: "forbidden", now: Self.now, calendar: Self.calendar, locale: Self.german)
+        #expect(german.title == "Abgelehnte Änderung")
+        #expect(german.rowsTitle == "Deine Änderung")
+        #expect(german.keepFailedText == "Deine Änderung konnte nicht entfernt werden. Versuch es erneut.")
+        #expect(german.rows.map(\.title) == ["Titel", "Wann", "Priorität", "Status", "Erinnerung"])
+        #expect(german.rows.map(\.value) == ["Buy oat milk", "Irgendwann", "Keine Priorität", "Offen", "Beim Ankommen · Im Umkreis von 150 m"])
+        #expect(german.reason != english.reason)
+    }
+
+    @Test("Values say what the user set, removed values included")
+    func values() {
+        func english(_ value: RefusedChangeItem.Value) -> String {
+            RefusedChangePresentation.text(of: value, now: Self.now, calendar: Self.calendar, locale: Self.english)
+        }
+        func german(_ value: RefusedChangeItem.Value) -> String {
+            RefusedChangePresentation.text(of: value, now: Self.now, calendar: Self.calendar, locale: Self.german)
+        }
+        let cases: [(RefusedChangeItem.Value, String, String)] = [
+            (.none, "None", "Keine"),
+            (.noDate, "No Date", "Kein Datum"),
+            (.thisEvening, "This Evening", "Heute Abend"),
+            (.morning, "Morning", "Vormittag"),
+            (.afternoon, "Afternoon", "Nachmittag"),
+            (.completed(true), "Completed", "Erledigt"),
+            (.deleted(true), "Deleted", "Gelöscht"),
+            (.deleted(false), "Restored", "Wiederhergestellt"),
+            (.changed, "Changed", "Geändert"),
+            (.reminderRemoved, "Removed", "Entfernt"),
+            (.reminderDismissed(true), "Dismissed", "Ausgeschaltet"),
+            (.reminderDismissed(false), "Armed", "Aktiv"),
+            (.locationReminder(arrive: false, radiusMeters: nil), "When I leave", "Beim Verlassen"),
+            (.priority(3), "Priority 3", "Priorität 3"),
+        ]
+        for (value, englishText, germanText) in cases {
+            #expect(english(value) == englishText, "\(value)")
+            #expect(german(value) == germanText, "\(value)")
+        }
+        // Dates use the date formats of the task detail; a start date says so.
+        let day = CalendarDay(year: 2026, month: 3, day: 13)
+        #expect(english(.starts(day)).hasPrefix("Starts "))
+        #expect(german(.starts(day)).hasPrefix("Beginnt "))
+        #expect(english(.starts(day)).hasSuffix(english(.day(day))))
+        let at = Self.calendar.date(from: DateComponents(year: 2026, month: 3, day: 13, hour: 18))!
+        #expect(english(.reminderTime(at)).contains(english(.day(day))))
+        #expect(english(.reminderTime(at)) != english(.day(day)))
+        #expect(RefusedChangePresentation.distance(1_500, locale: Self.german) == "1,5 km")
+        #expect(RefusedChangePresentation.distance(1_000, locale: Self.english) == "1 km")
+    }
+
+    @Test("Without values the sheet says so")
+    func noRows() {
+        let presentation = RefusedChangePresentation(
+            items: [], reason: "forbidden", now: Self.now, calendar: Self.calendar, locale: Self.english)
+        #expect(presentation.rows.isEmpty)
+        #expect(presentation.noRowsText != nil)
+    }
+
+    @Test("The purge notice counts tasks, in English and German")
+    func purgeNotice() {
+        let one = PurgeNoticePresentation(taskCount: 1, locale: Self.english)
+        #expect(one.title == "A task with changes that weren't sent yet was deleted on the server.")
+        #expect(one.dismissTitle == "Dismiss")
+        #expect(one.accessibilityLabel == one.title + " " + one.detail)
+        let germanOne = PurgeNoticePresentation(taskCount: 1, locale: Self.german)
+        #expect(germanOne.title == "Eine Aufgabe mit noch nicht gesendeten Änderungen wurde auf dem Server gelöscht.")
+        #expect(germanOne.dismissTitle == "Schließen")
+        let many = PurgeNoticePresentation(taskCount: 3, locale: Self.english)
+        #expect(many.title.hasPrefix("3 tasks "))
+        #expect(PurgeNoticePresentation(taskCount: 3, locale: Self.german).title.hasPrefix("3 Aufgaben "))
+        #expect(many.detail != one.detail)
+    }
+}

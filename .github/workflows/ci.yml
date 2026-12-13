@@ -17,7 +17,45 @@ defaults:
     shell: bash
 
 jobs:
+  scope:
+    name: Change scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.classify.outputs.full }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout-cone-mode: false
+      - name: Check both sides of renames and all changed paths
+        id: classify
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, subprocess
+          e = os.environ
+          full = True
+          if e["GITHUB_EVENT_NAME"] in ("pull_request", "push") and e["BASE"].strip("0"):
+              sep = "..." if e["GITHUB_EVENT_NAME"] == "pull_request" else ".."
+              diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
+                                              e["BASE"] + sep + e["HEAD"], "--"])
+              paths = diff.rstrip(b"\0").split(b"\0")
+              full = not all(p == b"README.md" or p.startswith((b"website/", b"docs/"))
+                             for p in paths)
+          print("Full CI" if full else "Documentation and site checks")
+          with open(e["GITHUB_OUTPUT"], "a") as out:
+              print("full=" + str(full).lower(), file=out)
+          PY
+
   linux:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
     name: Linux (swift test + lint)
     runs-on: ubuntu-24.04
     container: swift:6.4-noble
@@ -57,8 +95,10 @@ jobs:
           swift format --version
           scripts/ci/lint.sh
 
-  macos:
-    name: macOS (Xcode 27)
+  apple:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    name: Mac, Watch and snapshots
     runs-on: xcode-27
     timeout-minutes: 210
     env:
@@ -167,45 +207,6 @@ jobs:
             -scheme OpenTodoDesignLab -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-designlab-ios.xcresult" \
             CODE_SIGNING_ALLOWED=NO
-
-      - name: Pick iPhone simulator
-        id: simulator
-        run: echo "destination=$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.0 --per-runner "$RUNNER_NAME")" >> "$GITHUB_OUTPUT"
-
-      - name: Build OpenTodo tests for iPhone simulator
-        env:
-          DESTINATION: ${{ steps.simulator.outputs.destination }}
-        run: >
-          scripts/ci/xcodebuild.sh build-for-testing
-          -scheme OpenTodo -destination "$DESTINATION"
-          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ios.xcresult"
-
-      - name: Test OpenTodo on iPhone simulator
-        timeout-minutes: 64
-        env:
-          DESTINATION: ${{ steps.simulator.outputs.destination }}
-          WORKERS: 1
-          TEST_TIME_ALLOWANCE: 180
-          NSUnbufferedIO: 'YES'
-        run: |
-          xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true
-          xcodebuild -project OpenTodo.xcodeproj test-without-building \
-            -scheme OpenTodo -destination "$DESTINATION" \
-            -parallel-testing-enabled YES -parallel-testing-worker-count "$WORKERS" \
-            -test-timeouts-enabled YES \
-            -collect-test-diagnostics never \
-            -default-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
-            -maximum-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
-            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-ios.xcresult"
-
-      - name: iPhone test timeline
-        if: ${{ !cancelled() }}
-        run: |
-          if [[ -d "$RESULTS/test-ios.xcresult" ]]; then
-            xcrun xcresulttool get test-results summary --path "$RESULTS/test-ios.xcresult" \
-              | python3 -c 'import json, sys, datetime as d; s = json.load(sys.stdin); t = lambda k: d.datetime.fromtimestamp(s[k], d.timezone.utc).strftime("%H:%M:%S") if k in s else "?"; print("Test run", t("startTime"), "to", t("finishTime"), "UTC:", s.get("passedTests"), "passed,", s.get("failedTests"), "failed,", s.get("skippedTests"), "skipped")' \
-              || true
-          fi
 
       - name: Design-system snapshot tests on pinned iPhone simulator
         if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
@@ -317,3 +318,117 @@ jobs:
           RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
           REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
         run: scripts/ci/mac-ui-tests.sh report || rm -rf "$RESULT_BUNDLE"
+
+  iphone:
+    needs: scope
+    if: needs.scope.outputs.full == 'true'
+    name: iPhone (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [navigation, editing, accounts, remaining]
+    runs-on: xcode-27
+    timeout-minutes: 105
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DERIVED_DATA: build/DerivedData
+      RESULTS: build/results/${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare results
+        run: mkdir -p "$RESULTS"
+      - name: Show toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes
+
+      - name: Resolve packages from Package.resolved (as Xcode Cloud does)
+        run: >
+          xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -resolvePackageDependencies
+          -disableAutomaticPackageResolution -derivedDataPath "$DERIVED_DATA"
+
+      - name: Pick iPhone simulator
+        id: simulator
+        run: echo "destination=$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.0 --per-runner "$RUNNER_NAME")" >> "$GITHUB_OUTPUT"
+
+      - name: Build OpenTodo tests for iPhone simulator
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+        run: >
+          scripts/ci/xcodebuild.sh build-for-testing
+          -scheme OpenTodo -destination "$DESTINATION"
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ios.xcresult"
+
+      - name: Test OpenTodo on iPhone simulator
+        timeout-minutes: 64
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+          GROUP: ${{ matrix.group }}
+          WORKERS: 1
+          TEST_TIME_ALLOWANCE: 180
+          NSUnbufferedIO: 'YES'
+        run: |
+          # The fourth runner takes the exact complement, including the unit tests
+          # and any new suites. All four partitions are required to pass.
+          navigation=(AccessibilityAuditTests CompletedTests FocusRestorationTests LaunchTests
+                      ManualOrderTests OnboardingTests PerformanceTests)
+          editing=(PhoneShellUITests ProjectsTests QuickAddTests RepeatingTaskTests)
+          accounts=(RowActionsTests SearchTests SettingsTests SignInErrorTests SignInFlowTests StatusSurfacesUITests)
+          mode=only
+          case "$GROUP" in
+            navigation) suites=("${navigation[@]}") ;;
+            editing) suites=("${editing[@]}") ;;
+            accounts) suites=("${accounts[@]}") ;;
+            remaining) mode=skip; suites=("${navigation[@]}" "${editing[@]}" "${accounts[@]}") ;;
+            *) exit 1 ;;
+          esac
+          filters=()
+          for suite in "${suites[@]}"; do
+            filters+=("-$mode-testing:OpenTodoUITests/$suite")
+          done
+          xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true
+          xcodebuild -project OpenTodo.xcodeproj test-without-building \
+            -scheme OpenTodo -destination "$DESTINATION" \
+            -parallel-testing-enabled YES -parallel-testing-worker-count "$WORKERS" \
+            "${filters[@]}" \
+            -test-timeouts-enabled YES \
+            -collect-test-diagnostics never \
+            -default-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
+            -maximum-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-ios.xcresult"
+
+      - name: iPhone test timeline
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -d "$RESULTS/test-ios.xcresult" ]]; then
+            xcrun xcresulttool get test-results summary --path "$RESULTS/test-ios.xcresult" \
+              | python3 -c 'import json, sys, datetime as d; s = json.load(sys.stdin); t = lambda k: d.datetime.fromtimestamp(s[k], d.timezone.utc).strftime("%H:%M:%S") if k in s else "?"; print("Test run", t("startTime"), "to", t("finishTime"), "UTC:", s.get("passedTests"), "passed,", s.get("failedTests"), "failed,", s.get("skippedTests"), "skipped")' \
+              || true
+          fi
+
+      - name: Check package locks after SwiftPM and Xcode builds
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/check-package-locks.py
+          git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
+            OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
+  # Preserve the protected check and require every Apple job to succeed.
+  macos:
+    needs: [scope, apple, iphone]
+    if: ${{ !cancelled() && needs.scope.outputs.full == 'true' }}
+    name: macOS (Xcode 27)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all Apple jobs
+        env:
+          APPLE: ${{ needs.apple.result }}
+          IPHONE: ${{ needs.iphone.result }}
+        run: |
+          test "$APPLE" = success
+          test "$IPHONE" = success

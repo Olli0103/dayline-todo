@@ -1,0 +1,303 @@
+import OpenTodoExtensionBridge
+import OpenTodoFixtures
+import OpenTodoModel
+import OpenTodoWatchBridge
+import SwiftUI
+
+/// Today on the Watch: one vertical list (Digital Crown scrolls it), Overdue first,
+/// then Today, then This Evening, then tasks dictated on this Watch; the freshness
+/// footer under the last group. "+" opens capture, and so does the New Task complication
+/// (WP-51, `ExtensionLink.quickAdd`). No project tree, no token entry (docs/design.md).
+///
+/// Before the first snapshot from the iPhone it says "Waiting for iPhone"; when the two
+/// apps speak different message schemas it asks to update the older one, above the
+/// last Today it has. While the iPhone app is signed out it says "Signed out on iPhone"
+/// and offers no capture; changes dropped at a sign-out or account switch are counted
+/// ("2 changes not sent") until dismissed (issue #149).
+///
+/// System components only, so watchOS draws them with Liquid Glass: list sections
+/// with title-case headers and a section footer, a standard toolbar placement for "+".
+struct WatchTodayView: View {
+    let model: WatchTodayModel
+    #if DEBUG
+    /// The prototype's pretend iPhone, for the reachability switch (Debug builds only);
+    /// `nil` with the real iPhone link.
+    var simulation: SimulatedPhoneLink?
+    #endif
+    /// A tapped reminder notification asks to show its task (issue #27).
+    var reminders: WatchReminderRouter?
+
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+    @State private var isCapturing = false
+    @State private var path: [TaskID] = []
+
+    /// The groups of the list, in order. This Evening follows Today (owner decision Q5,
+    /// issue #113); with an older iPhone app, whose snapshot does not mark evening tasks,
+    /// they are listed under Today.
+    private enum ListGroup: Hashable {
+        /// The apps speak different message schemas: which one to update.
+        case update(WatchUpdateNotice)
+        /// This many changes were dropped, unsent, at a sign-out or account switch.
+        case discarded(Int)
+        /// The iPhone app is signed out.
+        case signedOut
+        /// No snapshot from the iPhone yet.
+        case waitingForPhone
+        case nothingPlanned
+        case overdue
+        case today
+        case evening
+        case addedToInbox
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                sections
+                #if DEBUG
+                if let simulation {
+                    Section("Prototype") {
+                        WatchSimulationControls(link: simulation)
+                    }
+                }
+                #endif
+            }
+            // Headers as written, in title case (docs/design.md "Lists"), never
+            // uppercased by the system.
+            .textCase(nil)
+            .opacity(isLuminanceReduced ? 0.6 : 1)
+            .transaction { transaction in
+                if isLuminanceReduced {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+            }
+            .navigationTitle(Text("Today"))
+            .navigationDestination(for: TaskID.self) { taskID in
+                WatchTaskDetailView(model: model, taskID: taskID)
+            }
+            .onChange(of: reminders?.pendingTaskID, initial: true) { _, pending in
+                // The task of a tapped reminder notification, on top of Today.
+                guard pending != nil, let taskID = reminders?.take() else { return }
+                path = [taskID]
+            }
+            .onChange(of: model.snapshot.phoneAccount) { previous, current in
+                // A draft being reviewed belongs to the account that opened capture.
+                if current == .signedOut || previous != .unknown { isCapturing = false }
+            }
+            .toolbar {
+                // No capture while the iPhone app is signed out: there is no account to
+                // add the task to.
+                if model.acceptsChanges {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            isCapturing = true
+                        } label: {
+                            Label("Add task", systemImage: "plus")
+                        }
+                    }
+                }
+            }
+            .onOpenURL { url in
+                // The New Task complication (WP-51): straight to dictation, over Today.
+                guard ExtensionLink(url: url) == .quickAdd else { return }
+                path = []
+                isCapturing = true
+            }
+            .sheet(isPresented: $isCapturing) {
+                WatchCaptureView(
+                    read: { model.dictation($0) }, dayStartMinutes: model.snapshot.dayStartMinutes ?? 0,
+                    onAdd: { model.addFromDictation($0) })
+            }
+        }
+    }
+
+    var sections: some View {
+        let content = model.content
+        let groups = Self.groups(for: content, updateNotice: model.updateNotice)
+        return ForEach(groups, id: \.self) { group in
+            Section {
+                rows(of: group, in: content)
+            } header: {
+                header(of: group)
+            } footer: {
+                if group == groups.last {
+                    WatchFreshnessFooter(
+                        // No "Updated" time before the first snapshot or while signed
+                        // out: it would mean nothing.
+                        updatedAt: content.isWaitingForPhone || content.isPhoneSignedOut
+                            ? nil : content.updatedAt,
+                        hiddenCount: content.hiddenCount,
+                        isPhoneReachable: model.isPhoneReachable
+                    )
+                }
+            }
+        }
+    }
+
+    /// The groups that have something to show. Never empty: before the first snapshot
+    /// "Waiting for iPhone", while signed out "Signed out on iPhone", and an empty Today
+    /// shows "Nothing planned for today".
+    private static func groups(for content: WatchTodayContent, updateNotice: WatchUpdateNotice?) -> [ListGroup] {
+        var groups: [ListGroup] = []
+        if let updateNotice { groups.append(.update(updateNotice)) }
+        if let discarded = content.discarded { groups.append(.discarded(discarded.count)) }
+        if content.isPhoneSignedOut {
+            groups.append(.signedOut)
+        } else if content.isWaitingForPhone {
+            groups.append(.waitingForPhone)
+        } else {
+            if content.isTodayEmpty { groups.append(.nothingPlanned) }
+            if !content.overdue.isEmpty { groups.append(.overdue) }
+            if !content.today.isEmpty { groups.append(.today) }
+            if !content.evening.isEmpty { groups.append(.evening) }
+        }
+        if !content.addedToInbox.isEmpty { groups.append(.addedToInbox) }
+        return groups
+    }
+
+    @ViewBuilder
+    private func header(of group: ListGroup) -> some View {
+        switch group {
+        case .update, .discarded, .signedOut, .waitingForPhone, .nothingPlanned: EmptyView()
+        case .overdue: Text("Overdue")
+        case .today: Text("Today")
+        case .evening: WatchLabel("This Evening", systemImage: "moon.stars")
+        case .addedToInbox: WatchText("Added to Inbox")
+        }
+    }
+
+    @ViewBuilder
+    private func rows(of group: ListGroup, in content: WatchTodayContent) -> some View {
+        switch group {
+        case let .update(notice):
+            WatchUpdateNoticeView(notice: notice)
+        case let .discarded(count):
+            WatchDiscardedNoticeView(count: count)
+            Button {
+                model.dismissDiscarded()
+            } label: {
+                Text("OK")
+            }
+        case .signedOut:
+            WatchSignedOutView()
+        case .waitingForPhone:
+            WatchWaitingForPhoneView()
+            // Dictation works without the iPhone: the task waits on the Watch.
+            Button {
+                isCapturing = true
+            } label: {
+                WatchButtonLabel("Add task", systemImage: "plus")
+            }
+        case .nothingPlanned:
+            // Today's symbol (owner decision Q2), as on the iPhone's Today tab.
+            WatchLabel("Nothing planned for today", systemImage: "sun.max")
+                .font(.headline)
+            Button {
+                isCapturing = true
+            } label: {
+                WatchButtonLabel("Add task", systemImage: "plus")
+            }
+        case .overdue: rows(content.overdue)
+        case .today: rows(content.today)
+        case .evening: rows(content.evening)
+        case .addedToInbox: rows(content.addedToInbox)
+        }
+    }
+
+    private func rows(_ rows: [WatchTodayContent.Row]) -> some View {
+        ForEach(rows) { row in
+            NavigationLink(value: row.id) {
+                WatchTaskRow(row: row)
+            }
+            .accessibilityAction(named: row.isCompleted ? Text("Mark as not done") : Text("Complete")) {
+                if row.isCompleted {
+                    model.uncomplete(row.id)
+                } else {
+                    model.complete(row.id)
+                }
+            }
+        }
+    }
+}
+
+#if DEBUG
+/// Prototype only: switches the pretend iPhone's reachability, so changes can be seen
+/// staying "Saved on Watch".
+struct WatchSimulationControls: View {
+    let link: SimulatedPhoneLink
+    @State private var isReachable: Bool
+
+    init(link: SimulatedPhoneLink) {
+        self.link = link
+        _isReachable = State(initialValue: link.isPhoneReachable)
+    }
+
+    var body: some View {
+        Toggle("iPhone reachable", isOn: $isReachable)
+            .onChange(of: isReachable) { _, reachable in
+                link.setPhoneReachable(reachable)
+            }
+    }
+}
+
+#Preview("Today") {
+    let link = SimulatedPhoneLink()
+    WatchTodayView(
+        model: WatchTodayModel(
+            snapshot: WatchFixtureFeed.todaySnapshot(language: .english, now: Date(), calendar: .autoupdatingCurrent),
+            link: link
+        ),
+        simulation: link
+    )
+}
+
+#Preview("Heute, iPhone nicht erreichbar") {
+    let link = SimulatedPhoneLink(isPhoneReachable: false)
+    WatchTodayView(
+        model: WatchTodayModel(
+            snapshot: WatchFixtureFeed.todaySnapshot(language: .german, now: Date(), calendar: .autoupdatingCurrent),
+            link: link
+        ),
+        simulation: link
+    )
+    .environment(\.locale, Locale(identifier: "de"))
+}
+
+#Preview("Empty") {
+    let link = SimulatedPhoneLink()
+    WatchTodayView(
+        model: WatchTodayModel(
+            snapshot: WatchFixtureFeed.todaySnapshot(
+                language: .english, now: Date(), calendar: .autoupdatingCurrent, empty: true),
+            link: link
+        ),
+        simulation: link
+    )
+}
+
+#Preview("Waiting for iPhone") {
+    let link = SimulatedPhoneLink(isPhoneReachable: false)
+    WatchTodayView(model: WatchTodayModel(snapshot: .none, link: link), simulation: link)
+}
+
+#Preview("Signed out on iPhone, 2 changes not sent") {
+    let link = SimulatedPhoneLink()
+    let store = WatchTodayStore.inMemory(
+        snapshot: WatchFixtureFeed.todaySnapshot(language: .english, now: Date(), calendar: .autoupdatingCurrent))
+    let _ = store.complete("task-preview-1")
+    let _ = store.addFromDictation("Call the plumber")
+    let _ = store.receive(.snapshot(.signedOut(at: Date())))
+    WatchTodayView(model: WatchTodayModel(store: store, link: link), simulation: link)
+}
+
+#Preview("iPhone-App veraltet") {
+    let link = SimulatedPhoneLink()
+    let store = WatchTodayStore.inMemory(
+        snapshot: WatchFixtureFeed.todaySnapshot(language: .german, now: Date(), calendar: .autoupdatingCurrent))
+    // A message from an iPhone app with an older schema.
+    let _ = store.receive(.incompatible(peerVersion: WatchSchema.version - 1))
+    WatchTodayView(model: WatchTodayModel(store: store, link: link), simulation: link)
+        .environment(\.locale, Locale(identifier: "de"))
+}
+#endif

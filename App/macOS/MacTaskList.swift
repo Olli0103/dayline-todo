@@ -1,0 +1,928 @@
+#if os(macOS)
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+import OpenTodoModel
+import SwiftUI
+
+/// What rows and empty states can do, supplied by the window.
+struct MacListActions {
+    let toggleCompletion: (TaskItem) -> Void
+    let retrySync: () -> Void
+    /// Return or double-click on a row: edit its title in the inspector.
+    let editTitle: (TaskID) -> Void
+    /// The context menu's actions on one task or several (issue #194).
+    let selectionCommands: ([TaskItem]) -> MacSelectionCommands
+    /// Add task in empty states; `nil` until Quick Add exists.
+    let newTask: (() -> Void)?
+}
+
+/// The middle column: the selected sidebar list, or search results while the toolbar
+/// search field has text. Handles every state of docs/design.md: placeholders on
+/// first load, "unavailable" without a local copy, empty, and content with the sync
+/// banner and the failed-write banner above the rows. "Sign in again" sits above all of
+/// it, below the toolbar, and does not scroll with the rows (issue #311,
+/// ``SignInAgainBanner``).
+///
+/// Keyboard: ↑/↓ move the selection, Space completes the selected task, Return (or a
+/// double-click) edits its title in the inspector.
+///
+/// Several tasks (issue #194): Shift-click selects a range, Command-click adds or removes
+/// a row, ⌘A selects every row (the list's own Select All) and Esc clears the selection.
+/// Space and the context menu then act on all selected tasks, one undo step each.
+struct MacTaskListColumn: View {
+    let lists: TaskLists
+    let item: SidebarItem?
+    let project: ProjectModel?
+    /// The open project's completed tasks, while its View › Show Completed is on (#168).
+    let projectCompleted: CompletedModel?
+    /// The Completed list, while it is selected (#89).
+    let completed: CompletedModel?
+    let isSearching: Bool
+    @Binding var selection: Set<TaskID>
+    var focus: FocusState<MacFocus?>.Binding
+    let actions: MacListActions
+    /// Counts up when the selected row should be scrolled into view: the inspector closed
+    /// and the list is wider (issue #411).
+    var revealRequest = 0
+
+    /// Upcoming's planned groups switched to their waiting tasks (issue #188).
+    @State private var showsWaiting: Set<SectorPlan.Group> = []
+    /// The device's calendar events above Today's and each Upcoming day's tasks, when
+    /// turned on (issue #322).
+    @Environment(\.calendarEvents) private var calendarEvents
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SignInAgainBanners(padding: EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
+            column
+        }
+        // A container of its own: an identifier on a plain stack goes to the elements
+        // inside it and replaced the banner's "signInAgain" (issue #105).
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("task-list-column")
+        // "Complete the parent too?" after completing a parent's last open subtask (#148).
+        .parentCompletionOffer(lists.parentOffer)
+        // When popover (WP-37b): ⌘S for the selection, Overdue › Reschedule All….
+        // With several tasks selected, ⌘S plans their open ones (issue #194).
+        .whenPickerHost(lists: lists, selectedTasks: selectedTasks)
+    }
+
+    /// The list, search results or the hint to choose a list.
+    @ViewBuilder
+    private var column: some View {
+        Group {
+            if isSearching {
+                search
+            } else {
+                switch item {
+                case .today: today
+                case .inbox: inbox
+                case .upcoming: upcoming
+                case .assigned: assignedList
+                case .project: projectList
+                case .completed: completedList
+                case .trash: TrashScreen(lists: lists)
+                case nil:
+                    ContentUnavailableView {
+                        Text("Choose a list in the sidebar", tableName: "Mac")
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    // MARK: - Lists
+
+    /// Overdue, the day's tasks, then This Evening below them, as on iPhone (WP-27b,
+    /// ``TodayModel/sections``). The day's tasks and This Evening are ordered by hand
+    /// (issue #390): drag a row, or Move Up and Move Down; the first move under another
+    /// order switches Today to the day order. Overdue keeps its order.
+    private var today: some View {
+        let model = lists.today
+        let today = lists.upcoming.today
+        let events = calendarEvents?.occurrences(on: today) ?? []
+        return scaffold(phase: model.phase.showingCalendarEvents(!events.isEmpty)) {
+            EmptyState(.today, onAddTask: actions.newTask)
+        } rows: {
+            // The day's events first, read-only, as in Things (issue #322).
+            if !events.isEmpty {
+                Section {
+                    CalendarEventListRows(occurrences: events)
+                }
+            }
+            ForEach(model.sections) { section in
+                Section {
+                    if section.group == .overdue {
+                        rows(section.tasks, context: .overdueGroup)
+                    } else {
+                        rows(section.tasks, context: .today, drops: .dayOrder)
+                    }
+                } header: {
+                    todayHeader(section.group)
+                }
+            }
+        }
+        .calendarEventDays(calendarEvents, through: today)
+    }
+
+    @ViewBuilder
+    private func todayHeader(_ group: TodayGroup) -> some View {
+        switch group {
+        case .overdue:
+            // Reschedule (WP-37b): Move All to Today, or the When popover for all.
+            WhenOverdueHeader(tasks: lists.today.buckets.overdue, lists: lists, title: Text("Overdue", tableName: "Mac"))
+        case .today:
+            ListHeading(Text("Today", tableName: "Mac"))
+        case .evening:
+            ListHeading(Text("This Evening", tableName: "Mac"), symbol: "moon.stars")
+            .accessibilityIdentifier("today-evening-heading")
+        }
+    }
+
+    private var inbox: some View {
+        scaffold(phase: lists.inbox.phase) {
+            EmptyState(.inbox, onAddTask: actions.newTask)
+        } rows: {
+            rows(lists.inbox.tasks, context: .standard, drops: .inbox)
+        }
+    }
+
+    /// Open tasks after today by day (``UpcomingModel/sections``): the next seven days
+    /// always, free ones with "Nothing planned", later days only with tasks or calendar
+    /// events (issue #322). A task with a deadline but no due date is listed on its
+    /// deadline day (``UpcomingGrouping``).
+    ///
+    /// Then **Time sectors** (issue #188, ``UpcomingModel/planned``): the tasks planned by
+    /// a week, month or quarter and no date, under upstream's groups with their counts,
+    /// shown whether or not the account has time sectors on. Rows leave out a sector the
+    /// heading names; the context menu adds Do Today, and a "2 waiting" row switches a
+    /// group to its tasks that can't be worked on yet.
+    private var upcoming: some View {
+        let model = lists.upcoming
+        // The days with tasks and the fixed week, and the later days with only calendar
+        // events (issue #322).
+        let sections = model.sections(addingEventDays: calendarEvents?.eventDays(after: model.today) ?? [])
+        let hasEvents = calendarEvents?.hasEvents(on: sections.map(\.day)) ?? false
+        return scaffold(phase: model.phase.showingCalendarEvents(hasEvents)) {
+            ContentUnavailableView {
+                Label {
+                    Text("Nothing planned for the next days", tableName: "Mac")
+                } icon: {
+                    Image(systemName: "calendar")
+                }
+            } description: {
+                Text(
+                    "Tasks with a date after today, or planned for a week, month or quarter, show up here.",
+                    tableName: "Mac")
+            } actions: {
+                if let newTask = actions.newTask {
+                    Button(action: newTask) {
+                        Label {
+                            Text("Add Task", tableName: "Mac")
+                        } icon: {
+                            Image(systemName: "plus")
+                        }
+                        .onAccentLabel()
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            }
+        } rows: {
+            ForEach(sections) { section in
+                let events = calendarEvents?.occurrences(on: section.day) ?? []
+                Section {
+                    // The day's events first, read-only (issue #322); a day with events
+                    // is not "Nothing planned".
+                    CalendarEventListRows(occurrences: events)
+                    if section.tasks.isEmpty {
+                        if events.isEmpty {
+                            Text("Nothing planned", tableName: "Mac")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondaryText)
+                                .selectionDisabled()
+                                .taskDropDestination(lists: lists) { task in
+                                    _ = await lists.drop(task, onDay: section.day)
+                                }
+                        }
+                    } else {
+                        rows(section.tasks, context: .upcoming(section.day), drops: .day(section.day))
+                    }
+                } header: {
+                    MacDayHeading(day: section.day, today: model.today)
+                        // A task dropped on a day moves there, its time kept (issue #336).
+                        .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onDay: section.day) }
+                }
+            }
+            if !model.planned.isEmpty {
+                Section {
+                    Text("Time sectors", tableName: "Mac")
+                        .font(.title3.bold())
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("upcoming-planned")
+                        .padding(.top, 8)
+                        .selectionDisabled()
+                }
+                ForEach(model.planned) { group in
+                    plannedSection(group)
+                }
+            }
+        }
+        // The events through the last day the list shows for tasks (a later day with only
+        // events is not read).
+        .calendarEventDays(calendarEvents, through: model.sections.last?.day ?? model.today)
+    }
+
+    /// A planned group (issue #188): its heading with the count, its available tasks (or
+    /// its waiting ones), and the "2 waiting" switch.
+    private func plannedSection(_ group: SectorPlanGroup) -> some View {
+        let waiting = showsWaiting.contains(group.group)
+        return Section {
+            rows(waiting ? group.waiting : group.tasks, context: .planned(group.group))
+            if !group.waiting.isEmpty {
+                Button {
+                    if waiting {
+                        showsWaiting.remove(group.group)
+                    } else {
+                        showsWaiting.insert(group.group)
+                    }
+                } label: {
+                    Label {
+                        waiting
+                            ? Text("Show the Available Tasks", tableName: "Mac")
+                            : Text("\(group.waiting.count) Waiting", tableName: "Mac")
+                    } icon: {
+                        Image(systemName: waiting ? "list.bullet" : "hourglass")
+                    }
+                    .font(.subheadline)
+                    // The link in the accent's text colour (issue #413).
+                    .foregroundStyle(.accentText)
+                }
+                .buttonStyle(.link)
+                .selectionDisabled()
+                .accessibilityIdentifier("upcoming-waiting-\(group.group.rawValue)")
+            }
+        } header: {
+            MacPlannedHeading(group: group.group, count: group.tasks.count)
+        }
+    }
+
+    /// Assigned to me (issue #159, owner decision Q3): the open tasks assigned to the user
+    /// in this workspace, by due date, then priority (``AssignedModel``).
+    private var assignedList: some View {
+        let model = lists.assigned
+        return scaffold(phase: model.phase) {
+            ContentUnavailableView {
+                Label {
+                    TeamText.assignedToMe
+                } icon: {
+                    Image(systemName: "person.crop.circle")
+                }
+            } description: {
+                TeamText.nothingAssigned
+            }
+        } rows: {
+            rows(model.tasks, context: .standard)
+        }
+    }
+
+    @ViewBuilder
+    private var projectList: some View {
+        if let project {
+            if project.isMissing {
+                // Deleted from this window (issue #393): say so and where it can be
+                // restored, instead of guessing that another device deleted it.
+                let deletedHere = lists.structure.projectsDeletedHere.contains(project.projectID)
+                ContentUnavailableView {
+                    Label {
+                        if deletedHere {
+                            Text("Project deleted", tableName: "Structure")
+                        } else {
+                            Text("Project not available", tableName: "Mac")
+                        }
+                    } icon: {
+                        Image(systemName: deletedHere ? "trash" : "folder.badge.questionmark")
+                    }
+                } description: {
+                    if deletedHere {
+                        Text("You can restore it from the Trash.", tableName: "Structure")
+                    } else {
+                        Text("It may have been deleted on another device.", tableName: "Mac")
+                    }
+                }
+            } else {
+                scaffold(phase: projectPhase(project)) {
+                    ContentUnavailableView {
+                        Label {
+                            Text("No open tasks", tableName: "Mac")
+                        } icon: {
+                            Image(systemName: "checklist")
+                        }
+                    } description: {
+                        Text("Open tasks in this project show up here.", tableName: "Mac")
+                    } actions: {
+                        if let newTask = actions.newTask {
+                            Button(action: newTask) {
+                                Label {
+                                    Text("Add Task", tableName: "Mac")
+                                } icon: {
+                                    Image(systemName: "plus")
+                                }
+                                .onAccentLabel()
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                    }
+                } rows: {
+                    Section {
+                        rows(project.tasks, context: .project(project.projectID), drops: .project(project.projectID))
+                    } header: {
+                        // The full name, wrapped: the window title can't show long names.
+                        // A shared project has the people symbol (issue #159, Q5), one the
+                        // user may only view the viewer note (Q6).
+                        if let name = project.project?.name {
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                    Text(verbatim: name)
+                                        .font(.title2.bold())
+                                        .foregroundStyle(DesignColor.headingText)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .accessibilityAddTraits(.isHeader)
+                                    if project.isShared {
+                                        SharedProjectSymbol()
+                                    }
+                                }
+                                if project.isReadOnly {
+                                    ViewerNote(isArchived: project.isArchived)
+                                }
+                            }
+                        }
+                    }
+                    if let projectCompleted, projectCompleted.hasLoaded {
+                        projectCompletedSection(projectCompleted, in: project.projectID)
+                    }
+                }
+            }
+        } else {
+            MacLoadingList()
+        }
+    }
+
+    /// The open list's phase, except that completed tasks shown under an empty project
+    /// are content, not "No open tasks".
+    private func projectPhase(_ project: ProjectModel) -> ListPhase {
+        if project.phase == .empty, let projectCompleted, !projectCompleted.tasks.isEmpty { return .content }
+        return project.phase
+    }
+
+    /// View › Show Completed (#168): the project's own completed tasks below the open
+    /// ones, newest first, a page at a time, as on iPhone. The circle (or Space) reopens a
+    /// task with Edit › Undo.
+    private func projectCompletedSection(_ model: CompletedModel, in projectID: ProjectID) -> some View {
+        Section {
+            if model.tasks.isEmpty {
+                CompletedText.noneInProject
+                    .font(.subheadline)
+                    .foregroundStyle(.secondaryText)
+                    .selectionDisabled()
+                    .accessibilityIdentifier("project-completed-empty")
+            } else {
+                ForEach(model.tasks) { task in
+                    completedRow(task, context: .project(projectID))
+                }
+                if model.hasMore {
+                    CompletedShowMoreButton(model: model)
+                        .selectionDisabled()
+                }
+            }
+        } header: {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                CompletedText.title.foregroundStyle(DesignColor.headingText)
+                Spacer(minLength: 8)
+                Text(model.totalCount, format: .number)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondaryText)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CompletedText.headingLabel(count: model.totalCount))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("project-completed-heading")
+        }
+    }
+
+    /// Every completed task, newest first, under day headings (#89, ``CompletedModel``).
+    /// The circle (or Space) reopens a task with Edit › Undo; a task this client cannot
+    /// reopen says why under its row.
+    @ViewBuilder
+    private var completedList: some View {
+        if let completed {
+            scaffold(phase: completed.phase) {
+                ContentUnavailableView {
+                    Label {
+                        CompletedText.emptyTitle
+                    } icon: {
+                        Image(systemName: "checkmark.circle")
+                    }
+                } description: {
+                    CompletedText.emptyMessage
+                }
+            } rows: {
+                let today = completed.today
+                ForEach(completed.days) { day in
+                    Section {
+                        ForEach(day.tasks) { task in
+                            completedRow(task)
+                        }
+                    } header: {
+                        CompletedDayHeading(day: day.day, today: today)
+                    }
+                }
+                Section {
+                    // A page at a time (issue #168).
+                    if completed.hasMore {
+                        CompletedShowMoreButton(model: completed)
+                            .selectionDisabled()
+                    }
+                    CompletedText.footer
+                        .font(.footnote)
+                        .foregroundStyle(.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .selectionDisabled()
+                        .accessibilityIdentifier("completed-footer")
+                }
+            }
+        } else {
+            MacLoadingList()
+        }
+    }
+
+    private func completedRow(_ task: TaskItem, context: TaskRowContext = .standard) -> some View {
+        let project = task.projectID.flatMap { lists.projects.project($0) }
+        let refusal = CompletedModel.reopenRefusal(for: task)
+        return VStack(alignment: .leading, spacing: 2) {
+            MacTaskRow(
+                task: task,
+                projectName: project?.name,
+                projectColor: project?.color,
+                labelNames: lists.labels.names(for: task),
+                assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
+                assigneeAvatar: lists.team.rowAvatar(of: task),
+                context: context,
+                isSelected: selection.contains(task.id),
+                isCompletionEnabled: !isReadOnly(task),
+                onToggleCompletion: { actions.toggleCompletion(task) },
+                onRetrySync: actions.retrySync,
+                commands: isReadOnly(task) ? nil : actions.selectionCommands([task])
+            )
+            if let refusal {
+                CompletedText.refusal(refusal)
+                    .font(.footnote)
+                    .foregroundStyle(.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, CompletionButton.titleInset)
+                    .padding(.bottom, 4)
+                    .accessibilityIdentifier("completed-refusal-\(task.id.rawValue)")
+            }
+        }
+        .tag(task.id)
+    }
+
+    @ViewBuilder
+    private var search: some View {
+        let model = lists.search
+        switch model.phase {
+        case .idle:
+            MacLoadingList()
+        case .searching where model.results.isEmpty:
+            MacLoadingList()
+        case .noResults:
+            ContentUnavailableView.search(text: model.trimmedQuery)
+        case .searching, .results:
+            taskList {
+                if model.isOffline {
+                    Section {
+                        Label {
+                            Text("You're offline. Results come from the copy on this Mac.", tableName: "Mac")
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "wifi.slash")
+                        }
+                        .foregroundStyle(.secondaryText)
+                        .selectionDisabled()
+                    }
+                }
+                rows(model.results, context: .standard)
+            }
+        }
+    }
+
+    // MARK: - Building blocks
+
+    /// Placeholders, unavailable, empty or rows, by `phase`, with the banners.
+    @ViewBuilder
+    private func scaffold<Empty: View, Rows: View>(
+        phase: ListPhase,
+        @ViewBuilder empty: () -> Empty,
+        @ViewBuilder rows: () -> Rows
+    ) -> some View {
+        switch phase {
+        case .loading:
+            MacLoadingList()
+        case let .unavailable(error):
+            MacUnavailableView(error: error) { await lists.status.retryFailedChanges() }
+        case .waitingForSignIn:
+            WaitingForSignInView()
+        case .empty:
+            VStack(spacing: 0) {
+                banners
+                    .padding()
+                empty()
+            }
+        case .content:
+            taskList(rows: rows)
+        }
+    }
+
+    /// The failed-write banner, the purge notice (issue #299) and the sync banner, if any.
+    @ViewBuilder
+    private var banners: some View {
+        if hasBanners {
+            VStack(spacing: 8) {
+                if let failure = lists.undo.failure {
+                    MacWriteFailureBanner(failure: failure, undo: lists.undo, tasks: visibleRows)
+                }
+                if let notice = lists.status.purgeNotice {
+                    MacPurgeNoticeBanner(notice: notice) { await lists.status.dismissPurgeNotice() }
+                }
+                if let banner = lists.status.banner {
+                    MacStatusBanner(banner: banner) { await lists.status.retryFailedChanges() }
+                }
+            }
+        }
+    }
+
+    private var hasBanners: Bool {
+        lists.status.banner != nil || lists.undo.failure != nil || lists.status.purgeNotice != nil
+    }
+
+    private func taskList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        // Built here: `rows` must not be kept by the reader's closure.
+        let list = selectableList(rows: rows)
+        return ScrollViewReader { proxy in
+            list
+                .onChange(of: revealRequest) {
+                    // Without an anchor the list scrolls only as far as the row needs.
+                    if let id = selectedTasks.first?.id { proxy.scrollTo(id) }
+                }
+        }
+    }
+
+    private func selectableList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
+        List(selection: $selection) {
+            if hasBanners {
+                Section {
+                    banners
+                        .selectionDisabled()
+                        .listRowSeparator(.hidden)
+                }
+            }
+            rows()
+        }
+        // A completed row, kept for 0.7 s with its circle filled (TaskRow), animates out;
+        // with Reduce Motion it has faded out by itself and the list doesn't animate
+        // (owner decision of 2026-12-10).
+        .animation(reduceMotion ? nil : .default, value: visibleRows.map(\.id))
+        .focused(focus, equals: .list)
+        .contextMenu(forSelectionType: TaskID.self) { ids in
+            // The Task menu's actions, in the order of the iPhone's swipe actions
+            // (docs/design.md, "View and edit details", Row actions).
+            let tasks = BulkSelection(ids, in: visibleRows).tasks
+            if tasks.contains(where: { isReadOnly($0) }) {
+                // A project the user may only view (issue #159, Q6): no edit actions.
+                EmptyView()
+            } else if tasks.count == 1, let task = tasks.first {
+                singleTaskMenu(task)
+            } else if tasks.count > 1 {
+                severalTasksMenu(tasks)
+            }
+        } primaryAction: { ids in
+            // Return or double-click.
+            guard ids.count == 1, let id = ids.first else { return }
+            actions.editTitle(id)
+        }
+        .onKeyPress(.space) {
+            let tasks = selectedTasks
+            guard !tasks.isEmpty, !tasks.contains(where: { isReadOnly($0) }) else { return .ignored }
+            if tasks.count == 1, let task = tasks.first {
+                actions.toggleCompletion(task)
+            } else {
+                let commands = actions.selectionCommands(tasks)
+                guard commands.canToggleCompletion else { return .ignored }
+                commands.toggleCompletion()
+            }
+            return .handled
+        }
+        // Esc clears the selection (issue #194), as in Finder's and Mail's lists.
+        .onKeyPress(.escape) {
+            guard !selection.isEmpty else { return .ignored }
+            selection = []
+            return .handled
+        }
+        .accessibilityIdentifier("task-list")
+    }
+
+    /// The context menu of one task.
+    @ViewBuilder
+    private func singleTaskMenu(_ task: TaskItem) -> some View {
+        let commands = actions.selectionCommands([task])
+        Button {
+            actions.toggleCompletion(task)
+        } label: {
+            // A skipped occurrence is reopened like a done one, as Undo Skip (issue #417).
+            if task.isSkippedOccurrence {
+                Text("Undo Skip", tableName: "Mac")
+            } else if task.isCompleted {
+                Text("Mark as Not Done", tableName: "Mac")
+            } else {
+                Text("Complete", tableName: "Mac")
+            }
+        }
+        // Issue #188: a task planned by a time sector, in Upcoming's planned part.
+        // Schedule › Today's command: the sector is cleared in the same change.
+        if item == .upcoming, !isSearching, !task.isCompleted, task.due == nil, task.sector != nil,
+            let schedule = commands.schedule
+        {
+            Button {
+                schedule(.today)
+            } label: {
+                Text("Do Today", tableName: "Mac")
+            }
+        }
+        if let skip = commands.skip {
+            Button(action: skip) {
+                Text("Skip", tableName: "Mac")
+            }
+        }
+        Menu {
+            MacScheduleMenuItems(selection: commands)
+        } label: {
+            Text("Schedule", tableName: "Mac")
+        }
+        Menu {
+            MacMoveMenuItems(selection: commands)
+        } label: {
+            Text("Move to Project", tableName: "Mac")
+        }
+        // Move Up and Move Down where the list is ordered by hand (issue #390).
+        if let reorder = reorderActions(for: task) {
+            TaskReorderMenuItems(actions: reorder)
+        }
+        Divider()
+        Button {
+            actions.editTitle(task.id)
+        } label: {
+            Text("Edit Title", tableName: "Mac")
+        }
+        if let delete = commands.delete {
+            Divider()
+            Button(role: .destructive, action: delete) {
+                Text("Delete", tableName: "TaskTrees")
+            }
+        }
+    }
+
+    /// The context menu of several selected tasks (issue #194): each item acts on all of
+    /// them as one Edit › Undo step.
+    @ViewBuilder
+    private func severalTasksMenu(_ tasks: [TaskItem]) -> some View {
+        let commands = actions.selectionCommands(tasks)
+        if commands.canToggleCompletion {
+            Button(action: commands.toggleCompletion) {
+                if commands.isSkipped {
+                    Text("Undo Skip", tableName: "Mac")
+                } else if commands.isCompleted {
+                    Text("Mark as Not Done", tableName: "Mac")
+                } else {
+                    Text("Complete", tableName: "Mac")
+                }
+            }
+        }
+        if commands.applyWhen != nil {
+            Menu {
+                MacScheduleMenuItems(selection: commands)
+            } label: {
+                Text("Schedule", tableName: "Mac")
+            }
+        }
+        Menu {
+            MacMoveMenuItems(selection: commands)
+        } label: {
+            Text("Move to Project", tableName: "Mac")
+        }
+        Menu {
+            MacPriorityMenuItems(selection: commands)
+        } label: {
+            Text("Priority", tableName: "Mac")
+        }
+        if let delete = commands.delete {
+            Divider()
+            Button(role: .destructive, action: delete) {
+                Text("Delete", tableName: "TaskTrees")
+            }
+        }
+    }
+
+    /// The rows of `tasks`. Every open task can be dragged (to the sidebar, for example);
+    /// `drops` says what a drop between the rows does and which moves VoiceOver offers
+    /// (issue #336).
+    @ViewBuilder
+    private func rows(_ tasks: [TaskItem], context: TaskRowContext, drops: MacRowDrops = .keepsOrder) -> some View {
+        if case .keepsOrder = drops {
+            taskRows(tasks, context: context, drops: drops)
+        } else {
+            taskRows(tasks, context: context, drops: drops)
+                .taskInsertDestination(lists: lists) { task, index in
+                    await drop(task, at: index, in: tasks, drops)
+                }
+        }
+    }
+
+    private func taskRows(_ tasks: [TaskItem], context: TaskRowContext, drops: MacRowDrops) -> some DynamicViewContent {
+        ForEach(tasks) { task in
+            let project = task.projectID.flatMap { lists.projects.project($0) }
+            MacTaskRow(
+                task: task,
+                projectName: project?.name,
+                projectColor: project?.color,
+                labelNames: lists.labels.names(for: task),
+                assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
+                assigneeAvatar: lists.team.rowAvatar(of: task),
+                context: context,
+                isSelected: selection.contains(task.id),
+                isCompletionEnabled: !isReadOnly(task),
+                onToggleCompletion: { actions.toggleCompletion(task) },
+                onRetrySync: actions.retrySync,
+                commands: isReadOnly(task) ? nil : actions.selectionCommands([task])
+            )
+            .tag(task.id)
+            .macOrdering(task, lists: lists, isDayOrder: drops.isDayOrder,
+                list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops))
+        }
+    }
+
+    /// Move Up and Move Down of `task` for its context menu: in the Inbox, in its heading
+    /// of a project, and in Today's day order; none in a search and in the other lists.
+    private func reorderActions(for task: TaskItem) -> TaskReorderActions? {
+        guard !isSearching, !task.isCompleted else { return nil }
+        switch item {
+        case .today:
+            return .day(task, lists: lists)
+        case .inbox:
+            return .list(task, in: lists.inbox.tasks, lists: lists)
+        case .project:
+            guard let rows = project?.tasks else { return nil }
+            return .list(task, in: TaskLists.headingRows(of: task, in: rows), lists: lists)
+        case .upcoming, .assigned, .completed, .trash, nil:
+            return nil
+        }
+    }
+
+    // MARK: - Drag and drop (issue #336)
+
+    /// What a drop between the rows of a list does.
+    enum MacRowDrops {
+        /// Nothing: the list keeps its own order (Today, search, time sectors).
+        case keepsOrder
+        /// The Inbox's manual order.
+        case inbox
+        /// A project's open tasks, its headings mixed (no section headers on the Mac).
+        case project(ProjectID)
+        /// A day of Upcoming: the task moves to it.
+        case day(CalendarDay)
+        /// Today's day's tasks or This Evening: the account's day order (issue #390).
+        case dayOrder
+
+        var isDayOrder: Bool {
+            if case .dayOrder = self { return true }
+            return false
+        }
+    }
+
+    private func drop(_ task: TaskItem, at index: Int, in tasks: [TaskItem], _ drops: MacRowDrops) async {
+        switch drops {
+        case .keepsOrder: break
+        case .inbox: _ = await lists.drop(task, at: index, in: tasks, heading: .inbox)
+        case let .project(id): _ = await lists.drop(task, at: index, inProjectRows: tasks, of: id)
+        case let .day(day): _ = await lists.drop(task, onDay: day)
+        case .dayOrder: _ = await lists.dropInDay(task, at: index, in: tasks)
+        }
+    }
+
+    /// The rows Move Up and Move Down move `task` among: the Inbox, or the task's own
+    /// heading of the project; none where the list keeps its own order.
+    private func orderList(of task: TaskItem, in tasks: [TaskItem], _ drops: MacRowDrops) -> [TaskItem]? {
+        switch drops {
+        case .inbox: tasks
+        case .project: TaskLists.headingRows(of: task, in: tasks)
+        case .keepsOrder, .day, .dayOrder: nil
+        }
+    }
+
+    /// Move to…: in Upcoming, the next seven days but the row's own.
+    private func moveTargets(_ drops: MacRowDrops) -> [TaskMoveTarget] {
+        guard case let .day(current) = drops else { return [] }
+        return TaskMoveChoices.days(lists.upcoming.stripDays.map(\.day), except: current).compactMap { day in
+            guard let date = day.start(in: calendar) else { return nil }
+            return TaskMoveTarget(
+                id: day.description, title: Text(date, format: .dateTime.weekday(.wide).day().month(.wide)),
+                move: { task in _ = await lists.drop(task, onDay: day) })
+        }
+    }
+
+    /// The rows this column shows, in display order.
+    private var visibleRows: [TaskItem] {
+        if isSearching { return lists.search.results }
+        switch item {
+        case .today: return lists.today.tasks
+        case .inbox: return lists.inbox.tasks
+        case .upcoming: return lists.upcoming.tasks
+        case .assigned: return lists.assigned.tasks
+        case .project: return (project?.tasks ?? []) + (projectCompleted?.tasks ?? [])
+        case .completed: return completed?.tasks ?? []
+        case .trash, nil: return []
+        }
+    }
+
+    /// Whether the task is in a project the user may only view (issue #159).
+    private func isReadOnly(_ task: TaskItem) -> Bool {
+        lists.team.isReadOnly(task)
+    }
+
+    /// The selected tasks among the rows, in display order (``BulkSelection``).
+    private var selectedTasks: [TaskItem] {
+        BulkSelection(selection, in: visibleRows).tasks
+    }
+}
+
+/// A planned group's heading in Upcoming (issue #188): "This week  3 tasks", a header for
+/// VoiceOver.
+private struct MacPlannedHeading: View {
+    let group: SectorPlan.Group
+    let count: Int
+
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        ListHeading(
+            Text(verbatim: SectorPresentation.groupName(group, locale: locale)),
+            detail: Text("\(count) tasks", tableName: "Mac"))
+        .accessibilityIdentifier("upcoming-planned-\(group.rawValue)")
+    }
+}
+
+/// A day heading in Upcoming, named as on iPhone (``UpcomingSchedule/title(for:today:)``):
+/// "Tomorrow  12 Mar", "Friday  13 Mar", and for later days "21 March  Sat" (with the
+/// year when it is not this year's). VoiceOver reads the short date and weekday in full.
+private struct MacDayHeading: View {
+    let day: CalendarDay
+    let today: CalendarDay
+
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        if let date = day.start(in: calendar) {
+            let title = UpcomingSchedule.title(for: day, today: today)
+            ListHeading(titleText(title, date), detail: detailText(title, date))
+            .accessibilityIdentifier("upcoming-day-\(day)")
+        }
+    }
+
+    private func titleText(_ title: UpcomingDayTitle, _ date: Date) -> Text {
+        switch title {
+        case .tomorrow:
+            Text("Tomorrow", tableName: "Mac")
+        case .weekday:
+            Text(date, format: .dateTime.weekday(.wide))
+        case let .date(showsYear):
+            showsYear
+                ? Text(date, format: .dateTime.day().month(.wide).year())
+                : Text(date, format: .dateTime.day().month(.wide))
+        }
+    }
+
+    private func detailText(_ title: UpcomingDayTitle, _ date: Date) -> Text {
+        switch title {
+        case .tomorrow, .weekday:
+            Text(date, format: .dateTime.day().month(.abbreviated))
+                .accessibilityLabel(Text(date, format: .dateTime.day().month(.wide)))
+        case .date:
+            Text(date, format: .dateTime.weekday(.abbreviated))
+                .accessibilityLabel(Text(date, format: .dateTime.weekday(.wide)))
+        }
+    }
+}
+#endif

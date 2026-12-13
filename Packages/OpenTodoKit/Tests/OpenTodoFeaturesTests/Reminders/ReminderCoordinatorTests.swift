@@ -1,0 +1,337 @@
+import Foundation
+import OpenTodoModel
+import Synchronization
+import Testing
+@testable import OpenTodoFeatures
+
+@MainActor
+@Suite("Reminder settings and coordinator")
+struct ReminderCoordinatorTests {
+    private func snapshot(_ task: String, _ reminders: [(String, Double)]) -> ReminderSnapshot {
+        ReminderSnapshot(
+            tasks: [reminderTask(task)],
+            reminders: reminders.map { timeReminder($0.0, task: task, fireAt: reminderNow.adding(minutes: $0.1)) })
+    }
+
+    private func make(
+        enabled: Bool = true, authorization: ReminderAuthorization = .authorized
+    ) -> (ReminderCoordinator, FakeNotificationCenter) {
+        let center = FakeNotificationCenter(authorization: authorization)
+        let settings = ReminderSettingsModel(
+            store: InMemoryReminderPreferencesStore(ReminderPreferences(isEnabled: enabled)), center: center)
+        let coordinator = ReminderCoordinator(
+            scheduler: ReminderScheduler(center: center, now: { reminderNow }), settings: settings)
+        return (coordinator, center)
+    }
+
+    // MARK: - Settings
+
+    @Test("Off by default; turning reminders on asks for permission once, turning off never asks")
+    func permissionOnlyWhenTurnedOn() async {
+        let center = FakeNotificationCenter(authorization: .notDetermined)
+        let store = InMemoryReminderPreferencesStore()
+        let settings = ReminderSettingsModel(store: store, center: center)
+        #expect(settings.preferences == ReminderPreferences(isEnabled: false, showsTitles: false))
+        await settings.refreshAuthorization()
+        #expect(center.permissionRequests == 0)
+
+        #expect(await settings.setRemindersEnabled(true))
+        #expect(center.permissionRequests == 1)
+        #expect(settings.schedulesReminders)
+        #expect(store.load().isEnabled)
+
+        #expect(await settings.setRemindersEnabled(false) == false)
+        #expect(await settings.setRemindersEnabled(true))
+        #expect(center.permissionRequests == 1)
+    }
+
+    @Test("Refused permission: reminders stay off and the model says why")
+    func permissionRefused() async {
+        let center = FakeNotificationCenter(authorization: .notDetermined, answer: false)
+        let settings = ReminderSettingsModel(store: InMemoryReminderPreferencesStore(), center: center)
+        #expect(await settings.setRemindersEnabled(true) == false)
+        #expect(settings.authorization == .denied)
+        #expect(!settings.preferences.isEnabled)
+
+        // Refused earlier in the system Settings: no question, still off.
+        #expect(await settings.setRemindersEnabled(true) == false)
+        #expect(center.permissionRequests == 1)
+    }
+
+    @Test("Titles are a stored preference, off by default")
+    func titles() {
+        let store = InMemoryReminderPreferencesStore()
+        let settings = ReminderSettingsModel(store: store, center: FakeNotificationCenter())
+        var changes: [ReminderPreferences] = []
+        settings.onChange = { changes.append($0) }
+        settings.setShowsTitles(true)
+        settings.setShowsTitles(true)
+        #expect(store.load().showsTitles)
+        #expect(changes == [ReminderPreferences(isEnabled: false, showsTitles: true)])
+    }
+
+    @Test("UserDefaults store: defaults when nothing is stored, then what was saved")
+    func userDefaultsStore() throws {
+        let defaults = try #require(UserDefaults(suiteName: "reminder-tests-\(UUID().uuidString)"))
+        let store = UserDefaultsReminderPreferencesStore(defaults: defaults)
+        #expect(store.load() == ReminderPreferences())
+        store.save(ReminderPreferences(isEnabled: true, showsTitles: true))
+        #expect(store.load() == ReminderPreferences(isEnabled: true, showsTitles: true))
+    }
+
+    // MARK: - Coordinator
+
+    @Test("Following an account removes everything first, then schedules its reminders")
+    func followAccount() async {
+        let (coordinator, center) = make()
+        center.setPending([
+            PendingReminderNotification(identifier: "opentodo.reminder.leftover.1", request: nil)
+        ])
+        coordinator.follow(FakeReminderSource(snapshot("t", [("a", 5)])))
+        await coordinator.waitUntilIdle()
+        #expect(center.calls.first == "removeAll")
+        #expect(center.pendingRequests.map(\.reminderID) == ["a"])
+    }
+
+    @Test("An account switch removes every notification of the old account; sign-out leaves none")
+    func accountSwitchAndSignOut() async {
+        let (coordinator, center) = make()
+        coordinator.follow(FakeReminderSource(snapshot("old", [("old1", 5), ("old2", 6)])))
+        await coordinator.waitUntilIdle()
+        center.deliver("opentodo.reminder.old0.1")
+
+        coordinator.follow(FakeReminderSource(snapshot("new", [("new1", 7)])))
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.reminderID) == ["new1"])
+        #expect(center.delivered.isEmpty)
+
+        coordinator.follow(nil)
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.isEmpty)
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.isEmpty)
+    }
+
+    @Test("A reschedule of the old account can't overtake the sign-out's removal")
+    func orderAcrossSwitch() async {
+        let (coordinator, center) = make()
+        let old = FakeReminderSource(snapshot("old", [("old1", 5)]))
+        coordinator.follow(old)
+        coordinator.reschedule()
+        coordinator.follow(nil)
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.isEmpty)
+    }
+
+    @Test("Nothing is scheduled while reminders are off or not allowed")
+    func offOrNotAllowed() async {
+        let (off, offCenter) = make(enabled: false)
+        let source = FakeReminderSource(snapshot("t", [("a", 5)]))
+        off.follow(source)
+        off.appBecameActive()
+        await off.waitUntilIdle()
+        #expect(offCenter.pendingRequests.isEmpty)
+        #expect(source.reads == 0)
+
+        let (denied, deniedCenter) = make(authorization: .denied)
+        let deniedSource = FakeReminderSource(snapshot("t", [("a", 5)]))
+        denied.follow(deniedSource)
+        await denied.waitUntilIdle()
+        #expect(deniedCenter.pendingRequests.isEmpty)
+        #expect(deniedSource.reads == 0)
+    }
+
+    @Test("Turning reminders on schedules; turning them off removes them; titles reschedule")
+    func settingsChanges() async {
+        let center = FakeNotificationCenter(authorization: .notDetermined)
+        let settings = ReminderSettingsModel(store: InMemoryReminderPreferencesStore(), center: center)
+        let coordinator = ReminderCoordinator(
+            scheduler: ReminderScheduler(center: center, now: { reminderNow }), settings: settings)
+        coordinator.follow(FakeReminderSource(snapshot("t", [("a", 5)])))
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.isEmpty)
+
+        await settings.setRemindersEnabled(true)
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.title) == [nil])
+
+        settings.setShowsTitles(true)
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.title) == ["Task t"])
+
+        await settings.setRemindersEnabled(false)
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.isEmpty)
+    }
+
+    @Test("Permission withdrawn in the system Settings: the next reschedule adds nothing")
+    func permissionWithdrawn() async {
+        let (coordinator, center) = make()
+        let source = FakeReminderSource(snapshot("t", [("a", 5)]))
+        coordinator.follow(source)
+        await coordinator.waitUntilIdle()
+        center.setAuthorization(.denied)
+        source.set(snapshot("t", [("a", 5), ("b", 6)]))
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.reminderID) == ["a"])
+        #expect(!coordinator.settings.schedulesReminders)
+    }
+
+    @Test("One committed reminder change causes one effective replan")
+    func afterCommit() async {
+        let (coordinator, center) = make()
+        let source = FakeReminderSource(snapshot("t", [("a", 5)]))
+        coordinator.follow(source)
+        await coordinator.waitUntilIdle()
+
+        // A reminder set elsewhere becomes visible when the local write commits.
+        source.set(snapshot("t", [("a", 5), ("web", 3)]))
+        #expect(await eventually { center.pendingRequests.map(\.reminderID) == ["web", "a"] })
+        #expect(source.reads == 2)
+        #expect(center.calls.filter { $0 == "pending" }.count == 2)
+
+        // The old account's revisions no longer count after a switch.
+        coordinator.follow(nil)
+        await coordinator.waitUntilIdle()
+        source.set(snapshot("t", [("late", 4)]))
+        #expect(await staysTrue { center.pendingRequests.isEmpty })
+    }
+
+    @Test("Background refresh joins a reminder replan in progress")
+    func backgroundJoinsActiveReplan() async {
+        let (coordinator, center) = make()
+        let (gate, release) = AsyncStream.makeStream(of: Void.self)
+        let requested = FakeReminderSource(snapshot("t", [("a", 5)]), firstReadGate: gate)
+        let started = ContinuousClock.now
+        coordinator.follow(requested)
+        #expect(await eventually { requested.reads == 1 })
+
+        var joining = false
+        let background = Task {
+            joining = true
+            await coordinator.rescheduleNow(reconcileSince: started)
+        }
+        #expect(await eventually { joining })
+        release.finish()
+        await background.value
+        await coordinator.waitUntilIdle()
+        #expect(requested.reads == 1)
+        #expect(center.calls.filter { $0 == "pending" }.count == 1)
+    }
+
+    @Test("A revision committed during the scan is included before the refresh finishes")
+    func revisionDuringReplan() async {
+        let (coordinator, center) = make()
+        let (gate, release) = AsyncStream.makeStream(of: Void.self)
+        let source = FakeReminderSource(snapshot("t", [("old", 5)]), firstReadGate: gate)
+        coordinator.follow(source)
+        #expect(await eventually { source.reads == 1 })
+        source.set(snapshot("t", [("new", 6)]))
+        release.finish()
+        await coordinator.rescheduleNow()
+        #expect(center.pendingRequests.map(\.reminderID) == ["new"])
+        #expect(source.reads == 2)
+    }
+
+    @Test("An unchanged revision can enter the time window or regain permission")
+    func foregroundTimeAndPermission() async {
+        let center = FakeNotificationCenter(authorization: .denied)
+        let settings = ReminderSettingsModel(
+            store: InMemoryReminderPreferencesStore(ReminderPreferences(isEnabled: true)), center: center)
+        let date = Mutex(reminderNow)
+        let scheduler = ReminderScheduler(center: center, now: { date.withLock { $0 } }, window: 60)
+        let coordinator = ReminderCoordinator(scheduler: scheduler, settings: settings)
+        let source = FakeReminderSource(snapshot("t", [("a", 2)]))
+        coordinator.follow(source)
+        await coordinator.waitUntilIdle()
+        #expect(source.reads == 0)
+        center.setAuthorization(.authorized)
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(source.reads == 1)
+        #expect(center.pendingRequests.isEmpty)
+        date.withLock { $0 = $0.addingTimeInterval(60) }
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.reminderID) == ["a"])
+    }
+
+    @Test("A language, 12/24-hour or time zone change writes every pending notification again (issue #416)")
+    func textFormatChanged() async throws {
+        let (coordinator, center) = make()
+        let source = FakeReminderSource(snapshot("t", [("a", 5), ("b", 6)]))
+        coordinator.follow(source)
+        await coordinator.waitUntilIdle()
+        let scheduled = center.pendingRequests
+        #expect(scheduled.map(\.reminderID) == ["a", "b"])
+        let snooze = SnoozedReminderRequest(
+            reminder: ReminderNotificationRequest(
+                reminderID: "old", taskID: "t", fireAt: reminderNow.adding(minutes: -5), title: nil),
+            fireAt: reminderNow.adding(minutes: 10))
+        await center.addSnooze(snooze)
+
+        // A foreground entry with nothing changed writes nothing.
+        let before = center.calls
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(center.calls.dropFirst(before.count).allSatisfy { $0 == "pending" })
+
+        // The format change adds both again under their identifiers, and the snooze at
+        // its own time; nothing is removed.
+        let quiet = center.calls
+        coordinator.textFormatChanged()
+        await coordinator.waitUntilIdle()
+        let calls = Array(center.calls.dropFirst(quiet.count))
+        #expect(calls.contains("add 2"))
+        #expect(calls.contains("addSnooze \(snooze.identifier)"))
+        #expect(!calls.contains { $0.hasPrefix("remove") })
+        #expect(center.pendingRequests == scheduled)
+        #expect(center.snoozes == [snooze])
+
+        // Once: the next replan leaves them alone again.
+        let after = center.calls
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(center.calls.dropFirst(after.count).allSatisfy { $0 == "pending" })
+
+        // A new reminder that arrives with the change is added once, not twice.
+        source.set(snapshot("t", [("a", 5), ("b", 6), ("c", 7)]))
+        coordinator.textFormatChanged()
+        #expect(await eventually { center.pendingRequests.count == 3 })
+        await coordinator.waitUntilIdle()
+        let adds = center.calls.dropFirst(after.count).filter { $0.hasPrefix("add ") }
+        #expect(adds.sorted() == ["add 1", "add 2"])
+    }
+
+    @Test("Switching accounts while reading discards the old schedule")
+    func switchDuringRead() async {
+        let (coordinator, center) = make()
+        let (gate, release) = AsyncStream.makeStream(of: Void.self)
+        let old = FakeReminderSource(snapshot("old", [("old", 5)]), firstReadGate: gate)
+        coordinator.follow(old)
+        #expect(await eventually { old.reads == 1 })
+        let new = FakeReminderSource(snapshot("new", [("new", 6)]))
+        coordinator.follow(new)
+        release.finish()
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.reminderID) == ["new"])
+        #expect(center.calls.filter { $0 == "add 1" }.count == 1)
+    }
+
+    @Test("Reschedules asked for while one is waiting are one reschedule")
+    func coalesced() async {
+        let (coordinator, _) = make()
+        let source = FakeReminderSource(snapshot("t", [("a", 5)]))
+        coordinator.follow(source)
+        coordinator.reschedule()
+        coordinator.appBecameActive()
+        coordinator.reschedule()
+        await coordinator.waitUntilIdle()
+        #expect(source.reads == 1)
+        await coordinator.rescheduleNow()
+        #expect(source.reads == 2)
+    }
+
+}

@@ -1,0 +1,46 @@
+import Foundation
+import OpenTodoFeatures
+import OpenTodoModel
+
+#if DEBUG
+/// UI tests only (`-OpenTodoStubPermissions YES`, PR #176): the notification permission
+/// answers at once and is never asked. In the UI-test simulator the system's
+/// `UNUserNotificationCenter.notificationSettings()` does not return, so a switch that
+/// reads the permission first (Reminders, Location Reminders) never turned on there.
+/// Everything else goes to the system's centre. The real permission flow is checked on a
+/// device (docs/workflow.md, "UI tests"). Not compiled into release builds.
+struct UITestPermissionReminderCenter: ReminderNotificationCenter {
+    let wrapped: any ReminderNotificationCenter
+
+    /// The launch argument that asks for it.
+    static var isRequested: Bool {
+        UserDefaults.standard.bool(forKey: "OpenTodoStubPermissions")
+    }
+
+    func pendingReminders() async -> [PendingReminderNotification] { await wrapped.pendingReminders() }
+
+    func pendingReminderSchedule() async -> (
+        reminders: [PendingReminderNotification], snoozes: [SnoozedReminderRequest]
+    ) {
+        await wrapped.pendingReminderSchedule()
+    }
+
+    func add(_ requests: [ReminderNotificationRequest]) async { await wrapped.add(requests) }
+
+    func removePending(_ identifiers: [String]) async { await wrapped.removePending(identifiers) }
+
+    func removeAllReminders() async { await wrapped.removeAllReminders() }
+
+    func removeDelivered(of taskID: TaskID) async { await wrapped.removeDelivered(of: taskID) }
+
+    func pendingSnoozes() async -> [SnoozedReminderRequest] { await wrapped.pendingSnoozes() }
+
+    func addSnooze(_ request: SnoozedReminderRequest) async { await wrapped.addSnooze(request) }
+
+    /// Not asked yet: turning a switch on shows what it would ask.
+    func authorization() async -> ReminderAuthorization { .notDetermined }
+
+    /// The test does not answer the system's question: as if the user said no.
+    func requestAuthorization() async -> Bool { false }
+}
+#endif

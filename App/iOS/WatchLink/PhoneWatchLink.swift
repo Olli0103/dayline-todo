@@ -1,0 +1,279 @@
+#if os(iOS)
+import Foundation
+import Observation
+import OpenTodoFeatures
+import OpenTodoModel
+import OpenTodoRepository
+import OpenTodoWatchBridge
+import Synchronization
+import WatchConnectivity
+
+/// The iPhone's side of the Watch bridge for the app's lifetime: one `WCSession`
+/// (``PhoneWatchConnectivity``) and a ``PhoneWatchAccountLink``, which runs one
+/// ``PhoneWatchBridge`` per open account and tells the Watch when the app is signed out.
+///
+/// The app starts it from `OpenTodoApp.init()` with the account's repository and again
+/// whenever that changes (`AppAccounts`, WP-24), and signs it out while no account is open
+/// (issue #149): the Watch then drops the previous account's Today and the changes it kept,
+/// and a change made on the Watch for one account never reaches another. The ledger of
+/// Watch commands taken in belongs to the account too: it lives in the account's data
+/// folder and is deleted with it at sign-out (issue #123).
+///
+/// It also feeds Settings › Apple Watch: ``status`` (connection, when Today was last sent)
+/// and ``sendTodayNow()``.
+///
+/// The logic (dedupe, acks, snapshots, accounts) is in `OpenTodoWatchBridge` and tested
+/// there; this type only wires it to WatchConnectivity and the app's Repository.
+@Observable
+@MainActor
+final class PhoneWatchLink {
+    static let shared = PhoneWatchLink()
+
+    /// What Settings › Apple Watch shows; refreshed on every session change and after
+    /// every snapshot sent.
+    private(set) var status = PhoneWatchStatus()
+
+    @ObservationIgnored private var connectivity: PhoneWatchConnectivity?
+    @ObservationIgnored private var accounts: PhoneWatchAccountLink?
+    @ObservationIgnored private var repositoryIdentity: ObjectIdentifier?
+
+    /// Activates the session (once) and runs the bridge on `repository`, the account whose
+    /// opaque key on the wire is `accountKey`, with its ledger of Watch commands in the file
+    /// `ledger` (``AccountDataFolder/watchCommandLedger``). Starting again with the same
+    /// repository does nothing; another repository (after a sign-in) replaces the old one.
+    ///
+    /// Call it as early as possible: Watch messages are only delivered once the session is
+    /// active. From the app's `init()` it also takes in commands while the app was launched
+    /// in the background.
+    func start(repository: any Repository, ledger: URL, accountKey: String) {
+        guard let accounts = prepare() else { return }
+        let identity = ObjectIdentifier(repository as AnyObject)
+        guard identity != repositoryIdentity else { return }
+        repositoryIdentity = identity
+        accounts.open(
+            PhoneWatchAccountLink.Account(
+                key: accountKey, storage: FileWatchBridgeStorage(fileURL: ledger), port: .repository(repository)),
+            // Issue #334: without the tasks assigned to others while the lists leave them out.
+            feeds: PhoneWatchAccountLink.Feeds(
+                today: OthersTasksFilter.today(of: repository),
+                completedToday: OthersTasksFilter.completedToday(of: repository),
+                statusChanges: Self.ticks(of: repository.status())))
+        connectivity?.activate()
+        refreshStatus()
+    }
+
+    /// Signed out (also on the way to another account): the account's bridge stops, and the
+    /// Watch is told, so it drops that account's Today and the changes it kept and takes no
+    /// new ones until an account is open again.
+    func stop() {
+        guard let accounts = prepare() else { return }
+        repositoryIdentity = nil
+        accounts.signOut()
+        connectivity?.activate()
+        refreshStatus()
+    }
+
+    /// Settings › Send Today Now: publishes the open account's Today again, even if it did
+    /// not change.
+    func sendTodayNow() async {
+        await accounts?.republish()
+        await updateStatus()
+    }
+
+    /// Reads the session's state and when Today was last sent, for ``status``.
+    func refreshStatus() {
+        Task { await updateStatus() }
+    }
+
+    private func updateStatus() async {
+        guard let connectivity, let accounts else { return }
+        var status = connectivity.sessionStatus()
+        if case .open = accounts.state { status.isSignedIn = true }
+        status.todaySentAt = await accounts.todaySentAt()
+        if status != self.status { self.status = status }
+    }
+
+    /// The session and the account link, made once; `nil` where WatchConnectivity is not
+    /// supported (iPad).
+    private func prepare() -> PhoneWatchAccountLink? {
+        if let accounts { return accounts }
+        guard WCSession.isSupported() else { return nil }
+        let connectivity = PhoneWatchConnectivity()
+        let accounts = PhoneWatchAccountLink(transport: connectivity)
+        connectivity.route(to: accounts) {
+            Task { @MainActor in PhoneWatchLink.shared.refreshStatus() }
+        }
+        self.connectivity = connectivity
+        self.accounts = accounts
+        return accounts
+    }
+
+    /// A tick for every status update (pending count, last sync, errors): each one may
+    /// mean that a Watch command reached the server. Every acknowledgement, refusal,
+    /// failure and retry changes the outbox counts or the last sync time, so none is
+    /// missed.
+    private nonisolated static func ticks(of statuses: AsyncStream<RepositoryStatus>) -> AsyncStream<Void> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            for await _ in statuses { continuation.yield() }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+}
+
+extension PhoneWatchBridge.Port {
+    /// The bridge's view of the app's Repository.
+    ///
+    /// "Synced" needs to know whether the server confirmed one command: the Repository's
+    /// per-command sync state (issue #75). With `LiveRepository` it is `confirmed` only
+    /// once the server acknowledged every op of the command, so the Watch moves from
+    /// "Sent to iPhone" to "Synced" only then; `FixtureRepository` derives it from its
+    /// scripted mode.
+    ///
+    /// A task completed on the Watch completes its open subtasks too, as on the iPhone
+    /// (``CompletionCascade``, issue #148); the Watch's command keeps its ID, so its acks
+    /// and sync state are the task's own completion.
+    ///
+    /// The snapshot carries the account's day start (issue #113), so the Watch's day turns
+    /// when the iPhone's Today list does: `LiveRepository.dayStartMinutes`. Other
+    /// repositories (the fixtures) have none, and the Watch's day turns at midnight.
+    static func repository(_ repository: any Repository) -> Self {
+        let live = repository as? LiveRepository
+        return Self(
+            perform: { try await CompletionCascade.perform($0, on: repository, fromWatch: true) },
+            commandSyncState: { try await repository.commandSyncStateSnapshot($0) },
+            dayStartMinutes: { live?.dayStartMinutes }
+        )
+    }
+}
+
+/// `WCSession` as the bridge's ``WatchTransport``, and its delegate. Callbacks arrive on a
+/// background queue; dictionaries are decoded right there and only `Sendable` envelopes
+/// go on to the account link on the main actor.
+final class PhoneWatchConnectivity: NSObject, WCSessionDelegate, WatchTransport, @unchecked Sendable {
+    // @unchecked: `WCSession` is thread-safe; the only mutable state is behind a Mutex.
+    private let session: WCSession
+    private let target = Mutex<(link: PhoneWatchAccountLink?, onChange: (@Sendable () -> Void)?)>((nil, nil))
+    private let isActivating = Mutex(false)
+
+    init(session: WCSession = .default) {
+        self.session = session
+    }
+
+    /// Routes Watch messages to `link`, and reports every change of the session's state and
+    /// every snapshot sent through `onChange` (for Settings).
+    func route(to link: PhoneWatchAccountLink, onChange: @escaping @Sendable () -> Void) {
+        target.withLock { $0 = (link, onChange) }
+    }
+
+    func activate() {
+        let first = isActivating.withLock { started in
+            defer { started = true }
+            return !started
+        }
+        guard first else { return }
+        session.delegate = self
+        session.activate()
+    }
+
+    /// The session's part of Settings › Apple Watch.
+    func sessionStatus() -> PhoneWatchStatus {
+        let activated = session.activationState == .activated
+        return PhoneWatchStatus(
+            isActivated: activated,
+            isPaired: activated && session.isPaired,
+            isWatchAppInstalled: activated && session.isWatchAppInstalled,
+            isReachable: activated && session.isReachable)
+    }
+
+    // MARK: WatchTransport
+
+    var isReachable: Bool {
+        session.activationState == .activated && session.isReachable
+    }
+
+    /// Paired, with the Watch app installed: otherwise there is no one to send to.
+    private var hasWatchApp: Bool {
+        session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
+    }
+
+    /// Says what became of the snapshot (issue #405): the bridge counts it as sent, and
+    /// Settings shows "Last sent", only when WatchConnectivity took it. Skipped or refused,
+    /// the bridge sends the same content again at the next Today change, and this adapter
+    /// asks for it when the session activates or the Watch's state changes.
+    func updateLatest(_ envelope: WatchEnvelope) -> WatchHandoff {
+        guard hasWatchApp else { return .skipped }
+        do {
+            try session.updateApplicationContext(envelope.dictionary)
+        } catch {
+            changed()
+            return .failed
+        }
+        changed()
+        return .accepted
+    }
+
+    func transfer(_ envelope: WatchEnvelope) {
+        guard hasWatchApp else { return }
+        session.transferUserInfo(envelope.dictionary)
+    }
+
+    func sendNow(_ envelope: WatchEnvelope) {
+        guard isReachable else { return }
+        session.sendMessage(envelope.dictionary, replyHandler: nil, errorHandler: nil)
+    }
+
+    // MARK: WCSessionDelegate
+
+    func session(
+        _ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: (any Error)?
+    ) {
+        changed()
+        guard activationState == .activated else { return }
+        republish()
+    }
+
+    func sessionDidBecomeInactive(_ session: WCSession) {
+        changed()
+    }
+
+    func sessionDidDeactivate(_ session: WCSession) {
+        // The user switched to another Watch: activate again for the new one.
+        session.activate()
+    }
+
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        // Paired, unpaired, Watch app installed or removed.
+        changed()
+        republish()
+    }
+
+    func sessionReachabilityDidChange(_ session: WCSession) {
+        changed()
+    }
+
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        forward(WatchEnvelope(dictionary: userInfo))
+    }
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        forward(WatchEnvelope(dictionary: message))
+    }
+
+    private func forward(_ envelope: WatchEnvelope?) {
+        guard let envelope, let link = target.withLock({ $0.link }) else { return }
+        Task { @MainActor in await link.receive(envelope) }
+    }
+
+    private func republish() {
+        guard let link = target.withLock({ $0.link }) else { return }
+        Task { @MainActor in await link.republish() }
+    }
+
+    private func changed() {
+        target.withLock { $0.onChange }?()
+    }
+}
+#endif

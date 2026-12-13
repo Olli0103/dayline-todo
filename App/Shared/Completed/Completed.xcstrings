@@ -1,0 +1,227 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld completed" : {
+      "comment" : "Mac window subtitle on the Completed list: how many completed tasks it shows.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld completed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld erledigt"
+          }
+        }
+      }
+    },
+    "Completed" : {
+      "comment" : "Title of the Completed list (completed tasks, newest first), its row under Projects, its Mac sidebar item and a project's Completed heading.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigt"
+          }
+        }
+      }
+    },
+    "Completed tasks come from the copy on this device, so this list also works offline." : {
+      "comment" : "Footer under the Completed list: where the rows come from.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed tasks come from the copy on this device, so this list also works offline."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigte Aufgaben kommen aus der Kopie auf diesem Gerät, darum funktioniert diese Liste auch offline."
+          }
+        }
+      }
+    },
+    "Completed, %lld" : {
+      "comment" : "VoiceOver: the Completed heading under a project's open tasks, with the number of completed tasks, e.g. \"Completed, 3\".",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed, %lld"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigt, %lld"
+          }
+        }
+      }
+    },
+    "Mark as Not Done" : {
+      "comment" : "Swipe action on a completed task: reopen it.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as Not Done"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als nicht erledigt markieren"
+          }
+        }
+      }
+    },
+    "No completed tasks" : {
+      "comment" : "Under a project's open tasks while Show Completed is on and the project has no completed task.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No completed tasks"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine erledigten Aufgaben"
+          }
+        }
+      }
+    },
+    "Nothing completed yet" : {
+      "comment" : "Empty Completed list: title.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing completed yet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nichts erledigt"
+          }
+        }
+      }
+    },
+    "Show Completed" : {
+      "comment" : "Switch in a project's … menu: also show the project's completed tasks below the open ones.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Completed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigte anzeigen"
+          }
+        }
+      }
+    },
+    "Show More" : {
+      "comment" : "Button at the end of the Completed list (and a project's completed tasks) that loads the next page of older completed tasks.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show More"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehr anzeigen"
+          }
+        }
+      }
+    },
+    "Tasks you complete show up here, newest first." : {
+      "comment" : "Empty Completed list: description.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasks you complete show up here, newest first."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgaben, die du erledigst, erscheinen hier, die neuesten zuerst."
+          }
+        }
+      }
+    },
+    "This task can't be reopened here." : {
+      "comment" : "Under a completed task in the Completed list whose circle is off because this app would refuse to reopen it.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This task can't be reopened here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Aufgabe lässt sich hier nicht wieder öffnen."
+          }
+        }
+      }
+    },
+    "Today" : {
+      "comment" : "Day heading in the Completed list: tasks completed today.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute"
+          }
+        }
+      }
+    },
+    "Yesterday" : {
+      "comment" : "Day heading in the Completed list: tasks completed yesterday.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yesterday"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestern"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

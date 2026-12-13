@@ -1,0 +1,257 @@
+import Foundation
+import OpenTodoFeatures
+import OpenTodoModel
+import UserNotifications
+
+/// ``ReminderNotificationCenter`` on the system's `UNUserNotificationCenter` (issue #156):
+/// local notifications only; nothing is registered with a push service.
+///
+/// Each notification fires at its reminder's `fire_at` (a time-interval trigger, so the
+/// instant stays right when the device changes time zone) and carries the reminder in its
+/// user info. The title is the task's title only when titles are on; otherwise the
+/// discreet "OpenTodo reminder" (upstream docs/ios-app.md: "**OpenTodo reminder** for an
+/// encrypted account or with task names off"). The second line is the task's due time and,
+/// with titles on, its project (``ReminderNotificationBody``, issue #416).
+struct UserNotificationReminderCenter: ReminderNotificationCenter, @unchecked Sendable {
+    // UNUserNotificationCenter is thread-safe; it is not marked Sendable.
+    private let center: UNUserNotificationCenter
+    private let now: @Sendable () -> Date
+
+    init(center: UNUserNotificationCenter = .current(), now: @escaping @Sendable () -> Date = { Date() }) {
+        self.center = center
+        self.now = now
+    }
+
+    func pendingReminders() async -> [PendingReminderNotification] {
+        await center.pendingNotificationRequests().compactMap(Self.pendingReminder)
+    }
+
+    func pendingReminderSchedule() async -> (
+        reminders: [PendingReminderNotification], snoozes: [SnoozedReminderRequest]
+    ) {
+        let pending = await center.pendingNotificationRequests()
+        return (pending.compactMap(Self.pendingReminder), pending.compactMap(Self.pendingSnooze))
+    }
+
+    private static func pendingReminder(_ request: UNNotificationRequest) -> PendingReminderNotification? {
+        guard ReminderNotificationRequest.isReminderIdentifier(request.identifier) else { return nil }
+        let parsed = ReminderNotificationRequest(userInfo: request.content.userInfo)
+        return PendingReminderNotification(
+            identifier: request.identifier, request: parsed?.identifier == request.identifier ? parsed : nil)
+    }
+
+    func add(_ requests: [ReminderNotificationRequest]) async {
+        let now = now()
+        for request in requests {
+            let content = UNMutableNotificationContent()
+            content.title = request.title ?? String(localized: "Dayline reminder", table: "Reminders")
+            content.body = ReminderNotificationBody.text(
+                for: request, shownAt: request.fireAt, calendar: .current, locale: .current, words: Self.bodyWords)
+            content.sound = .default
+            content.userInfo = request.userInfo
+            // Its buttons (issue #27): Complete and Open, or Open alone.
+            content.categoryIdentifier = request.category.rawValue
+            let trigger = UNTimeIntervalNotificationTrigger(
+                timeInterval: max(1, request.fireAt.timeIntervalSince(now)), repeats: false)
+            // A failure (the system refused one notification) leaves it out until the next
+            // reschedule tries again.
+            let notification = UNNotificationRequest(
+                identifier: request.identifier, content: content, trigger: trigger)
+            try? await center.add(notification)
+        }
+    }
+
+    func removePending(_ identifiers: [String]) async {
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    func removeAllReminders() async {
+        let pending = await center.pendingNotificationRequests().map(\.identifier)
+            .filter(Self.isReminderOrSnooze)
+        let delivered = await center.deliveredNotifications().map(\.request.identifier)
+            .filter(Self.isReminderOrSnooze)
+        center.removePendingNotificationRequests(withIdentifiers: pending)
+        center.removeDeliveredNotifications(withIdentifiers: delivered)
+    }
+
+    func removeDelivered(of taskID: TaskID) async {
+        let delivered = await center.deliveredNotifications().filter { notification in
+            Self.isReminderOrSnooze(notification.request.identifier)
+                && ReminderNotificationRequest.taskID(fromUserInfo: notification.request.content.userInfo) == taskID
+        }
+        center.removeDeliveredNotifications(withIdentifiers: delivered.map(\.request.identifier))
+    }
+
+    /// The snoozed notifications (issue #336): only this client's prefix, and only those
+    /// whose user info still reads.
+    func pendingSnoozes() async -> [SnoozedReminderRequest] {
+        await center.pendingNotificationRequests().compactMap(Self.pendingSnooze)
+    }
+
+    private static func pendingSnooze(_ request: UNNotificationRequest) -> SnoozedReminderRequest? {
+        guard SnoozedReminderRequest.isSnoozeIdentifier(request.identifier),
+            let snooze = SnoozedReminderRequest(userInfo: request.content.userInfo),
+            snooze.identifier == request.identifier
+        else { return nil }
+        return snooze
+    }
+
+    /// The words of the second line (issue #416), in the app's language.
+    private static var bodyWords: ReminderNotificationWords {
+        ReminderNotificationWords(
+            today: String(localized: "Today", table: "Reminders"),
+            tomorrow: String(localized: "Tomorrow", table: "Reminders"),
+            inbox: String(localized: "Inbox", table: "Reminders"))
+    }
+
+    /// The snoozed reminder: the same title, second line (the task's due time, not the
+    /// snooze's), buttons and user info as the notification it repeats, at the snoozed time.
+    /// Nothing is written anywhere else (issue #336).
+    func addSnooze(_ request: SnoozedReminderRequest) async {
+        let content = UNMutableNotificationContent()
+        content.title = request.reminder.title ?? String(localized: "Dayline reminder", table: "Reminders")
+        content.body = ReminderNotificationBody.text(
+            for: request, calendar: .current, locale: .current, words: Self.bodyWords)
+        content.sound = .default
+        content.userInfo = request.userInfo
+        content.categoryIdentifier = request.reminder.category.rawValue
+        let trigger = UNTimeIntervalNotificationTrigger(
+            timeInterval: max(1, request.fireAt.timeIntervalSince(now())), repeats: false)
+        // A failure (the system refused it) leaves the reminder as it was: delivered once.
+        try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: trigger))
+    }
+
+    /// A reminder notification or a snoozed one (issue #336).
+    private static func isReminderOrSnooze(_ identifier: String) -> Bool {
+        ReminderNotificationRequest.isReminderIdentifier(identifier)
+            || SnoozedReminderRequest.isSnoozeIdentifier(identifier)
+    }
+
+    func authorization() async -> ReminderAuthorization {
+        switch await center.notificationSettings().authorizationStatus {
+        case .notDetermined: .notDetermined
+        case .denied: .denied
+        // Authorized, provisional and (iPhone only) ephemeral all deliver.
+        default: .authorized
+        }
+    }
+
+    /// Alerts and sounds for reminders, and the badge for the app icon's count (issue
+    /// #308): one question for all three, so the badge is never asked on its own.
+    func requestAuthorization() async -> Bool {
+        (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+    }
+}
+
+extension UserNotificationReminderCenter {
+    /// Every notification category of the app with its buttons, registered once at launch:
+    /// before a notification can arrive, so a cold start from a button finds them. One call
+    /// for all of them (``AppNotificationCategory/all(locationReminders:)``), because
+    /// `setNotificationCategories` replaces the whole set: the time reminders' (issue #27)
+    /// and, on iPhone, the location reminders' (WP-46).
+    static func registerCategories(on center: UNUserNotificationCenter = .current()) {
+        #if os(iOS)
+        let categories = AppNotificationCategory.all(locationReminders: true)
+        #else
+        let categories = AppNotificationCategory.all(locationReminders: false)
+        #endif
+        center.setNotificationCategories(Set(categories.compactMap(category)))
+    }
+
+    private static func category(_ category: AppNotificationCategory) -> UNNotificationCategory? {
+        switch category {
+        case .reminder(let reminder):
+            return UNNotificationCategory(
+                identifier: reminder.rawValue, actions: reminder.actions.map(action), intentIdentifiers: [],
+                options: [])
+        case .location, .locationWithoutDone:
+            #if os(iOS)
+            return UserNotificationLocationPoster.category(category)
+            #else
+            return nil
+            #endif
+        }
+    }
+
+    /// The button of a time reminder; Open is also the location category without Done's
+    /// (``UserNotificationLocationPoster/category(_:)``).
+    static func action(_ action: ReminderNotificationAction) -> UNNotificationAction {
+        var options: UNNotificationActionOptions = []
+        if action.opensApp { options.insert(.foreground) }
+        if action.requiresUnlock { options.insert(.authenticationRequired) }
+        let title: String
+        let symbol: String
+        switch action {
+        case .complete:
+            title = String(localized: "Complete", table: "Reminders")
+            symbol = "checkmark.circle"
+        case .open:
+            title = String(localized: "Open", table: "Reminders")
+            symbol = "arrow.up.forward.app"
+        // Issue #336: the snoozes show the notification again on this device only.
+        case .snoozeTenMinutes:
+            title = String(localized: "Snooze 10 Min", table: "Reminders")
+            symbol = "clock.arrow.circlepath"
+        case .snoozeOneHour:
+            title = String(localized: "Snooze 1 Hour", table: "Reminders")
+            symbol = "clock.arrow.circlepath"
+        case .snoozeTomorrowMorning:
+            title = String(localized: "Tomorrow Morning", table: "Reminders")
+            symbol = "sunrise"
+        }
+        return UNNotificationAction(
+            identifier: action.rawValue, title: title, options: options,
+            icon: UNNotificationActionIcon(systemImageName: symbol))
+    }
+}
+
+/// Shows a follow-up when Done or Complete on a reminder notification completed nothing
+/// (``ReminderFollowUpRequest``, issue #239): at once, with the time reminders' Open-only
+/// category, so a tap or Open shows the task. The title names the task only when the
+/// request carries it (Show task titles on, a plaintext title); otherwise the text is
+/// generic. No sound: it answers the user's own button.
+struct UserNotificationFollowUpPoster: ReminderFollowUpPoster, @unchecked Sendable {
+    // UNUserNotificationCenter is thread-safe; it is not marked Sendable.
+    private let center: UNUserNotificationCenter
+
+    init(center: UNUserNotificationCenter = .current()) {
+        self.center = center
+    }
+
+    func post(_ followUp: ReminderFollowUpRequest) async {
+        let content = UNMutableNotificationContent()
+        content.title = Self.title(followUp)
+        content.body = Self.body(followUp)
+        content.userInfo = followUp.userInfo
+        content.categoryIdentifier = followUp.category.rawValue
+        // A failure (the system refused it) leaves the user where they were without it.
+        try? await center.add(UNNotificationRequest(identifier: followUp.identifier, content: content, trigger: nil))
+    }
+
+    func removeAllFollowUps() async {
+        let delivered = await center.deliveredNotifications().map(\.request.identifier)
+            .filter(ReminderFollowUpRequest.isFollowUpIdentifier)
+        center.removeDeliveredNotifications(withIdentifiers: delivered)
+    }
+
+    static func title(_ followUp: ReminderFollowUpRequest) -> String {
+        guard let title = followUp.title else {
+            return String(localized: "Couldn't complete the task", table: "Reminders")
+        }
+        return String(localized: "Couldn't complete “\(title)”", table: "Reminders")
+    }
+
+    static func body(_ followUp: ReminderFollowUpRequest) -> String {
+        switch followUp.reason {
+        case .needsConnection:
+            String(
+                localized: "Completing a repeating task needs a connection to your server. Open Dayline to try again.",
+                table: "Reminders")
+        case .occurrenceMoved:
+            String(
+                localized:
+                    "The occurrence this reminder was for has already been completed, skipped or moved. Nothing was completed.",
+                table: "Reminders")
+        }
+    }
+}

@@ -1,0 +1,241 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld changes not synced" : {
+      "comment" : "Status banner title: changes that failed to sync and wait for Retry.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Änderung nicht synchronisiert"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Änderungen nicht synchronisiert"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld change not synced"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld changes not synced"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld pending changes" : {
+      "comment" : "Status banner detail while offline: changes stored on this device, not yet sent.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ausstehende Änderung"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ausstehende Änderungen"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pending change"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld pending changes"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Completing or skipping a repeating task needs a connection to your server. Nothing was changed." : {
+      "comment" : "Failed-write banner detail: completing or skipping a repeating task's occurrence needs the server, which could not be reached.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zum Erledigen oder Überspringen einer wiederkehrenden Aufgabe braucht es eine Verbindung zu deinem Server. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completing or skipping a repeating task needs a connection to your server. Nothing was changed."
+          }
+        }
+      }
+    },
+    "Couldn't redo the change" : {
+      "comment" : "Failed-write banner title when a redo failed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Änderung konnte nicht wiederholt werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't redo the change"
+          }
+        }
+      }
+    },
+    "Couldn't save the change" : {
+      "comment" : "Failed-write banner title.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Änderung konnte nicht gespeichert werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't save the change"
+          }
+        }
+      }
+    },
+    "Couldn't undo the change" : {
+      "comment" : "Failed-write banner title when an undo failed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Änderung konnte nicht widerrufen werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't undo the change"
+          }
+        }
+      }
+    },
+    "Dismiss" : {
+      "comment" : "Button on the failed-write banner: hides it without storing the change.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schließen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dismiss"
+          }
+        }
+      }
+    },
+    "Last synced %@" : {
+      "comment" : "Status banner detail while offline. The argument is a time (today) or a date and time.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuletzt synchronisiert: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last synced %@"
+          }
+        }
+      }
+    },
+    "Loading" : {
+      "comment" : "VoiceOver label of the placeholder rows on first load.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird geladen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading"
+          }
+        }
+      }
+    },
+    "The task changed in the meantime." : {
+      "comment" : "Failed-write banner detail when the change no longer fits the task.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Aufgabe wurde inzwischen geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The task changed in the meantime."
+          }
+        }
+      }
+    },
+    "Your role in this shared project doesn't allow this change." : {
+      "comment" : "Failed-write banner detail: the server refused the change with 403 forbidden (for example a viewer of a shared project).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Rolle in diesem geteilten Projekt erlaubt diese Änderung nicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your role in this shared project doesn't allow this change."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

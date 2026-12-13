@@ -1,0 +1,147 @@
+import Foundation
+import OpenTodoModel
+import OpenTodoRepository
+
+/// What Complete Task (Siri, Shortcuts) did.
+public enum CompleteTaskOutcome: Hashable, Sendable {
+    /// Stored locally and queued for sync. `commands` are the IDs to undo, the task's own
+    /// completion first.
+    case completed(title: String, commands: [CommandID])
+    /// The task was completed already; nothing was written.
+    case alreadyCompleted(title: String)
+    /// The task repeats but has no date, so it has no current occurrence to complete
+    /// (``UnsupportedWrite/recurringCompletion``, issue #221). Nothing was written.
+    case repeats(title: String)
+    /// The task repeats, and completing its occurrence needs the server, which could not
+    /// be reached (issue #221). Nothing was written.
+    case needsConnection(title: String)
+    /// The task is unknown, deleted or in a deleted project.
+    case notFound
+    /// The change could not be stored on this device (``AppError``); nothing is queued.
+    case notStored
+}
+
+/// Complete Task's write (an explicit Shortcuts action only, issue #400: never an App
+/// Shortcut, a Siri suggestion or a Spotlight result): the same commands as completing in a list (the task with its
+/// open subtasks unless the account keeps them, ``SubtreeCompletion``), performed on the
+/// repository, so they apply locally, sync like any change and can be undone. A repeating
+/// task completes its current occurrence through the server, as in a list (issue #221).
+public enum CompleteTaskAction {
+    /// Completes the task with ID `id` at `date`.
+    public static func complete(
+        _ id: TaskID, in repository: any Repository, at date: Date = Date()
+    ) async -> CompleteTaskOutcome {
+        guard let task = await currentValue(of: repository.task(id)) ?? nil, !task.isDeleted else { return .notFound }
+        if task.isCompleted { return .alreadyCompleted(title: task.title) }
+        if task.isRecurring, !task.canActOnOccurrence { return .repeats(title: task.title) }
+        guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
+        else { return .notStored }
+        var stored: [CommandID] = []
+        for command in commands {
+            do {
+                stored.append(try await repository.perform(command))
+            } catch {
+                // The task itself was not stored: nothing happened. A subtask that could
+                // not be stored stays open, as in the lists.
+                guard stored.isEmpty else { continue }
+                if task.isRecurring {
+                    if case CommandError.unsupported = error { return .repeats(title: task.title) }
+                    if let error = error as? AppError, error.isTransient {
+                        return .needsConnection(title: task.title)
+                    }
+                }
+                return .notStored
+            }
+        }
+        return .completed(title: task.title, commands: stored)
+    }
+
+    /// Undoes a completion: the inverse of each command, the last one first (the system's
+    /// Undo after Complete Task, `UndoableIntent`).
+    /// - Returns: `true` when every command was undone.
+    @discardableResult
+    public static func undo(_ commands: [CommandID], in repository: any Repository) async -> Bool {
+        var undoneAll = true
+        for id in commands.reversed() {
+            do {
+                try await repository.undo(id)
+            } catch {
+                undoneAll = false
+            }
+        }
+        return undoneAll
+    }
+}
+
+/// What Complete Task's result shows after a completion (issue #420): the task's name, and
+/// what its Reopen button needs to take exactly that completion back.
+public struct CompletionReceipt: Hashable, Sendable {
+    /// The title the result may name ("Completed “Buy milk”"); `nil` for the discreet text,
+    /// when the title is end-to-end encrypted or blank (the raw value is never shown).
+    public var title: String?
+    /// The IDs of what the completion wrote, the task's own first: its completion and its
+    /// open subtasks', or the occurrence action of a repeating task. Reopen undoes these,
+    /// as the in-app Undo would.
+    public var commands: [CommandID]
+
+    public init(title: String?, commands: [CommandID]) {
+        self.title = title
+        self.commands = commands
+    }
+
+    /// The receipt of `outcome`; `nil` unless it completed something.
+    public init?(_ outcome: CompleteTaskOutcome) {
+        guard case let .completed(title, commands) = outcome, !commands.isEmpty else { return nil }
+        self.init(title: Self.visibleTitle(title), commands: commands)
+    }
+
+    /// `title` as a result may show it: trimmed; `nil` when it is encrypted or blank.
+    public static func visibleTitle(_ title: String) -> String? {
+        guard !EncryptedValue.isEncrypted(title) else { return nil }
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// The command IDs as an App Intent parameter carries them (strings).
+    public var commandValues: [String] { commands.map(\.rawValue) }
+
+    /// The command IDs of ``commandValues``; values that cannot be IDs are left out.
+    public static func commands(from values: [String]) -> [CommandID] {
+        values.map { CommandID($0) }.filter(\.isWellFormed)
+    }
+}
+
+/// What the Reopen button of Complete Task's result did (issue #420).
+public enum ReopenTaskOutcome: Hashable, Sendable {
+    /// Everything the completion wrote was taken back: the task (with the subtasks it
+    /// completed) is open again, or the repeating task is back on the occurrence that was
+    /// completed.
+    case reopened
+    /// It had been taken back already (Reopen pressed twice, or Undo in the app); nothing
+    /// was written.
+    case alreadyReopened
+    /// Nothing, or not everything, could be taken back.
+    case failed
+}
+
+extension CompleteTaskAction {
+    /// Reopens what one Complete Task completed: the undo of each of its commands, the
+    /// last one first, exactly as the app's Undo after a completion (``undo(_:in:)``).
+    /// It never looks the task up again, so a repeating task goes back to the occurrence
+    /// that was completed, not to whichever is current now.
+    public static func reopen(_ commands: [CommandID], in repository: any Repository) async -> ReopenTaskOutcome {
+        guard !commands.isEmpty else { return .failed }
+        var undone = 0
+        var alreadyUndone = 0
+        for id in commands.reversed() {
+            do {
+                try await repository.undo(id)
+                undone += 1
+            } catch {
+                if case CommandError.alreadyUndone = error { alreadyUndone += 1 }
+            }
+        }
+        if undone + alreadyUndone < commands.count { return .failed }
+        return undone > 0 ? .reopened : .alreadyReopened
+    }
+}

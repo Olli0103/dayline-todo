@@ -1,0 +1,91 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld in Inbox · %lld today" : {
+      "comment" : "Workspace switcher menu, under a workspace's name: its open tasks in the Inbox and in Today. Wording of the OpenTodo web app.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld in Inbox · %2$lld today"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld im Eingang · %2$lld heute"
+          }
+        }
+      }
+    },
+    "Create and manage workspaces in the OpenTodo web app." : {
+      "comment" : "Workspace switcher menu, last line: the app only switches workspaces; creating, renaming and sharing them happens in the web app.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create and manage workspaces in the OpenTodo web app."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erstelle und verwalte Arbeitsbereiche in der OpenTodo-Web-App."
+          }
+        }
+      }
+    },
+    "Personal" : {
+      "comment" : "Name of the account's default workspace while it has its original name (the web app calls it “Personal”).",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Personal"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Persönlich"
+          }
+        }
+      }
+    },
+    "Shows the lists, projects and labels of another workspace." : {
+      "comment" : "Accessibility hint of the workspace switcher at the top of the Mac sidebar and the iPhone's Projects tab.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the lists, projects and labels of another workspace."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeigt die Listen, Projekte und Labels eines anderen Arbeitsbereichs."
+          }
+        }
+      }
+    },
+    "Workspace" : {
+      "comment" : "Accessibility label of the workspace switcher; its value is the current workspace's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arbeitsbereich"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

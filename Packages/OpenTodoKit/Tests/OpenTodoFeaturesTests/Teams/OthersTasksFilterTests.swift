@@ -1,0 +1,150 @@
+import Foundation
+import OpenTodoFixtures
+import OpenTodoModel
+import OpenTodoRepository
+import Synchronization
+import Testing
+@testable import OpenTodoFeatures
+
+private let measureHallway = TaskID("fixture-en-measure-hallway")
+private let orderPaint = TaskID("fixture-en-order-paint")
+private let getQuotes = TaskID("fixture-en-get-quotes")
+private let pickTiles = TaskID("fixture-en-pick-tiles")
+
+/// The team sample: "Measure the hallway" (due today) is Alex's, "Get quotes" Sam's,
+/// "Order paint" (due today) the user's, "Pick the tiles" nobody's.
+private func makeTeamRepository(reminders: [Reminder] = []) -> FixtureRepository {
+    let sample = Fixtures.teamSample(.english)
+    return FixtureRepository(
+        projects: sample.data.projects, tasks: sample.data.tasks, sections: sample.data.sections,
+        labels: sample.data.labels, reminders: reminders, calendar: Fixtures.referenceCalendar,
+        now: { Fixtures.referenceDate }, team: sample.team)
+}
+
+/// The first value of `stream` that satisfies `predicate`, or `nil` after a while.
+private func value<Element: Sendable>(
+    of stream: AsyncStream<Element>, where predicate: @escaping @Sendable (Element) -> Bool
+) async -> Element? {
+    await withTaskGroup(of: Element?.self) { group in
+        group.addTask {
+            for await element in stream where predicate(element) { return element }
+            return nil
+        }
+        group.addTask {
+            try? await Task.sleep(for: .seconds(5))
+            return nil
+        }
+        let first = await group.next() ?? nil
+        group.cancelAll()
+        return first
+    }
+}
+
+/// Issue #334: the Watch, Spotlight and the reminder notifications leave out the tasks
+/// assigned to someone else where the lists do (until "Show tasks assigned to others").
+@Suite("Others' tasks outside the lists (issue #334)")
+struct OthersTasksFilterTests {
+    @Test("The rule: others' tasks hidden while the switch is off; nothing without a known account")
+    func rule() {
+        let me: UserID = "u-me"
+        let now = Fixtures.referenceDate
+        let theirs = TaskItem(id: "theirs", title: "Theirs", assigneeID: "u-alex", createdAt: now)
+        let mine = TaskItem(id: "mine", title: "Mine", assigneeID: me, createdAt: now)
+        let open = TaskItem(id: "open", title: "Open", createdAt: now)
+        let off = OthersTasksFilter(team: Team(me: me), showsOthersTasks: false)
+        #expect(off.hides(theirs) && !off.hides(mine) && !off.hides(open))
+        #expect(off.visible([theirs, mine, open]).map(\.id) == ["mine", "open"])
+        #expect(off.visible(TodayBuckets(overdue: [theirs], today: [mine])) == TodayBuckets(today: [mine]))
+        #expect(!OthersTasksFilter(team: Team(me: me), showsOthersTasks: true).hides(theirs))
+        #expect(!OthersTasksFilter(team: Team(me: nil), showsOthersTasks: false).hides(theirs))
+        #expect(!OthersTasksFilter.none.hides(theirs))
+        let summary = { (task: TaskItem) in TaskSummary(task, projectNames: [:])! }
+        #expect(off.hides(summary(theirs)) && !off.hides(summary(mine)) && !off.hides(summary(open)))
+        #expect(!OthersTasksFilter(team: Team(me: nil), showsOthersTasks: false).hides(summary(theirs)))
+        let reminders = ReminderSnapshot(
+            tasks: [theirs, mine],
+            reminders: [
+                timeReminder("r-theirs", task: "theirs", fireAt: now), timeReminder("r-mine", task: "mine", fireAt: now),
+            ])
+        let visible = off.visible(reminders)
+        #expect(visible.tasks.map(\.id) == ["mine"] && visible.reminders.map(\.taskID) == ["mine"])
+    }
+
+    @Test("The Watch's Today and Completed feeds follow the switch")
+    func watchFeeds() async throws {
+        let repository = makeTeamRepository()
+        let hidden = await value(of: OthersTasksFilter.today(of: repository)) {
+            $0.all.contains { $0.id == orderPaint }
+        }
+        #expect(hidden?.all.contains { $0.id == measureHallway } == false)
+
+        try await repository.setShowsOthersTasks(true)
+        let shown = await value(of: OthersTasksFilter.today(of: repository)) {
+            $0.all.contains { $0.id == measureHallway }
+        }
+        #expect(shown?.all.contains { $0.id == orderPaint } == true)
+
+        // A task of Alex's completed today: listed only with the switch on.
+        let measure = try #require(await repository.taskSnapshot(measureHallway))
+        try await repository.perform(.complete(measure, at: Fixtures.referenceDate))
+        let completed = await value(of: OthersTasksFilter.completedToday(of: repository)) {
+            $0.contains { $0.id == measureHallway }
+        }
+        #expect(completed != nil)
+        try await repository.setShowsOthersTasks(false)
+        let withoutTheirs = await value(of: OthersTasksFilter.completedToday(of: repository)) { _ in true }
+        #expect(withoutTheirs?.contains { $0.id == measureHallway } == false)
+    }
+
+    @Test("The feed updates when the switch changes while it is followed, and ends with its query")
+    func feedFollowsChanges() async throws {
+        let repository = makeTeamRepository()
+        let feed = OthersTasksFilter.today(of: repository)
+        let seen = Mutex<[Bool]>([])
+        let follower = Task {
+            for await buckets in feed {
+                let contains = buckets.all.contains { $0.id == measureHallway }
+                seen.withLock { $0.append(contains) }
+                if contains { return }
+            }
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        try await repository.setShowsOthersTasks(true)
+        _ = await follower.value
+        #expect(seen.withLock { $0.first } == false)
+        #expect(seen.withLock { $0.last } == true)
+    }
+
+    @Test("Spotlight indexes others' tasks only while the switch is on")
+    @MainActor
+    func spotlight() async throws {
+        let repository = makeTeamRepository()
+        let hidden = await value(of: OpenTaskCatalog.snapshots(of: repository)) { !$0.tasks.isEmpty }
+        let ids = Set(hidden?.tasks.map(\.id) ?? [])
+        #expect(ids.contains(orderPaint) && ids.contains(pickTiles))
+        #expect(!ids.contains(measureHallway) && !ids.contains(getQuotes))
+
+        try await repository.setShowsOthersTasks(true)
+        let shown = await value(of: OpenTaskCatalog.snapshots(of: repository)) { snapshot in
+            snapshot.tasks.contains { $0.id == measureHallway }
+        }
+        #expect(shown?.tasks.contains { $0.id == getQuotes } == true)
+    }
+
+    @Test("Reminders of others' tasks are not scheduled while the switch is off")
+    func reminders() async throws {
+        let now = Fixtures.referenceDate
+        let repository = makeTeamRepository(reminders: [
+            timeReminder("r-theirs", task: measureHallway.rawValue, fireAt: now.adding(minutes: 5)),
+            timeReminder("r-mine", task: orderPaint.rawValue, fireAt: now.adding(minutes: 6)),
+        ])
+        let source = RepositoryReminderSource(repository: repository)
+        let hidden = try await source.reminderSnapshot()
+        #expect(!hidden.tasks.contains { $0.id == measureHallway })
+        #expect(ReminderSelection.select(hidden, now: now).map(\.reminderID) == ["r-mine"])
+
+        try await repository.setShowsOthersTasks(true)
+        let shown = try await source.reminderSnapshot()
+        #expect(ReminderSelection.select(shown, now: now).map(\.reminderID) == ["r-theirs", "r-mine"])
+    }
+}

@@ -1,0 +1,6 @@
+HTTP/2 403 
+content-type: text/html; charset=UTF-8
+cf-mitigated: challenge
+server: cloudflare
+cf-ray: 0000000000000000-AAA
+

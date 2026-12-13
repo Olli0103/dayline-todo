@@ -1,0 +1,1910 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		02A7FBBA4BDFD8BD3C368820 /* OpenTodoFixtures in Frameworks */ = {isa = PBXBuildFile; productRef = 9F9915BFD7BDB9C575B3FA19 /* OpenTodoFixtures */; };
+		0F98DEBB73EFDFA947AA5689 /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 89AA69CA5E68F4738E7E2989 /* OpenTodoExtensionBridge */; };
+		0FBD1AEE0F16F11E20194E0A /* OpenTodoDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 636FD72029983AD81446509F /* OpenTodoDesignSystem */; };
+		1999FDAB06724AD83BB6F98B /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = BE212712D456F2BCB8D34627 /* OpenTodoModel */; };
+		1F1DCE1E24F7A831E7C9614A /* OpenTodoDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 90BCE512A0F48B0C035FA503 /* OpenTodoDesignSystem */; };
+		232AF8DD63E934C40088EDBF /* OpenTodoDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = DF4E945ED192BA17F028B480 /* OpenTodoDesignSystem */; };
+		2668C87973F7E08FE09BD344 /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 52A18DC68599F9AFCBDEED99 /* OpenTodoExtensionBridge */; };
+		2C258C825B06C3DD09889E81 /* OpenTodoDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = A6BB701AC33E703F548FD863 /* OpenTodoDesignSystem */; };
+		3210BBB8C6FEA5301FD3EBEE /* OpenTodoWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 5A198E44D767DFE56086742C /* OpenTodoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		34B305F04671B1F0AE262C1C /* OpenTodoFixtures in Frameworks */ = {isa = PBXBuildFile; productRef = 722F086792821051056081DA /* OpenTodoFixtures */; };
+		3A27086DAA84CE2B44B47C8C /* OpenTodoWatchBridge in Frameworks */ = {isa = PBXBuildFile; productRef = E627055D57082C094528AB9C /* OpenTodoWatchBridge */; };
+		5170769FCF84D53566121CC3 /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = 54A12C7F18AD4D11BCF2E23C /* OpenTodoModel */; };
+		5754483EF6689FDC57678B6C /* SnapshotTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 6D5E3DA3D0475BDE798D5D2D /* SnapshotTesting */; };
+		658E5F7EBB81D491AFA8AD6A /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = 2D1EE05E9E1C991436BE9604 /* OpenTodoModel */; };
+		7B288A6AA42B11A630331923 /* OpenTodoWatchBridge in Frameworks */ = {isa = PBXBuildFile; productRef = E674BA5D6E2A88E2C1FC84B1 /* OpenTodoWatchBridge */; };
+		8A273FECB2BC38AA68ED65E2 /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = F818B7E190F520A34B5B8165 /* OpenTodoExtensionBridge */; };
+		8CDDE27BD4D4301427B93A77 /* OpenTodoWatchBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 28D473C5471EDBA188CB680E /* OpenTodoWatchBridge */; };
+		9C42223ACB9C3461C77A8C18 /* OpenTodoFixtures in Frameworks */ = {isa = PBXBuildFile; productRef = CD17B6B9F94183F0611F0E8D /* OpenTodoFixtures */; };
+		9D6B3F9F60A35B09B44480D4 /* OpenTodoWatchComplication.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A53C801C748AB4DE1F2ADEE8 /* OpenTodoWatchComplication.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A623AABF37900ABBC1B97CDB /* SnapshotTesting in Frameworks */ = {isa = PBXBuildFile; productRef = 5F3D2E791199F39360AB3DB3 /* SnapshotTesting */; };
+		A773AAAEBBD000DA989A621B /* OpenTodoFeatures in Frameworks */ = {isa = PBXBuildFile; productRef = 89E7F1A18F828E1F0C09EEA1 /* OpenTodoFeatures */; };
+		A8594CE73E0FAEAF72FBA733 /* OpenTodoWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 839E8C719F0068DACF63F900 /* OpenTodoWatch.app */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		BF3658306E98C0582F7D2FAF /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = FEF5641E83B0040BED6E7E19 /* OpenTodoExtensionBridge */; };
+		BF7D7EA46FC97F4C773D4284 /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 4B26C28A7E4BA8C061B49477 /* OpenTodoExtensionBridge */; };
+		C955F354E793507CB6729C1E /* OpenTodoRepository in Frameworks */ = {isa = PBXBuildFile; productRef = 22F2A97BBE76E9BAF83E5A82 /* OpenTodoRepository */; };
+		F2D9D56A3D15D6137B64EFF4 /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = 7C66D5DB051249290DFF7B2A /* OpenTodoModel */; };
+		F35AD6CF93C711E7CE2A89FC /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = EB4A63CB631B6632914E8C0D /* OpenTodoModel */; };
+		F5191A0E8249CEE610DA9512 /* OpenTodoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6D58C5588CD05D765202A22F /* OpenTodoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		40A84B7D7314E1E7F7C402C7 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C0CF643FF6A0D5DE8A86DBB0;
+			remoteInfo = OpenTodoWatchComplication;
+		};
+		43BBFCC2C81292A1A4332EC2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1198CD3CE8C54144D195F6BE;
+			remoteInfo = OpenTodoWatch;
+		};
+		4AE84CE195DDE5A65583C3FB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 930195A34D8575ACE2C58E00;
+			remoteInfo = OpenTodoWidgets;
+		};
+		4CD1FD0BEC0260AB0FB1D6D5 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 28FFF891690EF0F8BE77EE6B;
+			remoteInfo = OpenTodo;
+		};
+		89C1166468A066146EA198CC /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1198CD3CE8C54144D195F6BE;
+			remoteInfo = OpenTodoWatch;
+		};
+		8FD4E9F1135DDC6990F8A550 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 1198CD3CE8C54144D195F6BE;
+			remoteInfo = OpenTodoWatch;
+		};
+		AF2B35B5AC8E23D171A054F3 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 28FFF891690EF0F8BE77EE6B;
+			remoteInfo = OpenTodo;
+		};
+		EE92B1B5C4661BF983AC8740 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 444C005D8B98F8A1BC5EC21B;
+			remoteInfo = OpenTodoShare;
+		};
+		EF33C88EAD4A197A496E87F2 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 29511AAFB9964A16788035A3 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 28FFF891690EF0F8BE77EE6B;
+			remoteInfo = OpenTodo;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		1637260C5AD6CBEF7EB44BDB /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				3210BBB8C6FEA5301FD3EBEE /* OpenTodoWidgets.appex in Embed Foundation Extensions */,
+				F5191A0E8249CEE610DA9512 /* OpenTodoShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		1F295E158C6829463BDC3680 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolderSpec = 16;
+			files = (
+				A8594CE73E0FAEAF72FBA733 /* OpenTodoWatch.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		50C9720C62FBEA40974B2CAE /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				9D6B3F9F60A35B09B44480D4 /* OpenTodoWatchComplication.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		0F7F103770AF1672BD3BCAEE /* OpenTodoSnapshotTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OpenTodoSnapshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		1BC891710726BD12FF8B163B /* OpenTodoUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OpenTodoUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		2DCD79CF17981F730A1DE7E9 /* OpenTodoDesignLab.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OpenTodoDesignLab.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		2E7DDD2BDDE9651F44E2B1FD /* OpenTodoKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = OpenTodoKit; path = Packages/OpenTodoKit; sourceTree = SOURCE_ROOT; };
+		2F50EA7CC8549E6BF622EBD0 /* OpenTodoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OpenTodoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		44D29540F1D0EBECCCEF705E /* OpenTodoWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenTodoWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5A198E44D767DFE56086742C /* OpenTodoWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = OpenTodoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		6D58C5588CD05D765202A22F /* OpenTodoShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = OpenTodoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		839E8C719F0068DACF63F900 /* OpenTodoWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenTodoWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A53C801C748AB4DE1F2ADEE8 /* OpenTodoWatchComplication.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OpenTodoWatchComplication.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A7E73A5A7D87BC1A7F2F09B0 /* OpenTodoWatchSnapshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenTodoWatchSnapshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B6BE98DF31BC6BB01D13DDE2 /* OpenTodo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OpenTodo.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F9DE200FDAD0C289CD96AE85 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		8A463E77EAFE311954512259 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Extensions.xcstrings,
+				QuickAddControlIntent.swift,
+				TodayWidgetContentView.swift,
+			);
+			target = 444C005D8B98F8A1BC5EC21B /* OpenTodoShare */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		03A865C152A20C3CF6AF603C /* Tests/OpenTodoTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Tests/OpenTodoTests;
+			sourceTree = "<group>";
+		};
+		04695B8EE705376B85A7D1F7 /* DesignLab */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = DesignLab;
+			sourceTree = "<group>";
+		};
+		1303C3EBFC1530873A9D4D45 /* Tests/OpenTodoUITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Tests/OpenTodoUITests;
+			sourceTree = "<group>";
+		};
+		369E3CF18D13D772756E5A42 /* Extensions/WatchComplication */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Extensions/WatchComplication;
+			sourceTree = "<group>";
+		};
+		569C73EB745B0A304D4A979A /* Tests/OpenTodoSnapshotTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Tests/OpenTodoSnapshotTests;
+			sourceTree = "<group>";
+		};
+		8A451839F9C00B00CD7B2F06 /* App/macOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = App/macOS;
+			sourceTree = "<group>";
+		};
+		AB7E3E9973BD236156A86A7C /* Extensions/Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Extensions/Widgets;
+			sourceTree = "<group>";
+		};
+		B89DD1A4E7A6BE609F0C0937 /* Watch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Watch;
+			sourceTree = "<group>";
+		};
+		BBDDB8AC83F532A6C21C0F1A /* App/iOS */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = App/iOS;
+			sourceTree = "<group>";
+		};
+		D22B4F9A470BEF9385E11C40 /* Tests/OpenTodoWatchSnapshotTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Tests/OpenTodoWatchSnapshotTests;
+			sourceTree = "<group>";
+		};
+		EB7DD2734473B85FD47F678D /* Tests/OpenTodoWatchTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Tests/OpenTodoWatchTests;
+			sourceTree = "<group>";
+		};
+		F2963A4BA6ED6A3253D48534 /* Extensions/Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				8A463E77EAFE311954512259 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Extensions/Shared;
+			sourceTree = "<group>";
+		};
+		F2FFEECC4D298E1C5BC89CF5 /* Extensions/Share */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Extensions/Share;
+			sourceTree = "<group>";
+		};
+		F9FAF411B9F22D059E770E3D /* App/Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = App/Shared;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		22F1EEF03F26D72D6C64C303 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5170769FCF84D53566121CC3 /* OpenTodoModel in Frameworks */,
+				8A273FECB2BC38AA68ED65E2 /* OpenTodoExtensionBridge in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		257ABAB84F8009AE2CED4F7A /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				1999FDAB06724AD83BB6F98B /* OpenTodoModel in Frameworks */,
+				3A27086DAA84CE2B44B47C8C /* OpenTodoWatchBridge in Frameworks */,
+				BF7D7EA46FC97F4C773D4284 /* OpenTodoExtensionBridge in Frameworks */,
+				1F1DCE1E24F7A831E7C9614A /* OpenTodoDesignSystem in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		91293C2D57A837641C008BC5 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0F98DEBB73EFDFA947AA5689 /* OpenTodoExtensionBridge in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		95CC7161C14F29DF0BE826ED /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5754483EF6689FDC57678B6C /* SnapshotTesting in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BAC93192CE2C80DD6E2773C6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F2D9D56A3D15D6137B64EFF4 /* OpenTodoModel in Frameworks */,
+				9C42223ACB9C3461C77A8C18 /* OpenTodoFixtures in Frameworks */,
+				2C258C825B06C3DD09889E81 /* OpenTodoDesignSystem in Frameworks */,
+				8CDDE27BD4D4301427B93A77 /* OpenTodoWatchBridge in Frameworks */,
+				2668C87973F7E08FE09BD344 /* OpenTodoExtensionBridge in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EB6ED9B9D7C254B7298F2E69 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F35AD6CF93C711E7CE2A89FC /* OpenTodoModel in Frameworks */,
+				02A7FBBA4BDFD8BD3C368820 /* OpenTodoFixtures in Frameworks */,
+				0FBD1AEE0F16F11E20194E0A /* OpenTodoDesignSystem in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F33A27BB9FAAAA9C313B11A7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				658E5F7EBB81D491AFA8AD6A /* OpenTodoModel in Frameworks */,
+				C955F354E793507CB6729C1E /* OpenTodoRepository in Frameworks */,
+				34B305F04671B1F0AE262C1C /* OpenTodoFixtures in Frameworks */,
+				232AF8DD63E934C40088EDBF /* OpenTodoDesignSystem in Frameworks */,
+				A773AAAEBBD000DA989A621B /* OpenTodoFeatures in Frameworks */,
+				7B288A6AA42B11A630331923 /* OpenTodoWatchBridge in Frameworks */,
+				BF3658306E98C0582F7D2FAF /* OpenTodoExtensionBridge in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F8EA587FA6DDCC212DD66F50 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A623AABF37900ABBC1B97CDB /* SnapshotTesting in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		233BB44BBE9AD4EFF1E16A55 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B6BE98DF31BC6BB01D13DDE2 /* OpenTodo.app */,
+				2DCD79CF17981F730A1DE7E9 /* OpenTodoDesignLab.app */,
+				6D58C5588CD05D765202A22F /* OpenTodoShare.appex */,
+				0F7F103770AF1672BD3BCAEE /* OpenTodoSnapshotTests.xctest */,
+				2F50EA7CC8549E6BF622EBD0 /* OpenTodoTests.xctest */,
+				1BC891710726BD12FF8B163B /* OpenTodoUITests.xctest */,
+				839E8C719F0068DACF63F900 /* OpenTodoWatch.app */,
+				A53C801C748AB4DE1F2ADEE8 /* OpenTodoWatchComplication.appex */,
+				A7E73A5A7D87BC1A7F2F09B0 /* OpenTodoWatchSnapshotTests.xctest */,
+				44D29540F1D0EBECCCEF705E /* OpenTodoWatchTests.xctest */,
+				5A198E44D767DFE56086742C /* OpenTodoWidgets.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		251AF0F2294F97BFD658C4D5 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				F9DE200FDAD0C289CD96AE85 /* Base.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		541A3A4F2B6FCB4C4E965A97 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				2E7DDD2BDDE9651F44E2B1FD /* OpenTodoKit */,
+			);
+			path = Packages;
+			sourceTree = "<group>";
+		};
+		DD10E658F83B49123FC9514F = {
+			isa = PBXGroup;
+			children = (
+				BBDDB8AC83F532A6C21C0F1A /* App/iOS */,
+				8A451839F9C00B00CD7B2F06 /* App/macOS */,
+				F9FAF411B9F22D059E770E3D /* App/Shared */,
+				251AF0F2294F97BFD658C4D5 /* Config */,
+				04695B8EE705376B85A7D1F7 /* DesignLab */,
+				F2FFEECC4D298E1C5BC89CF5 /* Extensions/Share */,
+				F2963A4BA6ED6A3253D48534 /* Extensions/Shared */,
+				369E3CF18D13D772756E5A42 /* Extensions/WatchComplication */,
+				AB7E3E9973BD236156A86A7C /* Extensions/Widgets */,
+				541A3A4F2B6FCB4C4E965A97 /* Packages */,
+				569C73EB745B0A304D4A979A /* Tests/OpenTodoSnapshotTests */,
+				03A865C152A20C3CF6AF603C /* Tests/OpenTodoTests */,
+				1303C3EBFC1530873A9D4D45 /* Tests/OpenTodoUITests */,
+				D22B4F9A470BEF9385E11C40 /* Tests/OpenTodoWatchSnapshotTests */,
+				EB7DD2734473B85FD47F678D /* Tests/OpenTodoWatchTests */,
+				B89DD1A4E7A6BE609F0C0937 /* Watch */,
+				233BB44BBE9AD4EFF1E16A55 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		1198CD3CE8C54144D195F6BE /* OpenTodoWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 08DA829D3EC4D63A534789B8 /* Build configuration list for PBXNativeTarget "OpenTodoWatch" */;
+			buildPhases = (
+				0872CFC098202CA0F5052492 /* Sources */,
+				CEB64F72F4C4F1D357C06B1C /* Resources */,
+				BAC93192CE2C80DD6E2773C6 /* Frameworks */,
+				50C9720C62FBEA40974B2CAE /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				79BAC6515B40AC47DA9E4978 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B89DD1A4E7A6BE609F0C0937 /* Watch */,
+			);
+			name = OpenTodoWatch;
+			packageProductDependencies = (
+				7C66D5DB051249290DFF7B2A /* OpenTodoModel */,
+				CD17B6B9F94183F0611F0E8D /* OpenTodoFixtures */,
+				A6BB701AC33E703F548FD863 /* OpenTodoDesignSystem */,
+				28D473C5471EDBA188CB680E /* OpenTodoWatchBridge */,
+				52A18DC68599F9AFCBDEED99 /* OpenTodoExtensionBridge */,
+			);
+			productName = OpenTodoWatch;
+			productReference = 839E8C719F0068DACF63F900 /* OpenTodoWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		1C27C40E4F2C7B8B52B45FF1 /* OpenTodoSnapshotTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6EA31BC6F83A462458F9574D /* Build configuration list for PBXNativeTarget "OpenTodoSnapshotTests" */;
+			buildPhases = (
+				3F000F5EEA9FA367C73C4212 /* Sources */,
+				34F328CB5A3A67EEEEC64266 /* Resources */,
+				F8EA587FA6DDCC212DD66F50 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				BBC943D5CE2395B4FF125871 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				569C73EB745B0A304D4A979A /* Tests/OpenTodoSnapshotTests */,
+			);
+			name = OpenTodoSnapshotTests;
+			packageProductDependencies = (
+				5F3D2E791199F39360AB3DB3 /* SnapshotTesting */,
+			);
+			productName = OpenTodoSnapshotTests;
+			productReference = 0F7F103770AF1672BD3BCAEE /* OpenTodoSnapshotTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		28FFF891690EF0F8BE77EE6B /* OpenTodo */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1056CADBCCA2E46FEBB5BBA0 /* Build configuration list for PBXNativeTarget "OpenTodo" */;
+			buildPhases = (
+				C9A820EFBD5DA11E70EC2DD1 /* Sources */,
+				E3E731A009DE647AB6372C29 /* Resources */,
+				F33A27BB9FAAAA9C313B11A7 /* Frameworks */,
+				1637260C5AD6CBEF7EB44BDB /* Embed Foundation Extensions */,
+				1F295E158C6829463BDC3680 /* Embed Watch Content */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4F3B331D7635DFD2B3E691B6 /* PBXTargetDependency */,
+				43C1AAEEBA0CAE10FF03F43E /* PBXTargetDependency */,
+				A76D666046C36E366F86ACD7 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				F9FAF411B9F22D059E770E3D /* App/Shared */,
+				F2963A4BA6ED6A3253D48534 /* Extensions/Shared */,
+				BBDDB8AC83F532A6C21C0F1A /* App/iOS */,
+				8A451839F9C00B00CD7B2F06 /* App/macOS */,
+			);
+			name = OpenTodo;
+			packageProductDependencies = (
+				2D1EE05E9E1C991436BE9604 /* OpenTodoModel */,
+				22F2A97BBE76E9BAF83E5A82 /* OpenTodoRepository */,
+				722F086792821051056081DA /* OpenTodoFixtures */,
+				DF4E945ED192BA17F028B480 /* OpenTodoDesignSystem */,
+				89E7F1A18F828E1F0C09EEA1 /* OpenTodoFeatures */,
+				E674BA5D6E2A88E2C1FC84B1 /* OpenTodoWatchBridge */,
+				FEF5641E83B0040BED6E7E19 /* OpenTodoExtensionBridge */,
+			);
+			productName = OpenTodo;
+			productReference = B6BE98DF31BC6BB01D13DDE2 /* OpenTodo.app */;
+			productType = "com.apple.product-type.application";
+		};
+		444C005D8B98F8A1BC5EC21B /* OpenTodoShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A5E4AFF91446A5A61D194903 /* Build configuration list for PBXNativeTarget "OpenTodoShare" */;
+			buildPhases = (
+				7F979573DE5AEB17B31CC603 /* Sources */,
+				BEEE5CBC177D2CF8430970F1 /* Resources */,
+				22F1EEF03F26D72D6C64C303 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				F2FFEECC4D298E1C5BC89CF5 /* Extensions/Share */,
+				F2963A4BA6ED6A3253D48534 /* Extensions/Shared */,
+			);
+			name = OpenTodoShare;
+			packageProductDependencies = (
+				54A12C7F18AD4D11BCF2E23C /* OpenTodoModel */,
+				F818B7E190F520A34B5B8165 /* OpenTodoExtensionBridge */,
+			);
+			productName = OpenTodoShare;
+			productReference = 6D58C5588CD05D765202A22F /* OpenTodoShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		9276024586BA727424792461 /* OpenTodoWatchTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6A24F2D43978B179309DB2C1 /* Build configuration list for PBXNativeTarget "OpenTodoWatchTests" */;
+			buildPhases = (
+				017A4C3B028A6323E5226C26 /* Sources */,
+				9ADFD558C8A42F26931FE4C6 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C2C7FFADD676062DEDE3B500 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				EB7DD2734473B85FD47F678D /* Tests/OpenTodoWatchTests */,
+			);
+			name = OpenTodoWatchTests;
+			packageProductDependencies = (
+			);
+			productName = OpenTodoWatchTests;
+			productReference = 44D29540F1D0EBECCCEF705E /* OpenTodoWatchTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		930195A34D8575ACE2C58E00 /* OpenTodoWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D1CBB34C2C69960B5C1A6D08 /* Build configuration list for PBXNativeTarget "OpenTodoWidgets" */;
+			buildPhases = (
+				5304ABE2F889A9D6D2190096 /* Sources */,
+				CC13FC306A4F04DA3ED3085B /* Resources */,
+				257ABAB84F8009AE2CED4F7A /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				F2963A4BA6ED6A3253D48534 /* Extensions/Shared */,
+				AB7E3E9973BD236156A86A7C /* Extensions/Widgets */,
+			);
+			name = OpenTodoWidgets;
+			packageProductDependencies = (
+				BE212712D456F2BCB8D34627 /* OpenTodoModel */,
+				E627055D57082C094528AB9C /* OpenTodoWatchBridge */,
+				4B26C28A7E4BA8C061B49477 /* OpenTodoExtensionBridge */,
+				90BCE512A0F48B0C035FA503 /* OpenTodoDesignSystem */,
+			);
+			productName = OpenTodoWidgets;
+			productReference = 5A198E44D767DFE56086742C /* OpenTodoWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		B26865283C73FC64295F640A /* OpenTodoUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 6B9F91BDFD77C8A664336850 /* Build configuration list for PBXNativeTarget "OpenTodoUITests" */;
+			buildPhases = (
+				301B02D227D1B3C030B7A897 /* Sources */,
+				3247CC22227A0038BA352221 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5E6C89381DD1D81076CF481D /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				1303C3EBFC1530873A9D4D45 /* Tests/OpenTodoUITests */,
+			);
+			name = OpenTodoUITests;
+			packageProductDependencies = (
+			);
+			productName = OpenTodoUITests;
+			productReference = 1BC891710726BD12FF8B163B /* OpenTodoUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		C0CF643FF6A0D5DE8A86DBB0 /* OpenTodoWatchComplication */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 83B8B24BBB5B87C3AAC6370D /* Build configuration list for PBXNativeTarget "OpenTodoWatchComplication" */;
+			buildPhases = (
+				25A048F2CE0503F113C1EB6E /* Sources */,
+				A533402FC44DCA6784391349 /* Resources */,
+				91293C2D57A837641C008BC5 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				369E3CF18D13D772756E5A42 /* Extensions/WatchComplication */,
+			);
+			name = OpenTodoWatchComplication;
+			packageProductDependencies = (
+				89AA69CA5E68F4738E7E2989 /* OpenTodoExtensionBridge */,
+			);
+			productName = OpenTodoWatchComplication;
+			productReference = A53C801C748AB4DE1F2ADEE8 /* OpenTodoWatchComplication.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		E0BBAD94BDA0736EFDA21447 /* OpenTodoDesignLab */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 47C51F90D5F2C144E560C5FF /* Build configuration list for PBXNativeTarget "OpenTodoDesignLab" */;
+			buildPhases = (
+				6F99FED53886ABC411BF9BA4 /* Sources */,
+				93785DADB77B7D13E7F52695 /* Resources */,
+				EB6ED9B9D7C254B7298F2E69 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				04695B8EE705376B85A7D1F7 /* DesignLab */,
+			);
+			name = OpenTodoDesignLab;
+			packageProductDependencies = (
+				EB4A63CB631B6632914E8C0D /* OpenTodoModel */,
+				9F9915BFD7BDB9C575B3FA19 /* OpenTodoFixtures */,
+				636FD72029983AD81446509F /* OpenTodoDesignSystem */,
+			);
+			productName = OpenTodoDesignLab;
+			productReference = 2DCD79CF17981F730A1DE7E9 /* OpenTodoDesignLab.app */;
+			productType = "com.apple.product-type.application";
+		};
+		F94EA393906031F66FDEC7D2 /* OpenTodoTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 54BCC13D59C5A671FA36B08C /* Build configuration list for PBXNativeTarget "OpenTodoTests" */;
+			buildPhases = (
+				DA8BC37AACF9273C60F1DFE8 /* Sources */,
+				D4369526D93009C391DC1A37 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				7EA41EF225D7DD13F2DB630C /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				03A865C152A20C3CF6AF603C /* Tests/OpenTodoTests */,
+			);
+			name = OpenTodoTests;
+			packageProductDependencies = (
+			);
+			productName = OpenTodoTests;
+			productReference = 2F50EA7CC8549E6BF622EBD0 /* OpenTodoTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		FAE2FEF1313D28638317DBE4 /* OpenTodoWatchSnapshotTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3CB79C081117D751DC5A4800 /* Build configuration list for PBXNativeTarget "OpenTodoWatchSnapshotTests" */;
+			buildPhases = (
+				486E529728321880B97E221C /* Sources */,
+				F08B575C81DE46BC2824224C /* Resources */,
+				95CC7161C14F29DF0BE826ED /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				4BCCF5B3BF74006CBA7F1DB1 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				D22B4F9A470BEF9385E11C40 /* Tests/OpenTodoWatchSnapshotTests */,
+			);
+			name = OpenTodoWatchSnapshotTests;
+			packageProductDependencies = (
+				6D5E3DA3D0475BDE798D5D2D /* SnapshotTesting */,
+			);
+			productName = OpenTodoWatchSnapshotTests;
+			productReference = A7E73A5A7D87BC1A7F2F09B0 /* OpenTodoWatchSnapshotTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		29511AAFB9964A16788035A3 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					1198CD3CE8C54144D195F6BE = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					1C27C40E4F2C7B8B52B45FF1 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					28FFF891690EF0F8BE77EE6B = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					444C005D8B98F8A1BC5EC21B = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					9276024586BA727424792461 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					930195A34D8575ACE2C58E00 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					B26865283C73FC64295F640A = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+						TestTargetID = 28FFF891690EF0F8BE77EE6B;
+					};
+					C0CF643FF6A0D5DE8A86DBB0 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					E0BBAD94BDA0736EFDA21447 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					F94EA393906031F66FDEC7D2 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+					FAE2FEF1313D28638317DBE4 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = D0EBAC3BC3DE73D8361BF881 /* Build configuration list for PBXProject "OpenTodo" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = DD10E658F83B49123FC9514F;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				D3679E51F6B13A2D877155B7 /* XCRemoteSwiftPackageReference "swift-snapshot-testing" */,
+				634EF26C5593651CA92FCA5B /* XCLocalSwiftPackageReference "Packages/OpenTodoKit" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 233BB44BBE9AD4EFF1E16A55 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				28FFF891690EF0F8BE77EE6B /* OpenTodo */,
+				1198CD3CE8C54144D195F6BE /* OpenTodoWatch */,
+				930195A34D8575ACE2C58E00 /* OpenTodoWidgets */,
+				444C005D8B98F8A1BC5EC21B /* OpenTodoShare */,
+				C0CF643FF6A0D5DE8A86DBB0 /* OpenTodoWatchComplication */,
+				E0BBAD94BDA0736EFDA21447 /* OpenTodoDesignLab */,
+				F94EA393906031F66FDEC7D2 /* OpenTodoTests */,
+				B26865283C73FC64295F640A /* OpenTodoUITests */,
+				1C27C40E4F2C7B8B52B45FF1 /* OpenTodoSnapshotTests */,
+				9276024586BA727424792461 /* OpenTodoWatchTests */,
+				FAE2FEF1313D28638317DBE4 /* OpenTodoWatchSnapshotTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		3247CC22227A0038BA352221 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		34F328CB5A3A67EEEEC64266 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		93785DADB77B7D13E7F52695 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9ADFD558C8A42F26931FE4C6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A533402FC44DCA6784391349 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BEEE5CBC177D2CF8430970F1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CC13FC306A4F04DA3ED3085B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CEB64F72F4C4F1D357C06B1C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		D4369526D93009C391DC1A37 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E3E731A009DE647AB6372C29 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F08B575C81DE46BC2824224C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		017A4C3B028A6323E5226C26 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0872CFC098202CA0F5052492 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		25A048F2CE0503F113C1EB6E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		301B02D227D1B3C030B7A897 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3F000F5EEA9FA367C73C4212 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		486E529728321880B97E221C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5304ABE2F889A9D6D2190096 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6F99FED53886ABC411BF9BA4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7F979573DE5AEB17B31CC603 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C9A820EFBD5DA11E70EC2DD1 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DA8BC37AACF9273C60F1DFE8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		43C1AAEEBA0CAE10FF03F43E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 930195A34D8575ACE2C58E00 /* OpenTodoWidgets */;
+			targetProxy = 4AE84CE195DDE5A65583C3FB /* PBXContainerItemProxy */;
+		};
+		4BCCF5B3BF74006CBA7F1DB1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1198CD3CE8C54144D195F6BE /* OpenTodoWatch */;
+			targetProxy = 89C1166468A066146EA198CC /* PBXContainerItemProxy */;
+		};
+		4F3B331D7635DFD2B3E691B6 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			platformFilters = (
+				ios,
+			);
+			target = 1198CD3CE8C54144D195F6BE /* OpenTodoWatch */;
+			targetProxy = 43BBFCC2C81292A1A4332EC2 /* PBXContainerItemProxy */;
+		};
+		5E6C89381DD1D81076CF481D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 28FFF891690EF0F8BE77EE6B /* OpenTodo */;
+			targetProxy = EF33C88EAD4A197A496E87F2 /* PBXContainerItemProxy */;
+		};
+		79BAC6515B40AC47DA9E4978 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C0CF643FF6A0D5DE8A86DBB0 /* OpenTodoWatchComplication */;
+			targetProxy = 40A84B7D7314E1E7F7C402C7 /* PBXContainerItemProxy */;
+		};
+		7EA41EF225D7DD13F2DB630C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 28FFF891690EF0F8BE77EE6B /* OpenTodo */;
+			targetProxy = 4CD1FD0BEC0260AB0FB1D6D5 /* PBXContainerItemProxy */;
+		};
+		A76D666046C36E366F86ACD7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 444C005D8B98F8A1BC5EC21B /* OpenTodoShare */;
+			targetProxy = EE92B1B5C4661BF983AC8740 /* PBXContainerItemProxy */;
+		};
+		BBC943D5CE2395B4FF125871 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 28FFF891690EF0F8BE77EE6B /* OpenTodo */;
+			targetProxy = AF2B35B5AC8E23D171A054F3 /* PBXContainerItemProxy */;
+		};
+		C2C7FFADD676062DEDE3B500 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 1198CD3CE8C54144D195F6BE /* OpenTodoWatch */;
+			targetProxy = 8FD4E9F1135DDC6990F8A550 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0754B0AC28EE4154694D4B7F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(OPENTODO_APP_ENTITLEMENTS_FILE)";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodo-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)";
+				PRODUCT_NAME = OpenTodo;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		1583B9D2C3404DF430C402F9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "$(OPENTODO_APP_ENTITLEMENTS_FILE)";
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodo-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)";
+				PRODUCT_NAME = OpenTodo;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		1FF0760E5DDC234C7AD0132A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).watchsnapshottests";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodoWatch.app/OpenTodoWatch";
+			};
+			name = Debug;
+		};
+		2A5B61D1ECF796C4C0ABB80C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = OpenTodoUITestObserver;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).uitests";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = OpenTodo;
+			};
+			name = Debug;
+		};
+		3B25FAA4E2728325AFDBF4F5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Extensions/OpenTodoShare.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodoShare-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_SHARE)";
+				PRODUCT_NAME = OpenTodoShare;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		3E746E6305C85CCA1FEDE7BD /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).tests";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/Contents/MacOS/OpenTodo";
+			};
+			name = Release;
+		};
+		3E87BC705979796FD509AE6C /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F9DE200FDAD0C289CD96AE85 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Release;
+		};
+		4239116CC6D8F6369BD056E6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).tests";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/Contents/MacOS/OpenTodo";
+			};
+			name = Debug;
+		};
+		8456F53FB0F7A65E4CCEBDBF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodoWatchComplication-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_WATCH_COMPLICATION)";
+				PRODUCT_NAME = OpenTodoWatchComplication;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
+		8D79D7545A72C84DFF789BBC /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).watchtests";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodoWatch.app/OpenTodoWatch";
+			};
+			name = Release;
+		};
+		97462593193622F117A5FC0D /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).snapshottests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo";
+			};
+			name = Debug;
+		};
+		A040A555978F3F4C27A9B770 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)";
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_WATCH)";
+				PRODUCT_NAME = OpenTodoWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Debug;
+		};
+		A04F30E25FB380851F38028E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).snapshottests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo";
+			};
+			name = Release;
+		};
+		A7D0377E4CB8355742143D58 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = DesignLab;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.opentodo.designlab;
+				PRODUCT_NAME = OpenTodoDesignLab;
+				SDKROOT = auto;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A7F4594874F6DF480D3330E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = F9DE200FDAD0C289CD96AE85 /* Base.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = Debug;
+		};
+		C5EC41F743D5F522A46DBC17 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodoWatchComplication-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_WATCH_COMPLICATION)";
+				PRODUCT_NAME = OpenTodoWatchComplication;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Debug;
+		};
+		CE2DFC1532E0C44C1BCE939D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = "";
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = DesignLab;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.opentodo.designlab;
+				PRODUCT_NAME = OpenTodoDesignLab;
+				SDKROOT = auto;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		CF94A65975BA5FFD818C5E9B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Extensions/OpenTodoWidgets.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodoWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_WIDGETS)";
+				PRODUCT_NAME = OpenTodoWidgets;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E476AB517D81F818C8722EAE /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)";
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_WATCH)";
+				PRODUCT_NAME = OpenTodoWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = Release;
+		};
+		E9C94D18AD6C88550DB2A156 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Extensions/OpenTodoWidgets.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodoWidgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_WIDGETS)";
+				PRODUCT_NAME = OpenTodoWidgets;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		EE145550A1CB3679B26CF4B8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).watchsnapshottests";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodoWatch.app/OpenTodoWatch";
+			};
+			name = Release;
+		};
+		F0EA4D285EEEE8EB53B86A98 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSPrincipalClass = OpenTodoUITestObserver;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).uitests";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_TARGET_NAME = OpenTodo;
+			};
+			name = Release;
+		};
+		FA334BB89E41B9C79D43F361 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).watchtests";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodoWatch.app/OpenTodoWatch";
+			};
+			name = Debug;
+		};
+		FC8CDD60699809FDF72CC6A9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Extensions/OpenTodoShare.entitlements;
+				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "Apple Development";
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodoShare-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_SHARE)";
+				PRODUCT_NAME = OpenTodoShare;
+				SDKROOT = auto;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = NO;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		08DA829D3EC4D63A534789B8 /* Build configuration list for PBXNativeTarget "OpenTodoWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A040A555978F3F4C27A9B770 /* Debug */,
+				E476AB517D81F818C8722EAE /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		1056CADBCCA2E46FEBB5BBA0 /* Build configuration list for PBXNativeTarget "OpenTodo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0754B0AC28EE4154694D4B7F /* Debug */,
+				1583B9D2C3404DF430C402F9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		3CB79C081117D751DC5A4800 /* Build configuration list for PBXNativeTarget "OpenTodoWatchSnapshotTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1FF0760E5DDC234C7AD0132A /* Debug */,
+				EE145550A1CB3679B26CF4B8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		47C51F90D5F2C144E560C5FF /* Build configuration list for PBXNativeTarget "OpenTodoDesignLab" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7D0377E4CB8355742143D58 /* Debug */,
+				CE2DFC1532E0C44C1BCE939D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		54BCC13D59C5A671FA36B08C /* Build configuration list for PBXNativeTarget "OpenTodoTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4239116CC6D8F6369BD056E6 /* Debug */,
+				3E746E6305C85CCA1FEDE7BD /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6A24F2D43978B179309DB2C1 /* Build configuration list for PBXNativeTarget "OpenTodoWatchTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FA334BB89E41B9C79D43F361 /* Debug */,
+				8D79D7545A72C84DFF789BBC /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6B9F91BDFD77C8A664336850 /* Build configuration list for PBXNativeTarget "OpenTodoUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				2A5B61D1ECF796C4C0ABB80C /* Debug */,
+				F0EA4D285EEEE8EB53B86A98 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		6EA31BC6F83A462458F9574D /* Build configuration list for PBXNativeTarget "OpenTodoSnapshotTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				97462593193622F117A5FC0D /* Debug */,
+				A04F30E25FB380851F38028E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		83B8B24BBB5B87C3AAC6370D /* Build configuration list for PBXNativeTarget "OpenTodoWatchComplication" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C5EC41F743D5F522A46DBC17 /* Debug */,
+				8456F53FB0F7A65E4CCEBDBF /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A5E4AFF91446A5A61D194903 /* Build configuration list for PBXNativeTarget "OpenTodoShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3B25FAA4E2728325AFDBF4F5 /* Debug */,
+				FC8CDD60699809FDF72CC6A9 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D0EBAC3BC3DE73D8361BF881 /* Build configuration list for PBXProject "OpenTodo" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A7F4594874F6DF480D3330E5 /* Debug */,
+				3E87BC705979796FD509AE6C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D1CBB34C2C69960B5C1A6D08 /* Build configuration list for PBXNativeTarget "OpenTodoWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CF94A65975BA5FFD818C5E9B /* Debug */,
+				E9C94D18AD6C88550DB2A156 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		634EF26C5593651CA92FCA5B /* XCLocalSwiftPackageReference "Packages/OpenTodoKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/OpenTodoKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		D3679E51F6B13A2D877155B7 /* XCRemoteSwiftPackageReference "swift-snapshot-testing" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/pointfreeco/swift-snapshot-testing";
+			requirement = {
+				kind = exactVersion;
+				version = 1.19.7;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		22F2A97BBE76E9BAF83E5A82 /* OpenTodoRepository */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoRepository;
+		};
+		28D473C5471EDBA188CB680E /* OpenTodoWatchBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoWatchBridge;
+		};
+		2D1EE05E9E1C991436BE9604 /* OpenTodoModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoModel;
+		};
+		4B26C28A7E4BA8C061B49477 /* OpenTodoExtensionBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoExtensionBridge;
+		};
+		52A18DC68599F9AFCBDEED99 /* OpenTodoExtensionBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoExtensionBridge;
+		};
+		54A12C7F18AD4D11BCF2E23C /* OpenTodoModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoModel;
+		};
+		5F3D2E791199F39360AB3DB3 /* SnapshotTesting */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D3679E51F6B13A2D877155B7 /* XCRemoteSwiftPackageReference "swift-snapshot-testing" */;
+			productName = SnapshotTesting;
+		};
+		636FD72029983AD81446509F /* OpenTodoDesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoDesignSystem;
+		};
+		6D5E3DA3D0475BDE798D5D2D /* SnapshotTesting */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = D3679E51F6B13A2D877155B7 /* XCRemoteSwiftPackageReference "swift-snapshot-testing" */;
+			productName = SnapshotTesting;
+		};
+		722F086792821051056081DA /* OpenTodoFixtures */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoFixtures;
+		};
+		7C66D5DB051249290DFF7B2A /* OpenTodoModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoModel;
+		};
+		89AA69CA5E68F4738E7E2989 /* OpenTodoExtensionBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoExtensionBridge;
+		};
+		89E7F1A18F828E1F0C09EEA1 /* OpenTodoFeatures */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoFeatures;
+		};
+		90BCE512A0F48B0C035FA503 /* OpenTodoDesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoDesignSystem;
+		};
+		9F9915BFD7BDB9C575B3FA19 /* OpenTodoFixtures */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoFixtures;
+		};
+		A6BB701AC33E703F548FD863 /* OpenTodoDesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoDesignSystem;
+		};
+		BE212712D456F2BCB8D34627 /* OpenTodoModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoModel;
+		};
+		CD17B6B9F94183F0611F0E8D /* OpenTodoFixtures */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoFixtures;
+		};
+		DF4E945ED192BA17F028B480 /* OpenTodoDesignSystem */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoDesignSystem;
+		};
+		E627055D57082C094528AB9C /* OpenTodoWatchBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoWatchBridge;
+		};
+		E674BA5D6E2A88E2C1FC84B1 /* OpenTodoWatchBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoWatchBridge;
+		};
+		EB4A63CB631B6632914E8C0D /* OpenTodoModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoModel;
+		};
+		F818B7E190F520A34B5B8165 /* OpenTodoExtensionBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoExtensionBridge;
+		};
+		FEF5641E83B0040BED6E7E19 /* OpenTodoExtensionBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoExtensionBridge;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 29511AAFB9964A16788035A3 /* Project object */;
+}

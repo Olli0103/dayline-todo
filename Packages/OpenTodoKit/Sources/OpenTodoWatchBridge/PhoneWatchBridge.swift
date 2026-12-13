@@ -1,0 +1,577 @@
+import Foundation
+import OpenTodoModel
+import Synchronization
+
+/// The iPhone side of the Watch bridge (docs/architecture.md, "Watch").
+///
+/// - **Intake.** Watch commands arrive as batches in Watch order. Each is turned into a
+///   normal ``Command`` with the same ID and performed on the iPhone's Repository, so
+///   there is no second sync path. Batches are processed one at a time, in arrival
+///   order, and a batch stops at the first command that could not be stored (the Watch
+///   sends it, and everything after it, again).
+/// - **Dedupe.** A command ID taken in before, also before a restart (the ledger is kept
+///   in a ``WatchBridgeStorage``), is not performed again; the Watch gets the current
+///   ack instead. Should the ledger be lost, the Repository's own dedupe applies, and a
+///   repeated dictation is recognised by its task ID.
+/// - **Acks.** `received` once the Repository stored the command (never before); then
+///   `synced` only when ``Port/progress`` reports the server's confirmation, or `failed`
+///   / `rejected`. Acks go through the queued channel and, when reachable, also as an
+///   immediate message.
+/// - **Snapshot.** The latest Today buckets, plus Today's tasks completed today (from
+///   the Repository's "completed today" query, so completions made on the iPhone or the
+///   Mac count too, and from the Watch's own commands until the query shows them) and
+///   the IDs of applied Watch commands, go to the Watch as application context when the
+///   content changes, at most once per ``Timing/snapshotInterval``. Only a snapshot the
+///   transport reports as ``WatchHandoff/accepted`` counts as sent (issue #405).
+/// - **Account** (issue #149). One bridge serves one account. Its snapshots carry the
+///   account's opaque key (``TodaySnapshot/accountKey``), and a Watch command tagged with
+///   another account's key is never performed, acked or recorded: the bridge publishes its
+///   snapshot again instead, so the Watch learns which account is open and drops the
+///   command. After ``close()`` (sign-out, account switch) it sends nothing more.
+public actor PhoneWatchBridge {
+    /// What the bridge needs from the iPhone's Repository.
+    public struct Port: Sendable {
+        /// `Repository.perform(_:)`.
+        public var perform: @Sendable (Command) async throws -> CommandID
+        /// How far a performed command got, or `nil` when the repository cannot tell.
+        /// The Watch then stays at "Sent to iPhone": the bridge never reports "Synced"
+        /// without the server's confirmation.
+        public var progress: @Sendable (_ command: CommandID, _ task: TaskID) async -> CommandProgress?
+        /// The account's day start in minutes after midnight, as the Repository applies it
+        /// to its Today list (`LiveRepository.dayStartMinutes`), read for every snapshot
+        /// (``TodaySnapshot/dayStartMinutes``); `nil` when the repository has none, and the
+        /// Watch's day turns at midnight. A changed day start restarts the Repository's
+        /// Today stream, so a snapshot with the new value follows.
+        public var dayStartMinutes: @Sendable () -> Int?
+
+        public init(
+            perform: @escaping @Sendable (Command) async throws -> CommandID,
+            progress: @escaping @Sendable (_ command: CommandID, _ task: TaskID) async -> CommandProgress?,
+            dayStartMinutes: @escaping @Sendable () -> Int? = { nil }
+        ) {
+            self.perform = perform
+            self.progress = progress
+            self.dayStartMinutes = dayStartMinutes
+        }
+
+        /// A port on a repository with a per-command sync state (issue #75): `progress` is
+        /// ``CommandProgress/init(_:)`` of `commandSyncState`, and `nil` when that read
+        /// fails.
+        public init(
+            perform: @escaping @Sendable (Command) async throws -> CommandID,
+            commandSyncState: @escaping @Sendable (CommandID) async throws -> CommandSyncState,
+            dayStartMinutes: @escaping @Sendable () -> Int? = { nil }
+        ) {
+            self.init(
+                perform: perform,
+                progress: { command, _ in
+                    guard let state = try? await commandSyncState(command) else { return nil }
+                    return CommandProgress(state)
+                },
+                dayStartMinutes: dayStartMinutes)
+        }
+    }
+
+    /// Timing of snapshot publishing.
+    public struct Timing: Sendable {
+        /// The shortest time between two application-context updates.
+        public var snapshotInterval: TimeInterval
+        /// After taking in Watch commands, how long to wait for the Repository's next
+        /// Today update before publishing anyway, so a snapshot does not list a command
+        /// as applied while still showing the Today list from before it.
+        public var bucketsTimeout: TimeInterval
+        /// Waiting; throws when cancelled.
+        public var sleep: @Sendable (TimeInterval) async throws -> Void
+
+        public init(
+            snapshotInterval: TimeInterval = 1,
+            bucketsTimeout: TimeInterval = 2,
+            sleep: @escaping @Sendable (TimeInterval) async throws -> Void = { seconds in
+                try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+            }
+        ) {
+            self.snapshotInterval = snapshotInterval
+            self.bucketsTimeout = bucketsTimeout
+            self.sleep = sleep
+        }
+
+        /// No throttling and no waiting (tests).
+        public static let immediate = Timing(snapshotInterval: 0, bucketsTimeout: 0, sleep: { _ in })
+
+        /// How long to wait before publishing: the rest of the throttle interval, or,
+        /// while a Today update is awaited, the rest of the timeout if that is longer.
+        func publishDelay(now: Date, lastPublishedAt: Date?, awaitingBucketsSince: Date?) -> TimeInterval {
+            var delay: TimeInterval = 0
+            if let lastPublishedAt {
+                delay = max(0, snapshotInterval - now.timeIntervalSince(lastPublishedAt))
+            }
+            if let awaitingBucketsSince {
+                delay = max(delay, bucketsTimeout - now.timeIntervalSince(awaitingBucketsSince))
+            }
+            return delay
+        }
+    }
+
+    private let transport: any WatchTransport
+    private let storage: any WatchBridgeStorage
+    private let port: Port
+    /// The account this bridge serves. A missing key allows snapshots only.
+    public nonisolated let accountKey: String?
+    private let calendar: Calendar
+    private let now: @Sendable () -> Date
+    private let timing: Timing
+
+    private var ledger: PhoneCommandLedger
+    private var intakeChain: Task<Void, Never>?
+
+    private var isRefreshing = false
+    private var refreshAgain = false
+
+    private var latestBuckets: TodayBuckets?
+    /// Today rows completed from the Watch, until the task shows up open again or the day
+    /// ends. In memory only: after a restart such rows come from ``completedToday`` alone.
+    private var completedFromWatch: [TaskID: TodaySnapshot.Item] = [:]
+    /// The Repository's tasks completed today, if it reports them (issue #75).
+    private var completedToday: [TaskItem] = []
+    /// Set when commands were applied and the Repository's Today update is still due.
+    private var awaitingBucketsSince: Date?
+    private var lastPublishedAt: Date?
+    private var publishTask: Task<Void, Never>?
+
+    /// Whether the Watch app speaks this build's schema, from its latest message.
+    public private(set) var peerCompatibility: WatchPeerCompatibility = .unknown
+    /// The snapshot WatchConnectivity most recently took. One that was skipped or refused
+    /// is not kept, so the same content goes out again at the next occasion (issue #405).
+    public private(set) var lastPublished: TodaySnapshot?
+    /// When WatchConnectivity last took a snapshot ("Last sent" in Settings › Apple
+    /// Watch); `nil` before the first one. ``republish()`` keeps it.
+    public private(set) var lastSentAt: Date?
+    /// What became of the snapshot most recently handed to the transport; `nil` before
+    /// the first one.
+    public private(set) var lastHandoff: WatchHandoff?
+    /// `false` after the last ledger save failed (kept in memory, saved again next time).
+    public private(set) var isLedgerPersisted = true
+    private let closed = Mutex(false)
+
+    public init(
+        transport: any WatchTransport,
+        storage: any WatchBridgeStorage,
+        port: Port,
+        accountKey: String? = nil,
+        calendar: Calendar = .current,
+        timing: Timing = Timing(),
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.transport = transport
+        self.storage = storage
+        self.port = port
+        self.accountKey = accountKey.flatMap { $0.isEmpty ? nil : $0 }
+        self.calendar = calendar
+        self.timing = timing
+        self.now = now
+        var ledger = storage.loadValue(PhoneCommandLedger.self) ?? PhoneCommandLedger()
+        ledger.prune(now: now())
+        self.ledger = ledger
+    }
+
+    /// Runs until cancelled: publishes Today updates, and re-checks the progress of
+    /// outstanding commands at the start and on every Repository status change.
+    public func run(today: AsyncStream<TodayBuckets>, statusChanges: AsyncStream<Void>) async {
+        await run(today: today, completedToday: nil, statusChanges: statusChanges)
+    }
+
+    /// ``run(today:statusChanges:)``, also publishing the Repository's tasks completed
+    /// today (`Repository.completedToday()`), so completions made on the iPhone or the Mac
+    /// stay visible on the Watch.
+    public func run(
+        today: AsyncStream<TodayBuckets>, completedToday: AsyncStream<[TaskItem]>?, statusChanges: AsyncStream<Void>
+    ) async {
+        await refreshProgress()
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for await buckets in today { await self.todayChanged(buckets) }
+            }
+            if let completedToday {
+                group.addTask {
+                    for await tasks in completedToday { await self.completedTodayChanged(tasks) }
+                }
+            }
+            group.addTask {
+                for await _ in statusChanges { await self.refreshProgress() }
+            }
+        }
+        publishTask?.cancel()
+        publishTask = nil
+    }
+
+    /// Stops for good (the account signed out, or another one is about to open): no
+    /// snapshot, ack, ledger write or command intake from now on, also from work already
+    /// under way. Synchronous, and it waits for a send in progress, so whatever the caller
+    /// sends next (the signed-out snapshot, the next account's) is the last word.
+    public nonisolated func close() {
+        closed.withLock { $0 = true }
+    }
+
+    /// `true` after ``close()``.
+    public nonisolated var isClosed: Bool {
+        closed.withLock { $0 }
+    }
+
+    /// Hands something to the transport unless closed, under the same lock as ``close()``.
+    private func unlessClosed(_ send: () -> Void) -> Bool {
+        closed.withLock { isClosed in
+            guard !isClosed else { return false }
+            send()
+            return true
+        }
+    }
+
+    // MARK: - Intake
+
+    /// Handles a message from the Watch (`didReceiveUserInfo`, `didReceiveMessage`).
+    /// Returns once its commands were processed. Commands for another account are
+    /// dropped and answered with this account's snapshot.
+    public func receive(_ envelope: WatchEnvelope) async {
+        guard !isClosed else { return }
+        let inbound = envelope.decode()
+        peerCompatibility = peerCompatibility.updated(by: inbound)
+        // Snapshots and acks only go the other way; anything else is not for us.
+        if case .incompatible = inbound { republish() }
+        guard let accountKey, case let .commands(received) = inbound, !received.isEmpty else { return }
+        let commands = received.filter { $0.belongs(toAccount: accountKey) }
+        if commands.count < received.count { republish() }
+        guard !commands.isEmpty else { return }
+        let previous = intakeChain
+        let job = Task {
+            await previous?.value
+            await self.process(commands)
+        }
+        intakeChain = job
+        await job.value
+    }
+
+    /// The IDs of every Watch command taken in, oldest first (tests, diagnostics).
+    public var knownCommandIDs: [CommandID] { ledger.entries.map(\.commandID) }
+
+    /// Performs a batch in order. Stops at the first command that could not be stored,
+    /// so a later command never overtakes an earlier one.
+    private func process(_ commands: [WatchCommand]) async {
+        var appliedAny = false
+        defer {
+            if appliedAny { commandsApplied() }
+        }
+        for command in commands {
+            guard !isClosed, isLedgerPersisted || persistLedger() else { return }
+            if let known = ledger.entry(command.id) {
+                // A repeated delivery or a status query: tell the Watch where it stands.
+                send(known.ack)
+                continue
+            }
+            let stage: PhoneCommandLedger.Stage
+            let result = await perform(command)
+            // Closed meanwhile (signed out): the account's ledger is being deleted.
+            guard !isClosed else { return }
+            switch result {
+            case .stored:
+                stage = .received
+            case let .refused(reason):
+                stage = .rejected(reason: reason)
+            case .notStored:
+                return
+            }
+            // No suspension from here to the ack: `received` is on its way before any
+            // progress check can send `synced`.
+            ledger.record(
+                PhoneCommandLedger.Entry(
+                    commandID: command.id, taskID: command.taskID, kind: command.kind, issuedAt: command.issuedAt,
+                    receivedAt: now(), stage: stage))
+            let saved = persistLedger()
+            if saved, let entry = ledger.entry(command.id) { send(entry.ack) }
+            if stage == .received {
+                noteApplied(command)
+                appliedAny = true
+            }
+            guard saved else { return }
+        }
+        await refreshProgress()
+    }
+
+    private enum PerformResult: Equatable {
+        case stored
+        case refused(reason: String)
+        /// Not stored (for example the database could not be written). Not acked; the
+        /// Watch sends it again.
+        case notStored
+    }
+
+    /// Turns a Watch command into a ``Command`` with the same ID and performs it.
+    private func perform(_ watchCommand: WatchCommand) async -> PerformResult {
+        let command: Command
+        switch watchCommand.payload {
+        case let .task(taskID) where watchCommand.kind == .complete:
+            command = .complete(id: watchCommand.id, taskID: taskID, completedAt: watchCommand.issuedAt)
+        case let .task(taskID) where completedRecord(of: taskID) != nil:
+            // A repeating task the Watch completed moved on to its next occurrence; the
+            // server wrote a completed record of today's (issue #221). Reopening it on
+            // the Watch reopens that record, as unchecking it in a list does.
+            guard let record = completedRecord(of: taskID), let completedAt = record.completedAt else {
+                return .refused(reason: "invalid")
+            }
+            command = .uncomplete(id: watchCommand.id, taskID: record.id, previouslyCompletedAt: completedAt)
+        case let .task(taskID):
+            // The completion time is only the inverse's data (for undo on the iPhone);
+            // the Watch does not know it for tasks completed elsewhere.
+            let completedAt =
+                completedFromWatch[taskID]?.completedAt ?? ledger.lastCompletion(of: taskID) ?? watchCommand.issuedAt
+            command = .uncomplete(id: watchCommand.id, taskID: taskID, previouslyCompletedAt: completedAt)
+        case let .dictation(taskID, title):
+            // The date and time the Watch read from the dictated words, with the title
+            // without them (issue #350); every word as the title without one.
+            let recognised = watchCommand.recognised
+            let draft = TaskDraft(title: recognised?.title ?? title, due: recognised?.due)
+            guard draft.canSave else { return .refused(reason: "invalid") }
+            command = .create(
+                id: watchCommand.id, task: TaskItem(draft: draft, id: taskID, createdAt: watchCommand.issuedAt))
+        }
+        do {
+            _ = try await port.perform(command)
+            return .stored
+        } catch let refusal as WatchCommandRefusal {
+            return .refused(reason: refusal.reason)
+        } catch let error as CommandError {
+            switch error {
+            case .taskAlreadyExists where watchCommand.kind == .createFromDictation:
+                // The task ID was generated on the Watch for this command: an earlier
+                // delivery already created it.
+                return .stored
+            case .taskNotFound:
+                return .refused(reason: "not_found")
+            default:
+                return .refused(reason: "invalid")
+            }
+        } catch {
+            return .notStored
+        }
+    }
+
+    /// Keeps a Today row that the Watch completed in the snapshot, completed, for the
+    /// rest of the day.
+    private func noteApplied(_ command: WatchCommand) {
+        switch command.kind {
+        case .complete:
+            let current =
+                latestBuckets.flatMap { buckets in
+                    buckets.all.first { $0.id == command.taskID }.map {
+                        TodaySnapshot.Item(
+                            $0, isOverdue: buckets.overdue.contains($0), isEvening: buckets.evening.contains($0))
+                    }
+                } ?? lastPublished?.items.first { $0.id == command.taskID }
+            guard var item = current else { return }
+            item.isCompleted = true
+            item.completedAt = command.issuedAt
+            completedFromWatch[command.taskID] = item
+        case .uncomplete:
+            completedFromWatch[command.taskID] = nil
+        case .createFromDictation:
+            break
+        }
+    }
+
+    // MARK: - Progress
+
+    /// Asks the Repository about every outstanding command and acks what changed.
+    /// Concurrent calls are folded into one more pass of the running call.
+    public func refreshProgress() async {
+        if isRefreshing {
+            refreshAgain = true
+            return
+        }
+        isRefreshing = true
+        repeat {
+            refreshAgain = false
+            for entry in ledger.outstanding {
+                guard let progress = await port.progress(entry.commandID, entry.taskID) else { continue }
+                apply(progress, to: entry.commandID)
+            }
+        } while refreshAgain
+        isRefreshing = false
+    }
+
+    private func apply(_ progress: CommandProgress, to id: CommandID) {
+        guard !isClosed, let entry = ledger.entry(id), !entry.stage.isFinal else { return }
+        let next: PhoneCommandLedger.Stage
+        switch progress {
+        case .pending:
+            // Back from failed after a retry: the Watch keeps "Not synced" until synced.
+            guard entry.stage != .received else { return }
+            next = .received
+        case .synced:
+            next = .synced
+        case let .failed(error):
+            guard entry.stage != .failed(error) else { return }
+            next = .failed(error)
+        case let .rejected(reason):
+            next = .rejected(reason: reason)
+        }
+        let before = ledger
+        ledger.setStage(next, of: id)
+        guard persistLedger() else {
+            ledger = before
+            return
+        }
+        if next != .received, let updated = ledger.entry(id) {
+            send(updated.ack)
+        }
+    }
+
+    // MARK: - Snapshot
+
+    /// A new Today list from the Repository.
+    public func todayChanged(_ buckets: TodayBuckets) {
+        latestBuckets = buckets
+        awaitingBucketsSince = nil
+        schedulePublish()
+    }
+
+    /// A new "completed today" list from the Repository (most recently completed first).
+    public func completedTodayChanged(_ tasks: [TaskItem]) {
+        completedToday = tasks
+        schedulePublish()
+    }
+
+    /// Publishes the current snapshot again, even if unchanged (the Watch app was
+    /// installed, or another Watch was paired).
+    public func republish() {
+        lastPublished = nil
+        lastPublishedAt = nil
+        schedulePublish()
+    }
+
+    private func commandsApplied() {
+        awaitingBucketsSince = now()
+        schedulePublish()
+    }
+
+    private var publishGeneration = 0
+
+    private func schedulePublish() {
+        guard !isClosed, latestBuckets != nil else { return }
+        let delay = timing.publishDelay(
+            now: now(), lastPublishedAt: lastPublishedAt, awaitingBucketsSince: awaitingBucketsSince)
+        publishGeneration += 1
+        publishTask?.cancel()
+        publishTask = nil
+        guard delay > 0 else {
+            publishNow()
+            return
+        }
+        let generation = publishGeneration
+        let sleep = timing.sleep
+        publishTask = Task {
+            do {
+                try await sleep(delay)
+            } catch {
+                return
+            }
+            self.publishScheduled(generation)
+        }
+    }
+
+    private func publishScheduled(_ generation: Int) {
+        guard generation == publishGeneration else { return }
+        publishTask = nil
+        publishNow()
+    }
+
+    private func publishNow() {
+        guard !isClosed, let snapshot = makeSnapshot() else { return }
+        if let lastPublished, lastPublished.hasSameContent(as: snapshot) { return }
+        guard let envelope = try? WatchEnvelope.snapshot(snapshot) else { return }
+        var handoff = WatchHandoff.skipped
+        guard unlessClosed({ handoff = transport.updateLatest(envelope) }) else { return }
+        lastHandoff = handoff
+        // The throttle counts every attempt; the content and "Last sent" only what
+        // WatchConnectivity took. A skipped or refused snapshot is not remembered, so the
+        // next Today update, activation or "Send Today Now" sends it again even if nothing
+        // changed.
+        lastPublishedAt = now()
+        guard handoff == .accepted else { return }
+        lastPublished = snapshot
+        lastSentAt = lastPublishedAt
+    }
+
+    private func makeSnapshot() -> TodaySnapshot? {
+        guard let buckets = latestBuckets else { return nil }
+        let date = now()
+        // "Today" is the account's day, which turns at its day start (as the Repository's
+        // Today list and the Watch's re-bucketing).
+        let account = TodaySnapshot(generatedAt: date, items: [], dayStartMinutes: port.dayStartMinutes())
+        let today = account.accountDay(date, in: calendar)
+        let isToday: (TodaySnapshot.Item) -> Bool = { item in
+            item.completedAt.map { account.accountDay($0, in: self.calendar) == today } ?? false
+        }
+        // A repeating task the Watch completed shows as the record the server wrote for
+        // today's occurrence (issue #221), not as the series, which moved on.
+        completedFromWatch = completedFromWatch.filter { isToday($1) && completedRecord(of: $0) == nil }
+        // The Repository's completions win over the Watch's own copy of the same task.
+        var completedByID = completedFromWatch
+        for item in completedTodayItems(now: account.accountTime(date, in: calendar)) where isToday(item) {
+            completedByID[item.id] = item
+        }
+        // An open row wins: the task was reopened on the iPhone (or the Today list is
+        // from just before the completion). The most recent completions fit.
+        let open = Set(buckets.all.map(\.id))
+        let completed = completedByID.values
+            .filter { !open.contains($0.id) }
+            .sorted { ($0.completedAt ?? .distantPast, $0.id) < ($1.completedAt ?? .distantPast, $1.id) }
+            .suffix(TodaySnapshot.maximumCompletedItemCount)
+        let applied = ledger.entries.filter { entry in
+            if case .rejected = entry.stage { return false }
+            return true
+        }
+        return TodaySnapshot(
+            generatedAt: date, buckets: buckets, completed: Array(completed),
+            appliedCommandIDs: applied.suffix(TodaySnapshot.maximumAppliedCommandCount).map(\.commandID),
+            dayStartMinutes: account.dayStartMinutes, accountKey: accountKey)
+    }
+
+    /// The most recently completed record of the repeating task `seriesID` among the
+    /// Repository's tasks completed today, or `nil` (also for a task that does not repeat).
+    private func completedRecord(of seriesID: TaskID) -> TaskItem? {
+        completedToday
+            .filter { $0.serverFacts.seriesID == seriesID && $0.isCompleted && !$0.isDeleted }
+            .max { ($0.completedAt ?? .distantPast) < ($1.completedAt ?? .distantPast) }
+    }
+
+    /// The Repository's tasks completed today that belong on the Watch's Today list: those
+    /// that would be in Today, This Evening or Overdue if they were still open (a completed
+    /// Inbox task without a date never was). `now` is already moved back by the day start.
+    private func completedTodayItems(now: Date) -> [TodaySnapshot.Item] {
+        completedToday.compactMap { task in
+            var open = task
+            open.completedAt = nil
+            guard let group = TodayBucketing.todayGroup(for: open, now: now, calendar: calendar) else { return nil }
+            return TodaySnapshot.Item(task, isOverdue: group == .overdue, isEvening: group == .evening)
+        }
+    }
+
+    // MARK: - Sending
+
+    private func send(_ ack: Ack) {
+        guard let envelope = try? WatchEnvelope.ack(ack) else { return }
+        _ = unlessClosed {
+            transport.transfer(envelope)
+            if transport.isReachable { transport.sendNow(envelope) }
+        }
+    }
+
+    @discardableResult
+    private func persistLedger() -> Bool {
+        var pruned = ledger
+        pruned.prune(now: now())
+        // A sign-out must not race a write that recreates the deleted account folder.
+        guard unlessClosed({ isLedgerPersisted = storage.saveValue(pruned) }) else { return false }
+        if isLedgerPersisted { ledger = pruned }
+        return isLedgerPersisted
+    }
+}

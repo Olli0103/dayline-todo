@@ -1,0 +1,57 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Dictate a task for your Inbox." : {
+      "comment" : "Description of the Watch complication in the face editor.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diktiere eine Aufgabe für deinen Eingang."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictate a task for your Inbox."
+          }
+        }
+      }
+    },
+    "Dictate to Inbox" : {
+      "comment" : "Second line of the rectangular complication.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In den Eingang diktieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictate to Inbox"
+          }
+        }
+      }
+    },
+    "New Task" : {
+      "comment" : "Name of the Watch complication and its label.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Aufgabe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Task"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

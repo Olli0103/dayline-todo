@@ -1,0 +1,61 @@
+# Public release notes
+
+## Changelog
+
+Include a short user-facing changelog line in the pull request or use `none` for internal changes. See [Contributing](../CONTRIBUTING.md).
+
+## Builds without a tag
+
+Write optional tester instructions under What to test. The maintainer prepares signed builds separately.
+
+## Roadmap
+
+The source is [roadmap.md](roadmap.md). Run `python3 scripts/release/roadmap.py --help` for the page generator.
+
+## Export compliance
+
+`ITSAppUsesNonExemptEncryption` is `NO` in [`Config/OpenTodo-Info.plist`](../Config/OpenTodo-Info.plist), so App Store Connect asks no encryption question per build. Only the app's Info.plist carries the key; the Watch app and the extensions ship inside the app's upload and declare nothing of their own.
+
+**Owner decision, 2026-12-11 (issue #356): the answer stays "No".** The basis is not that all of the app's cryptography is the operating system's: one piece is the app's own, listed below. The basis is that everything that protects the user's data is the operating system's, and that the one bundled piece serves sign-in only. This section is the record of that decision: what ships, why the answer follows, and what rests on the owner's judgement. It is a developer's reading of the rules, not legal advice.
+
+### What ships (inventory, searched 2026-12-11)
+
+Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources`; [`scripts/release/crypto_inventory.py`](../scripts/release/crypto_inventory.py) repeats the search.
+
+| Use | Where | Algorithm, and whose code | Encrypts user data? | Talks to |
+| --- | --- | --- | --- | --- |
+| HTTPS for the API, sync, the Access metadata request and the relay poll | `HTTPTransport.swift` (`URLSession`, ephemeral, no cookie or credential store, no certificate handling of its own) | TLS as the system negotiates it. App Transport Security is at its defaults except `NSAllowsLocalNetworking`: a server on the local network may be reached without TLS | Yes, in transit: tasks and credentials. The system's TLS | The server the user chose; during browser sign-in also Cloudflare's relay |
+| Sign-in window inside the app | `AccessLoginWebView.swift` (`WKWebView`, non-persistent store) | The system's TLS in WebKit | The sign-in pages only | The server's Cloudflare Access login and the identity provider it sends the user to |
+| Sign-in in the system browser | `WebAuthenticationBrowser.swift` (`ASWebAuthenticationSession`) | The browser's TLS; the app sees none of it | No | Cloudflare Access and the identity provider, from the browser |
+| Credentials at rest | `KeychainCredentialStore.swift` (`SecItem…`, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) | The system's Keychain | Credentials, not tasks | Nobody |
+| Files at rest | `LiveRepository+SQLite.swift` (database folder), `Accounts.swift` (account list), `WatchTransport.swift` (bridge files), `AvatarStore.swift` (profile pictures): data protection class "until first user authentication" | The system's file data protection. The database is plain SQLite through GRDB, without SQLCipher | Yes, at rest. The system's | Nobody |
+| iPhone and Watch link | `PhoneWatchLink.swift`, `WatchConnectivityLink.swift` (`WCSession`) | Apple's WatchConnectivity; the app adds nothing | Yes, in transit, by the system | The user's own paired Watch |
+| Random numbers | `NaClBox.swift` (`SecRandomCopyBytes`) | The system's generator, for the one-time key pair below | No | Nobody |
+| **Opening the Access sign-in handover** | `Curve25519.swift`, `Salsa20.swift`, `Poly1305.swift`, `NaClBox.swift` in `OpenTodoCredentials/NaCl`; called from `AccessHandover.swift` and `BrowserAccessLogin.swift` | **The app's own Swift code:** NaCl `crypto_box`, that is X25519 key agreement ([RFC 7748](https://www.rfc-editor.org/rfc/rfc7748)), HSalsa20 key derivation and XSalsa20-Poly1305 with a 256-bit key (published by D. J. Bernstein; Poly1305 also in [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439)). Checked against published test vectors | **No.** It decrypts one message per sign-in: the Access token that Cloudflare sealed to a key pair made for that sign-in. The key pair lives in memory until the sign-in ends. The app never encrypts with it (`seal` is internal and used by tests only) | Cloudflare's relay `login.cloudflareaccess.org`: the public key goes out, the sealed token comes back |
+| Name-based IDs | `NameID.swift` | The app's own SHA-256 (FIPS 180-4), a hash | No: nothing is encrypted; it derives the IDs of repeating tasks' occurrences | Nobody |
+
+The handover box and the SHA-256 are linked into the iPhone and Mac app only. The Watch app, the Watch complication and the widget and Share extensions link neither, hold no credentials and make no network connection (the Watch reaches the server through the iPhone).
+
+Not present: CryptoKit, CommonCrypto or any third-party cryptographic library; certificate pinning or any other change to the system's trust evaluation; an encrypted database; end-to-end encryption of tasks; any protocol besides HTTPS. The only third-party code that ships is GRDB.
+
+### Why the answer is "No"
+
+1. **Apple's rule for the key.** The value is `NO` when the app "doesn't use encryption, or if it only uses forms of encryption that are exempt from export compliance documentation requirements", and "the use of encryption that's built into the operating system—for example, when your app makes HTTPS connections using URLSession—is exempt from export documentation upload requirements" ([Complying with Encryption Export Regulations](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations), [`ITSAppUsesNonExemptEncryption`](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)). Every row above except the handover and the hash is encryption "limited to that within the Apple operating system", for which Apple asks for no documentation ([Export compliance documentation for encryption](https://developer.apple.com/help/app-store-connect/reference/export-compliance-documentation-for-encryption)). A hash encrypts nothing.
+2. **The handover box is authentication.** The US rules that Apple's questions point to ([Overview of export compliance](https://developer.apple.com/help/app-store-connect/manage-app-information/overview-of-export-compliance)) control items that use "cryptography for data confidentiality", and define that as any cryptographic function **other than**, among others, "authentication" and "key management in support of" it (Commerce Control List, Category 5 Part 2, ECCN 5A002.a, Technical Note 1; software follows through 5D002: [Supplement No. 1 to Part 774](https://www.ecfr.gov/current/title-15/part-774/appendix-Supplement%20No.%201%20to%20Part%20774)). "Authentication" there includes "all aspects of access control where there is no encryption of files or text except as directly related to the protection of passwords, Personal Identification Numbers (PINs) or similar data to prevent unauthorized access" ([15 CFR § 772.1](https://www.ecfr.gov/current/title-15/section-772.1)). The box does exactly that and nothing else: it unwraps a sign-in token, which is data of the same kind as a password, on its way from the browser to the app; the X25519 step is the key agreement for it. No file, task or other text of the user passes through it, and the app has no way to apply it to anything else.
+3. **The algorithms are published, not proprietary.** "Non-standard cryptography" in the US rules means functionality that is proprietary or unpublished: not adopted by a standards body "and [not] otherwise been published" (§ 772.1; Apple quotes the same definition in its overview). X25519 and Poly1305 are specified in RFCs (7748 and 8439, informational documents of the IRTF, and X25519 is part of TLS 1.3); XSalsa20 and the box construction are published and widely implemented (NaCl, libsodium, Go's `x/crypto`), though XSalsa20 itself has no document of the IETF, ISO or IEEE.
+
+Regulation text read from the eCFR as in force on 2026-11-01; Apple's pages on 2026-12-11.
+
+### What rests on judgement, and what the owner confirms
+
+The decision is the owner's, and so is the liability: Apple states that "you're responsible for all liabilities associated with misinterpretation of export regulations or claiming exemption inaccurately" (overview, above). These points are not settled by the sources and are confirmed by the owner before the first build goes to external testers or to the App Store:
+
+- **Apple's table reads differently on its face.** It lists "an industry standard algorithm, not provided within the Apple operating system" as needing a French encryption declaration when the app is offered in France. The "No" here relies on point 2: that an algorithm used for authentication alone is not what that row means. Apple's public pages do not say so in these words. The questions App Store Connect itself asks (App Information › App Encryption Documentation › +) are behind the owner's login and were not read for this record. **The owner runs through them once**, answering for the inventory above, and checks that they end in "no documentation required". If they do not, the key becomes `YES` with Apple's code (`ITSEncryptionExportComplianceCode`) or the documents Apple names, and this section changes.
+- **Whether a token is "similar data" to a password** in the sense of § 772.1, and whether shipping a general-purpose box implementation that the app only ever uses to open that token counts as authentication only. This record argues yes to both; an authority could see it differently. The code's capability is narrower than a library's (only `open` is reachable from the app), which the tests below keep true.
+- **XSalsa20 has no standards-body document.** Under the US definition, published is enough. Apple's shorter wording ("not accepted by international standard bodies") could be read more strictly. If the owner wants no doubt here, the alternative is to answer the questionnaire as "standard algorithm, not from the OS" and file what it asks for.
+- **France.** French law has its own declaration for supplying cryptography; whether its exception for means that only authenticate covers this app was not checked against the French text. It matters only if the app is offered in France.
+- **Annual self-classification report.** Apple notes that an app using exempt encryption "might alternatively be required to submit a year-end self-classification report to the U.S. government". Whether one is due for a free app that relies on the system's TLS is decided by [15 CFR § 740.17](https://www.ecfr.gov/current/title-15/section-740.17)(b) and (e)(3) and the mass-market note (Note 3 to Category 5 Part 2); this record does not answer it.
+
+### Keeping the record true
+
+Any new use of encryption changes this section first, and the answer if needed. [`scripts/release/test_crypto_inventory.py`](../scripts/release/test_crypto_inventory.py) (run with the release tests and by the Linux CI job) fails when a shipped source file starts or stops using cryptography, when the NaCl folder gains a file, when anything but the Access handover uses the box, when `seal` becomes callable from the app, when a cryptographic library or a certificate check appears, or when the package gains a dependency. It reads source text, so it shows where to look; it cannot prove what a Release binary links. `verify_archive.py` checks only that the archive carries the recorded answer.

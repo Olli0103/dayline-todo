@@ -1,0 +1,6 @@
+HTTP/2 401 
+content-type: text/html; charset=UTF-8
+www-authenticate: Cloudflare-Access resource_metadata="https://opentodo.example.com/.well-known/cloudflare-access-protected-resource/api/v1/tasks"
+server: cloudflare
+cf-ray: 0000000000000000-AAA
+

@@ -1,0 +1,328 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%@ (%@)" : {
+      "comment" : "A member in the Mac's assignee menu with their role: \"Alex (Owner)\".",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (%@)"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ (%@)"
+          }
+        }
+      }
+    },
+    "Admin" : {
+      "comment" : "Member picker: a member's role in a shared project.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Admin"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Admin"
+          }
+        }
+      }
+    },
+    "Assign" : {
+      "comment" : "Mac Edit › Undo action name of an assignee change: “Undo Assign”.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assign"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuweisen"
+          }
+        }
+      }
+    },
+    "Assigned to me" : {
+      "comment" : "Built-in list next to Today and Upcoming: open tasks assigned to you. Wording of the OpenTodo web app.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assigned to me"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mir zugewiesen"
+          }
+        }
+      }
+    },
+    "Assignee" : {
+      "comment" : "Task detail row and member picker title: who the task is assigned to. Wording of the OpenTodo web app.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assignee"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuständige Person"
+          }
+        }
+      }
+    },
+    "Assignee changed" : {
+      "comment" : "Undo toast after the task was assigned or unassigned.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assignee changed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuständige Person geändert"
+          }
+        }
+      }
+    },
+    "Editor" : {
+      "comment" : "Member picker: a member's role in a shared project.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editor"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bearbeiter"
+          }
+        }
+      }
+    },
+    "In a personal project only you can be assigned." : {
+      "comment" : "Member picker footer for a task in the Inbox or a project that is not shared.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In a personal project only you can be assigned."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In einem persönlichen Projekt kannst nur du zugewiesen werden."
+          }
+        }
+      }
+    },
+    "Nothing is assigned to you." : {
+      "comment" : "Assigned to me, empty. Wording of the OpenTodo web app.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing is assigned to you."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dir ist nichts zugewiesen."
+          }
+        }
+      }
+    },
+    "Owner" : {
+      "comment" : "Member picker: a member's role in a shared project.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Owner"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigentümer"
+          }
+        }
+      }
+    },
+    "Shared project" : {
+      "comment" : "VoiceOver label of the people symbol next to a shared project's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shared project"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geteiltes Projekt"
+          }
+        }
+      }
+    },
+    "Show tasks assigned to others" : {
+      "comment" : "Today and Upcoming menu switch: also list tasks assigned to other members. Synced with the account.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show tasks assigned to others"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgaben anderer anzeigen"
+          }
+        }
+      }
+    },
+    "Someone else" : {
+      "comment" : "Assignee who is not a member of the task's project as last synced.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Someone else"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand anderes"
+          }
+        }
+      }
+    },
+    "This project is archived. Restore it in the OpenTodo web app to change it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Projekt ist archiviert. Stelle es in der OpenTodo-Web-App wieder her, um es zu ändern."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This project is archived. Restore it in the OpenTodo web app to change it."
+          }
+        }
+      }
+    },
+    "Unassigned" : {
+      "comment" : "Assignee row and member picker: nobody is assigned.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unassigned"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht zugewiesen"
+          }
+        }
+      }
+    },
+    "Viewer" : {
+      "comment" : "Member picker: a member's role in a shared project.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Viewer"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Betrachter"
+          }
+        }
+      }
+    },
+    "You" : {
+      "comment" : "Assignee row and member picker: the signed-in user.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du"
+          }
+        }
+      }
+    },
+    "You can only view this project, so its tasks can't be changed." : {
+      "comment" : "Write-failure banner: a change in a project where you are a viewer was refused.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can only view this project, so its tasks can't be changed."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst dieses Projekt nur ansehen, darum lassen sich seine Aufgaben nicht ändern."
+          }
+        }
+      }
+    },
+    "You can view this project" : {
+      "comment" : "Note at the top of a shared project where you are a viewer: no add field, no editing.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can view this project"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst dieses Projekt ansehen"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

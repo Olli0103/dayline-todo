@@ -1,0 +1,92 @@
+#if os(iOS)
+import OpenTodoWatchBridge
+import SwiftUI
+
+/// Settings › Apple Watch on iPhone (issue #149, docs/ux-concept.md §5): the connection to
+/// the Watch app, when the account's Today was last sent, and Send Today Now. Listed only
+/// while a Watch is paired (``PhoneWatchStatus/showsSettingsPage``); the Mac has no such
+/// page. The rules are ``PhoneWatchStatus``'s, tested on Linux.
+struct AppleWatchSettings: View {
+    @State private var isSending = false
+
+    private var link: PhoneWatchLink { .shared }
+
+    var body: some View {
+        let status = link.status
+        Section {
+            LabeledContent {
+                connection(status.connection)
+            } label: {
+                Text("Connection", tableName: "Settings")
+            }
+            .accessibilityIdentifier("settings-watch-connection")
+        } footer: {
+            if status.connection == .appNotInstalled {
+                Text("Install OpenTodo on your Apple Watch in the Watch app on this iPhone.", tableName: "Settings")
+            } else {
+                Text(
+                    "Your Watch shows Today from this iPhone and sends its changes here. When it's out of range, both wait until it's back.",
+                    tableName: "Settings")
+            }
+        }
+
+        Section {
+            if status.isSignedIn, status.isWatchAppInstalled {
+                LabeledContent {
+                    SettingsLastSynced(date: status.todaySentAt)
+                } label: {
+                    Text("Last sent", tableName: "Settings")
+                }
+            }
+            Button {
+                Task { await sendToday() }
+            } label: {
+                if isSending {
+                    HStack {
+                        Text("Send Today Now", tableName: "Settings")
+                        Spacer()
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                } else {
+                    Text("Send Today Now", tableName: "Settings")
+                }
+            }
+            .disabled(!status.canSendToday || isSending)
+            .accessibilityIdentifier("settings-watch-send-today")
+        } header: {
+            Text("Today on Apple Watch", tableName: "Settings")
+        } footer: {
+            if status.isSignedIn {
+                Text(
+                    "Today goes to your Watch whenever it changes. Send it now if your Watch shows an older list.",
+                    tableName: "Settings")
+            } else {
+                Text(
+                    "You're signed out. Your Watch says so and keeps no changes until you sign in.",
+                    tableName: "Settings")
+            }
+        }
+        .task { link.refreshStatus() }
+    }
+
+    @ViewBuilder
+    private func connection(_ connection: PhoneWatchStatus.Connection) -> some View {
+        switch connection {
+        case .connecting: Text("Connecting…", tableName: "Settings")
+        case .notPaired: Text("No Apple Watch paired", tableName: "Settings")
+        case .appNotInstalled: Text("OpenTodo isn't installed", tableName: "Settings")
+        case .reachable: Text("Connected", tableName: "Settings")
+        case .notReachable: Text("Not reachable", tableName: "Settings")
+        }
+    }
+
+    private func sendToday() async {
+        isSending = true
+        defer { isSending = false }
+        await link.sendTodayNow()
+        AccessibilityNotification.Announcement(String(localized: "Today sent to Apple Watch", table: "Settings"))
+            .post()
+    }
+}
+#endif

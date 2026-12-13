@@ -1,0 +1,220 @@
+import XCTest
+
+#if os(iOS)
+/// Sorting by hand on iPhone (issue #390) on the English fixture data: Move Up and Move
+/// Down in a row's context menu in the Inbox and in Today (in the day order, and in the
+/// due order, where the first move switches to the day order), a drag in the Inbox that
+/// reorders and triggers no swipe action, and a section heading's menu on a long press
+/// (issue #389).
+final class ManualOrderTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testInboxContextMenuMovesUpAndUndoRestores() {
+        let app = launch()
+        tab("Inbox", in: app).tap()
+        let milk = element("task-row-fixture-en-buy-milk", in: app)
+        let ideas = element("task-row-fixture-en-weekend-ideas", in: app)
+        XCTAssertTrue(milk.waitForExistence(timeout: 10))
+        XCTAssertTrue(ideas.waitForExistence(timeout: 5))
+        XCTAssertLessThan(milk.frame.minY, ideas.frame.minY, "Buy milk is first in the Inbox")
+
+        ideas.press(forDuration: 1.2)
+        let moveUp = button("row-action-move-up", label: "Move Up", in: app)
+        XCTAssertTrue(moveUp.waitForExistence(timeout: 5), "The context menu offers Move Up")
+        moveUp.tap()
+
+        let undo = app.buttons["undo-button"]
+        checkTransientUI(undo, "The move can be undone") {
+            XCTAssertTrue(wait { ideas.frame.minY < milk.frame.minY }, "The task moved one place up")
+        }
+        undo.tap()
+        XCTAssertTrue(wait { milk.frame.minY < ideas.frame.minY }, "Undo restores the order")
+    }
+
+    @MainActor
+    func testFirstInboxRowOffersOnlyMoveDown() {
+        let app = launch()
+        tab("Inbox", in: app).tap()
+        let milk = element("task-row-fixture-en-buy-milk", in: app)
+        XCTAssertTrue(milk.waitForExistence(timeout: 10))
+        milk.press(forDuration: 1.2)
+        XCTAssertTrue(button("row-action-move-down", label: "Move Down", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(labelled("Move Up", in: app).exists, "The first row cannot move up")
+    }
+
+    @MainActor
+    func testTodayContextMenuMovesDownAndUndoRestores() {
+        // The account's Today is in the day order, as after Manual order in the web app.
+        let app = XCUIApplication.launchWithFixtures(defaults: ["OpenTodoFixtureScenario": "dayOrder"])
+        tab("Today", in: app).tap()
+        // The day's first two tasks in the due order: all-day, then 08:00.
+        let plumber = element("task-row-fixture-en-call-plumber", in: app)
+        let standUp = element("task-row-fixture-en-stand-up-notes", in: app)
+        XCTAssertTrue(plumber.waitForExistence(timeout: 10))
+        XCTAssertTrue(standUp.waitForExistence(timeout: 5))
+        XCTAssertLessThan(plumber.frame.minY, standUp.frame.minY)
+
+        plumber.press(forDuration: 1.2)
+        let moveDown = button("row-action-move-down", label: "Move Down", in: app)
+        XCTAssertTrue(moveDown.waitForExistence(timeout: 5), "Today's context menu offers Move Down")
+        XCTAssertFalse(labelled("Move Up", in: app).exists, "The day's first task cannot move up")
+        moveDown.tap()
+
+        let undo = app.buttons["undo-button"]
+        checkTransientUI(undo, "The move can be undone") {
+            XCTAssertTrue(wait { standUp.frame.minY < plumber.frame.minY }, "The task moved one place down")
+        }
+        undo.tap()
+        XCTAssertTrue(wait { plumber.frame.minY < standUp.frame.minY }, "Undo restores Today's due order")
+    }
+
+    /// Today in the due order (the default) offers the moves too; the first move switches
+    /// the account to the day order, and Undo restores the due order.
+    @MainActor
+    func testTodayInDueOrderOffersMovesAndAMoveSwitchesToTheDayOrder() {
+        let app = launch()
+        tab("Today", in: app).tap()
+        let plumber = element("task-row-fixture-en-call-plumber", in: app)
+        let standUp = element("task-row-fixture-en-stand-up-notes", in: app)
+        XCTAssertTrue(plumber.waitForExistence(timeout: 10))
+        XCTAssertTrue(standUp.waitForExistence(timeout: 5))
+        XCTAssertLessThan(plumber.frame.minY, standUp.frame.minY, "The due order: all-day, then 08:00")
+
+        standUp.press(forDuration: 1.2)
+        let moveUp = button("row-action-move-up", label: "Move Up", in: app)
+        XCTAssertTrue(moveUp.waitForExistence(timeout: 5), "Today in the due order offers Move Up")
+        moveUp.tap()
+
+        let undo = app.buttons["undo-button"]
+        checkTransientUI(undo, "The move can be undone") {
+            XCTAssertTrue(wait { standUp.frame.minY < plumber.frame.minY }, "The task moved above the all-day task")
+        }
+        // Today is in the day order now: the moved task stays first and can only go down.
+        standUp.press(forDuration: 1.2)
+        XCTAssertTrue(button("row-action-move-down", label: "Move Down", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(labelled("Move Up", in: app).exists, "The day's first task cannot move up")
+    }
+
+    @MainActor
+    func testOverdueRowHasNoMoveActions() {
+        let app = XCUIApplication.launchWithFixtures(defaults: ["OpenTodoFixtureScenario": "dayOrder"])
+        tab("Today", in: app).tap()
+        let overdue = element("task-row-fixture-en-renew-passport", in: app)
+        XCTAssertTrue(overdue.waitForExistence(timeout: 10))
+        overdue.press(forDuration: 1.2)
+        XCTAssertTrue(button("row-action-priority", label: "Priority", in: app).waitForExistence(timeout: 5))
+        XCTAssertFalse(labelled("Move Up", in: app).exists, "Overdue keeps its order")
+        XCTAssertFalse(labelled("Move Down", in: app).exists, "Overdue keeps its order")
+    }
+
+    @MainActor
+    func testDragReordersInboxWithoutSwipeAction() {
+        let app = launch()
+        tab("Inbox", in: app).tap()
+        let milk = element("task-row-fixture-en-buy-milk", in: app)
+        let ideas = element("task-row-fixture-en-weekend-ideas", in: app)
+        XCTAssertTrue(milk.waitForExistence(timeout: 10))
+        XCTAssertTrue(ideas.waitForExistence(timeout: 5))
+        XCTAssertLessThan(milk.frame.minY, ideas.frame.minY)
+
+        // Press, then drag straight up to just above the first row.
+        let start = ideas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = milk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -0.25))
+        start.press(forDuration: 1.0, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
+
+        // Known failure: on iPhone a drag does not reorder the list yet (issue #390, open).
+        // Strict: once the drag works, this reports it, and the expectation is removed.
+        XCTExpectFailure("Drag to reorder on iPhone does not work yet (#390)", strict: true) {
+            XCTAssertTrue(
+                wait { ideas.exists && milk.exists && ideas.frame.minY < milk.frame.minY }, "The drag reordered the Inbox")
+            XCTAssertTrue(app.buttons["undo-button"].waitForExistence(timeout: 5), "The move can be undone")
+        }
+        XCTAssertTrue(milk.exists && ideas.exists, "No task was completed by the drag")
+        XCTAssertFalse(app.buttons["row-action-complete"].exists, "The drag opened no swipe action")
+        XCTAssertFalse(app.buttons["row-action-schedule"].exists, "The drag opened no swipe action")
+    }
+
+    @MainActor
+    func testSectionHeadingOpensItsMenuOnLongPress() {
+        let app = launch()
+        tab("Projects", in: app).tap()
+        let work = element("project-row-fixture-en-project-work", in: app)
+        XCTAssertTrue(work.waitForExistence(timeout: 10))
+        work.tap()
+
+        let meetings = element("section-heading-fixture-en-section-meetings", in: app)
+        scrollTo(meetings, in: app)
+        XCTAssertEqual(meetings.label, "Meetings, 3 open tasks", "The heading is still one header for VoiceOver")
+        meetings.press(forDuration: 1.2)
+        let rename = labelled("Rename", in: app)
+        XCTAssertTrue(rename.waitForExistence(timeout: 5), "A long press on the heading opens its menu")
+        XCTAssertTrue(labelled("Move Up", in: app).exists)
+        XCTAssertTrue(labelled("Move Down", in: app).exists)
+        XCTAssertTrue(labelled("Delete…", in: app).exists)
+        rename.tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5), "Rename asks for the new name")
+    }
+
+    // MARK: - Helpers
+
+    /// English fixture data on Today.
+    @MainActor
+    private func launch() -> XCUIApplication {
+        .launchWithFixtures()
+    }
+
+    @MainActor
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    /// A tab bar item; falls back to any button with the name.
+    @MainActor
+    private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let tab = app.tabBars.buttons[name]
+        if tab.waitForExistence(timeout: 5) { return tab }
+        return app.buttons[name].firstMatch
+    }
+
+    /// A button by identifier, or by its label where the system drops the identifier
+    /// (menu items).
+    @MainActor
+    private func button(_ identifier: String, label: String, in app: XCUIApplication) -> XCUIElement {
+        let byID = app.buttons[identifier].firstMatch
+        if byID.waitForExistence(timeout: 2) { return byID }
+        let byLabel = app.buttons[label].firstMatch
+        if byLabel.waitForExistence(timeout: 2) { return byLabel }
+        return labelled(label, in: app)
+    }
+
+    /// Any element with exactly `label` (menu items are not always buttons).
+    @MainActor
+    private func labelled(_ label: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+    }
+
+    /// Waits until `condition` holds, up to `timeout`.
+    @MainActor
+    private func wait(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        }
+        return condition()
+    }
+
+    /// Scrolls the list up until `element` is on screen (lists build rows lazily).
+    @MainActor
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication, attempts: Int = 6) {
+        for _ in 0..<attempts {
+            if element.waitForExistence(timeout: 1), element.isHittable { return }
+            app.swipeUp()
+        }
+        XCTAssertTrue(element.exists, "\(element) is on screen")
+    }
+}
+#endif

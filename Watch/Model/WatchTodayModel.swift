@@ -1,0 +1,168 @@
+import Foundation
+import Observation
+import OpenTodoDesignSystem
+import OpenTodoModel
+import OpenTodoWatchBridge
+
+/// The Watch Today screen's state for SwiftUI: a ``WatchTodayStore`` (snapshot, change
+/// queue, compatibility, day; kept on disk and tested in OpenTodoWatchBridge) and the
+/// link to the iPhone. Views read the observed properties and call the actions.
+///
+/// Sending: the whole unconfirmed queue goes out at launch, when the link becomes ready
+/// or the iPhone reachable, and after every new change; ``refresh()`` sends what the
+/// resend policy says is due and notices the day change (at the account's day start).
+@Observable
+@MainActor
+final class WatchTodayModel {
+    /// Copies of the store's state, so views observe them.
+    private(set) var snapshot: TodaySnapshot
+    private(set) var queue: WatchChangeQueue
+    private(set) var updateNotice: WatchUpdateNotice?
+    /// Event counters observed at the scene root, including after the capture sheet closes.
+    private(set) var savedFeedback = 0
+    private(set) var failureFeedback = 0
+    /// The account's day on the Watch; a new value re-renders the list re-bucketed when the
+    /// day turns (at the day start the iPhone sent, else midnight).
+    private(set) var day: CalendarDay
+
+    @ObservationIgnored private let store: WatchTodayStore
+    @ObservationIgnored private let link: any WatchPhoneLink
+    @ObservationIgnored private let announce: @MainActor (ActionAnnouncement) -> Void
+
+    init(
+        store: WatchTodayStore, link: any WatchPhoneLink,
+        announce: @escaping @MainActor (ActionAnnouncement) -> Void = { $0.post() }
+    ) {
+        self.store = store
+        self.link = link
+        self.announce = announce
+        snapshot = store.snapshot
+        queue = store.queue
+        updateNotice = store.updateNotice
+        day = store.day
+        link.inboundHandler = { [weak self] inbound in
+            self?.receive(inbound)
+        }
+        link.reachabilityHandler = { [weak self] _ in
+            self?.send(force: true)
+        }
+        // Anything still unconfirmed (restored from disk) is sent again; the iPhone drops
+        // duplicates by command ID.
+        send(force: true)
+    }
+
+    /// A model on an in-memory store (previews, the prototype).
+    convenience init(snapshot: TodaySnapshot, link: any WatchPhoneLink, calendar: Calendar = .autoupdatingCurrent) {
+        self.init(store: .inMemory(snapshot: snapshot, calendar: calendar), link: link)
+    }
+
+    /// The snapshot, re-bucketed with this Watch's clock, with this Watch's changes applied.
+    var content: WatchTodayContent {
+        // Read the observed copies, so the view updates when any of them changes.
+        _ = (snapshot, queue, day)
+        return store.content()
+    }
+
+    /// Whether the iPhone is reachable right now (shown in the footer when it is not).
+    var isPhoneReachable: Bool { link.isPhoneReachable }
+
+    /// Whether the Watch takes new changes: not while the iPhone app is signed out
+    /// (issue #149). "+" and capture are hidden then.
+    var acceptsChanges: Bool {
+        _ = snapshot
+        return store.acceptsChanges
+    }
+
+    /// The user read "2 changes not sent" (changes dropped at a sign-out or account switch).
+    func dismissDiscarded() {
+        store.dismissDiscarded()
+        publish()
+    }
+
+    var calendar: Calendar { store.calendar }
+
+    func complete(_ taskID: TaskID) {
+        setCompletion(of: taskID, to: true)
+    }
+
+    /// The Complete button of a reminder notification, when watchOS hands it to the Watch
+    /// app (issue #27): only a task this Watch shows open.
+    func completeFromReminder(_ taskID: TaskID) {
+        if store.completeFromReminder(taskID) { send(force: true) }
+    }
+
+    /// Undo of a completion ("Mark as not done").
+    func uncomplete(_ taskID: TaskID) {
+        setCompletion(of: taskID, to: false)
+    }
+
+    /// Both the Today rotor action and the detail button report the local result here.
+    private func setCompletion(of taskID: TaskID, to isCompleted: Bool) {
+        guard let row = content.row(for: taskID), row.isCompleted != isCompleted else { return }
+        let queued = isCompleted ? store.complete(taskID) : store.uncomplete(taskID)
+        guard queued else { return }
+        // The success haptic of an accepted completion, as for a dictated task.
+        if isCompleted { savedFeedback += 1 }
+        let savedLocally = store.isQueuePersisted
+        send(force: true)
+        announce(TaskActionFeedback.watchCompletion(
+            title: row.item.title, isCompleted: isCompleted, isPersisted: savedLocally || store.isQueuePersisted,
+            locale: TaskActionFeedback.appLocale))
+    }
+
+    /// Adds a dictated task to the Inbox. Returns `false` and does nothing for a
+    /// blank title.
+    @discardableResult
+    func addFromDictation(_ title: String) -> Bool {
+        addFromDictation(WatchDictation(line: title))
+    }
+
+    /// What the dictated `text` says as a task (issue #350): its title, and the date and
+    /// time its words name, read on the Watch. The review page shows it before saving.
+    func dictation(_ text: String) -> WatchDictation {
+        store.dictation(text)
+    }
+
+    /// Adds a reviewed dictation to the Inbox, with its date and time. Returns `false`
+    /// and does nothing for a blank line.
+    @discardableResult
+    func addFromDictation(_ dictation: WatchDictation) -> Bool {
+        guard store.addFromDictation(dictation) else { return false }
+        savedFeedback += 1
+        send(force: true)
+        return true
+    }
+
+    /// Notices a new day (the list re-buckets) and sends whatever the resend policy says
+    /// is due. Call it periodically while the app runs and when it becomes active;
+    /// returns how long to wait before the next call.
+    @discardableResult
+    func refresh() -> TimeInterval {
+        store.refreshDay()
+        send(force: false)
+        return store.nextWake()
+    }
+
+    private func receive(_ inbound: WatchInbound) {
+        let changed = store.receive(inbound)
+        if changed, case let .ack(ack) = inbound, ack.stage == .failed || ack.stage == .rejected {
+            failureFeedback += 1
+        }
+        publish()
+    }
+
+    private func send(force: Bool) {
+        if let delivery = store.delivery(isPhoneReachable: link.isPhoneReachable, force: force) {
+            link.send(delivery)
+        }
+        publish()
+    }
+
+    /// Copies the store's state into the observed properties (only what changed).
+    private func publish() {
+        if snapshot != store.snapshot { snapshot = store.snapshot }
+        if queue != store.queue { queue = store.queue }
+        if updateNotice != store.updateNotice { updateNotice = store.updateNotice }
+        if day != store.day { day = store.day }
+    }
+}

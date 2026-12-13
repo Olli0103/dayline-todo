@@ -1,0 +1,228 @@
+import Foundation
+import OpenTodoFeatures
+import OpenTodoFixtures
+import OpenTodoModel
+import OpenTodoPersistence
+import Testing
+
+struct LiveListObservationTests {
+    @Test("Spotlight uses one date-aware account observation even with many projects")
+    func spotlightObservation() async throws {
+        let changes = ManualDayChanges()
+        let projects = (0..<20).map { Project(id: ProjectID("project-\($0)"), name: "Synthetic \($0)") }
+        let tasks = projects.map {
+            TaskItem(
+                id: TaskID($0.id.rawValue), title: "Synthetic task", projectID: $0.id,
+                createdAt: Fixtures.referenceDate)
+        }
+        let h = try await Harness(.sqlite, tasks: tasks, projects: projects, dayChanges: changes.signal)
+        let catalog = await firstValue(from: OpenTaskCatalog.items(of: h.repository))
+        #expect(catalog?.count == tasks.count)
+        #expect(changes.subscriberCount == 1)
+    }
+
+    @Test("Two windows share the Today source and receive remote edits and rollover")
+    @MainActor
+    func sharedToday() async throws {
+        let changes = ManualDayChanges()
+        let h = try await Harness(.sqlite, dayChanges: changes.signal)
+        let day = CalendarDay(Fixtures.referenceDate, in: Fixtures.referenceCalendar)
+        let id: TaskID = "live"
+        h.server.seed(TaskItem(id: id, title: "Synthetic task", due: .allDay(day), createdAt: h.clock.now))
+        await h.repository.refresh()
+        let first = TaskLists(repository: h.repository).today
+        let second = TaskLists(repository: h.repository).today
+        let firstRun = Task { await first.run() }
+        let secondRun = Task { await second.run() }
+        defer {
+            firstRun.cancel()
+            secondRun.cancel()
+        }
+
+        #expect(await waitFor { first.hasLoaded && second.hasLoaded })
+        #expect(await waitFor { changes.activeSubscriberCount == 1 })
+        #expect(changes.subscriberCount == 1)
+        h.server.write(id, "title", .string("Remote title"), ts: 100)
+        await h.repository.refresh()
+        #expect(
+            await waitFor {
+                first.tasks.first?.title == "Remote title" && second.tasks.first?.title == "Remote title"
+            })
+
+        firstRun.cancel()
+        await firstRun.value
+        h.clock.advance(by: 86_400)
+        changes.fire()
+        #expect(await waitFor { second.sections.first?.group == .overdue })
+        #expect(first.sections.first?.group == .today)
+
+        secondRun.cancel()
+        await secondRun.value
+        #expect(await waitFor { changes.activeSubscriberCount == 0 })
+        h.server.write(id, "title", .string("While closed"), ts: 101)
+        await h.repository.refresh()
+        let reopened = TaskLists(repository: h.repository).today
+        let reopenedRun = Task { await reopened.run() }
+        defer { reopenedRun.cancel() }
+        #expect(await waitFor { reopened.tasks.first?.title == "While closed" })
+        #expect(changes.subscriberCount == 2)
+    }
+
+    @Test("Shared observations keep each window in its workspace")
+    @MainActor
+    func sharedWorkspaceRows() async throws {
+        let changes = ManualDayChanges()
+        let now = Fixtures.referenceDate
+        let due = Due.allDay(CalendarDay(now, in: Fixtures.referenceCalendar))
+        let tasks = [
+            TaskItem(id: "personal", title: "Personal task", due: due, createdAt: now),
+            TaskItem(id: "shared", title: "Shared task", due: due, workspaceID: "shared", createdAt: now),
+        ]
+        let h = try await Harness(.sqlite, tasks: tasks, dayChanges: changes.signal)
+        let directory = [
+            Workspace(id: "personal", name: "Personal", isDefault: true),
+            Workspace(id: "shared", name: "Shared"),
+        ]
+        let data = try JSONEncoder().encode(directory)
+        try await h.store.write { try $0.setSyncMetadata(data, for: "workspaces") }
+
+        let choices = InMemoryWorkspaceChoiceStore(["one": "personal", "two": "shared"])
+        let one = WorkspaceSelection(account: "one", store: choices)
+        let two = WorkspaceSelection(account: "two", store: choices)
+        let first = TaskLists(repository: WorkspaceScopedRepository(base: h.repository, selection: one)).today
+        let second = TaskLists(repository: WorkspaceScopedRepository(base: h.repository, selection: two)).today
+        let firstRun = Task { await first.run() }
+        let secondRun = Task { await second.run() }
+        defer {
+            firstRun.cancel()
+            secondRun.cancel()
+        }
+
+        #expect(
+            await waitFor {
+                first.tasks.map(\.id) == ["personal"] && second.tasks.map(\.id) == ["shared"]
+            })
+        one.choose("shared")
+        #expect(await waitFor { first.tasks.map(\.id) == ["shared"] })
+        #expect(changes.subscriberCount == 1)
+    }
+
+    @Test(
+        "Spotlight keeps search-only and encrypted tasks out, and rechecks eligibility at rollover",
+        arguments: StoreKind.allCases)
+    @MainActor
+    func spotlightEligibility(kind: StoreKind) async throws {
+        let changes = ManualDayChanges()
+        let now = Fixtures.referenceDate
+        let day = CalendarDay(now, in: Fixtures.referenceCalendar)
+        let tasks = [
+            TaskItem(id: "inbox", title: " Inbox ", notes: "Synthetic note", createdAt: now),
+            TaskItem(id: "hidden", title: "Someday", start: .someday, createdAt: now),
+            TaskItem(
+                id: "until-rollover", title: "Tomorrow", due: .allDay(day.adding(days: 1)),
+                start: .someday, createdAt: now),
+            TaskItem(id: "sealed", title: "enc:v1:c2VhbGVk", createdAt: now),
+            TaskItem(id: "project-task", title: "Project task", start: .someday, projectID: "project", createdAt: now),
+            TaskItem(id: "parent", title: "Completed parent", completedAt: now, projectID: "project", createdAt: now),
+            // Open under a completed parent: listed, so indexed (issue #408).
+            TaskItem(id: "kept", title: "Kept", projectID: "project", parentID: "parent", createdAt: now),
+            TaskItem(id: "unknown", title: "Unknown project", projectID: "unknown", createdAt: now),
+            TaskItem(
+                id: "dated-orphan", title: "Dated orphan", due: .allDay(day), projectID: "unknown", createdAt: now),
+        ]
+        let project = Project(id: "project", name: "enc:v1:c2VhbGVk")
+        let h = try await Harness(kind, tasks: tasks, projects: [project], dayChanges: changes.signal)
+        var snapshots: [[TaskSummary]] = []
+        let run = Task {
+            for await items in OpenTaskCatalog.items(of: h.repository) { snapshots.append(items) }
+        }
+        defer { run.cancel() }
+        #expect(await waitFor { !snapshots.isEmpty && changes.activeSubscriberCount == 1 })
+        let initial = try #require(snapshots.first)
+        #expect(initial.map(\.id) == ["dated-orphan", "inbox", "kept", "project-task"])
+        #expect(initial.first { $0.id == "inbox" }?.title == "Inbox")
+        #expect(initial.first { $0.id == "project-task" }?.projectName == nil)
+
+        var edited = tasks[0]
+        edited.notes = "Only the note changed"
+        let noteEdit = edited
+        try await h.store.write { try $0.upsertTask(noteEdit) }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(snapshots == [initial])
+
+        h.clock.advance(by: 86_400)
+        changes.fire()
+        #expect(await waitFor { snapshots.last?.contains { $0.id == "until-rollover" } == true })
+        let deletedAt = h.clock.now
+        try await h.store.write { try $0.setProjectDeletedAt(project.id, deletedAt) }
+        #expect(await waitFor { snapshots.last?.contains { $0.id == "project-task" } == false })
+    }
+
+    @Test("Spotlight leaves out others' tasks while the switch is off (issue #334)", arguments: StoreKind.allCases)
+    @MainActor
+    func spotlightOthersTasks(kind: StoreKind) async throws {
+        let now = Fixtures.referenceDate
+        let tasks = [
+            TaskItem(id: "mine", title: "Mine", assigneeID: "u-me", createdAt: now),
+            TaskItem(id: "theirs", title: "Theirs", assigneeID: "u-alex", createdAt: now),
+            TaskItem(id: "open", title: "Open", createdAt: now),
+        ]
+        let h = try await Harness(kind, tasks: tasks, userID: "u-me")
+        var snapshots: [[TaskSummary]] = []
+        let run = Task {
+            for await items in OpenTaskCatalog.items(of: h.repository) { snapshots.append(items) }
+        }
+        defer { run.cancel() }
+        #expect(await waitFor { snapshots.last?.map(\.id) == ["mine", "open"] })
+        try await h.repository.setShowsOthersTasks(true)
+        #expect(await waitFor { snapshots.last?.map(\.id) == ["mine", "open", "theirs"] })
+    }
+
+    @Test("Projected search matches notes and detail loads them before editing")
+    @MainActor
+    func projectedDetail() async throws {
+        let now = Fixtures.referenceDate
+        let task = TaskItem(id: "note", title: "Synthetic title", notes: "Example needle", createdAt: now)
+        let h = try await Harness(.sqlite, tasks: [task])
+        let results = try #require(await firstValue(from: h.repository.searchRows("need")))
+        let row = try #require(results.first)
+        #expect(row.id == task.id)
+        // The row carries the start of the note for its preview (issue #384); the detail
+        // still waits for the whole task.
+        #expect(row.notes == task.notes)
+        let detail = TaskLists(repository: h.repository).detailModel(row.id, initialTask: row)
+        #expect(detail.task == nil)
+        let run = Task { await detail.run() }
+        defer { run.cancel() }
+        #expect(await waitFor { detail.notesDraft == task.notes })
+    }
+
+    @Test("Deleting a projected row keeps its full task for undo")
+    func deleteUndoFromProjectedRow() async throws {
+        let now = Fixtures.referenceDate
+        // Longer than the start of the note a row carries (issue #384).
+        let notes = String(repeating: "Example needle ", count: 200)
+        let task = TaskItem(id: "note", title: "Synthetic title", notes: notes, createdAt: now)
+        let h = try await Harness(.sqlite, tasks: [task])
+        let rows = try #require(await firstValue(from: h.repository.inboxRows()))
+        let row = try #require(rows.first)
+        #expect(row.notes != task.notes)
+        #expect(notes.hasPrefix(row.notes ?? "no row notes"))
+        let deletion = try await h.repository.perform(.delete(row, at: now))
+        // The server can purge the tombstone before undo. The inverse then needs the
+        // full payload from the time of the deletion.
+        try await h.store.applyServerChanges(ServerChanges(purged: [.task(task.id)], cursor: 1))
+        #expect(try await h.store.task(task.id) == nil)
+        try await h.repository.undo(deletion)
+        #expect(try await h.store.task(task.id)?.notes == task.notes)
+    }
+
+    @MainActor
+    private func waitFor(_ predicate: () -> Bool) async -> Bool {
+        let end = ContinuousClock.now.advanced(by: .seconds(5))
+        while !predicate() && ContinuousClock.now < end {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        return predicate()
+    }
+}

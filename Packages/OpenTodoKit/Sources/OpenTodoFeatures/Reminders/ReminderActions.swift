@@ -1,0 +1,510 @@
+import Foundation
+import Observation
+import OpenTodoAPI
+import OpenTodoCredentials
+import OpenTodoModel
+import OpenTodoRepository
+
+/// A button of a reminder notification (issue #27; docs/architecture.md › Reminders).
+public enum ReminderNotificationAction: String, CaseIterable, Hashable, Sendable {
+    /// Completes the task in the background, as its checkmark in a list does: with its
+    /// open subtasks unless the account keeps them (``SubtreeCompletion``).
+    case complete = "opentodo.action.complete"
+    /// Opens the app on the task, the same as tapping the notification.
+    case open = "opentodo.action.open"
+    /// Shows the notification again in ten minutes (issue #336, ``ReminderSnoozeChoice``).
+    case snoozeTenMinutes = "opentodo.action.snooze-10-minutes"
+    /// Shows the notification again in an hour.
+    case snoozeOneHour = "opentodo.action.snooze-1-hour"
+    /// Shows the notification again tomorrow at 09:00.
+    case snoozeTomorrowMorning = "opentodo.action.snooze-tomorrow-morning"
+
+    /// Whether the button brings the app to the front. Complete and the snoozes run in the
+    /// background.
+    public var opensApp: Bool { self == .open }
+
+    /// Whether the device has to be unlocked first. Complete changes the user's data, and
+    /// the lock screen is discreet by default (docs/architecture.md › Notifications), so a
+    /// locked device asks for Face ID or the passcode. Open unlocks anyway. A snooze changes
+    /// nothing but the notification on this device (issue #336), so it works on the lock
+    /// screen.
+    public var requiresUnlock: Bool { snooze == nil }
+
+    /// The snooze this button asks for, or `nil` for Complete and Open.
+    public var snooze: ReminderSnoozeChoice? {
+        switch self {
+        case .complete, .open: nil
+        case .snoozeTenMinutes: .tenMinutes
+        case .snoozeOneHour: .oneHour
+        case .snoozeTomorrowMorning: .tomorrowMorning
+        }
+    }
+}
+
+/// The set of buttons a reminder notification has. The app registers every category once,
+/// at launch, before any notification can arrive.
+public enum ReminderNotificationCategory: String, CaseIterable, Hashable, Sendable {
+    /// Complete, the snoozes and Open.
+    case reminder = "opentodo.category.reminder"
+    /// The snoozes and Open: this client does not complete the task from the notification
+    /// (``ReminderSelection/canComplete(_:from:at:)``), so no button offers it. Until issue
+    /// #336 such a reminder had ``openOnly``; one scheduled then keeps it until it fires.
+    case reminderWithoutComplete = "opentodo.category.reminder.without-complete"
+    /// Only Open: a follow-up (``ReminderFollowUpRequest``, issue #239), which offers no
+    /// write and nothing to snooze.
+    case openOnly = "opentodo.category.reminder.open-only"
+
+    /// The category for a task that can (or cannot) be completed here.
+    public init(canComplete: Bool) {
+        self = canComplete ? .reminder : .reminderWithoutComplete
+    }
+
+    /// The buttons, in the order the system shows them: Complete first (where it is
+    /// offered), then the three snoozes (issue #336, a reminder's only), then Open.
+    public var actions: [ReminderNotificationAction] {
+        let snoozes = ReminderSnoozeChoice.allCases.map(\.action)
+        return switch self {
+        case .reminder: [.complete] + snoozes + [.open]
+        case .reminderWithoutComplete: snoozes + [.open]
+        case .openOnly: [.open]
+        }
+    }
+}
+
+/// A notification category the app registers: one of the time reminders'
+/// (``ReminderNotificationCategory``), or one of the location reminders' (iPhone only,
+/// WP-46): with Done and Dismiss (``LocationNotificationRequest/Action``), or with Open and
+/// Dismiss when Done could do nothing (``LocationNotificationRequest/offersDone``, issue #243).
+public enum AppNotificationCategory: Hashable, Sendable {
+    case reminder(ReminderNotificationCategory)
+    /// Done and Dismiss.
+    case location
+    /// Open and Dismiss, no Done: a location notification whose Done could not complete the
+    /// task (a repeating task without a date). Dismiss is the same button as ``location``'s.
+    case locationWithoutDone
+
+    public var identifier: String {
+        switch self {
+        case .reminder(let category): category.rawValue
+        case .location: LocationNotificationRequest.categoryIdentifier
+        case .locationWithoutDone: LocationNotificationRequest.categoryWithoutDoneIdentifier
+        }
+    }
+
+    /// The identifiers of the buttons, in the order the system shows them. A location
+    /// category's Dismiss is ``LocationNotificationRequest/Action/dismiss`` in both, so the
+    /// app performs it the same way; its Open is the time reminders' Open
+    /// (``LocationNotificationRequest/opensTask(actionIdentifier:isDefaultAction:)``).
+    public var actionIdentifiers: [String] {
+        switch self {
+        case .reminder(let category): category.actions.map(\.rawValue)
+        case .location:
+            [LocationNotificationRequest.Action.done.rawValue, LocationNotificationRequest.Action.dismiss.rawValue]
+        case .locationWithoutDone:
+            [ReminderNotificationAction.open.rawValue, LocationNotificationRequest.Action.dismiss.rawValue]
+        }
+    }
+
+    /// Every category the app registers, in one call at launch: `setNotificationCategories`
+    /// replaces the whole set, so registering one kind on its own would take the other's
+    /// buttons away. The time reminders' on every platform; with `locationReminders` (the
+    /// iPhone) both of the location reminders' too.
+    public static func all(locationReminders: Bool) -> [AppNotificationCategory] {
+        let reminders = ReminderNotificationCategory.allCases.map(AppNotificationCategory.reminder)
+        return locationReminders ? reminders + [.location, .locationWithoutDone] : reminders
+    }
+}
+
+/// What the user did with one of this client's reminder notifications, as the app reads it
+/// from the system's response.
+public struct ReminderNotificationResponse: Hashable, Sendable {
+    /// The notification's identifier.
+    public var identifier: String
+    /// The button; a tap on the notification itself is ``ReminderNotificationAction/open``.
+    public var action: ReminderNotificationAction
+    /// What the notification carries (``ReminderNotificationRequest/init(userInfo:)``);
+    /// `nil` when its user info is not this client's.
+    public var request: ReminderNotificationRequest?
+
+    public init(identifier: String, action: ReminderNotificationAction, request: ReminderNotificationRequest?) {
+        self.identifier = identifier
+        self.action = action
+        self.request = request
+    }
+}
+
+/// What handling a response did.
+public enum ReminderResponseOutcome: Hashable, Sendable {
+    /// The task is waiting to be shown in the first window (``ReminderTaskRouter``).
+    case opened(TaskID)
+    /// The notification shows again at `until` on this device (issue #336); nothing was
+    /// written.
+    case snoozed(TaskID, until: Date)
+    /// The task was completed (with its open subtasks, unless the account keeps them).
+    case completed(TaskID)
+    /// The task was completed already (elsewhere, or by an earlier tap); nothing written.
+    case alreadyCompleted(TaskID)
+    /// Nothing happened.
+    case ignored(Ignored)
+
+    public enum Ignored: Hashable, Sendable {
+        /// Not one of this client's reminder notifications, or its content is unreadable.
+        case notReminder
+        /// No account is open.
+        case signedOut
+        /// The notification belongs to another account than the open one, or names none
+        /// (a build before issue #27): nothing of the open account is touched.
+        case otherAccount
+        /// The task is not in the local copy, or deleted.
+        case taskGone
+        /// Completing the task is a write this client refuses (``CommandError/unsupported(_:_:)``).
+        case cannotComplete
+        /// A repeating task whose occurrence of the notification is gone: completed,
+        /// skipped or moved elsewhere, so the reminder no longer fires at the notification's
+        /// time (issue #221), or the server's series stands on a later date already
+        /// (`not_an_occurrence`). Completing now would complete another occurrence.
+        case occurrenceMoved
+        /// A repeating task whose occurrence needs the server, which could not be reached
+        /// (issue #221: the client never plans the next date itself). Nothing was written.
+        case needsConnection
+        /// The completion could not be stored.
+        case notStored
+    }
+}
+
+/// The task a tapped reminder notification asks to show, until a window takes it. Kept
+/// across a cold start: the response arrives right after launch, before any window.
+@Observable
+@MainActor
+public final class ReminderTaskRouter {
+    public private(set) var pendingTaskID: TaskID?
+
+    public init() {}
+
+    /// Asks the first window to show `taskID`.
+    public func open(_ taskID: TaskID) {
+        pendingTaskID = taskID
+    }
+
+    /// The task to show, once: the first window that takes it shows it.
+    public func take() -> TaskID? {
+        defer { pendingTaskID = nil }
+        return pendingTaskID
+    }
+
+    /// Forgets the task to show (another account opened, or none).
+    public func clear() {
+        pendingTaskID = nil
+    }
+}
+
+/// Acts on a tap or a button of a reminder notification (issue #27).
+///
+/// - **Account:** each notification names the account that scheduled it. A response is
+///   acted on only while that account is open; a notification of another account, or of
+///   none (a build before issue #27), changes nothing and opens no task. While signed out
+///   nothing is acted on.
+/// - **Open** (the button, or a tap on the notification): ``router`` holds the task until a
+///   window shows it.
+/// - **Complete:** the task as stored now is completed through the Repository's
+///   `Command`s, exactly as its checkmark in a list (``SubtreeCompletion``: its open
+///   subtasks too, unless the account keeps them), so the change goes into the outbox,
+///   syncs, and has its inverse. A task that is completed already, deleted or gone writes
+///   nothing. Afterwards the task's other delivered reminders are removed, the pending
+///   notifications are rescheduled (the completed task's are dropped) and a sync run is
+///   asked for, so the completion leaves the device while the system still lets the app
+///   run.
+/// - **Snooze** (issue #336): the notification is scheduled again on this device
+///   (``SnoozedReminderRequest``) in ten minutes, in an hour or tomorrow at 09:00, while its
+///   task is open; nothing is written. Opening the task (``taskOpened(_:)``, Open or a tap)
+///   and completing it remove a pending snoozed notification.
+/// - **Repeating task:** its current occurrence is completed through the server
+///   (``Repository/actOnOccurrence(_:)``, routed from the `complete` command), and only
+///   while the notification's reminder still fires at the notification's time; otherwise
+///   the occurrence it was about is gone and nothing is written.
+/// - **Follow-up (issue #239):** when Complete wrote nothing because the occurrence needs a
+///   connection or has moved on, a short notification says so (``ReminderFollowUpRequest``,
+///   through ``followUps``); tapping it opens the task (``openFollowUp(identifier:target:)``).
+///   Another account, or none, removes the delivered follow-ups.
+/// - **Cold start:** a response that arrives before the app has said which account is open
+///   (``follow(_:account:sync:)``) waits for it.
+@MainActor
+public final class ReminderResponseHandler {
+    public let router: ReminderTaskRouter
+    /// The open account; `nil` while signed out.
+    public private(set) var account: AccountID?
+
+    private var repository: (any Repository)?
+    private var sync: (@MainActor () async -> Void)?
+    private var hasFollowed = false
+    private var waitingForAccount: [CheckedContinuation<Void, Never>] = []
+    private let center: any ReminderNotificationCenter
+    private let reschedule: @MainActor () async -> Void
+    private let followUps: (any ReminderFollowUpPoster)?
+    private let showsTitles: @MainActor () -> Bool
+    private let now: @Sendable () -> Date
+    private let calendar: Calendar
+    private var followUpRemoval: Task<Void, Never>?
+
+    /// - Parameters:
+    ///   - center: Where the delivered notifications of a completed task are removed.
+    ///   - reschedule: Makes the pending notifications match the local copy
+    ///     (``ReminderCoordinator/rescheduleNow()``).
+    ///   - followUps: Shows a follow-up when Complete wrote nothing (issue #239); `nil`
+    ///     shows none.
+    ///   - showsTitles: Whether follow-ups may show the task's title (Show task titles).
+    ///   - now: The completion time, and the time a snooze counts from.
+    ///   - calendar: The calendar of Tomorrow Morning (issue #336).
+    public init(
+        router: ReminderTaskRouter = ReminderTaskRouter(),
+        center: any ReminderNotificationCenter,
+        reschedule: @escaping @MainActor () async -> Void = {},
+        followUps: (any ReminderFollowUpPoster)? = nil,
+        showsTitles: @escaping @MainActor () -> Bool = { false },
+        now: @escaping @Sendable () -> Date = { Date() },
+        calendar: Calendar = .current
+    ) {
+        self.router = router
+        self.center = center
+        self.reschedule = reschedule
+        self.followUps = followUps
+        self.showsTitles = showsTitles
+        self.now = now
+        self.calendar = calendar
+    }
+
+    /// The open account and its repository (`nil` while signed out or on fixture data),
+    /// and how to start a sync run of it. Another account, or none, forgets a task that
+    /// was waiting to be shown and removes the delivered follow-ups (they name the previous
+    /// account's tasks); the first call at launch removes none, so a follow-up posted by a
+    /// background launch stays.
+    public func follow(
+        _ repository: (any Repository)?, account: AccountID?, sync: (@MainActor () async -> Void)? = nil
+    ) {
+        let account = repository == nil ? nil : account
+        if account != self.account {
+            router.clear()
+            if hasFollowed, let followUps {
+                let previous = followUpRemoval
+                followUpRemoval = Task {
+                    await previous?.value
+                    await followUps.removeAllFollowUps()
+                }
+            }
+        }
+        self.account = account
+        self.repository = account == nil ? nil : repository
+        self.sync = account == nil ? nil : sync
+        hasFollowed = true
+        let waiting = waitingForAccount
+        waitingForAccount = []
+        for continuation in waiting { continuation.resume() }
+    }
+
+    /// Acts on `response`, of a reminder notification or of a snoozed one
+    /// (``SnoozedReminderRequest``, issue #336); returns what it did.
+    @discardableResult
+    public func handle(_ response: ReminderNotificationResponse) async -> ReminderResponseOutcome {
+        guard
+            ReminderNotificationRequest.isReminderIdentifier(response.identifier)
+                || SnoozedReminderRequest.isSnoozeIdentifier(response.identifier),
+            let request = response.request
+        else { return .ignored(.notReminder) }
+        await accountIsKnown()
+        guard let account, let repository else { return .ignored(.signedOut) }
+        guard request.accountID == account else { return .ignored(.otherAccount) }
+        switch response.action {
+        case .open:
+            router.open(request.taskID)
+            await taskOpened(request.taskID)
+            return .opened(request.taskID)
+        case .complete:
+            let (outcome, task) = await complete(request, of: account, in: repository)
+            await postFollowUp(
+                ReminderFollowUpRequest(after: outcome, task: task, showsTitles: showsTitles(), account: account),
+                for: account)
+            return outcome
+        case .snoozeTenMinutes, .snoozeOneHour, .snoozeTomorrowMorning:
+            guard let choice = response.action.snooze else { return .ignored(.notReminder) }
+            return await snooze(request, choice, in: repository)
+        }
+    }
+
+    /// The task was opened (its detail, or a notification's tap or Open): its pending
+    /// snoozed notifications are removed (issue #336), so it does not remind again of a task
+    /// the user is looking at.
+    public func taskOpened(_ taskID: TaskID) async {
+        await removeSnoozes(of: taskID)
+    }
+
+    /// A tap on a follow-up (``ReminderFollowUpRequest``), or its Open: opens its task through
+    /// ``router``, only while the account it names is open (any open account when it names
+    /// none, as a location notification's: delivered follow-ups are removed when the
+    /// account changes). `target` is ``ReminderFollowUpRequest/target(fromUserInfo:)``.
+    @discardableResult
+    public func openFollowUp(
+        identifier: String, target: (taskID: TaskID, accountID: AccountID?)?
+    ) async -> ReminderResponseOutcome {
+        guard ReminderFollowUpRequest.isFollowUpIdentifier(identifier), let target else {
+            return .ignored(.notReminder)
+        }
+        await accountIsKnown()
+        guard let account, repository != nil else { return .ignored(.signedOut) }
+        if let named = target.accountID, named != account { return .ignored(.otherAccount) }
+        router.open(target.taskID)
+        return .opened(target.taskID)
+    }
+
+    /// Shows `followUp` (when there is one) while `account` is still open. Used for Done on
+    /// a location notification too (``LocationReminderCoordinator``), so every follow-up
+    /// waits for the removal of the previous account's.
+    public func postFollowUp(_ followUp: ReminderFollowUpRequest?, for account: AccountID? = nil) async {
+        guard let followUp, let followUps else { return }
+        await followUpRemoval?.value
+        guard self.account != nil, account == nil || self.account == account else { return }
+        await followUps.post(followUp)
+    }
+
+    /// A tap on a location notification (iPhone, WP-46): opens its task through ``router``,
+    /// as a tap on a time reminder does. Its Done and Dismiss are
+    /// ``LocationReminderCoordinator``'s. A location notification names no account, but
+    /// that coordinator removes them all on sign-out, so one that is tapped is the open
+    /// account's; while signed out nothing opens.
+    @discardableResult
+    public func openLocationNotification(identifier: String, taskID: TaskID?) async -> ReminderResponseOutcome {
+        guard LocationNotificationRequest.isLocationIdentifier(identifier), let taskID else {
+            return .ignored(.notReminder)
+        }
+        await accountIsKnown()
+        guard account != nil, repository != nil else { return .ignored(.signedOut) }
+        router.open(taskID)
+        return .opened(taskID)
+    }
+
+    /// A tap on a team notification (issue #159, ``TeamNotificationRequest``): opens its
+    /// task through ``router``, only while the account it names is open.
+    @discardableResult
+    public func openTeamNotification(
+        identifier: String, taskID: TaskID?, accountID: AccountID?
+    ) async -> ReminderResponseOutcome {
+        guard TeamNotificationRequest.isTeamIdentifier(identifier), let taskID else { return .ignored(.notReminder) }
+        await accountIsKnown()
+        guard let account, repository != nil else { return .ignored(.signedOut) }
+        guard accountID == account else { return .ignored(.otherAccount) }
+        router.open(taskID)
+        return .opened(taskID)
+    }
+
+    // MARK: - Private
+
+    private func accountIsKnown() async {
+        guard !hasFollowed else { return }
+        await withCheckedContinuation { continuation in
+            waitingForAccount.append(continuation)
+        }
+    }
+
+    /// The outcome, and the task as stored when the button was used (for the follow-up).
+    private func complete(
+        _ request: ReminderNotificationRequest, of account: AccountID, in repository: any Repository
+    ) async -> (ReminderResponseOutcome, TaskItem?) {
+        let taskID = request.taskID
+        guard let stored = await Self.first(repository.task(taskID)), let task = stored, !task.isDeleted else {
+            return (.ignored(.taskGone), nil)
+        }
+        return (await complete(task, request: request, of: account, in: repository), task)
+    }
+
+    private func complete(
+        _ task: TaskItem, request: ReminderNotificationRequest, of account: AccountID, in repository: any Repository
+    ) async -> ReminderResponseOutcome {
+        let taskID = task.id
+        if task.isCompleted {
+            await afterCompletion(of: taskID)
+            return .alreadyCompleted(taskID)
+        }
+        if task.isRecurring {
+            guard task.canActOnOccurrence else { return .ignored(.cannotComplete) }
+            let reminders = await Self.first(repository.reminders(of: taskID)) ?? []
+            let stillFires = reminders.contains { reminder in
+                reminder.id == request.reminderID && !reminder.isDeleted && reminder.kind == .relative
+                    && reminder.fireAt.map { Int64(($0.timeIntervalSince1970 * 1_000).rounded()) }
+                        == request.fireAtMilliseconds
+            }
+            guard stillFires else { return .ignored(.occurrenceMoved) }
+        }
+        let date = now()
+        guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
+            self.account == account
+        else { return .ignored(.notStored) }
+        // The task first; when it is not stored, none of its subtasks is completed (the
+        // same rule as the list's checkmark). A subtask that fails stays open.
+        for (index, command) in commands.enumerated() {
+            do {
+                _ = try await repository.perform(command)
+            } catch {
+                guard index == 0 else { continue }
+                if case CommandError.unsupported = error { return .ignored(.cannotComplete) }
+                if task.isRecurring {
+                    if let error = error as? AppError, error.isTransient { return .ignored(.needsConnection) }
+                    // The server's series stood on a later date already (another device).
+                    if let refusal = error as? OpenTodoRefusal, refusal.code == .notAnOccurrence {
+                        return .ignored(.occurrenceMoved)
+                    }
+                }
+                return .ignored(.notStored)
+            }
+        }
+        await afterCompletion(of: taskID)
+        return .completed(taskID)
+    }
+
+    /// Schedules `request` again at `choice`'s time (issue #336), while its task is open;
+    /// nothing is written.
+    private func snooze(
+        _ request: ReminderNotificationRequest, _ choice: ReminderSnoozeChoice, in repository: any Repository
+    ) async -> ReminderResponseOutcome {
+        let taskID = request.taskID
+        guard let stored = await Self.first(repository.task(taskID)), let task = stored, !task.isDeleted else {
+            return .ignored(.taskGone)
+        }
+        guard !task.isCompleted else { return .alreadyCompleted(taskID) }
+        let until = choice.fireDate(after: now(), calendar: calendar)
+        await center.addSnooze(SnoozedReminderRequest(reminder: request, fireAt: until))
+        return .snoozed(taskID, until: until)
+    }
+
+    private func removeSnoozes(of taskID: TaskID) async {
+        let identifiers = await center.pendingSnoozes().filter { $0.taskID == taskID }.map(\.identifier)
+        if !identifiers.isEmpty { await center.removePending(identifiers) }
+    }
+
+    private func afterCompletion(of taskID: TaskID) async {
+        await removeSnoozes(of: taskID)
+        await center.removeDelivered(of: taskID)
+        await reschedule()
+        await sync?()
+    }
+
+    private static func first<Element: Sendable>(_ stream: AsyncStream<Element>) async -> Element? {
+        for await element in stream { return element }
+        return nil
+    }
+}
+
+extension ReminderResponseHandler {
+    /// Follows the live app's account: its repository and account while one is open, and a
+    /// sync run only while it needs no new sign-in (``BackgroundSyncGate``, as the
+    /// background refresh). `nil` (fixture data) acts on nothing.
+    public func follow(session: AccountSession?) {
+        guard let session, let repository = session.repository, let account = session.account?.id else {
+            follow(nil, account: nil)
+            return
+        }
+        follow(repository, account: account) { @MainActor in
+            guard BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
+            else { return }
+            await session.sync.refresh()
+        }
+    }
+}

@@ -1,0 +1,10 @@
+HTTP/2 302 
+date: Mon, 07 Dec 2026 17:00:00 GMT
+content-type: text/html
+cache-control: private, max-age=0, no-store, no-cache, must-revalidate, post-check=0, pre-check=0
+expires: Thu, 01 Jan 1970 00:00:01 GMT
+location: https://todo.example.test/cdn-cgi/access/login/todo.example.test?kid=<redacted>&meta=<redacted>&redirect_url=%2Fapi%2Fv1%2Fhealth
+www-authenticate: Cloudflare-Access resource_metadata="https://todo.example.test/.well-known/cloudflare-access-protected-resource/api/v1/health"
+server: cloudflare
+cf-ray: <ray>
+

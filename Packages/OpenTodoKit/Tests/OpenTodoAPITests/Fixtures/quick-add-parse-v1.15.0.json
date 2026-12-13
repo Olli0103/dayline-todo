@@ -1,0 +1,638 @@
+[
+  {
+    "language": "en",
+    "line": "Call Anna tomorrow 3pm p1 #Work",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Call Anna",
+      "fields": {
+        "due": {
+          "date": "2026-12-11",
+          "time": "15:00"
+        },
+        "priority": 1,
+        "project_id": "00000000-0000-4000-8000-00000000000a"
+      },
+      "chips": [
+        {
+          "kind": "due",
+          "text": "Fri 11 Dec 15:00",
+          "start": 10,
+          "end": 18
+        },
+        {
+          "kind": "priority",
+          "text": "P1",
+          "start": 23,
+          "end": 25
+        },
+        {
+          "kind": "project",
+          "text": "Work",
+          "start": 26,
+          "end": 31
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Buy milk",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Buy milk",
+      "fields": {},
+      "chips": [],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Café ☕️ tomorrow p2",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Café ☕️",
+      "fields": {
+        "due": {
+          "date": "2026-12-11"
+        },
+        "priority": 2
+      },
+      "chips": [
+        {
+          "kind": "due",
+          "text": "Fri 11 Dec",
+          "start": 8,
+          "end": 16
+        },
+        {
+          "kind": "priority",
+          "text": "P2",
+          "start": 17,
+          "end": 19
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Plan trip #Garden friday",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Plan trip #Garden",
+      "fields": {
+        "due": {
+          "date": "2026-12-11"
+        }
+      },
+      "chips": [
+        {
+          "kind": "due",
+          "text": "Fri 11 Dec",
+          "start": 18,
+          "end": 24
+        },
+        {
+          "kind": "unmatched",
+          "text": "No project named #Garden",
+          "start": 10,
+          "end": 17
+        }
+      ],
+      "unmatched": [
+        "#Garden"
+      ],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "tomorrow",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "",
+      "fields": {
+        "due": {
+          "date": "2026-12-11"
+        }
+      },
+      "chips": [
+        {
+          "kind": "due",
+          "text": "Fri 11 Dec",
+          "start": 0,
+          "end": 8
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Read \"tomorrow\" p3",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Read tomorrow",
+      "fields": {
+        "priority": 3
+      },
+      "chips": [
+        {
+          "kind": "priority",
+          "text": "P3",
+          "start": 16,
+          "end": 18
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Call tomorrow 3pm 3pm",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Call 3pm",
+      "fields": {
+        "due": {
+          "date": "2026-12-11",
+          "time": "15:00"
+        }
+      },
+      "chips": [
+        {
+          "kind": "due",
+          "text": "Fri 11 Dec 15:00",
+          "start": 5,
+          "end": 13
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Dinner tonight",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Dinner",
+      "fields": {
+        "due": {
+          "date": "2026-12-10"
+        },
+        "evening": true
+      },
+      "chips": [
+        {
+          "kind": "evening",
+          "text": "This evening",
+          "start": 7,
+          "end": 14
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Report deadline friday",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Report",
+      "fields": {
+        "deadline": "2026-12-11"
+      },
+      "chips": [
+        {
+          "kind": "deadline",
+          "text": "Deadline Fri 11 Dec",
+          "start": 7,
+          "end": 22
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Water plants every Monday",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Water plants",
+      "fields": {
+        "due": {
+          "date": "2026-12-14"
+        },
+        "recurrence": "every monday"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "every Monday",
+          "start": 13,
+          "end": 25
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Gym every weekday at 7am",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Gym",
+      "fields": {
+        "due": {
+          "date": "2026-12-11",
+          "time": "07:00"
+        },
+        "recurrence": "every weekday"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "every weekday",
+          "start": 4,
+          "end": 17
+        },
+        {
+          "kind": "due",
+          "text": "Fri 11 Dec 07:00",
+          "start": 18,
+          "end": 24
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Stand-up every 2 weeks",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Stand-up",
+      "fields": {
+        "due": {
+          "date": "2026-12-10"
+        },
+        "recurrence": "every 2 weeks"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "every 2 weeks",
+          "start": 9,
+          "end": 22
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Pay rent every 1st",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Pay rent",
+      "fields": {
+        "due": {
+          "date": "2027-01-01"
+        },
+        "recurrence": "every 1st"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "every 1st",
+          "start": 9,
+          "end": 18
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Review every 3 days after completion",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Review",
+      "fields": {
+        "due": {
+          "date": "2026-12-10"
+        },
+        "recurrence": "every 3 days after completion"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "every 3 days after completion",
+          "start": 7,
+          "end": 36
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Team lunch every mon, wed, fri",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Team lunch",
+      "fields": {
+        "due": {
+          "date": "2026-12-11"
+        },
+        "recurrence": "every monday, wednesday, friday"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "every mon, wed, fri",
+          "start": 11,
+          "end": 30
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Backup every last friday p2 #Home",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Backup",
+      "fields": {
+        "due": {
+          "date": "2026-12-25"
+        },
+        "priority": 2,
+        "project_id": "00000000-0000-4000-8000-00000000000b",
+        "recurrence": "every last friday"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "every last friday",
+          "start": 7,
+          "end": 24
+        },
+        {
+          "kind": "priority",
+          "text": "P2",
+          "start": 25,
+          "end": 27
+        },
+        {
+          "kind": "project",
+          "text": "Home",
+          "start": 28,
+          "end": 33
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Taxes every year",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Taxes",
+      "fields": {
+        "due": {
+          "date": "2026-12-10"
+        },
+        "recurrence": "every year"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "every year",
+          "start": 6,
+          "end": 16
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Fix bug 4pm #Work",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Fix bug",
+      "fields": {
+        "due": {
+          "date": "2026-12-10",
+          "time": "16:00"
+        },
+        "project_id": "00000000-0000-4000-8000-00000000000a"
+      },
+      "chips": [
+        {
+          "kind": "due",
+          "text": "Thu 10 Dec 16:00",
+          "start": 8,
+          "end": 11
+        },
+        {
+          "kind": "project",
+          "text": "Work",
+          "start": 12,
+          "end": 17
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "de",
+    "line": "Heizung entlüften morgen 9 Uhr #Home p1",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Heizung entlüften",
+      "fields": {
+        "due": {
+          "date": "2026-12-11",
+          "time": "09:00"
+        },
+        "priority": 1,
+        "project_id": "00000000-0000-4000-8000-00000000000b"
+      },
+      "chips": [
+        {
+          "kind": "due",
+          "text": "Fr. 11. Dez. 09:00",
+          "start": 18,
+          "end": 24
+        },
+        {
+          "kind": "project",
+          "text": "Home",
+          "start": 31,
+          "end": 36
+        },
+        {
+          "kind": "priority",
+          "text": "P1",
+          "start": 37,
+          "end": 39
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "de",
+    "line": "Müll rausbringen jeden Montag",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Müll rausbringen",
+      "fields": {
+        "due": {
+          "date": "2026-12-14"
+        },
+        "recurrence": "every monday"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "jeden Montag",
+          "start": 17,
+          "end": 29
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "tomorrow 3pm p1 #Work",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "",
+      "fields": {
+        "due": {
+          "date": "2026-12-11",
+          "time": "15:00"
+        },
+        "priority": 1,
+        "project_id": "00000000-0000-4000-8000-00000000000a"
+      },
+      "chips": [
+        {
+          "kind": "due",
+          "text": "Fri 11 Dec 15:00",
+          "start": 0,
+          "end": 8
+        },
+        {
+          "kind": "priority",
+          "text": "P1",
+          "start": 13,
+          "end": 15
+        },
+        {
+          "kind": "project",
+          "text": "Work",
+          "start": 16,
+          "end": 21
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "de",
+    "line": "jeden Montag",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "",
+      "fields": {
+        "due": {
+          "date": "2026-12-14"
+        },
+        "recurrence": "every monday"
+      },
+      "chips": [
+        {
+          "kind": "recurrence",
+          "text": "jeden Montag",
+          "start": 0,
+          "end": 12
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  },
+  {
+    "language": "en",
+    "line": "Review p4",
+    "today": "2026-12-10",
+    "now": "09:30",
+    "answer": {
+      "title": "Review",
+      "fields": {
+        "priority": 4
+      },
+      "chips": [
+        {
+          "kind": "priority",
+          "text": "P4",
+          "start": 7,
+          "end": 9
+        }
+      ],
+      "unmatched": [],
+      "origin": null
+    }
+  }
+]

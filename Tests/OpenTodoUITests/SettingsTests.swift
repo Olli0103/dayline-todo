@@ -1,0 +1,363 @@
+import XCTest
+
+#if os(iOS)
+/// Settings on iPhone (WP-42), on the English fixture data: the account button opens the
+/// sheet; the accent and the Weekend day change and stay after a relaunch; the When
+/// picker's Weekend follows the chosen day.
+final class SettingsTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testChangeAccentFromTheAccountButton() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+
+        XCTAssertTrue(app.buttons["settings-page-sync"].exists, "Settings lists its pages")
+        XCTAssertFalse(app.buttons["settings-sign-out"].exists, "Sign Out is on Account & Server, not here")
+
+        open(page: "appearance", in: app)
+        let iris = app.buttons["settings-accent-iris"].firstMatch
+        let ocean = app.buttons["settings-accent-ocean"].firstMatch
+        XCTAssertTrue(iris.waitForExistence(timeout: 5))
+        XCTAssertTrue(iris.isSelected, "Iris is the default accent")
+        XCTAssertFalse(ocean.isSelected)
+
+        ocean.tap()
+        XCTAssertTrue(wait(forSelected: ocean), "Ocean is chosen")
+        XCTAssertFalse(iris.isSelected, "One accent at a time")
+
+        // The choice stays after a relaunch.
+        app.terminate()
+        let relaunched = launch(resettingSettings: false)
+        openSettings(in: relaunched)
+        open(page: "appearance", in: relaunched)
+        XCTAssertTrue(
+            wait(forSelected: relaunched.buttons["settings-accent-ocean"].firstMatch), "Ocean is still chosen")
+    }
+
+    @MainActor
+    func testQuickAddRecognitionPersistsAcrossRelaunch() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "quickAdd", in: app)
+        let row = element("settings-quick-add-recognition", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.isEnabled)
+        XCTAssertEqual(row.value as? String, "1")
+        let control = row.switches.firstMatch
+        (control.exists ? control : row).tap()
+        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: row)
+        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed)
+
+        app.terminate()
+        let relaunched = launch(resettingSettings: false)
+        openSettings(in: relaunched)
+        open(page: "quickAdd", in: relaunched)
+        let restored = element("settings-quick-add-recognition", in: relaunched)
+        XCTAssertTrue(restored.waitForExistence(timeout: 5))
+        XCTAssertEqual(restored.value as? String, "0")
+    }
+
+    @MainActor
+    func testWeekendDayPersistsAcrossRelaunch() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "planning", in: app)
+
+        let saturday = weekendDay(7, named: "Saturday", in: app)
+        let sunday = weekendDay(1, named: "Sunday", in: app)
+        XCTAssertTrue(saturday.waitForExistence(timeout: 5))
+        XCTAssertTrue(saturday.isSelected, "Weekend is Saturday by default")
+        XCTAssertEqual(saturday.label, "Saturday")
+
+        sunday.tap()
+        XCTAssertTrue(wait(forSelected: sunday), "Sunday is chosen")
+        XCTAssertFalse(saturday.isSelected)
+
+        app.terminate()
+        let relaunched = launch(resettingSettings: false)
+        openSettings(in: relaunched)
+        open(page: "planning", in: relaunched)
+        let sundayAgain = weekendDay(1, named: "Sunday", in: relaunched)
+        XCTAssertTrue(sundayAgain.waitForExistence(timeout: 5))
+        XCTAssertTrue(sundayAgain.isSelected, "Sunday is still the Weekend day after a relaunch")
+        XCTAssertFalse(weekendDay(7, named: "Saturday", in: relaunched).isSelected)
+
+        // The When picker's Weekend now names Sunday.
+        relaunched.buttons["settings-close"].firstMatch.tap()
+        let row = element("task-row-fixture-en-renew-passport", in: relaunched)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft()
+        var schedule = relaunched.buttons["row-action-schedule"].firstMatch
+        if !schedule.waitForExistence(timeout: 2) {
+            // Swipe actions can drop the identifier.
+            schedule = relaunched.buttons["Schedule"].firstMatch
+        }
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        schedule.tap()
+        // "Never two for one day": on a Saturday Tomorrow already names Sunday, and on a
+        // Sunday Today does, so the picker leaves Weekend out then (issues #388, #406;
+        // WhenPlannerTests.chosenWeekendDayIsNotADuplicate). Read from the sheet, not from
+        // the clock: the app's day begins at the account's day start.
+        let today = relaunched.buttons["when-choice-today"].firstMatch
+        XCTAssertTrue(today.waitForExistence(timeout: 5), "The When sheet is open")
+        let tomorrow = relaunched.buttons["when-choice-tomorrow"].firstMatch
+        XCTAssertTrue(tomorrow.exists)
+        let weekend = relaunched.buttons["when-choice-weekend"].firstMatch
+        let earlier = [today, tomorrow].filter { $0.label.contains("Sunday") }
+        if earlier.isEmpty {
+            XCTAssertTrue(weekend.waitForExistence(timeout: 5), "Weekend is offered when no earlier choice is Sunday")
+            XCTAssertTrue(weekend.label.contains("Sunday"), "Weekend moves to Sunday: \(weekend.label)")
+        } else {
+            XCTAssertEqual(earlier.count, 1, "One choice names Sunday")
+            XCTAssertFalse(
+                weekend.exists, "\(earlier[0].label) is the one choice for Sunday; no second Weekend choice")
+        }
+    }
+
+    /// "Complete subtasks with parent" (issue #148) on Today & Upcoming: on by default, as
+    /// in the web app, and a tap turns it off (the account's choice, written through the
+    /// repository; the fixture repository keeps it for this run).
+    @MainActor
+    func testCompleteSubtasksWithParentIsOnAndTurnsOff() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "planning", in: app)
+        let row = element("settings-complete-subtasks", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Today & Upcoming has the subtasks switch")
+        if !row.isHittable { row.swipeUp() }
+        XCTAssertEqual(row.value as? String, "1", "Subtasks are completed with their parent by default")
+        let control = row.switches.firstMatch
+        XCTAssertTrue(control.exists, "The row holds the switch itself")
+        control.tap()
+        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: row)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [off], timeout: 5), .completed,
+            "The switch turns off (value: \(String(describing: row.value)))")
+    }
+
+    @MainActor
+    func testNotificationsAreOffByDefault() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "notifications", in: app)
+        let reminders = element("settings-reminders", in: app)
+        XCTAssertTrue(reminders.waitForExistence(timeout: 5), "The Notifications page has the reminders switch")
+        XCTAssertEqual(reminders.value as? String, "0", "Reminders are off by default")
+        let titles = element("settings-reminder-titles", in: app)
+        XCTAssertTrue(titles.exists)
+        XCTAssertEqual(titles.value as? String, "0", "Task titles are off by default")
+        XCTAssertFalse(titles.isEnabled, "Task titles wait for reminders to be on")
+    }
+
+    /// Location reminders (WP-46): off by default; turning them on explains first and asks
+    /// nothing until Continue; Not Now leaves them off. The system's questions are not
+    /// answered here (they belong to the owner's device check).
+    @MainActor
+    func testLocationRemindersExplainBeforeAsking() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "notifications", in: app)
+        let location = element("settings-location-reminders", in: app)
+        XCTAssertTrue(location.waitForExistence(timeout: 5), "The Notifications page has Location Reminders")
+        XCTAssertEqual(location.value as? String, "0", "Location reminders are off by default")
+        XCTAssertTrue(element("settings-location-status", in: app).exists, "The setting says what it does")
+
+        turnOn(location)
+        let notNow = app.buttons["location-explanation-not-now"].firstMatch
+        XCTAssertTrue(
+            notNow.waitForExistence(timeout: 5),
+            "Turning them on explains first (switch value after the press: \(String(describing: location.value)))")
+        XCTAssertTrue(app.buttons["location-explanation-continue"].firstMatch.exists)
+        notNow.tap()
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        XCTAssertEqual(location.value as? String, "0", "Not Now leaves them off")
+    }
+
+    @MainActor
+    func testPrivacySaysTheLocationStaysOnThePhone() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "privacy", in: app)
+        XCTAssertTrue(element("settings-privacy-location", in: app).waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSyncPageOffersDiagnostics() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "sync", in: app)
+        let copy = app.buttons["settings-copy-diagnostics"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["settings-sync-now"].exists, "Sample data has nothing to sync")
+        copy.tap()
+        XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: 5), "Copying says so")
+    }
+
+    // MARK: - Helpers
+
+    @MainActor
+    private func launch(resettingSettings: Bool) -> XCUIApplication {
+        // The simulator's notification permission query never returns in UI tests:
+        // the app answers "not asked yet" at once (UITestPermissionReminderCenter).
+        .launchWithFixtures(defaults: [
+            "OpenTodoResetSettings": resettingSettings ? "YES" : "NO",
+            "OpenTodoStubPermissions": "YES",
+        ])
+    }
+
+    @MainActor
+    private func openSettings(in app: XCUIApplication) {
+        let account = app.buttons["account-button"].firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "The root screen has the account button")
+        account.tap()
+        XCTAssertTrue(app.buttons["settings-close"].firstMatch.waitForExistence(timeout: 5), "Settings opens")
+    }
+
+    @MainActor
+    private func open(page: String, in app: XCUIApplication) {
+        let row = app.buttons["settings-page-\(page)"].firstMatch
+        XCTAssertTrue(scrollTo(row, in: app), "Settings lists \(page)")
+        row.tap()
+    }
+
+    /// Scrolls the Settings list until `element` exists: rows below the fold are not
+    /// built until they scroll into view.
+    @MainActor
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        if element.waitForExistence(timeout: 5) { return true }
+        // Swipe on a row of the sheet's own list, never on the list behind the sheet.
+        let rows = ["sync", "planning", "appearance", "about"].map { app.buttons["settings-page-\($0)"].firstMatch }
+        for _ in 0..<3 where !element.exists {
+            guard let row = rows.first(where: { $0.exists }) else { break }
+            row.swipeUp()
+        }
+        return element.waitForExistence(timeout: 2)
+    }
+
+    /// Turns on the switch of a `Toggle` row that is off. A plain tap flips a SwiftUI
+    /// switch in this sheet; the location switch did not turn on in earlier runs of PR #176
+    /// because the app waited for the system's notification permission, which the UI-test
+    /// simulator never reports (now stubbed with `-OpenTodoStubPermissions`).
+    @MainActor
+    private func turnOn(_ row: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        let control = row.switches.firstMatch
+        XCTAssertTrue(control.exists, "The row holds the switch itself", file: file, line: line)
+        XCTAssertEqual(
+            control.value as? String, "0", "The switch is off before it is turned on", file: file, line: line)
+        control.tap()
+    }
+
+    @MainActor
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    @MainActor
+    private func wait(forSelected element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: element)
+        return XCTWaiter.wait(for: [selected], timeout: timeout) == .completed
+    }
+
+    /// A day of the inline Weekend picker (design review S-3): by its identifier, or by its
+    /// name where the picker's row doesn't take the identifier of its content.
+    @MainActor
+    private func weekendDay(_ rawValue: Int, named name: String, in app: XCUIApplication) -> XCUIElement {
+        app.buttons.matching(
+            NSPredicate(format: "identifier == %@ OR label == %@", "settings-weekend-\(rawValue)", name)
+        ).firstMatch
+    }
+}
+#endif
+
+#if os(macOS)
+/// The Mac Settings window (WP-42): ⌘, opens it with toolbar tabs; the accent and the
+/// Weekend day change and the Weekend day stays after a relaunch. The macOS CI job runs
+/// these on the Mac's screen (`scripts/ci/mac-ui-tests.sh`, docs/workflow.md, "macOS UI
+/// tests").
+final class MacSettingsTests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testCommandCommaOpensSettingsAndChangesTheAccent() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+
+        // Every tab is in the toolbar itself, none in its overflow menu.
+        let tabs = [
+            "Account & Server", "Sync", "Today & Upcoming", "Quick Add", "Shortcuts & Siri", "Notifications",
+            "Appearance", "Privacy", "About",
+        ]
+        for tab in tabs {
+            XCTAssertTrue(app.toolbars.buttons[tab].exists, "Settings has the \(tab) tab")
+        }
+        app.toolbars.buttons["Appearance"].click()
+        let iris = app.buttons["settings-accent-iris"].firstMatch
+        let grape = app.buttons["settings-accent-grape"].firstMatch
+        XCTAssertTrue(iris.waitForExistence(timeout: 5))
+        XCTAssertTrue(iris.isSelected, "Iris is the default accent")
+        grape.click()
+        XCTAssertTrue(wait(forSelected: grape), "Grape is chosen")
+        XCTAssertFalse(iris.isSelected)
+    }
+
+    @MainActor
+    func testQuickAddRecognitionSwitch() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        app.toolbars.buttons["Quick Add"].click()
+        let control = app.descendants(matching: .any)["settings-quick-add-recognition"].firstMatch
+        XCTAssertTrue(control.waitForExistence(timeout: 5))
+        XCTAssertTrue(control.isEnabled)
+        XCTAssertEqual((control.value as? NSNumber)?.intValue ?? Int(control.value as? String ?? ""), 1)
+        control.click()
+        XCTAssertEqual((control.value as? NSNumber)?.intValue ?? Int(control.value as? String ?? ""), 0)
+    }
+
+    @MainActor
+    func testWeekendDayPersistsAcrossRelaunch() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        app.toolbars.buttons["Today & Upcoming"].click()
+
+        let picker = app.popUpButtons["settings-weekend"].firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertEqual(picker.value as? String, "Saturday", "Weekend is Saturday by default")
+        picker.click()
+        app.menuItems["Sunday"].firstMatch.click()
+        XCTAssertEqual(picker.value as? String, "Sunday")
+
+        app.terminate()
+        let relaunched = launch(resettingSettings: false)
+        openSettings(in: relaunched)
+        relaunched.toolbars.buttons["Today & Upcoming"].click()
+        let again = relaunched.popUpButtons["settings-weekend"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        XCTAssertEqual(again.value as? String, "Sunday", "Sunday is still the Weekend day after a relaunch")
+    }
+
+    /// English fixture data in one fresh window (``MacLaunchArguments``: the bare
+    /// `--fixtures` goes last, or the window doesn't open, issue #160).
+    @MainActor
+    private func launch(resettingSettings: Bool) -> XCUIApplication {
+        .launchMac(defaults: ["OpenTodoResetSettings": resettingSettings ? "YES" : "NO"])
+    }
+
+    @MainActor
+    private func openSettings(in app: XCUIApplication) {
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
+        app.pressKey(",", modifierFlags: .command)
+        XCTAssertTrue(app.toolbars.buttons["Account & Server"].waitForExistence(timeout: 5), "⌘, opens Settings")
+    }
+
+    @MainActor
+    private func wait(forSelected element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == true"), object: element)
+        return XCTWaiter.wait(for: [selected], timeout: timeout) == .completed
+    }
+}
+#endif

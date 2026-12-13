@@ -1,0 +1,44 @@
+# macOS
+.DS_Store
+
+# Xcode user state and build output
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+DerivedData/
+# build/ also holds the release archives and exports (build/release, scripts/release/archive.sh).
+build/
+*.xcarchive
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Local, untracked configuration (server URL, bundle ID prefix, team)
+Config/Local.xcconfig
+# Written on Xcode Cloud for archives only (ci_scripts/ci_pre_xcodebuild.sh)
+Config/XcodeCloud.xcconfig
+
+# Agent worktrees
+.claude/worktrees/
+
+# macOS AppleDouble files
+._*
+
+# Python packages and archives never belong in the repo.
+*.whl
+*.tgz
+
+# Python caches (scripts/ci, scripts/release)
+__pycache__/
+
+# App Store Connect API keys never belong in the repo (docs/release.md).
+*.p8
+.wrangler/
+
+# Images of the app's screen snapshot cases with a filed layout bug: recorded on every
+# run, never references (Tests/OpenTodoSnapshotTests/ScreenSnapshotTests.swift).
+Tests/__Snapshots__/KnownIssues/

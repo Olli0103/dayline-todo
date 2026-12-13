@@ -1,0 +1,345 @@
+import Foundation
+import OpenTodoFeatures
+import OpenTodoFixtures
+import OpenTodoModel
+import OpenTodoPersistence
+import OpenTodoSync
+import OpenTodoWatchBridge
+import Testing
+@testable import OpenTodoRepository
+
+/// A small correctness run in the normal suite. DAYLINE_LARGE_ACCOUNT=1 uses the
+/// audit workload and reports elapsed times without imposing machine-specific limits.
+struct LargeAccountPerformanceTests {
+    private let large = ProcessInfo.processInfo.environment["DAYLINE_LARGE_ACCOUNT"] == "1"
+
+    @Test(.timeLimit(.minutes(10)))
+    func largeAccountReadsAndSync() async throws {
+        let taskCount = large ? 5_000 : 100
+        let projectCount = large ? 200 : 10
+        let labelCount = large ? 50 : 5
+        let h = try await Harness()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("dayline-perf-" + UUID().uuidString)
+        let keepDatabase = large && ProcessInfo.processInfo.environment["DAYLINE_KEEP_SYNTHETIC_DB"] == "1"
+        defer {
+            if keepDatabase {
+                print("PERF fixture directory: \(folder.path)")
+            } else {
+                try? FileManager.default.removeItem(at: folder)
+            }
+        }
+        let store = try LiveRepository.openStore(at: folder.appendingPathComponent("audit.sqlite"))
+        let repo = LiveRepository(
+            store: store, client: h.client, clock: h.clock.clock, calendar: Fixtures.referenceCalendar,
+            options: .init(autoSync: false), dayChanges: .never)
+        let fixture = Fixtures.largeTaskList(count: taskCount)
+        let projects = (0..<projectCount).map { ProjectID("project-\($0)") }
+        let labels = (0..<labelCount).map { LabelID("label-\($0)") }
+        for id in projects { h.server.write("project", id.rawValue, "name", .string(id.rawValue), ts: 1) }
+        for id in labels { h.server.write("label", id.rawValue, "name", .string(id.rawValue), ts: 1) }
+        let note = String(repeating: "synthetic note. ", count: 256)
+        var expectedProject = 0
+        for (index, var task) in fixture.tasks.enumerated() {
+            task.projectID = index < taskCount / 2 ? projects[0] : projects[1 + index % (projectCount - 1)]
+            task.labelIDs = [labels[index % labelCount]]
+            if index.isMultiple(of: 10) { task.notes = note }
+            if index < 32 {
+                task.completedAt = nil
+                if index > 0 { task.parentID = fixture.tasks[index - 1].id }
+            }
+            if task.projectID == projects[0], task.completedAt == nil { expectedProject += 1 }
+            h.server.seed(task)
+        }
+        let initialOps = h.server.appliedOpCount
+        await timed("first sync") { await repo.refresh() }
+        #expect(try await store.syncCheckpoint().cursor == Int64(initialOps))
+        #expect(try await store.projectsSnapshot().count == projectCount)
+        #expect(try await store.labelsSnapshot().count == labelCount)
+        if large { print("PERF first sync: \(initialOps) ops, \(h.server.syncCalls.count) pages") }
+        let reopened = try await timed("open current schema") {
+            try LiveRepository.openStore(at: folder.appendingPathComponent("audit.sqlite"))
+        }
+        #expect(try await reopened.syncCheckpoint().cursor == Int64(initialOps))
+        let edited = fixture.tasks[1].id
+        for index in 1...3 {
+            let title = "Synthetic change \(index)"
+            h.server.write(edited, "title", .string(title), ts: Int64(index + 1))
+            await timed("one-field sync") { await repo.refresh() }
+            #expect(try await store.task(edited)?.title == title)
+        }
+
+        try await measureReads(
+            store, project: projects[0], expectedProject: expectedProject, expectedMatches: taskCount / 10)
+        _ = try await measureStreams(
+            repo, store: store, project: projects[0], edited: edited,
+            expectedProject: expectedProject, expectedMatches: taskCount / 10, projected: false)
+        let today = try await measureStreams(
+            repo, store: store, project: projects[0], edited: edited,
+            expectedProject: expectedProject, expectedMatches: taskCount / 10, projected: true)
+        try measureWatch(today)
+        try await quietSyncDoesNotReplan(repo, store: store, server: h.server)
+        if large {
+            try await measureBackgroundReads(repo)
+            try await measureWindows(store, harness: h, taskID: try #require(today.all.first?.id))
+            try await measureSyncAccessPaths(repo, store: store, h: h, fixture: fixture.tasks, commonLabel: labels[1])
+        }
+    }
+
+    private func measureSyncAccessPaths(
+        _ repo: LiveRepository, store: SQLiteLocalStore, h: Harness, fixture: [TaskItem], commonLabel: LabelID
+    ) async throws {
+        let rareID = LabelID("synthetic-rare")
+        let first = fixture[0].id
+        h.server.write("label", rareID.rawValue, "name", .string("Synthetic rare"), ts: 1)
+        h.server.write(first, "labels", .array([.string(rareID.rawValue)]), ts: 10)
+        await repo.refresh()
+        for _ in 1...5 {
+            let rows = try await timed("rare label") { try await store.labelTasksSnapshot(rareID) }
+            let common = try await timed("common label") { try await store.labelTasksSnapshot(commonLabel) }
+            #expect(rows.map(\.id) == [first])
+            #expect(!common.isEmpty)
+        }
+
+        for (index, task) in fixture.enumerated() where index.isMultiple(of: 10) {
+            h.server.write(task.id, "priority", .number(task.priority == 2 ? 3 : 2), ts: 20)
+        }
+        await timed("priority pull on long notes") { await repo.refresh() }
+        #expect(try await store.searchSnapshot("synthetic note").count == fixture.count / 10)
+
+        let date = CalendarDay(year: 2026, month: 3, day: 11)
+        let root = TaskID("synthetic-series")
+        h.server.seedSeries(
+            TaskItem(id: root, title: "Synthetic series", due: .allDay(date), createdAt: h.clock.now),
+            next: [date.adding(days: 7)])
+        let recordID = TaskID.occurrenceRecord(of: root, on: date)
+        h.server.seed(TaskItem(id: recordID, title: "Synthetic record", due: .allDay(date), createdAt: h.clock.now))
+        h.server.write(recordID, "series_id", .string(root.rawValue), ts: 1)
+        h.server.write(recordID, "occurrence_date", .string(date.description), ts: 1)
+        await timed("sparse series pull and repair") { await repo.refresh() }
+        #expect(try await store.task(root)?.due?.date == date.adding(days: 7))
+        await repo.flush()
+
+        // One true exception and a history of unrelated dates on the same lineage.
+        for offset in 1...32 {
+            let historical = date.adding(days: -offset)
+            let id = TaskID.occurrenceRecord(of: root, on: historical)
+            h.server.seed(TaskItem(id: id, title: "Synthetic record", due: .allDay(historical), createdAt: h.clock.now))
+            h.server.write(id, "series_id", .string(root.rawValue), ts: 1)
+        }
+        for offset in 1...12 {
+            let id = TaskID("synthetic-piece-\(offset)")
+            let start = date.adding(days: offset - 1)
+            h.server.seedSeries(
+                TaskItem(id: id, title: "Synthetic split", due: .allDay(start), createdAt: h.clock.now),
+                next: [start.adding(days: 30)])
+            h.server.write(id, "split_from", .object(["series": .string(root.rawValue), "date": .string(start.description)]), ts: 1)
+        }
+        await timed("split series pull and repair") { await repo.refresh() }
+        #expect(try await store.task("synthetic-piece-1")?.due?.date == date.adding(days: 30))
+        await repo.flush()
+
+        let count = fixture.count
+        let ops = (0..<2).flatMap { round in
+            (0..<count).map { index in
+                LocalOp(entity: .task(fixture[index].id), field: "priority", value: JSONCoding.encode(round + 1))
+            }
+        }
+        let now = h.clock.now
+        try await store.write { tx in _ = try tx.enqueue(ops, commandID: nil, now: now) }
+        let calls = h.server.syncCalls.count
+        await timed("offline outbox flush") { await repo.flush() }
+        #expect(try await store.pendingOps(.all, limit: 1).isEmpty)
+        let uploads = h.server.syncCalls.dropFirst(calls).filter { !$0.ops.isEmpty }
+        #expect(uploads.count > 1)
+        #expect(uploads.reduce(0) { $0 + $1.ops.count } == ops.count)
+        print("PERF offline outbox: \(ops.count) operations in \(uploads.count) uploads")
+    }
+
+    private func measureReads(
+        _ store: SQLiteLocalStore, project: ProjectID, expectedProject: Int, expectedMatches: Int
+    ) async throws {
+        let now = Fixtures.referenceDate
+        let calendar = Fixtures.referenceCalendar
+        for _ in 0..<(large ? 5 : 1) {
+            let today = try await timed("Today") { try await store.todaySnapshot(now: now, calendar: calendar) }
+            let upcoming = try await timed("Upcoming") {
+                try await store.upcomingSnapshot(now: now, calendar: calendar)
+            }
+            let groups = try await timed("project") { try await store.groupedProjectSnapshot(project) }
+            let matches = try await timed("search") { try await store.searchSnapshot("synthetic note") }
+            let projectRows = groups.reduce(0) { $0 + $1.tasks.count }
+            let futureRows = upcoming.reduce(0) { $0 + $1.tasks.count }
+            #expect(today.count > 0 && futureRows > 0)
+            #expect(projectRows == expectedProject)
+            #expect(matches.count == expectedMatches)
+            if large {
+                print(
+                    "PERF rows: \(today.count) Today, \(futureRows) Upcoming, \(projectRows) project, \(matches.count) search"
+                )
+            }
+        }
+    }
+
+    private func measureStreams(
+        _ repo: LiveRepository, store: SQLiteLocalStore, project: ProjectID, edited: TaskID,
+        expectedProject: Int, expectedMatches: Int, projected: Bool
+    ) async throws -> TodayBuckets {
+        let mode = projected ? "projected" : "full"
+        let today = try #require(
+            await timed("\(mode) Today stream first") {
+                await firstValue(from: projected ? repo.todayRows() : repo.today())
+            })
+        let future = await timed("\(mode) Upcoming stream first") {
+            await firstValue(from: projected ? repo.upcomingRows() : repo.upcoming())
+        }
+        let search = await timed("\(mode) search stream first") {
+            await firstValue(from: projected ? repo.searchRows("synthetic note") : repo.search("synthetic note"))
+        }
+        #expect(future?.isEmpty == false)
+        #expect(search?.count == expectedMatches)
+        let projectStart = ContinuousClock.now
+        let projectStream = projected ? repo.groupedProjectRows(project) : repo.groupedProject(project)
+        var iterator = projectStream.makeAsyncIterator()
+        let first = await iterator.next()
+        if large { print("PERF \(mode) project stream first: \(projectStart.duration(to: .now))") }
+        #expect(first?.first?.tasks.count == expectedProject)
+        var changed = try #require(try await store.task(edited))
+        changed.title = "Observed in \(mode) stream"
+        let updated = changed
+        let next = try await timed("\(mode) write to project stream delivery") {
+            try await store.write { try $0.upsertTask(updated) }
+            return await iterator.next()
+        }
+        #expect(next?.first?.tasks.contains { $0.id == edited && $0.title == updated.title } == true)
+        return today
+    }
+
+    private func measureWatch(_ today: TodayBuckets) throws {
+        let snapshot = TodaySnapshot(
+            generatedAt: Fixtures.referenceDate, buckets: today, dayStartMinutes: 0, accountKey: "fixture")
+        let envelope = try WatchEnvelope.snapshot(snapshot)
+        let bytes = try PropertyListSerialization.data(
+            fromPropertyList: envelope.dictionary, format: .binary, options: 0)
+        #expect(snapshot.items.count == min(today.count, TodaySnapshot.maximumItemCount))
+        if large {
+            var longTitles = snapshot
+            for index in longTitles.items.indices {
+                longTitles.items[index].title = String(repeating: "a", count: 2_000)
+            }
+            let longEnvelope = try WatchEnvelope.snapshot(longTitles)
+            let longBytes = try PropertyListSerialization.data(
+                fromPropertyList: longEnvelope.dictionary, format: .binary, options: 0)
+            print("PERF Watch long titles: \(longBytes.count) binary plist bytes")
+        }
+        if large {
+            print(
+                "PERF Watch: \(snapshot.items.count) rows, \(envelope.body.count) JSON bytes, \(bytes.count) binary plist bytes"
+            )
+        }
+    }
+
+    private func quietSyncDoesNotReplan(
+        _ repo: LiveRepository, store: SQLiteLocalStore, server: FakeServer
+    ) async throws {
+        let cursor = try await store.syncCheckpoint().cursor
+        let revision = store.reminderRevision
+        let cases: [(String, SyncTrigger, Int)] = [
+            ("periodic", .periodic, 1),
+            ("current live hint", .pushHint(cursor: cursor), 0),
+            ("live reconnect", .pushHint(cursor: nil), 1),
+            ("network recovery", .networkAvailable, 1),
+        ]
+        for (name, trigger, calls) in cases {
+            let previous = server.syncCalls.count
+            await repo.syncEngine.trigger(trigger)
+            await repo.syncEngine.waitUntilIdle()
+            let actual = server.syncCalls.count - previous
+            #expect(actual == calls)
+            #expect(store.reminderRevision == revision)
+            if large { print("PERF quiet \(name): \(actual) exchanges, 0 reminder revisions") }
+        }
+        let previous = server.syncCalls.count
+        server.update { $0.dropSyncResponses = 1 }
+        let report = await repo.syncEngine.sync()
+        #expect(report.outcome == .completed)
+        #expect(report.opsPulled == 0)
+        let actual = server.syncCalls.count - previous
+        #expect(actual == 2)
+        #expect(store.reminderRevision == revision)
+        if large { print("PERF quiet transport retry: \(actual) exchanges, 0 reminder revisions") }
+    }
+
+    private func measureBackgroundReads(_ repo: LiveRepository) async throws {
+        let reminderSnapshot = try await timed("reminder snapshot") {
+            try await RepositoryReminderSource(repository: repo).reminderSnapshot()
+        }
+        #expect(reminderSnapshot.reminders.isEmpty)
+        let catalog = try #require(
+            await timed("Spotlight catalog first") {
+                await firstValue(from: OpenTaskCatalog.items(of: repo), timeout: .seconds(60))
+            })
+        #expect(reminderSnapshot == ReminderSnapshot())
+        #expect(catalog.count == 4_618)
+        print("PERF reminder tasks: \(reminderSnapshot.tasks.count), Spotlight tasks: \(catalog.count)")
+
+        let listCatalog = try #require(
+            await timed("Spotlight list-backed catalog control first") {
+                await firstValue(from: OpenTaskCatalog.snapshots(of: repo), timeout: .seconds(60))
+            })
+        #expect(listCatalog.tasks.count == 4_618)
+    }
+
+    @MainActor
+    private func measureWindows(_ store: SQLiteLocalStore, harness: Harness, taskID: TaskID) async throws {
+        for windowCount in [1, 2] {
+            let days = ManualDayChanges()
+            let repo = LiveRepository(
+                store: store, client: harness.client, clock: harness.clock.clock,
+                calendar: Fixtures.referenceCalendar, options: .init(autoSync: false), dayChanges: days.signal)
+            let windows = (0..<windowCount).map { _ in TaskLists(repository: repo) }
+            let start = ContinuousClock.now
+            let runners = windows.map { window in Task { await window.run() } }
+            defer { for runner in runners { runner.cancel() } }
+            try await waitForWindows {
+                windows.allSatisfy { $0.today.hasLoaded && $0.upcoming.hasLoaded && $0.counts.counts.today > 0 }
+            }
+            print(
+                "PERF \(windowCount) window(s) first: \(start.duration(to: .now)), \(days.subscriberCount) dated sources"
+            )
+
+            let before = windows.map { $0.today.tasks }
+            // Refresh with no new server operations while the lists are observed.
+            await repo.refresh()
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(windows.map { $0.today.tasks } == before)
+
+            var changed = try #require(try await store.task(taskID))
+            changed.title = "Observed in \(windowCount) windows"
+            let updated = changed
+            let editStart = ContinuousClock.now
+            try await store.write { try $0.upsertTask(updated) }
+            try await waitForWindows {
+                windows.allSatisfy { $0.today.tasks.contains { $0.id == taskID && $0.title == updated.title } }
+            }
+            print("PERF \(windowCount) window(s) title delivery: \(editStart.duration(to: .now))")
+            for runner in runners { runner.cancel() }
+            for runner in runners { await runner.value }
+        }
+    }
+
+    @MainActor
+    private func waitForWindows(_ predicate: () -> Bool) async throws {
+        let end = ContinuousClock.now.advanced(by: .seconds(30))
+        while !predicate() && ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try #require(predicate())
+    }
+
+    private func timed<T>(_ name: String, _ operation: () async throws -> T) async rethrows -> T {
+        let start = ContinuousClock.now
+        let result = try await operation()
+        if large { print("PERF \(name): \(start.duration(to: .now))") }
+        return result
+    }
+}

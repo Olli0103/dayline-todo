@@ -1,0 +1,279 @@
+import XCTest
+
+#if os(iOS)
+/// iPhone flows on the English fixture data (WP-11, WP-18): the five tabs, complete
+/// and undo from the bottom accessory, navigation paths kept per tab, a detail edit
+/// with undo, the accessory off on a pushed detail, and Settings from the account
+/// button.
+final class PhoneShellUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testCompleteAndUndoFromAccessory() {
+        let app = launch()
+        let row = element("task-row-fixture-en-call-plumber", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+
+        // The checkmark sits at the leading edge of the row, 44 pt wide, inside the
+        // 16 pt row inset; the rest of the row opens the detail.
+        row.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 28)).tap()
+
+        let undo = app.buttons["undo-button"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Completing puts Undo into the accessory")
+        XCTAssertTrue(
+            app.descendants(matching: .any)
+                .matching(NSPredicate(format: "label BEGINSWITH %@", "Completed: ")).firstMatch.exists,
+            "The accessory says what was done")
+        XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.exists, "Add task stays reachable next to Undo")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The completed task leaves Today")
+
+        undo.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo brings the task back")
+        XCTAssertTrue(undo.waitForNonExistence(timeout: 5), "The accessory goes back to Add task")
+        XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.exists)
+    }
+
+    @MainActor
+    func testCompleteThreeSelectedInboxTasksAndUndo() {
+        let app = launch()
+        selectTab("Inbox", in: app)
+        let rows = ["buy-milk", "weekend-ideas", "print-photos"].map { element("task-row-fixture-en-\($0)", in: app) }
+        XCTAssertTrue(rows[0].waitForExistence(timeout: 10))
+        rows[0].press(forDuration: 1.2)
+        let menuItem = NSPredicate(format: "identifier == %@ OR label == %@", "batch-select", "Select")
+        let select = app.buttons.matching(menuItem).firstMatch
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+
+        let done = app.buttons["batch-done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "Select opens the batch toolbar")
+        for row in rows.dropFirst() {
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            row.tap()
+        }
+        XCTAssertEqual(app.staticTexts["batch-selection-count"].label, "3 selected")
+
+        app.buttons["batch-complete"].tap()
+        let undo = app.buttons["undo-button"].firstMatch
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        for row in rows { XCTAssertTrue(row.waitForNonExistence(timeout: 5)) }
+
+        undo.tap()
+        for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 5)) }
+    }
+
+    /// Select in the list's "…" menu starts with nothing selected: no action until a tap.
+    @MainActor
+    func testSelectFromTheListMenuStartsEmpty() {
+        let app = launch()
+        selectTab("Inbox", in: app)
+        let row = element("task-row-fixture-en-buy-milk", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let more = app.buttons["list-more-menu"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        let menuItem = NSPredicate(format: "identifier == %@ OR label == %@", "list-select", "Select")
+        let select = app.buttons.matching(menuItem).firstMatch
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+
+        let done = app.buttons["batch-done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "Select opens the batch toolbar")
+        let count = app.staticTexts["batch-selection-count"]
+        XCTAssertEqual(count.label, "Select Tasks")
+        let complete = app.buttons["batch-complete"]
+        XCTAssertFalse(complete.isEnabled, "Nothing is selected yet")
+
+        row.tap()
+        XCTAssertEqual(count.label, "1 selected")
+        XCTAssertTrue(complete.isEnabled)
+
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(row.exists, "Done leaves the tasks as they were")
+    }
+
+    /// The status message still times out at the standard duration, while Undo stays reachable.
+    @MainActor
+    func testUndoRemainsAfterStatusGoesAway() {
+        let app = launch(keepsTransientUI: false)
+        let row = element("task-row-fixture-en-call-plumber", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 28)).tap()
+
+        let undo = app.buttons["undo-button"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Completing puts Undo into the accessory")
+        let message = app.staticTexts["undo-status-message"]
+        XCTAssertTrue(message.exists, "The accessory initially shows what changed")
+        // Six seconds, plus room for a busy simulator.
+        XCTAssertTrue(message.waitForNonExistence(timeout: 20), "The status goes away on its own")
+        XCTAssertTrue(undo.isHittable, "Undo remains available after the status disappears")
+        XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.exists, "Add task is still available")
+        XCTAssertFalse(row.exists, "The task stays completed")
+        undo.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "The persistent button reopens the task")
+    }
+
+    @MainActor
+    func testFiveTabsAndUpcomingReachable() {
+        let app = launch()
+        for name in ["Inbox", "Today", "Upcoming", "Projects"] {
+            XCTAssertTrue(tab(name, in: app).waitForExistence(timeout: 10), "\(name) is a tab")
+        }
+
+        selectTab("Upcoming", in: app)
+        XCTAssertTrue(
+            element("task-row-fixture-en-prepare-slides", in: app).waitForExistence(timeout: 5),
+            "Upcoming lists tomorrow's task")
+        XCTAssertTrue(element("upcoming-week-strip", in: app).exists, "The week strip sits under the title")
+
+        selectTab("Today", in: app)
+        XCTAssertTrue(element("task-row-fixture-en-call-plumber", in: app).waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testAccessoryIsOffOnTaskDetail() {
+        let app = launch()
+        selectTab("Inbox", in: app)
+        let row = element("task-row-fixture-en-buy-milk", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let add = app.buttons["quick-add-open"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "Lists show Add task")
+
+        row.tap()
+        XCTAssertTrue(element("task-title-field", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(add.waitForNonExistence(timeout: 5), "No accessory over the pushed detail (F4)")
+
+        goBack(in: app)
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "Back on the list, Add task returns")
+    }
+
+    @MainActor
+    func testAccountButtonOpensSettings() {
+        let app = launch()
+        let account = app.buttons["account-button"].firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "Today has the account button")
+        account.tap()
+
+        // Sign Out is at the bottom of Account & Server (design review S-2).
+        let accountPage = app.buttons["settings-page-account"].firstMatch
+        XCTAssertTrue(accountPage.waitForExistence(timeout: 5), "Settings opens as a sheet")
+        accountPage.tap()
+        let signOut = app.buttons["settings-sign-out"].firstMatch
+        XCTAssertTrue(signOut.waitForExistence(timeout: 5), "Account & Server has Sign Out")
+        let host = "opentodo.example.com"
+        let server = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", host, host))
+        XCTAssertTrue(server.firstMatch.exists, "Settings names the server")
+
+        // Sign Out closes Settings and asks first; cancelling keeps the account.
+        signOut.tap()
+        let confirm = app.buttons["signOut.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Signing out asks first")
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.exists {
+            cancel.tap()
+        } else {
+            // A dialog without a Cancel button closes from a tap outside it.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap()
+        }
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(account.waitForExistence(timeout: 5), "Still signed in")
+
+        // Every root screen has the button.
+        for name in ["Inbox", "Upcoming", "Projects"] {
+            selectTab(name, in: app)
+            XCTAssertTrue(account.waitForExistence(timeout: 5), "\(name) has the account button")
+        }
+        account.tap()
+        XCTAssertTrue(accountPage.waitForExistence(timeout: 5))
+        app.buttons["settings-close"].firstMatch.tap()
+        XCTAssertTrue(accountPage.waitForNonExistence(timeout: 5), "Close dismisses Settings")
+    }
+
+    @MainActor
+    func testSwitchingTabsKeepsEachNavigationPath() {
+        let app = launch()
+        selectTab("Projects", in: app)
+        let home = element("project-row-fixture-en-project-home", in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        home.tap()
+
+        let boxes = element("task-row-fixture-en-label-boxes", in: app)
+        XCTAssertTrue(boxes.waitForExistence(timeout: 5))
+        boxes.tap()
+        let title = element("task-title-field", in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.value as? String, "Label the boxes")
+
+        selectTab("Inbox", in: app)
+        XCTAssertTrue(element("task-row-fixture-en-buy-milk", in: app).waitForExistence(timeout: 5))
+
+        selectTab("Projects", in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "Projects still shows the pushed task")
+        XCTAssertEqual(title.value as? String, "Label the boxes")
+
+        goBack(in: app)
+        XCTAssertTrue(boxes.waitForExistence(timeout: 5), "Back leads to the project")
+    }
+
+    @MainActor
+    func testDetailEditSavesImmediatelyAndUndoes() {
+        let app = launch()
+        selectTab("Inbox", in: app)
+        let row = element("task-row-fixture-en-buy-milk", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+
+        let title = element("task-title-field", in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.value as? String, "Buy milk")
+
+        // Put the cursor after the text, then type; Return saves.
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        title.typeText(" and bread\n")
+
+        // The typed text first: on a loaded runner the keys can reach the app seconds
+        // after typeText returns (TextValue.swift).
+        waitForValue("Buy milk and bread", of: title)
+
+        // The accessory is off on the detail; Undo is in its toolbar.
+        let undo = app.buttons["undo-button"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "The edit was saved and can be undone")
+
+        undo.tap()
+        waitForValue("Buy milk", of: title, "Undo restores the title")
+    }
+
+    // MARK: - Helpers
+
+    /// English fixture data on Today with empty paths, whatever an earlier run left behind.
+    /// - Parameter keepsTransientUI: Whether the undo toast stays a minute, as in every
+    ///   other UI test (``AppLaunchArguments``); `false` keeps the standard six seconds.
+    @MainActor
+    private func launch(keepsTransientUI: Bool = true) -> XCUIApplication {
+        .launchWithFixtures(keepsTransientUI: keepsTransientUI)
+    }
+
+    @MainActor
+    private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+
+    @MainActor
+    private func selectTab(_ name: String, in app: XCUIApplication) {
+        tab(name, in: app).tap()
+    }
+
+    /// A tab bar item; falls back to any button with the name.
+    @MainActor
+    private func tab(_ name: String, in app: XCUIApplication) -> XCUIElement {
+        let tab = app.tabBars.buttons[name]
+        if tab.waitForExistence(timeout: 5) { return tab }
+        return app.buttons[name].firstMatch
+    }
+}
+#endif

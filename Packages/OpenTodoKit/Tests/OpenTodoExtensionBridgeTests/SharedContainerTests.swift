@@ -1,0 +1,243 @@
+import Foundation
+import OpenTodoModel
+import OpenTodoWatchBridge
+import Testing
+@testable import OpenTodoExtensionBridge
+
+/// A fresh shared folder in the temporary directory, removed by `cleanUp()`.
+struct TemporaryContainer {
+    let container: SharedContainer
+
+    init() {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ExtensionBridgeTests-\(UUID().uuidString)", isDirectory: true)
+        container = SharedContainer(url: url)
+    }
+
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: container.url)
+    }
+}
+
+let referenceNow = Date(timeIntervalSince1970: 1_773_223_200)
+
+var utcCalendar: Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
+    return calendar
+}
+
+func todayState(account: String? = "account-1", items: [TodaySnapshot.Item], totalCount: Int? = nil)
+    -> SharedTodayState
+{
+    SharedTodayState(
+        account: account.map(SharedAccount.init(id:)),
+        today: TodaySnapshot(generatedAt: referenceNow, items: items, totalCount: totalCount))
+}
+
+func item(_ id: TaskID, due: CalendarDay? = nil, overdue: Bool = false, evening: Bool = false) -> TodaySnapshot.Item {
+    TodaySnapshot.Item(
+        id: id, title: "Task \(id.rawValue)", due: due.map { Due.allDay($0) }, isOverdue: overdue, isEvening: evening)
+}
+
+@Suite("Shared container")
+struct SharedContainerTests {
+    @Test("The Today state is written, read back, and not rewritten when nothing changed")
+    func stateRoundTrip() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        #expect(container.readState() == nil, "Nothing written yet")
+
+        let state = todayState(items: [item("a")])
+        #expect(try container.writeState(state))
+        #expect(container.readState() == state)
+
+        var later = state
+        later.today.generatedAt = referenceNow.addingTimeInterval(60)
+        #expect(try !container.writeState(later), "Only the time differs: no write, no reload")
+
+        let changed = todayState(items: [item("a"), item("b")])
+        #expect(try container.writeState(changed))
+        #expect(container.readState()?.today.items.map(\.id) == ["a", "b"])
+    }
+
+    @Test("The whole shared folder is kept out of backups, before its first file; a failed mark costs nothing")
+    func keptOutOfBackups() throws {
+        struct Refused: Error {}
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        var marks: [(url: URL, isEmpty: Bool)] = []
+        let mark: (URL) throws -> Void = { url in
+            let contents = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? ["?"]
+            marks.append((url, contents.isEmpty))
+        }
+
+        container.keepOutOfBackups(mark)
+        // The folder that holds today.json, the queue and the open request, while empty.
+        #expect(marks.map(\.url) == [container.url])
+        #expect(marks.first?.isEmpty == true)
+        let inside = container.url.standardizedFileURL.path + "/"
+        for file in [container.stateFile, container.queueFolder, container.openRequestFile] {
+            #expect(file.standardizedFileURL.path.hasPrefix(inside), "\(file.lastPathComponent)")
+        }
+
+        // Every launch marks it again; a mark that fails leaves the folder usable.
+        #expect(try container.writeState(todayState(items: [item("a")])))
+        container.keepOutOfBackups(mark)
+        #expect(marks.count == 2 && marks.last?.isEmpty == false)
+        container.keepOutOfBackups { _ in throw Refused() }
+        #expect(container.readState()?.today.items.map(\.id) == ["a"])
+    }
+
+    @Test("Signed out carries no tasks, even when built with some")
+    func signedOutIsEmpty() {
+        let state = todayState(account: nil, items: [item("a")])
+        #expect(state.account == nil)
+        #expect(state.today.items.isEmpty)
+        #expect(state == .signedOut)
+    }
+
+    @Test("A state of another schema version or a damaged file reads as nothing")
+    func otherVersion() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        var state = todayState(items: [item("a")])
+        state.version = ExtensionSchema.version + 1
+        try container.writeState(state)
+        #expect(container.readState() == nil)
+
+        try Data("{not json".utf8).write(to: container.stateFile)
+        #expect(container.readState() == nil)
+    }
+
+    @Test("Queued commands come back oldest first and leave one by one")
+    func queueOrder() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        let late = ExtensionCommand(
+            id: "c2", accountID: "account-1", action: .complete("a"), issuedAt: referenceNow.addingTimeInterval(5),
+            source: .widget)
+        let early = ExtensionCommand(
+            id: "c1", accountID: "account-1", action: .create(taskID: "new", title: "Milk", notes: nil),
+            issuedAt: referenceNow, source: .share)
+        try container.enqueue(late)
+        try container.enqueue(early)
+        try container.enqueue(early)  // the same command again replaces its file
+        #expect(container.queuedCommands() == [early, late])
+
+        container.removeCommand("c1")
+        #expect(container.queuedCommands() == [late])
+        container.removeAllCommands()
+        #expect(container.queuedCommands().isEmpty)
+    }
+
+    @Test("A damaged command is removed; one of another schema version waits for its app")
+    func damagedAndForeignCommands() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        let good = ExtensionCommand(
+            id: "good", accountID: "account-1", action: .complete("a"), issuedAt: referenceNow, source: .widget)
+        try container.enqueue(good)
+        var newer = good
+        newer.id = "newer"
+        newer.version = ExtensionSchema.version + 1
+        try container.enqueue(newer)
+        let damaged = container.queueFolder.appendingPathComponent("damaged.json")
+        try Data("{\"version\": 1, \"id\": 3}".utf8).write(to: damaged)
+        // A valid command stored under another ID's name is not trusted either.
+        let misnamed = container.queueFolder.appendingPathComponent("other.json")
+        try ExtensionCoder.encode(good).write(to: misnamed)
+
+        #expect(container.queuedCommands() == [good])
+        #expect(!FileManager.default.fileExists(atPath: damaged.path))
+        #expect(!FileManager.default.fileExists(atPath: misnamed.path))
+        #expect(
+            FileManager.default.fileExists(
+                atPath: container.queueFolder.appendingPathComponent("newer.json").path),
+            "Left for an app that speaks its version")
+    }
+
+    @Test("A command ID that cannot be a file name is refused")
+    func malformedID() {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let command = ExtensionCommand(
+            id: "../../escape", accountID: "account-1", action: .complete("a"), issuedAt: referenceNow,
+            source: .widget)
+        #expect(throws: SharedContainerError.malformedCommandID) { try temporary.container.enqueue(command) }
+        #expect(temporary.container.queuedCommands().isEmpty)
+    }
+
+    @Test("An open request is taken once, and only while fresh")
+    func openRequest() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        #expect(container.takeOpenRequest(now: referenceNow) == nil)
+
+        try container.requestOpen(.quickAdd, at: referenceNow)
+        #expect(container.takeOpenRequest(now: referenceNow.addingTimeInterval(10))?.place == .quickAdd)
+        #expect(container.takeOpenRequest(now: referenceNow.addingTimeInterval(11)) == nil, "Taken already")
+
+        try container.requestOpen(.quickAdd, at: referenceNow)
+        #expect(container.takeOpenRequest(now: referenceNow.addingTimeInterval(SharedOpenRequest.lifetime + 1)) == nil)
+        #expect(container.takeOpenRequest(now: referenceNow) == nil, "A stale request is discarded")
+    }
+
+    @Test("Reset leaves the signed-out state and nothing queued")
+    func reset() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(todayState(items: [item("a")]))
+        try container.enqueue(
+            ExtensionCommand(accountID: "account-1", action: .complete("a"), issuedAt: referenceNow, source: .widget))
+        try container.requestOpen(.quickAdd, at: referenceNow)
+
+        try container.reset()
+        #expect(container.readState() == .signedOut)
+        #expect(container.queuedCommands().isEmpty)
+        #expect(container.takeOpenRequest(now: referenceNow) == nil)
+    }
+
+    @Test("Commands survive encoding with every action")
+    func commandCoding() throws {
+        let commands = [
+            ExtensionCommand(accountID: "a", action: .complete("t"), issuedAt: referenceNow, source: .widget),
+            ExtensionCommand(
+                accountID: "a", action: .create(taskID: "n", title: "Read “this”", notes: "https://example.com/x"),
+                issuedAt: referenceNow, source: .share),
+        ]
+        for command in commands {
+            let decoded = try ExtensionCoder.decode(ExtensionCommand.self, from: ExtensionCoder.encode(command))
+            #expect(decoded == command)
+        }
+    }
+}
+
+@Suite("Widget links")
+struct ExtensionLinkTests {
+    @Test("Every link survives its URL")
+    func roundTrip() {
+        for link in [ExtensionLink.today, .quickAdd, .task("3f1c-task")] {
+            #expect(ExtensionLink(url: link.url) == link)
+        }
+        #expect(ExtensionLink.task("abc").url.absoluteString == "opentodo-extension://task/abc")
+    }
+
+    @Test("Other URLs are not links")
+    func rejects() throws {
+        for string in [
+            "https://today", "opentodo-extension://tomorrow", "opentodo-extension://task",
+            "opentodo-extension://task/a/b", "opentodo-extension://today/extra", "opentodo-extension://task/a%20b",
+        ] {
+            let url = try #require(URL(string: string))
+            #expect(ExtensionLink(url: url) == nil, "\(string)")
+        }
+    }
+}

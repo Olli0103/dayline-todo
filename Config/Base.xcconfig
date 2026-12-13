@@ -1,0 +1,53 @@
+// Shared build settings for every target.
+// Do not put secrets or hostnames here. Per-machine values live in
+// Config/Local.xcconfig (untracked); see Config/Example.xcconfig.
+
+// Defaults, overridden by Local.xcconfig when present. With these defaults the project
+// builds unsigned (CI) and signs nothing; a TestFlight build needs a team and a prefix
+// (docs/release.md).
+BUNDLE_ID_PREFIX = com.example.opentodo
+DEVELOPMENT_TEAM =
+OPENTODO_SERVER_URL =
+OPENTODO_KEYCHAIN_ACCESS_GROUP =
+// Entitlements file of the OpenTodo app; empty means App/OpenTodo.entitlements (the App
+// Group, below). Set it to App/OpenTodo-KeychainSharing.entitlements together with
+// OPENTODO_KEYCHAIN_ACCESS_GROUP.
+OPENTODO_APP_ENTITLEMENTS =
+
+#include? "Local.xcconfig"
+// Xcode Cloud archives only: the bundle ID prefix and team of the App Store Connect app, written
+// by ci_scripts/ci_pre_xcodebuild.sh from Xcode Cloud's variables. Never exists anywhere else and
+// is git-ignored (docs/release.md, "Xcode Cloud").
+#include? "XcodeCloud.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER_APP = $(BUNDLE_ID_PREFIX)
+PRODUCT_BUNDLE_IDENTIFIER_WATCH = $(BUNDLE_ID_PREFIX).watchkitapp
+// The widget extension (WP-51), embedded in the iPhone and the Mac app.
+PRODUCT_BUNDLE_IDENTIFIER_WIDGETS = $(BUNDLE_ID_PREFIX).widgets
+// The Share extension "Save as task" (WP-51), embedded in the iPhone and the Mac app.
+PRODUCT_BUNDLE_IDENTIFIER_SHARE = $(BUNDLE_ID_PREFIX).share
+// The Watch complication (WP-51), embedded in the Watch app; its ID must start with the
+// Watch app's.
+PRODUCT_BUNDLE_IDENTIFIER_WATCH_COMPLICATION = $(PRODUCT_BUNDLE_IDENTIFIER_WATCH).widgets
+
+// The App Group the app shares with its widget and Share extensions (WP-51; docs/release.md,
+// "App Group"), derived from the prefix and the team, never written down. iPhone: an iOS-style
+// group, registered in the developer account. Mac: the group prefixed with the team ID,
+// which macOS grants by the signature's team. Both apps and the extensions read it from their
+// Info.plist (OpenTodoAppGroup). The Watch complication has none.
+OPENTODO_APP_GROUP = group.$(BUNDLE_ID_PREFIX)
+OPENTODO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).$(BUNDLE_ID_PREFIX)
+// The app's entitlements file (project.yml): the one Local.xcconfig names, else the App Group
+// only. Both files list the App Group.
+OPENTODO_APP_ENTITLEMENTS_FILE = $(OPENTODO_APP_ENTITLEMENTS:default=App/OpenTodo.entitlements)
+// Mac Release builds also list the app's own Keychain access group
+// (App/OpenTodo-Mac.entitlements): without it the data protection keychain of TestFlight
+// build 20261213.904 refused with -34018.
+OPENTODO_APP_ENTITLEMENTS_FILE[sdk=macosx*][config=Release] = $(OPENTODO_APP_ENTITLEMENTS:default=App/OpenTodo-Mac.entitlements)
+
+// The pre-filled server address (Info.plist key OpenTodoDefaultServerURL) is a Debug
+// convenience. The Release configuration, and so every archive and TestFlight build,
+// never embeds it, whatever Local.xcconfig sets. These lines come after the include so
+// they win; scripts/release/archive.sh checks the archived Info.plist as well.
+OPENTODO_DEFAULT_SERVER_URL = $(OPENTODO_SERVER_URL)
+OPENTODO_DEFAULT_SERVER_URL[config=Release] =

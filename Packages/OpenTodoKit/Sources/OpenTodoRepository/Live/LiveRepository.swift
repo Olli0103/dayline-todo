@@ -1,0 +1,1224 @@
+import Foundation
+import OpenTodoAPI
+import OpenTodoModel
+import OpenTodoPersistence
+import OpenTodoSync
+import Synchronization
+
+/// Wall-clock time and sleeping, injected so that tests control both.
+public struct LiveRepositoryClock: Sendable {
+    public var now: @Sendable () -> Date
+    public var sleep: @Sendable (TimeInterval) async throws -> Void
+
+    public init(
+        now: @escaping @Sendable () -> Date,
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void
+    ) {
+        self.now = now
+        self.sleep = sleep
+    }
+
+    /// The device clock and `Task.sleep`.
+    public static let system = LiveRepositoryClock(
+        now: { Date() },
+        sleep: { seconds in try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000)) }
+    )
+}
+
+/// Something worth recording that is not an error the user must see.
+public enum LiveRepositoryDiagnostic: Hashable, Sendable {
+    /// Reported by the sync engine (WP-30): a pulled value that did not decode, a local
+    /// op that cannot be sent, a refused request.
+    case sync(SyncDiagnostic)
+}
+
+/// A local change the server refused for good (``SyncState/rejected(reason:)``).
+///
+/// The rows show the server's value of the refused fields (the server sends its winning
+/// op of each refused field in the same answer); the user's input is kept in the outbox
+/// until a new edit of the same task or reminder, or
+/// ``LiveRepository/discardRejectedChanges(of:)``, replaces it, so nothing typed is lost.
+/// A refused change of one of the task's reminders is listed under the task, whose row
+/// says "Change refused" (issue #22).
+public struct RejectedChange: Hashable, Sendable {
+    public var taskID: TaskID
+    /// The server's reason code of the latest refusal (`forbidden`, `invalid`, …).
+    public var reason: String
+    /// The refused fields, by their wire name (`title`, `due`, …), in outbox order.
+    public var fields: [String]
+    /// The task as stored, with the server's value of the refused fields once known.
+    public var current: TaskItem
+    /// ``current`` with the refused input applied: what the user wanted.
+    public var attempted: TaskItem
+    /// The refused fields of the task's reminders, by their wire name (`kind`,
+    /// `radius_m`, `fire_at`, …), in outbox order (issue #22). The reminders show the
+    /// server's values; ``attempted`` leaves them out.
+    public var reminderFields: [String] = []
+    /// The reminders with refused input, each with that input applied, in the order of
+    /// their first refused op (issue #299): what the user wanted of them.
+    public var attemptedReminders: [Reminder] = []
+    /// The refused fields of each reminder in ``attemptedReminders``, by wire name, in
+    /// outbox order (issue #299).
+    public var refusedReminderFields: [ReminderID: [String]] = [:]
+
+    public init(
+        taskID: TaskID, reason: String, fields: [String], current: TaskItem, attempted: TaskItem,
+        reminderFields: [String] = [], attemptedReminders: [Reminder] = [],
+        refusedReminderFields: [ReminderID: [String]] = [:]
+    ) {
+        self.taskID = taskID
+        self.reason = reason
+        self.fields = fields
+        self.current = current
+        self.attempted = attempted
+        self.reminderFields = reminderFields
+        self.attemptedReminders = attemptedReminders
+        self.refusedReminderFields = refusedReminderFields
+    }
+}
+
+/// The ``Repository`` backed by the local store and the OpenTodo server (WP-23).
+///
+/// - **Reads** come only from the ``LocalStore``'s observable queries and never wait on
+///   the network.
+/// - **Writes** (``perform(_:)``) apply the command to the stored row and enqueue its
+///   field ops in one ``LocalStoreTransaction/applyLocalChange(_:)`` transaction. Op IDs
+///   are generated there once and persisted; they are not command IDs. The UI sees the
+///   change at once; sending happens afterwards, through the ``syncEngine``
+///   (debounced after each change unless ``Options/autoSync`` is off).
+/// - **Sync** is the official protocol (``SyncEngine``, WP-30): every exchange of
+///   `POST /api/v1/sync` pushes outbox ops and pulls other devices' ops from the stored
+///   cursor, and the answer is applied field by field with the winner rule. A resend
+///   after a lost response is deduplicated by the server by op ID. Offline, tunnel and
+///   timeout failures leave the ops pending; sign-in, access and contract failures mark
+///   them failed (kept, "Not synced" with Retry, ``retryFailed()``). Refused ops are kept
+///   as rejected and the row gets the server's value (``rejectedChanges()``).
+/// - **Undo** cancels the command's ops if none of them can have been sent and no later
+///   op of the task depends on them; otherwise it enqueues the inverse command with a
+///   fresh ID.
+/// - **Data safety** (issue #77): a write the server treats differently from a plain
+///   field write (completing a repeating series, editing a note document or an encrypted
+///   value, …) is refused with ``CommandError/unsupported(_:_:)`` before any op exists,
+///   and a due change carries the `fire_at` of the task's relative reminders in the same
+///   batch, a deadline change that of its deadline reminders (see ``WriteSafety``).
+///
+/// Sync runs never overlap; the engine queues them in the order requested. The app
+/// reports launch, foreground, network and wake-up events to ``syncEngine`` (see
+/// ``SyncEngine``, "What the app must call").
+public actor LiveRepository: Repository {
+    /// Behaviour switches.
+    public struct Options: Sendable {
+        /// Sync after every local change (debounced), and retry transient failures in the
+        /// background with ``flushRetry``. Off: only ``flush()``, ``refresh()``,
+        /// ``retryFailed()`` and the engine's triggers sync (tests, previews).
+        public var autoSync: Bool
+        /// Backoff for background re-runs after a transient failure (``RetryPolicy``
+        /// rules: offline waits for ``SyncTrigger/networkAvailable``; rate limits honour
+        /// Retry-After). Each request also retries inside the client.
+        public var flushRetry: RetryPolicy
+        /// Ops per sync request (whole entities; the server's maximum is 1,000).
+        public var batchSize: Int
+        /// A random value in `0...1` for backoff jitter.
+        public var jitter: @Sendable () -> Double
+
+        public init(
+            autoSync: Bool = true,
+            flushRetry: RetryPolicy = RetryPolicy(maximumAttempts: 6),
+            batchSize: Int = 500,
+            jitter: @escaping @Sendable () -> Double = { Double.random(in: 0...1) }
+        ) {
+            self.autoSync = autoSync
+            self.flushRetry = flushRetry
+            self.batchSize = batchSize
+            self.jitter = jitter
+        }
+    }
+
+    struct LogEntry {
+        var command: Command
+        var isUndone = false
+        /// The updates of a series' open occurrence records that went with `command` in
+        /// its batch (a new time or zone carried to them, issue #223). Undo takes back
+        /// those still as they were written (``CarryPlan/restore(_:)``).
+        var carried: [Command] = []
+    }
+
+    /// How ``plan(_:now:calendar:carry:in:)`` writes a series' open occurrence records.
+    enum CarryPlan {
+        /// A performed command: a new time or zone of a series' due goes to its open
+        /// records (``WriteSafety/carriedDues(for:current:in:)``).
+        case derive
+        /// An undo or redo: the inverses of the record updates the command being undone
+        /// carried (`updates` are those updates), only for records that are not deleted,
+        /// done or skipped and still hold the due that update wrote. Upstream
+        /// web/src/lib/undo.ts v1.15.0 leaves "an open occurrence record the batch edits
+        /// without finishing it … once it is done or skipped" (`#L63-L64`, `#L277`) and a
+        /// field changed again since the batch (its clock, `#L283-L290`); here a due that
+        /// no longer matches counts as changed again.
+        case restore(_ updates: [Command])
+    }
+
+    let store: any LocalStore
+    let clock: LiveRepositoryClock
+    let calendar: Calendar
+    private let options: Options
+    private let dayChanges: DayChangeSignal
+
+    private enum AccountList { case current }
+    private nonisolated let todayRowsFeed = SharedObservation<AccountList, TodayBuckets>()
+    private nonisolated let upcomingRowsFeed = SharedObservation<AccountList, [UpcomingDay]>()
+    private nonisolated let countsFeed = SharedObservation<AccountList, OpenTaskCounts>()
+    private nonisolated let inboxRowsFeed = SharedObservation<AccountList, [TaskItem]>()
+    private nonisolated let projectRowsFeed = SharedObservation<ProjectID, [TaskItem]>()
+    private nonisolated let groupedRowsFeed = SharedObservation<ProjectID, [SectionGroup]>()
+    private nonisolated let searchRowsFeed = SharedObservation<String, [TaskItem]>()
+    /// The account's `user_prefs.day_start`, applied to Today, Upcoming and the counts.
+    private let dayStart: AccountDayStart
+
+    /// Sends and pulls (WP-30). The app reports its sync triggers here
+    /// (``SyncEngine/trigger(_:)``); local changes are reported by the repository.
+    public nonisolated let syncEngine: SyncEngine
+
+    /// Commands performed in this session, for undo and duplicate detection. Commands
+    /// still in the outbox are also recognised after a restart.
+    var log: [CommandID: LogEntry] = [:]
+    /// Occurrence actions of repeating series and their undos performed in this session
+    /// (issue #221, LiveRepository+Occurrences.swift).
+    var occurrenceSteps: [CommandID: OccurrenceStep] = [:]
+    /// Structure changes (issue #320) and their undos performed in this session, with
+    /// the field writes each made (LiveRepository+Structure.swift).
+    var structureSteps: [CommandID: StructureStep] = [:]
+    /// Occurrence actions whose request failed without an answer, by the action's ID, for
+    /// Retry (issue #223): the first attempt may have been applied.
+    var occurrenceAttempts: [CommandID: OccurrenceAttempt] = [:]
+    /// Repairs of series that stood on a recorded date (issue #223,
+    /// LiveRepository+SeriesRepair.swift).
+    var seriesRepairs = SeriesRepairLog()
+    /// Sends occurrence actions; `nil` refuses them (tests of other parts).
+    let occurrences: (any OccurrenceTransport)?
+    /// Sends place searches (issue #93); `nil` answers ``PlaceSearchError/unavailable``.
+    let placeSearch: (any PlaceSearchTransport)?
+    /// The signed-in account's ID on the server (issue #159): ``Team/me`` and
+    /// ``assignedToMe()``. `nil` while it is unknown: an account signed in before the app
+    /// knew about teams learns it after its next sync run (``AccountIdentity``).
+    public nonisolated var userID: UserID? { identity.current }
+    /// The account's ID, as given or learned (``AccountIdentity``).
+    nonisolated let identity: AccountIdentity
+    /// Asks the server for the account's ID (`GET /api/v1/me`) when it is unknown; `nil`
+    /// never asks (tests of other parts).
+    let identityTransport: (any AccountIdentityTransport)?
+    /// The account's profile pictures (issue #397, LiveRepository+Avatars.swift).
+    nonisolated let avatars: AvatarStore
+    /// Sends Quick Add's parse requests (issue #313); `nil` recognises nothing.
+    nonisolated let quickAddParse: (any QuickAddParseTransport)?
+    /// The account's budget of parse requests (60 a minute, and the pause after a `429`).
+    let quickAddParseLimiter = QuickAddParseLimiter()
+    /// Counts for Settings diagnostics over this account session. No request data is retained.
+    public internal(set) var quickAddParseFailures: [QuickAddParseFailure: Int] = [:]
+    /// Signals a dismissed purge notice to ``purgedUnsentChanges()`` (issue #299).
+    private let noticeDismissals = ChangeSignal()
+
+    /// - Parameters:
+    ///   - store: the local working copy and outbox (``SQLiteLocalStore`` in the app).
+    ///   - client: the API client for the signed-in server.
+    ///   - clock: time and sleeping.
+    ///   - calendar: the user's calendar and time zone, for Today, Upcoming and the counts.
+    ///     "Today" starts at the account's synced day start (``dayStartMinutes``).
+    ///   - options: see ``Options``.
+    ///   - dayChanges: when Today, Upcoming and the counts must be re-evaluated; by
+    ///     default at every start of day of `calendar` (midnight plus the day start).
+    ///     They are also re-evaluated after a sync run that changed the day start or found
+    ///     that the day has changed.
+    ///   - userID: the signed-in account's ID on the server (`user.id` of `GET /api/v1/me`),
+    ///     for its assignments (issue #159); `nil` when unknown, and then the repository asks
+    ///     `client` for it after the next sync run (``AccountIdentity``).
+    ///   - avatarFolder: where the account's profile pictures are cached (issue #397), in
+    ///     the account's data folder; `nil` keeps them in memory.
+    public init(
+        store: any LocalStore,
+        client: OpenTodoClient,
+        clock: LiveRepositoryClock = .system,
+        calendar: Calendar = .current,
+        options: Options = Options(),
+        dayChanges: DayChangeSignal? = nil,
+        userID: UserID? = nil,
+        avatarFolder: URL? = nil
+    ) {
+        self.init(
+            store: store, transport: client, clock: clock, calendar: calendar, options: options,
+            dayChanges: dayChanges, occurrences: client, placeSearch: client, quickAddParse: client, identity: client,
+            userID: userID, avatars: client, avatarFolder: avatarFolder)
+    }
+
+    /// The seam behind which sync runs: `transport` sends each exchange, `occurrences`
+    /// the occurrence actions of repeating series.
+    init(
+        store: any LocalStore,
+        transport: any SyncTransport,
+        clock: LiveRepositoryClock,
+        calendar: Calendar,
+        options: Options,
+        dayChanges: DayChangeSignal?,
+        occurrences: (any OccurrenceTransport)? = nil,
+        placeSearch: (any PlaceSearchTransport)? = nil,
+        quickAddParse: (any QuickAddParseTransport)? = nil,
+        identity: (any AccountIdentityTransport)? = nil,
+        userID: UserID? = nil,
+        avatars: (any AvatarTransport)? = nil,
+        avatarFolder: URL? = nil
+    ) {
+        self.avatars = AvatarStore(transport: avatars, folder: avatarFolder, now: clock.now)
+        self.occurrences = occurrences
+        self.placeSearch = placeSearch
+        self.quickAddParse = quickAddParse
+        self.identityTransport = identity
+        self.identity = AccountIdentity(userID)
+        self.store = store
+        self.clock = clock
+        self.calendar = calendar
+        self.options = options
+        let timeZone = calendar.timeZone
+        let afterPull = AfterPullForwarder()
+        let syncEngine = SyncEngine(
+            store: store, transport: transport, clock: SyncEngineClock(now: clock.now, sleep: clock.sleep),
+            configuration: SyncEngineConfiguration(
+                opsPerRequest: options.batchSize, automaticSync: options.autoSync, retry: options.flushRetry,
+                jitter: options.jitter, timeZone: { timeZone }),
+            afterPull: { _ in await afterPull.run() })
+        self.syncEngine = syncEngine
+        let dayStart = AccountDayStart()
+        self.dayStart = dayStart
+        self.dayChanges = (dayChanges ?? .dayStarts(calendar: calendar, clock: clock) { dayStart.current })
+            .merging(
+                dayStart.changes(
+                    store: store, calendar: calendar, now: clock.now, activity: { syncEngine.activity() }))
+        // Issue #223: after every pull, a series that stands on a recorded date moves on.
+        afterPull.forward { [weak self] in await self?.repairSeriesAfterPull() }
+    }
+
+    /// The account's day start (`user_prefs.day_start`) in minutes after midnight, as
+    /// last read from the synced registers; 0 (midnight) until one was synced. Today,
+    /// Upcoming, the counts and completed today count a time before it as the previous
+    /// day; the When picker and Quick Add plan Today and Tomorrow with it.
+    public nonisolated var dayStartMinutes: Int { dayStart.currentMinutes }
+
+    // MARK: - Reads
+
+    package nonisolated func spotlightTasks() -> AsyncStream<[TaskSummary]> {
+        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
+        return dayChanges.restarting { store.observeSpotlightTasks(calendar: calendar, now: now) }
+            .mapDistinct { $0 }
+    }
+
+    /// Today, re-evaluated after every change and on every day change (the store's query
+    /// does not tick at midnight on its own, so the stream re-subscribes). The day starts
+    /// at the account's day start (``dayStartMinutes``).
+    public nonisolated func today() -> AsyncStream<TodayBuckets> {
+        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
+        return dayChanges.restarting { store.observeToday(calendar: calendar, now: now) }
+    }
+
+    /// Upcoming, re-evaluated after every change and on every day change, like ``today()``.
+    public nonisolated func upcoming() -> AsyncStream<[UpcomingDay]> {
+        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
+        return dayChanges.restarting { store.observeUpcoming(calendar: calendar, now: now) }
+    }
+
+    /// The counts, re-evaluated after every change and on every day change (the Today
+    /// count depends on the date), like ``today()``.
+    public nonisolated func openTaskCounts() -> AsyncStream<OpenTaskCounts> {
+        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
+        return dayChanges.restarting { store.observeOpenTaskCounts(calendar: calendar, now: now) }
+    }
+
+    public nonisolated func todayRows() -> AsyncStream<TodayBuckets> {
+        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
+        return todayRowsFeed.stream(.current) {
+            dayChanges.restarting { store.observeTodayRows(calendar: calendar, now: now) }
+        }
+    }
+
+    public nonisolated func upcomingRows() -> AsyncStream<[UpcomingDay]> {
+        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
+        return upcomingRowsFeed.stream(.current) {
+            dayChanges.restarting { store.observeUpcomingRows(calendar: calendar, now: now) }
+        }
+    }
+
+    public nonisolated func sidebarCounts() -> AsyncStream<OpenTaskCounts> {
+        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
+        return countsFeed.stream(.current) {
+            dayChanges.restarting { store.observeOpenTaskCounts(calendar: calendar, now: now) }
+        }
+    }
+
+    public nonisolated func inboxRows() -> AsyncStream<[TaskItem]> {
+        let store = store
+        return inboxRowsFeed.stream(.current) { store.observeInboxRows() }
+    }
+
+    public nonisolated func projectRows(_ id: ProjectID) -> AsyncStream<[TaskItem]> {
+        let store = store
+        return projectRowsFeed.stream(id) { store.observeProjectRows(id) }
+    }
+
+    public nonisolated func groupedProjectRows(_ id: ProjectID) -> AsyncStream<[SectionGroup]> {
+        let store = store
+        return groupedRowsFeed.stream(id) { store.observeGroupedProjectRows(id) }
+    }
+
+    public nonisolated func searchRows(_ text: String) -> AsyncStream<[TaskItem]> {
+        let store = store
+        return searchRowsFeed.stream(text) { store.observeSearchRows(text) }
+    }
+
+    public nonisolated func inbox() -> AsyncStream<[TaskItem]> {
+        store.observeInbox()
+    }
+
+    /// The stored planned tasks after every change (``LocalStore/observePlanned()``). Not
+    /// restarted at a day change: which group a task is in is worked out by the caller.
+    public nonisolated func planned() -> AsyncStream<[TaskItem]> {
+        store.observePlanned()
+    }
+
+    public nonisolated func projects() -> AsyncStream<[Project]> {
+        store.observeProjects()
+    }
+
+    public nonisolated func project(_ id: ProjectID) -> AsyncStream<[TaskItem]> {
+        store.observeProject(id)
+    }
+
+    public nonisolated func sections(_ projectID: ProjectID) -> AsyncStream<[ProjectSection]> {
+        store.observeSections(projectID)
+    }
+
+    public nonisolated func groupedProject(_ id: ProjectID) -> AsyncStream<[SectionGroup]> {
+        store.observeGroupedProject(id)
+    }
+
+    public nonisolated func labels() -> AsyncStream<[TaskLabel]> {
+        store.observeLabels()
+    }
+
+    public nonisolated func labelTasks(_ id: LabelID) -> AsyncStream<[TaskItem]> {
+        store.observeLabelTasks(id)
+    }
+
+    public nonisolated func places() -> AsyncStream<[Place]> {
+        store.observePlaces()
+    }
+
+    public nonisolated var reminderRevision: UInt64 { store.reminderRevision }
+
+    public nonisolated func reminderChanges() -> AsyncStream<Void> { store.reminderChanges() }
+
+    public nonisolated func reminderSnapshot() async throws -> ReminderSnapshot { try await store.reminderSnapshot() }
+
+    public nonisolated func reminders(of taskID: TaskID) -> AsyncStream<[Reminder]> {
+        store.observeReminders(of: taskID)
+    }
+
+    public nonisolated func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
+        store.observeSubtasks(of: taskID)
+    }
+
+    public nonisolated func comments(of taskID: TaskID) -> AsyncStream<[TaskComment]> {
+        store.observeComments(of: taskID)
+    }
+
+    public nonisolated func task(_ id: TaskID) -> AsyncStream<TaskItem?> {
+        store.observeVisibleTask(id)
+    }
+
+    /// Read (``CompleteSubtasksPreference``) now, after every change of the outbox and
+    /// after every change of the sync engine's activity (``writablePreferenceSwitch(_:)``).
+    /// A store that cannot be read yields `false` (the default: complete the subtasks).
+    public nonisolated func keepsOpenSubtasks() -> AsyncStream<Bool> {
+        writablePreferenceSwitch { store in try await CompleteSubtasksPreference.keepsOpenSubtasks(in: store) }
+    }
+
+    /// Read (``TodayAssigneesPreference``) now, after every change of the outbox and after
+    /// every change of the sync engine's activity (``writablePreferenceSwitch(_:)``). A
+    /// store that cannot be read yields `false` (the default: others' tasks hidden).
+    public nonisolated func showsOthersTasks() -> AsyncStream<Bool> {
+        writablePreferenceSwitch { store in try await TodayAssigneesPreference.showsOthersTasks(in: store) }
+    }
+
+    /// A `user_prefs` switch this device also writes, read with `read` now, after every
+    /// change of the outbox and after every change of the sync engine's activity, without
+    /// repeats. A change made on this device enters the outbox and counts at once; one made
+    /// on another device arrives when a sync run pulls it, and every run that reaches the
+    /// server ends with an activity change, so it shows up once the run that pulled it has
+    /// stored it. A store that cannot be read yields `false`.
+    nonisolated func writablePreferenceSwitch(
+        _ read: @escaping @Sendable (any LocalStore) async throws -> Bool
+    ) -> AsyncStream<Bool> {
+        writablePreference(default: false, read)
+    }
+
+    /// A `user_prefs` value this device also writes, read as
+    /// ``writablePreferenceSwitch(_:)`` reads a switch; a store that cannot be read yields
+    /// `unreadable`.
+    nonisolated func writablePreference<Value: Equatable & Sendable>(
+        default unreadable: Value, _ read: @escaping @Sendable (any LocalStore) async throws -> Value
+    ) -> AsyncStream<Value> {
+        let store = store
+        let activity = syncEngine.activity()
+        let outbox = store.observeOutbox()
+        let (stream, continuation) = AsyncStream.makeStream(of: Value.self, bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            // One reader for both sources, so an older read never follows a newer one.
+            let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            let feeders = Task {
+                await withDiscardingTaskGroup { group in
+                    group.addTask { for await _ in activity { change.yield() } }
+                    group.addTask { for await _ in outbox { change.yield() } }
+                }
+                change.finish()
+            }
+            var last: Value?
+            for await _ in changes {
+                let value = (try? await read(store)) ?? unreadable
+                guard value != last else { continue }
+                last = value
+                continuation.yield(value)
+            }
+            feeders.cancel()
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// The account's day order (``UserPreferences/dayOrder(in:)-(LocalStore)``, issue #390),
+    /// read now, after every change of the outbox (a move made here) and after every
+    /// change of the sync engine's activity (one made elsewhere), without repeats. A store
+    /// that cannot be read yields ``DayOrderSettings/none``.
+    public nonisolated func dayOrder() -> AsyncStream<DayOrderSettings> {
+        writablePreference(default: .none) { store in try await UserPreferences.dayOrder(in: store) }
+    }
+
+    /// The synced `user_prefs.day_parts` (``DayPartsPreference``), re-read after every sync
+    /// activity, without repeats.
+    public nonisolated func groupsTodayByDayPart() -> AsyncStream<Bool> {
+        preferenceSwitch { store in try await DayPartsPreference.isOn(in: store) }
+    }
+
+    /// The synced `user_prefs.time_sectors` (``TimeSectorsPreference``), re-read after every
+    /// sync activity, without repeats, like ``groupsTodayByDayPart()``.
+    public nonisolated func offersTimeSectors() -> AsyncStream<Bool> {
+        preferenceSwitch { store in try await TimeSectorsPreference.isOn(in: store) }
+    }
+
+    /// The workspace directory the last exchange stored (``WorkspaceDirectory``, issue #196),
+    /// re-read after every sync activity, without repeats; empty when the store cannot be
+    /// read.
+    public nonisolated func workspaces() -> AsyncStream<[Workspace]> {
+        let store = store
+        let activity = syncEngine.activity()
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: [Workspace].self, bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            var last: [Workspace]?
+            for await _ in activity {
+                let value = (try? await store.write { tx in try WorkspaceDirectory.read(tx) }) ?? []
+                guard value != last else { continue }
+                last = value
+                continuation.yield(value)
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// The account's ID and the memberships the last exchange stored (``TeamDirectory``,
+    /// issue #159), re-read after every sync activity and once the account's ID becomes
+    /// known (``AccountIdentity``), without repeats; no memberships when the store cannot be
+    /// read.
+    public nonisolated func team() -> AsyncStream<Team> {
+        let (store, identity, server) = (store, identity, identityTransport)
+        let activity = syncEngine.activity()
+        let identityActivity = syncEngine.activity()
+        let identities = identity.changes()
+        let (stream, continuation) = AsyncStream.makeStream(of: Team.self, bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            let feeders = Task {
+                await withDiscardingTaskGroup { group in
+                    group.addTask { for await _ in activity { change.yield() } }
+                    group.addTask { for await _ in identities { change.yield() } }
+                    group.addTask {
+                        await AccountIdentity.follow(identity, activity: identityActivity, store: store, server: server)
+                    }
+                }
+                change.finish()
+            }
+            var last: Team?
+            for await _ in changes {
+                let memberships = (try? await store.write { tx in try TeamDirectory.read(tx) }) ?? []
+                let value = Team(me: identity.current, memberships: memberships)
+                guard value != last else { continue }
+                last = value
+                continuation.yield(value)
+            }
+            feeders.cancel()
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// The open tasks assigned to ``userID`` from the store, after every change; an empty
+    /// list while the account's ID is unknown, and the account's tasks once it is learned
+    /// (``AccountIdentity``).
+    public nonisolated func assignedToMe() -> AsyncStream<[TaskItem]> {
+        let (store, identity, server) = (store, identity, identityTransport)
+        let identityActivity = syncEngine.activity()
+        let identities = identity.changes()
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: [TaskItem].self, bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            await withDiscardingTaskGroup { group in
+                group.addTask {
+                    await AccountIdentity.follow(identity, activity: identityActivity, store: store, server: server)
+                }
+                group.addTask {
+                    var observation: Task<Void, Never>?
+                    for await id in identities {
+                        observation?.cancel()
+                        guard let id else {
+                            continuation.yield([])
+                            continue
+                        }
+                        let assigned = store.observeAssigned(to: id)
+                        observation = Task { for await tasks in assigned { continuation.yield(tasks) } }
+                    }
+                    observation?.cancel()
+                }
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// A synced `user_prefs` switch read with `read` now and again after every change of
+    /// the sync engine's activity, without repeats; `false` when the store cannot be read.
+    nonisolated func preferenceSwitch(
+        _ read: @escaping @Sendable (any LocalStore) async throws -> Bool
+    ) -> AsyncStream<Bool> {
+        let store = store
+        let activity = syncEngine.activity()
+        let (stream, continuation) = AsyncStream.makeStream(of: Bool.self, bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            var last: Bool?
+            for await _ in activity {
+                let value = (try? await read(store)) ?? false
+                guard value != last else { continue }
+                last = value
+                continuation.yield(value)
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// Search runs over the local copy. Note: the stores match word starts (FTS5
+    /// prefix terms), not arbitrary substrings like ``FixtureRepository``.
+    public nonisolated func search(_ text: String) -> AsyncStream<[TaskItem]> {
+        store.observeSearch(text)
+    }
+
+    /// The outbox counts and the last sync time from the store, plus the state of the
+    /// last sync run (offline, last error). Repeats of the same status are not sent.
+    public nonisolated func status() -> AsyncStream<RepositoryStatus> {
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: RepositoryStatus.self, bufferingPolicy: .bufferingNewest(1))
+        let store = store
+        let activity = syncEngine.activity()
+        let latest = StatusParts()
+        let task = Task {
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask {
+                    for await summary in store.observeOutbox() {
+                        if let status = latest.set(summary) { continuation.yield(status) }
+                    }
+                }
+                group.addTask {
+                    for await state in activity {
+                        if let status = latest.set(isOffline: state.isOffline, lastError: state.lastError) {
+                            continuation.yield(status)
+                        }
+                    }
+                }
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// The current status, once (tests, diagnostics).
+    public func statusSnapshot() async throws -> RepositoryStatus {
+        let summary = try await store.outboxSummary()
+        let state = syncEngine.currentActivity
+        return RepositoryStatus(
+            isOffline: state.isOffline, pendingChangeCount: summary.pendingChangeCount,
+            failedChangeCount: summary.failedChangeCount, lastSyncedAt: summary.lastSyncedAt,
+            lastError: state.lastError)
+    }
+
+    /// Tasks completed today, re-evaluated after every change and on every day change,
+    /// like ``today()``. The day starts at the account's day start (``dayStartMinutes``,
+    /// issue #139): with 04:30, a task completed yesterday evening is still listed at
+    /// 02:00. A changed day start restarts the stream with the new value.
+    public nonisolated func completedToday() -> AsyncStream<[TaskItem]> {
+        let (store, calendar, now, dayStart) = (store, calendar, clock.now, dayStart)
+        return dayChanges.restarting {
+            store.observeCompletedToday(calendar: calendar, dayStartMinutes: dayStart.currentMinutes, now: now)
+        }
+    }
+
+    /// The first `limit` completed tasks in `scope` and how many there are, from the local
+    /// copy (issues #89, #168).
+    public nonisolated func completed(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage> {
+        store.observeCompleted(scope, limit: limit)
+    }
+
+    /// Derived from the store's ``CommandRecord`` (issue #75): while ops of the command are
+    /// in the outbox, from their statuses and attempts; once they have left, from the
+    /// outcome the store recorded in the same transaction (the server's acknowledgement of
+    /// the last op, a refusal, or an undo before sending). Both survive a restart, so a
+    /// command performed before it is still answered. ``CommandSyncState/unknown`` for a
+    /// command this store never held, or whose ops left without an outcome (a purge).
+    public nonisolated func commandSyncState(_ id: CommandID) -> AsyncStream<CommandSyncState> {
+        store.observeCommandRecord(id).mapDistinct { $0.syncState }
+    }
+
+    public func commandSyncStateSnapshot(_ id: CommandID) async throws -> CommandSyncState {
+        try await store.commandRecord(id).syncState
+    }
+
+    /// Read from the stored `user_prefs` register (``UserPreferences/weekStart(in:)``) now
+    /// and again after every change of the sync engine's activity. The register only
+    /// changes when a sync run pulls it (this client never writes `week_start`), and every
+    /// run that reaches the server ends with an activity change, so a new value shows up
+    /// once the run that pulled it has stored it. A store that cannot be read yields
+    /// ``WeekStart/system``.
+    public nonisolated func weekStart() -> AsyncStream<WeekStart> {
+        let store = store
+        let activity = syncEngine.activity()
+        let (stream, continuation) = AsyncStream.makeStream(of: WeekStart.self, bufferingPolicy: .bufferingNewest(1))
+        let task = Task {
+            var last: WeekStart?
+            for await _ in activity {
+                let value = (try? await UserPreferences.weekStart(in: store)) ?? .system
+                guard value != last else { continue }
+                last = value
+                continuation.yield(value)
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+
+    /// Diagnostics of the most recent sync runs, oldest first; at most 100.
+    public func diagnostics() async -> [LiveRepositoryDiagnostic] {
+        await syncEngine.diagnostics().map { .sync($0) }
+    }
+
+    /// Every task with changes the server refused for good, its reminders' included
+    /// (issue #22). Read in one transaction, so the ops and the rows agree.
+    public func rejectedChanges() async throws -> [RejectedChange] {
+        try await store.write { tx in
+            var order: [TaskID] = []
+            var byTask: [TaskID: [PendingOp]] = [:]
+            for op in try tx.pendingOps(.all, limit: nil) where op.status.isRejected {
+                guard let id = try Self.owningTask(of: op, in: tx) else { continue }
+                if byTask[id] == nil { order.append(id) }
+                byTask[id, default: []].append(op)
+            }
+            var result: [RejectedChange] = []
+            for id in order {
+                guard let ops = byTask[id], let current = try tx.task(id) else { continue }
+                let taskOps = ops.filter { $0.entity.kind == .task }
+                var attempted = current
+                for op in taskOps { try TaskField(rawValue: op.field)?.apply(op.value, to: &attempted) }
+                var reason = ""
+                if case let .rejected(latest)? = ops.last?.status { reason = latest }
+                let reminderOps = ops.filter { $0.entity.kind == .reminder }
+                let (reminders, reminderFields) = try Self.attemptedReminders(reminderOps, in: tx)
+                result.append(
+                    RejectedChange(
+                        taskID: id, reason: reason, fields: taskOps.map(\.field), current: current,
+                        attempted: attempted, reminderFields: reminderOps.map(\.field),
+                        attemptedReminders: reminders, refusedReminderFields: reminderFields))
+            }
+            return result
+        }
+    }
+
+    /// The refused changes of one task (``rejectedChanges()``), `nil` when it has none:
+    /// what "Keep Server's Version" shows (issue #299).
+    public func rejectedChange(of taskID: TaskID) async throws -> RejectedChange? {
+        try await rejectedChanges().first { $0.taskID == taskID }
+    }
+
+    /// Each reminder of `ops` (refused reminder ops, in outbox order) with its refused
+    /// input applied, by the same rule the rows are derived with (``SyncedRows``), and
+    /// its refused fields. A reminder without a row is left out.
+    private static func attemptedReminders(
+        _ ops: [PendingOp], in tx: any LocalStoreTransaction
+    ) throws -> ([Reminder], [ReminderID: [String]]) {
+        var order: [ReminderID] = []
+        var byReminder: [ReminderID: [PendingOp]] = [:]
+        for op in ops {
+            let id = ReminderID(op.entity.id)
+            if byReminder[id] == nil { order.append(id) }
+            byReminder[id, default: []].append(op)
+        }
+        var reminders: [Reminder] = []
+        var fields: [ReminderID: [String]] = [:]
+        for id in order {
+            guard let refused = byReminder[id], let current = try tx.reminder(id) else { continue }
+            var winners: [String: FieldRegister] = [:]
+            for op in refused { winners[op.field] = op.register }
+            guard let attempted = SyncedRows.reminder(id, current: current, winners: winners).row else { continue }
+            reminders.append(attempted)
+            fields[id] = refused.map(\.field)
+        }
+        return (reminders, fields)
+    }
+
+    /// Removes the refused ops of a task and of its reminders once the user has seen the
+    /// refusal; the task keeps the server's values.
+    public func discardRejectedChanges(of taskID: TaskID) async throws {
+        try await store.write { tx in
+            let refused = try tx.pendingOps(.all, limit: nil).filter { op in
+                op.status.isRejected && (try? Self.owningTask(of: op, in: tx)) == taskID
+            }
+            try tx.removePendingOps(refused.map(\.id))
+        }
+    }
+
+    /// Tasks with unsent changes that a sync exchange deleted because the server purged
+    /// them or their shared project left the account (``PurgedUnsentChanges``, issue
+    /// #299), read after every sync activity and every dismissal, without repeats; 0 when
+    /// the store cannot be read.
+    public nonisolated func purgedUnsentChanges() -> AsyncStream<Int> {
+        let store = store
+        let activity = syncEngine.activity()
+        let dismissals = noticeDismissals.stream()
+        let (events, eventSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let (stream, continuation) = AsyncStream.makeStream(of: Int.self, bufferingPolicy: .bufferingNewest(1))
+        let forwarding = Task {
+            await withDiscardingTaskGroup { group in
+                group.addTask { for await _ in activity { eventSink.yield() } }
+                group.addTask { for await _ in dismissals { eventSink.yield() } }
+            }
+            eventSink.finish()
+        }
+        let task = Task {
+            var last: Int?
+            for await _ in events {
+                let value = (try? await store.write { tx in try PurgedUnsentChanges.count(tx) }) ?? 0
+                guard value != last else { continue }
+                last = value
+                continuation.yield(value)
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in
+            forwarding.cancel()
+            task.cancel()
+        }
+        return stream
+    }
+
+    /// Clears the count of ``purgedUnsentChanges()``: the user has seen the notice.
+    public func dismissPurgedUnsentChanges() async {
+        _ = try? await store.write { tx in try PurgedUnsentChanges.dismiss(in: tx) }
+        noticeDismissals.signal()
+    }
+
+    /// The task an outbox op belongs to: its own, or its reminder's task; `nil` for other
+    /// kinds and for a reminder without a row.
+    static func owningTask(of op: PendingOp, in tx: any LocalStoreTransaction) throws -> TaskID? {
+        switch op.entity.kind {
+        case .task: TaskID(op.entity.id)
+        case .reminder: try tx.reminder(ReminderID(op.entity.id))?.taskID
+        default: nil
+        }
+    }
+
+    /// The changes that exist only on this device, read fresh from the store: pending,
+    /// failed and refused ones (``rejectedChanges()``), each change counted once like in
+    /// ``RepositoryStatus/pendingChangeCount``. Deleting the account's data (sign-out, an
+    /// account switch) loses them, so that warning shows this count.
+    public func unsentChangeCount() async throws -> Int {
+        let ops = try await store.pendingOps(.all, limit: nil)
+        return Set(ops.map { op in op.commandID.map { "c:" + $0.rawValue } ?? "o:" + op.id.rawValue }).count
+    }
+
+    // MARK: - Writes
+
+    @discardableResult
+    public func perform(_ command: Command) async throws -> CommandID {
+        if log[command.id] != nil || occurrenceSteps[command.id] != nil { return command.id }
+        // Issue #334: a move into another sharing scope is a copy plus tombstones, planned
+        // and undone like a structure change.
+        if structureSteps[command.id] != nil { return command.id }
+        if case let .move(_, taskID, _, to) = command, try await isMoveAcrossSharing(command) {
+            return try await perform(StructureCommand(.moveTaskAcrossScopes(taskID, to: to), id: command.id))
+        }
+        // Issue #221: completing an open series is an occurrence action the server plans.
+        if let action = try await occurrenceAction(for: command) { return try await actOnOccurrence(action) }
+        // Reserve the ID before the first suspension, so a concurrent duplicate returns.
+        log[command.id] = LogEntry(command: command)
+        do {
+            if try await !store.pendingOps(.command(command.id), limit: 1).isEmpty {
+                // Still queued from an earlier run (for example a repeated Watch delivery).
+                return command.id
+            }
+            let now = clock.now()
+            let calendar = calendar
+            // A due date brings a task back from Someday, and dating a task clears its time
+            // sector, a series keeps its dates together or ends without one, judged on the
+            // stored task with its server facts (``Command/resolved(current:)``); the log
+            // keeps the resolved command so that undo restores every field.
+            let (resolved, carried) = try await store.write { tx in
+                let current = try WriteSafety.current(command.taskID, in: tx)
+                let resolved: Command
+                if case let .delete(id, deleted) = command, var fullTask = current {
+                    // Undo may need to recreate the task after a purge. Keep its full
+                    // stored contents even when the list supplied a projected row.
+                    fullTask.deletedAt = deleted.deletedAt
+                    resolved = .delete(id: id, task: fullTask)
+                } else {
+                    resolved = command.resolved(current: current)
+                }
+                let plan = try Self.plan(resolved, now: now, calendar: calendar, carry: .derive, in: tx)
+                try tx.applyLocalChange(
+                    LocalChange(
+                        commandID: command.id, tasks: [plan.updated] + plan.records, reminders: plan.reminders,
+                        comments: plan.comments, ops: plan.ops, now: now))
+                try WriteSafety.refreshReminderRows(touchedBy: plan.ops, except: resolved.reminderID, in: tx)
+                return (resolved, plan.carried)
+            }
+            log[command.id] = LogEntry(command: resolved, carried: carried)
+        } catch {
+            log[command.id] = nil
+            throw error
+        }
+        await syncEngine.trigger(.localChange)
+        return command.id
+    }
+
+    /// `true` when `command` moves a task into another sharing scope and the user may write
+    /// both projects: ``perform(_:)-(Command)`` then copies it (issue #334). A viewer's move
+    /// goes on to the command path, which refuses it.
+    private func isMoveAcrossSharing(_ command: Command) async throws -> Bool {
+        guard case .move = command else { return false }
+        return try await store.write { tx in
+            let team = Team(me: nil, memberships: try TeamDirectory.read(tx))
+            let current = try WriteSafety.current(command.taskID, in: tx)
+            return team.refusal(for: command, current: current) == nil
+                && team.isMoveAcrossSharing(command, current: current)
+        }
+    }
+
+    /// Writes `user_prefs.complete_subtasks` (``CompleteSubtasksPreference/op(keeps:)``,
+    /// issue #148) with ``writePreference(_:)``.
+    public func setKeepsOpenSubtasks(_ keeps: Bool) async throws {
+        try await writePreference(CompleteSubtasksPreference.op(keeps: keeps))
+    }
+
+    /// Writes `user_prefs.today_assignees` (``TodayAssigneesPreference/op(shows:)``, issue
+    /// #159) with ``writePreference(_:)``.
+    public func setShowsOthersTasks(_ shows: Bool) async throws {
+        try await writePreference(TodayAssigneesPreference.op(shows: shows))
+    }
+
+    /// Writes one `user_prefs` field as one op without a command: it is not undoable, and a
+    /// final refusal drops it, so the server's value stands. An earlier change of the same
+    /// field that was never handed to the network is replaced rather than sent as well.
+    private func writePreference(_ op: LocalOp) async throws {
+        let now = clock.now()
+        try await store.write { tx in
+            let unsent = try tx.pendingOps(.entity(op.entity), limit: nil).filter {
+                $0.field == op.field && $0.attempts == 0 && !$0.status.isRejected
+            }
+            try tx.removePendingOps(unsent.map(\.id))
+            try tx.applyLocalChange(LocalChange(ops: [op], now: now))
+        }
+        await syncEngine.trigger(.localChange)
+    }
+
+    @discardableResult
+    public func undo(_ commandID: CommandID) async throws -> CommandID {
+        if occurrenceSteps[commandID] != nil { return try await undoOccurrenceStep(commandID) }
+        if structureSteps[commandID] != nil { return try await undoStructure(commandID) }
+        guard let entry = log[commandID] else { throw CommandError.unknownCommand(commandID) }
+        guard !entry.isUndone else { throw CommandError.alreadyUndone(commandID) }
+        log[commandID]?.isUndone = true
+        let original = entry.command
+        // A fresh ID, so a later redo is never mistaken for the original by the server.
+        let inverse = original.inverse.withID(.generate())
+        let now = clock.now()
+        let calendar = calendar
+        var carried: [Command] = []
+        do {
+            carried = try await store.write { tx in
+                let plan = try Self.plan(
+                    inverse, now: now, calendar: calendar, carry: .restore(entry.carried), in: tx)
+                // Record updates that went with the command are taken back by their own ops.
+                if entry.carried.isEmpty, try Self.canCancel(original, in: tx) {
+                    // Not sent yet: drop its ops instead of sending the change and its inverse.
+                    let cancelled = try tx.pendingOps(.command(original.id), limit: nil)
+                    try tx.applyLocalChange(
+                        LocalChange(
+                            commandID: inverse.id, tasks: [plan.updated], reminders: plan.reminders,
+                            comments: plan.comments, cancelling: original.id, now: now))
+                    try WriteSafety.refreshReminderRows(
+                        touchedBy: cancelled.map { LocalOp(id: $0.id, entity: $0.entity, field: $0.field, value: $0.value) },
+                        except: inverse.reminderID, in: tx)
+                } else {
+                    try tx.applyLocalChange(
+                        LocalChange(
+                            commandID: inverse.id, tasks: [plan.updated] + plan.records, reminders: plan.reminders,
+                            comments: plan.comments, ops: plan.ops, now: now))
+                    try WriteSafety.refreshReminderRows(touchedBy: plan.ops, except: inverse.reminderID, in: tx)
+                }
+                return plan.carried
+            }
+        } catch {
+            log[commandID]?.isUndone = false
+            throw error
+        }
+        log[inverse.id] = LogEntry(command: inverse, carried: carried)
+        await syncEngine.trigger(.localChange)
+        return inverse.id
+    }
+
+    /// Makes every failed change sendable again, clears the last error and syncs.
+    public func retryFailed() async {
+        _ = try? await store.retryFailedOps()
+        await syncEngine.resetFailures()
+        await syncEngine.sync()
+    }
+
+    // MARK: - Sync
+
+    /// Sends the outbox now and waits until the sync run stopped (outbox empty or a
+    /// failure, which is reported in ``status()``). Does nothing when no change waits to
+    /// be sent (failed and refused changes wait for ``retryFailed()``). The exchanges
+    /// that send also pull: the protocol has no push-only request in this client.
+    public func flush() async {
+        guard await hasChangesToSend() else { return }
+        await syncEngine.sync()
+    }
+
+    /// `true` while a change waits in the outbox to be sent (failed and refused changes
+    /// wait for ``retryFailed()`` and do not count). `false` when the store cannot be read.
+    public func hasChangesToSend() async -> Bool {
+        guard let sendable = try? await store.pendingOps(.sendable, limit: 1) else { return false }
+        return !sendable.isEmpty
+    }
+
+    /// Runs a full sync (send the outbox and pull every change since the stored cursor)
+    /// and waits for it. Failures are reported in ``status()``; nothing local is lost.
+    public func refresh() async {
+        await syncEngine.sync()
+    }
+
+    /// Waits until no sync run is queued, running or debounced.
+    public func waitUntilIdle() async {
+        await syncEngine.waitUntilIdle()
+    }
+
+    /// The task after `command` and the ops that send it, inside the write transaction.
+    ///
+    /// Data safety (issue #77): the stored task's server facts are re-read from its
+    /// registers, ``Command/apply(to:at:)`` refuses what the task rules out, and
+    /// ``WriteSafety`` refuses what other entities rule out (open occurrence records of a
+    /// series), and adds the reminder ops every `due` op and every changed `deadline` op
+    /// needs (refusing when a reminder's firing time is unclear). A refusal throws
+    /// ``CommandError/unsupported(_:_:)`` before anything is written.
+    ///
+    /// A reminder command (WP-45) needs its task to exist and not be deleted; its reminder
+    /// is read from the registers and unconfirmed ops (``WriteSafety/currentReminder(_:in:)``),
+    /// and ``Command/applyToReminder(_:at:)`` refuses what this client does not write.
+    ///
+    /// A series' open occurrence records that `carry` updates (issue #223) come back as
+    /// `records` (their rows after the update) and `carried` (the updates written), their
+    /// ops in the same batch as the series' (``carriedRecords(_:seriesID:calendar:in:)``).
+    ///
+    /// A comment command (issue #159) needs its task to exist and not be deleted too; its
+    /// comment is the stored row (the rows follow the registers and this device's
+    /// unconfirmed ops), and ``Command/applyToComment(_:at:)`` refuses what does not fit.
+    static func plan(
+        _ command: Command, now: Date, calendar: Calendar, carry: CarryPlan, in tx: any LocalStoreTransaction
+    ) throws -> (
+        updated: TaskItem, reminders: [Reminder], comments: [TaskComment], ops: [LocalOp], records: [TaskItem],
+        carried: [Command]
+    ) {
+        let previous = try WriteSafety.current(command.taskID, in: tx)
+        // A viewer's project (issue #159); a move across sharing scopes never gets here
+        // (``isMoveAcrossSharing(_:)``, issue #334).
+        let team = Team(me: nil, memberships: try TeamDirectory.read(tx))
+        if let refusal = team.refusal(for: command, current: previous) {
+            throw CommandError.unsupported(command.taskID, refusal)
+        }
+        let updated = try command.apply(to: previous, at: now)
+        if let previous, let refusal = try WriteSafety.refusal(for: command, current: previous, in: tx) {
+            throw CommandError.unsupported(command.taskID, refusal)
+        }
+        if let reminderID = command.reminderID {
+            let current = try WriteSafety.currentReminder(reminderID, in: tx)
+            guard let reminder = try command.applyToReminder(current, at: now) else {
+                return (updated, [], [], [], [], [])
+            }
+            let restoring = try command.kind == .addReminder && current != nil
+                && !tx.fieldRegisters(of: .reminder(reminderID)).isEmpty
+            return (
+                updated, [reminder], [], CommandOps.reminderOps(for: command, restoring: restoring, updated: reminder),
+                [], []
+            )
+        }
+        if let commentID = command.commentID {
+            let current = try tx.comment(commentID)
+            guard let comment = try command.applyToComment(current, at: now) else {
+                return (updated, [], [], [], [], [])
+            }
+            let restoring = try command.kind == .addComment && current != nil
+                && !tx.fieldRegisters(of: .comment(commentID)).isEmpty
+            return (
+                updated, [], [comment], CommandOps.commentOps(for: command, restoring: restoring, updated: comment), [],
+                []
+            )
+        }
+        let restoring = try command.kind == .create && previous != nil
+            && !tx.fieldRegisters(of: .task(command.taskID)).isEmpty
+        var ops = CommandOps.ops(for: command, restoring: restoring, updated: updated)
+        if previous != nil, ops.contains(where: { $0.field == TaskField.deadline.rawValue }),
+            previous?.deadline != updated.deadline
+        {
+            ops += try WriteSafety.reminderOps(
+                forDeadlineOf: updated.id, deadline: updated.deadline, calendar: calendar, in: tx)
+        }
+        if ops.contains(where: { $0.field == TaskField.due.rawValue }) {
+            ops += try WriteSafety.reminderOps(forDueOf: updated.id, due: updated.due, calendar: calendar, in: tx)
+        }
+        let updates: [Command]
+        switch carry {
+        case .derive:
+            updates = try previous.map { try WriteSafety.carriedDues(for: command, current: $0, in: tx) } ?? []
+        case let .restore(carried):
+            updates = try carried.compactMap { update in try restorable(update, in: tx) }
+        }
+        let records = try carriedRecords(updates, seriesID: command.taskID, calendar: calendar, in: tx)
+        return (updated, [], [], ops + records.ops, records.rows, updates)
+    }
+
+    /// The rows and ops of the record updates `updates`: each record with its new due (and
+    /// a cleared time sector), the `due` op and the reminder ops of any due change. A
+    /// reminder whose firing time is unclear refuses the series' change as a whole.
+    private static func carriedRecords(
+        _ updates: [Command], seriesID: TaskID, calendar: Calendar, in tx: any LocalStoreTransaction
+    ) throws -> (rows: [TaskItem], ops: [LocalOp]) {
+        var rows: [TaskItem] = []
+        var ops: [LocalOp] = []
+        for update in updates {
+            guard case let .update(_, recordID, changes) = update, var record = try WriteSafety.current(recordID, in: tx)
+            else { continue }
+            // The record's date stays, so it stays the occurrence it stands for: the refusal
+            // of a due change on a record without `occurrence_date` does not apply.
+            changes.apply(to: &record)
+            ops += CommandOps.ops(for: update, restoring: false, updated: record)
+            do {
+                ops += try WriteSafety.reminderOps(forDueOf: recordID, due: record.due, calendar: calendar, in: tx)
+            } catch let CommandError.unsupported(_, reason) {
+                throw CommandError.unsupported(seriesID, reason)
+            }
+            rows.append(record)
+        }
+        return (rows, ops)
+    }
+
+    /// The inverse of the record update `update` for an undo or redo, or `nil` when the
+    /// record is deleted, done or skipped, or its due is no longer the one `update` wrote
+    /// (``CarryPlan/restore(_:)``).
+    private static func restorable(_ update: Command, in tx: any LocalStoreTransaction) throws -> Command? {
+        guard case let .update(_, recordID, changes) = update, let written = changes.due,
+            let record = try WriteSafety.current(recordID, in: tx), !record.isDeleted, !record.isCompleted,
+            !record.serverFacts.isSkipped, record.due == written.new
+        else { return nil }
+        return update.inverse
+    }
+
+    /// `true` when undoing `command` may drop its ops: they are all still unsent (never
+    /// handed to the network, not refused), and no later op of the same task (for a
+    /// reminder or comment command: of the same reminder or comment) writes one of its
+    /// fields (for a create, an added reminder or an added comment: no later op of it at
+    /// all), so dropping them cannot leave the server with a different value than the
+    /// device.
+    private static func canCancel(_ command: Command, in tx: any LocalStoreTransaction) throws -> Bool {
+        let ops = try tx.pendingOps(.command(command.id), limit: nil)
+        guard let last = ops.map(\.sequence).max(),
+            ops.allSatisfy({ $0.attempts == 0 && $0.status == .pending })
+        else { return false }
+        let fields = Set(ops.map(\.field))
+        let entity =
+            command.reminderID.map(EntityRef.reminder) ?? command.commentID.map(EntityRef.comment)
+            ?? .task(command.taskID)
+        let later = try tx.pendingOps(.entity(entity), limit: nil).filter { $0.sequence > last }
+        if command.kind == .create || command.kind == .addReminder || command.kind == .addComment {
+            return later.isEmpty
+        }
+        return !later.contains { fields.contains($0.field) }
+    }
+}
+
+/// The latest outbox summary and activity, combined into a status once both are known.
+/// A status equal to the last one returned is not returned again.
+private final class StatusParts: Sendable {
+    private struct Parts {
+        var summary: OutboxSummary?
+        var isOffline: Bool?
+        var lastError: AppError?
+        var lastSent: RepositoryStatus?
+    }
+
+    private let parts = Mutex(Parts())
+
+    func set(_ summary: OutboxSummary) -> RepositoryStatus? {
+        parts.withLock { parts in
+            parts.summary = summary
+            return Self.next(&parts)
+        }
+    }
+
+    func set(isOffline: Bool, lastError: AppError?) -> RepositoryStatus? {
+        parts.withLock { parts in
+            parts.isOffline = isOffline
+            parts.lastError = lastError
+            return Self.next(&parts)
+        }
+    }
+
+    private static func next(_ parts: inout Parts) -> RepositoryStatus? {
+        guard let summary = parts.summary, let isOffline = parts.isOffline else { return nil }
+        let status = RepositoryStatus(
+            isOffline: isOffline, pendingChangeCount: summary.pendingChangeCount,
+            failedChangeCount: summary.failedChangeCount, lastSyncedAt: summary.lastSyncedAt,
+            lastError: parts.lastError)
+        guard status != parts.lastSent else { return nil }
+        parts.lastSent = status
+        return status
+    }
+}

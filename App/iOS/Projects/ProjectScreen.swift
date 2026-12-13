@@ -1,0 +1,617 @@
+#if os(iOS)
+import OpenTodoDesignSystem
+import OpenTodoFeatures
+import OpenTodoModel
+import SwiftUI
+
+/// One project (docs/ux-concept.md §3.2 "Project"): a plain list with the full name on
+/// top, the sub-projects at every depth (the Projects tab shows two levels), then the
+/// open tasks under section headings: "No section" first, then each section in server
+/// order with its count, empty ones included. The "…" menu sorts the tasks inside each
+/// heading on this iPhone (Manual, Date, Priority) and has **Show Completed** (#89): the
+/// project's own completed tasks, newest first, under a Completed heading below the open
+/// ones, each with its circle to reopen it, a page at a time (Show More, #168). The
+/// switch is kept per project on this device (`CompletedPreferences`), not synced.
+///
+/// Managing (issue #320): the "…" menu also edits the project, opens its Sections, adds a
+/// section or a sub-project and deletes the project; a section heading's context menu
+/// renames, moves and deletes that section; a sub-project row's context menu has the
+/// project actions. Only what the user's role allows is offered.
+///
+/// A shared project shows the people symbol after its name; one the user may only view
+/// says "You can view this project", and its rows have no completion and no row actions
+/// (issue #159).
+///
+/// Not here yet: "n done" in the subtitle.
+struct ProjectScreen: View {
+    let lists: TaskLists
+    @Binding var scrollAnchor: String?
+    @State private var model: ProjectSectionsModel
+    @State private var completed: CompletedModel
+    @AppStorage private var showsCompleted: Bool
+    @State private var editor: StructureEditorRoute?
+    @State private var deletion: StructureDeletion?
+    @State private var failure: StructureFailure?
+    @State private var editsSections = false
+    @State private var newSectionName = ""
+    @State private var addsSection = false
+    @State private var renaming: ProjectSection?
+    @State private var renameText = ""
+
+    @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 16
+    @Environment(\.dismiss) private var dismiss
+    /// `true` when the screen was pushed; `false` as the root of the wide layout's column.
+    @Environment(\.isPresented) private var isPresented
+
+    init(lists: TaskLists, projectID: ProjectID, scrollAnchor: Binding<String?>) {
+        self.lists = lists
+        _scrollAnchor = scrollAnchor
+        _model = State(initialValue: lists.projectSectionsModel(projectID))
+        _completed = State(initialValue: lists.completedModel(.project(projectID)))
+        _showsCompleted = AppStorage(wrappedValue: false, CompletedPreferences.showsCompletedKey(for: projectID))
+    }
+
+    var body: some View {
+        Group {
+            if model.isMissing {
+                // Deleted from this window (issue #393): say so and where it can be
+                // restored, instead of guessing that another device deleted it.
+                let deletedHere = lists.structure.projectsDeletedHere.contains(model.projectID)
+                ContentUnavailableView {
+                    Label {
+                        if deletedHere {
+                            Text("Project deleted", tableName: "Structure")
+                        } else {
+                            Text("Project not available", tableName: "Projects")
+                        }
+                    } icon: {
+                        Image(systemName: deletedHere ? "trash" : "folder.badge.questionmark")
+                    }
+                } description: {
+                    if deletedHere {
+                        Text("You can restore it from the Trash.", tableName: "Structure")
+                    } else {
+                        Text("It may have been deleted on another device.", tableName: "Projects")
+                    }
+                }
+            } else {
+                TaskListScaffold(
+                    phase: phase,
+                    status: lists.status,
+                    rowIDs: model.subprojects.map(\.id.rawValue) + model.tasks.map(\.id.rawValue)
+                        + shownCompleted.map(\.id.rawValue),
+                    scrollAnchor: $scrollAnchor
+                ) {
+                    ContentUnavailableView {
+                        Label {
+                            Text("No open tasks", tableName: "Projects")
+                        } icon: {
+                            Image(systemName: "checklist")
+                        }
+                    } description: {
+                        Text("Open tasks in this project show up here.", tableName: "Projects")
+                    }
+                } rows: {
+                    rows
+                }
+            }
+        }
+        .navigationTitle(model.project.map { Text(verbatim: $0.name) } ?? Text("Project", tableName: "Projects"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !model.isMissing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    moreMenu
+                }
+            }
+        }
+        .phoneTaskSelection(lists: lists, rows: model.isMissing ? [] : model.sections.flatMap(\.tasks) + shownCompleted)
+        .sheet(item: $editor) { route in
+            StructureEditorSheet(route: route, structure: lists.structure)
+        }
+        .sheet(isPresented: $editsSections) {
+            if let project = model.project {
+                SectionsEditorSheet(project: project, lists: lists)
+            }
+        }
+        .alert(Text("New Section", tableName: "Structure"), isPresented: $addsSection) {
+            TextField(text: $newSectionName) {
+                Text("Name", tableName: "Structure")
+            }
+            Button(role: .cancel) {
+                newSectionName = ""
+            } label: {
+                Text("Cancel", tableName: "Structure")
+            }
+            Button {
+                let name = newSectionName
+                newSectionName = ""
+                Task { failure = await lists.structure.createSection(in: model.projectID, name: name) }
+            } label: {
+                Text("Add", tableName: "Structure")
+            }
+        }
+        .alert(
+            Text("Rename Section", tableName: "Structure"),
+            isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }),
+            presenting: renaming
+        ) { section in
+            TextField(text: $renameText) {
+                Text("Name", tableName: "Structure")
+            }
+            Button(role: .cancel) {
+                renaming = nil
+            } label: {
+                Text("Cancel", tableName: "Structure")
+            }
+            Button {
+                let name = renameText
+                renaming = nil
+                Task { failure = await lists.structure.renameSection(section, to: name) }
+            } label: {
+                Text("Rename", tableName: "Structure")
+            }
+        }
+        .structureDeletion($deletion, structure: lists.structure) { deleted in
+            // The project was deleted from its own screen (issue #393): back to the list
+            // it was opened from, where the Undo is on offer.
+            if case let .project(project) = deleted, project.id == model.projectID, isPresented { dismiss() }
+        }
+        .structureFailureAlert($failure)
+        .task { await model.run() }
+        .task(id: showsCompleted) {
+            // Observed only while shown.
+            if showsCompleted { await completed.run() }
+        }
+    }
+
+    // MARK: - Drag and drop (issue #336)
+
+    private func heading(_ item: ProjectSectionItem) -> TaskListHeading {
+        .section(model.projectID, item.section?.id)
+    }
+
+    /// A drop between the rows of `item`. In manual order it lands where it was dropped;
+    /// sorted by date or priority, the order shown is not the one stored, so a task from
+    /// another heading goes last and one of this heading stays where it is.
+    private func drop(_ task: TaskItem, at index: Int, in item: ProjectSectionItem) async {
+        if model.sort == .manual {
+            _ = await lists.drop(task, at: index, in: item.tasks, heading: heading(item))
+        } else if !item.tasks.contains(where: { $0.id == task.id }) {
+            _ = await lists.drop(task, onHeading: heading(item), list: item.tasks)
+        }
+    }
+
+    /// A drop on the heading of `item`, or on its "No open tasks" row: last in it.
+    private func dropOnHeading(_ task: TaskItem, _ item: ProjectSectionItem) async {
+        _ = await lists.drop(task, onHeading: heading(item), list: item.tasks)
+    }
+
+    /// Move to…: the other headings of the project.
+    private func moveTargets(for task: TaskItem) -> [TaskMoveTarget] {
+        TaskMoveChoices.headings(for: task, in: model.sections).map { item in
+            TaskMoveTarget(
+                id: item.id,
+                title: item.section.map { Text(verbatim: $0.name) } ?? Text("No Section", tableName: "Projects"),
+                move: { task in await dropOnHeading(task, item) })
+        }
+    }
+
+    /// The completed tasks the screen shows: none while Show Completed is off.
+    private var shownCompleted: [TaskItem] {
+        showsCompleted ? completed.tasks : []
+    }
+
+    /// The open list's phase, except that completed tasks shown under an empty project
+    /// are content, not "No open tasks".
+    private var phase: ListPhase {
+        if model.phase == .empty, !shownCompleted.isEmpty { return .content }
+        return model.phase
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        Section {
+            ForEach(model.subprojects) { item in
+                ProjectListRow(
+                    item: item,
+                    parentName: lists.projects.name(for: item.project.parentID),
+                    indent: CGFloat(min(item.depth, 4)) * indent)
+                    .contextMenu {
+                        StructureProjectMenu(
+                            project: item.project, rights: lists.structure.rights(of: item.project.id),
+                            editor: $editor, deletion: $deletion
+                        ) { step in
+                            Task { failure = await lists.structure.moveProject(item.project, step) }
+                        }
+                    }
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: 12) {
+                // The full name, wrapped: the inline title can't show long names. A shared
+                // project has the people symbol after it (issue #159, owner decision Q5).
+                if let project = model.project {
+                    // `Color.primary`, the label colour: the hierarchical `.primary` is
+                    // relative to the header's own secondary style and drew the name grey
+                    // (issue #291).
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(verbatim: project.name)
+                            .font(.title2.bold())
+                            .foregroundStyle(Color.primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityAddTraits(.isHeader)
+                        if lists.team.isShared(model.projectID) {
+                            SharedProjectSymbol()
+                        }
+                    }
+                }
+                // A project the user may only view (owner decision Q6): its tasks can't be
+                // completed, edited or moved here; the user's own reminders stay possible.
+                if lists.team.isReadOnly(model.projectID) {
+                    ViewerNote(isArchived: lists.team.isArchived(model.projectID))
+                }
+                if !model.subprojects.isEmpty {
+                    ListHeading(Text("Sub-projects", tableName: "Projects"), symbol: "rectangle.stack")
+                }
+            }
+            .textCase(nil)
+        }
+
+        ForEach(model.sections) { item in
+            Section {
+                if item.tasks.isEmpty {
+                    Text("No open tasks", tableName: "Projects")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityIdentifier("section-empty-\(item.id)")
+                        .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: model.projectID)) { task in
+                            await dropOnHeading(task, item)
+                        }
+                } else {
+                    ForEach(item.tasks) { task in
+                        // The title names the project: its tasks show no project
+                        // (`TaskRowContext.project`).
+                        let project = task.projectID.flatMap { lists.projects.project($0) }
+                        TaskListRow(
+                            task: task,
+                            projectName: project?.name,
+                            projectColor: project?.color,
+                            labelNames: lists.labels.names(for: task),
+                            context: .project(model.projectID),
+                            onToggleCompletion: { await model.toggleCompletion(of: task) },
+                            onRetrySync: { await lists.status.retryFailedChanges() }
+                        )
+                        // Drag, Move Up and Move Down in manual order, and Move to… another
+                        // heading (issue #336).
+                        .taskOrdering(
+                            task, lists: lists, list: model.sort == .manual ? item.tasks : nil,
+                            targets: moveTargets(for: task))
+                    }
+                    .taskInsertDestination(lists: lists) { task, index in
+                        await drop(task, at: index, in: item)
+                    }
+                    // The list's own reorder within the heading, in manual order (issue #390).
+                    .taskMove(item.tasks, isEnabled: model.sort == .manual) { task, index in
+                        await drop(task, at: index, in: item)
+                    }
+                }
+            } header: {
+                if item.showsHeading {
+                    SectionHeading(
+                        title: item.section.map { Text(verbatim: $0.name) }
+                            ?? Text("No section", tableName: "Projects"),
+                        count: item.count
+                    )
+                    .accessibilityIdentifier("section-heading-\(item.id)")
+                    // Rename, Move Up, Move Down and Delete on a long press (issue #389).
+                    .sectionHeadingMenu(isEnabled: item.section != nil && rights.canEditSections) {
+                        if let section = item.section {
+                            sectionMenu(section)
+                        }
+                    }
+                    // A task dropped on the heading goes last in it (issue #336).
+                    .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: model.projectID)) { task in
+                        await dropOnHeading(task, item)
+                    }
+                }
+            }
+        }
+
+        if showsCompleted, completed.hasLoaded {
+            completedSection
+        }
+    }
+
+    /// The project's completed tasks below the open ones (Show Completed).
+    private var completedSection: some View {
+        Section {
+            if completed.tasks.isEmpty {
+                CompletedText.noneInProject
+                    .font(.subheadline)
+                    .foregroundStyle(.secondaryText)
+                    .accessibilityIdentifier("project-completed-empty")
+            } else {
+                ForEach(completed.tasks) { task in
+                    CompletedTaskRow(
+                        lists: lists, task: task, context: .project(model.projectID),
+                        onReopen: { _ = await completed.reopen(task) })
+                }
+                // A page at a time (issue #168).
+                if completed.hasMore {
+                    CompletedShowMoreButton(model: completed)
+                }
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    CompletedText.title.foregroundStyle(DesignColor.headingText)
+                        .font(.title3.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    // All of the project's completed tasks, those not shown yet included.
+                    Text(completed.totalCount, format: .number)
+                        .font(.subheadline)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondaryText)
+                }
+                Rectangle()
+                    .fill(.separator)
+                    .frame(height: 1)
+            }
+            .padding(.top, 8)
+            .textCase(nil)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(CompletedText.headingLabel(count: completed.totalCount))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("project-completed-heading")
+        }
+    }
+
+    /// What the user's role in this project allows (issue #320).
+    private var rights: ProjectRights {
+        lists.structure.rights(of: model.projectID)
+    }
+
+    /// A section heading's actions: Rename, Move Up, Move Down, Delete.
+    @ViewBuilder
+    private func sectionMenu(_ section: ProjectSection) -> some View {
+        Button {
+            renameText = section.name
+            renaming = section
+        } label: {
+            Label {
+                Text("Rename", tableName: "Structure")
+            } icon: {
+                Image(systemName: "pencil")
+            }
+        }
+        Button {
+            Task { failure = await lists.structure.moveSection(section, .up) }
+        } label: {
+            Label {
+                Text("Move Up", tableName: "Structure")
+            } icon: {
+                Image(systemName: "arrow.up")
+            }
+        }
+        Button {
+            Task { failure = await lists.structure.moveSection(section, .down) }
+        } label: {
+            Label {
+                Text("Move Down", tableName: "Structure")
+            } icon: {
+                Image(systemName: "arrow.down")
+            }
+        }
+        Divider()
+        Button(role: .destructive) {
+            deletion = .section(section)
+        } label: {
+            Label {
+                Text("Delete…", tableName: "Structure")
+            } icon: {
+                Image(systemName: "trash")
+            }
+        }
+    }
+
+    /// The "…" menu's managing items, as far as the user's role allows (issue #320).
+    @ViewBuilder
+    private var manageItems: some View {
+        if let project = model.project {
+            if rights.canEditProject {
+                Button {
+                    editor = .editProject(project)
+                } label: {
+                    Label {
+                        Text("Edit…", tableName: "Structure")
+                    } icon: {
+                        Image(systemName: "pencil")
+                    }
+                }
+                .accessibilityIdentifier("project-edit")
+            }
+            if rights.canEditSections {
+                Button {
+                    addsSection = true
+                } label: {
+                    Label {
+                        Text("New Section", tableName: "Structure")
+                    } icon: {
+                        Image(systemName: "plus.rectangle.on.rectangle")
+                    }
+                }
+                .accessibilityIdentifier("project-new-section")
+                Button {
+                    editsSections = true
+                } label: {
+                    Label {
+                        Text("Sections…", tableName: "Structure")
+                    } icon: {
+                        Image(systemName: "list.bullet.indent")
+                    }
+                }
+                .accessibilityIdentifier("project-sections")
+            }
+            if rights.canEditProject {
+                Button {
+                    editor = .newProject(parent: project)
+                } label: {
+                    Label {
+                        Text("New Sub-project…", tableName: "Structure")
+                    } icon: {
+                        Image(systemName: "folder.badge.plus")
+                    }
+                }
+            }
+            if rights.canDeleteProject {
+                Button(role: .destructive) {
+                    deletion = .project(project)
+                } label: {
+                    Label {
+                        Text("Delete…", tableName: "Structure")
+                    } icon: {
+                        Image(systemName: "trash")
+                    }
+                }
+                .accessibilityIdentifier("project-delete")
+            }
+        }
+    }
+
+    /// The toolbar's "…" menu: Select (issue #366), Show Completed, then the sort order
+    /// inside each heading, then the project's managing items.
+    private var moreMenu: some View {
+        Menu {
+            PhoneSelectTasksButton()
+            Toggle(isOn: $showsCompleted) {
+                Label {
+                    CompletedText.showCompleted
+                } icon: {
+                    Image(systemName: "checkmark.circle")
+                }
+            }
+            .accessibilityIdentifier("project-show-completed")
+            Picker(selection: $model.sort) {
+                ForEach(ProjectTaskSort.allCases, id: \.self) { sort in
+                    title(of: sort).tag(sort)
+                }
+            } label: {
+                Label {
+                    Text("Sort by", tableName: "Projects")
+                } icon: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+            }
+            .pickerStyle(.menu)
+            Divider()
+            manageItems
+        } label: {
+            Label {
+                Text("More", tableName: "Projects")
+            } icon: {
+                Image(systemName: "ellipsis")
+            }
+        }
+        .accessibilityIdentifier("project-more-menu")
+    }
+
+    private func title(of sort: ProjectTaskSort) -> Text {
+        switch sort {
+        case .manual: Text("Manual", tableName: "Projects")
+        case .date: Text("Date", tableName: "Projects")
+        case .priority: Text("Priority", tableName: "Projects")
+        }
+    }
+}
+
+/// A section heading inside a project (docs/ux-concept.md §4.1): title3 semibold, its
+/// open count, a hairline under it. VoiceOver reads "Meetings, 3 open tasks" as a
+/// heading.
+struct SectionHeading: View {
+    let title: Text
+    let count: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                title
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(DesignColor.headingText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Text(count, format: .number)
+                    .font(.subheadline)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondaryText)
+            }
+            Rectangle()
+                .fill(.separator)
+                .frame(height: 1)
+        }
+        .padding(.top, 8)
+        .textCase(nil)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("\(title), \(ProjectsText.openTasks(count))", tableName: "Projects"))
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// A section heading's menu on a long press, and its items as VoiceOver actions (issue
+    /// #389).
+    ///
+    /// A `contextMenu` on a list's section header never opens on iPhone: the list offers
+    /// context menus for its rows only. So the menu is a `Menu` laid over the heading,
+    /// with nothing to see and no action on a tap: the system shows such a menu on a long
+    /// press, like a context menu. The overlay is hidden from VoiceOver, where the
+    /// heading stays one header element that offers the same items as its actions.
+    func sectionHeadingMenu<Items: View>(isEnabled: Bool, @ViewBuilder items: @escaping () -> Items) -> some View {
+        modifier(SectionHeadingMenu(isEnabled: isEnabled, items: items))
+    }
+}
+
+private struct SectionHeadingMenu<Items: View>: ViewModifier {
+    let isEnabled: Bool
+    @ViewBuilder let items: () -> Items
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .accessibilityActions(items)
+                .overlay {
+                    Menu {
+                        items()
+                    } label: {
+                        Color.clear
+                            .contentShape(Rectangle())
+                    } primaryAction: {
+                        // A tap on a heading does nothing; the menu opens on a long press.
+                    }
+                    .accessibilityHidden(true)
+                }
+        } else {
+            content
+        }
+    }
+}
+
+#Preview("Project with sections") {
+    let lists = TaskLists(repository: FixtureScenario.sample.makeRepository())
+    NavigationStack {
+        ProjectScreen(lists: lists, projectID: "fixture-en-project-work", scrollAnchor: .constant(nil))
+    }
+    .task { await lists.run() }
+}
+
+#Preview("Project, German, largest text") {
+    let lists = TaskLists(repository: FixtureScenario.sample.makeRepository(language: .german))
+    NavigationStack {
+        ProjectScreen(lists: lists, projectID: "fixture-de-project-home", scrollAnchor: .constant(nil))
+    }
+    .task { await lists.run() }
+    .environment(\.locale, Locale(identifier: "de_DE"))
+    .dynamicTypeSize(PreviewVariant.largestTextSize)
+}
+#endif

@@ -1,0 +1,1262 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "%lld changes haven't been sent to your server yet. If you sign out now, they're lost.": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du dich jetzt abmeldest, geht sie verloren."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du dich jetzt abmeldest, gehen sie verloren."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld change hasn't been sent to your server yet. If you sign out now, it's lost."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld changes haven't been sent to your server yet. If you sign out now, they're lost."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "API Token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API-Token"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API Token"
+          }
+        }
+      }
+    },
+    "API token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API-Token"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API token"
+          }
+        }
+      }
+    },
+    "Account: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Account: %@"
+          }
+        }
+      }
+    },
+    "Back": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back"
+          }
+        }
+      }
+    },
+    "Back to the Login Choices": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurück zur Anmeldeauswahl"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back to the Login Choices"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abbrechen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        }
+      }
+    },
+    "Checking the service token…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service-Token wird geprüft …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking the service token…"
+          }
+        }
+      }
+    },
+    "Checking your server…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Server wird geprüft …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking your server…"
+          }
+        }
+      }
+    },
+    "Checking your token…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Token wird geprüft …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Checking your token…"
+          }
+        }
+      }
+    },
+    "Choose how this device gets past it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle, wie dieses Gerät Zugang bekommt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose how this device gets past it."
+          }
+        }
+      }
+    },
+    "Client ID": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client-ID"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client ID"
+          }
+        }
+      }
+    },
+    "Client Secret": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client-Secret"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client Secret"
+          }
+        }
+      }
+    },
+    "Cloudflare Access": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access"
+          }
+        }
+      }
+    },
+    "Cloudflare Access service token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service-Token für Cloudflare Access"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare Access Service Token"
+          }
+        }
+      }
+    },
+    "Connected directly": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Direkt verbunden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected directly"
+          }
+        }
+      }
+    },
+    "Connected through a Cloudflare Access service token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden über ein Service-Token für Cloudflare Access"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected through a Cloudflare Access service token"
+          }
+        }
+      }
+    },
+    "Connected through your Cloudflare Access login": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbunden über deine Anmeldung bei Cloudflare Access"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connected through your Cloudflare Access login"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        }
+      }
+    },
+    "Continue with Google or GitHub": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Google oder GitHub fortfahren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue with Google or GitHub"
+          }
+        }
+      }
+    },
+    "Create a service token in Cloudflare Zero Trust. Your server's owner must allow it in the Access policy. The secret isn't shown again after you continue.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erstelle ein Service-Token in Cloudflare Zero Trust. Wer deinen Server betreibt, muss es in der Access-Richtlinie erlauben. Das Secret wird nach dem Fortfahren nicht mehr angezeigt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create a service token in Cloudflare Zero Trust. Your server's owner must allow it in the Access policy. The secret isn't shown again after you continue."
+          }
+        }
+      }
+    },
+    "Enter both the Client ID and the Client Secret.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib die Client-ID und das Client-Secret ein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter both the Client ID and the Client Secret."
+          }
+        }
+      }
+    },
+    "Enter your server's address.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib die Adresse deines Servers ein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter your server's address."
+          }
+        }
+      }
+    },
+    "Finish signing in in your browser. Dayline continues on its own.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließ die Anmeldung in deinem Browser ab. Dayline macht dann von selbst weiter."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finish signing in in your browser. Dayline continues on its own."
+          }
+        }
+      }
+    },
+    "Is the browser page stuck? Reload it with ⇧⌘R, and once more after you approve the sign-in.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hängt die Seite im Browser? Lade sie mit ⇧⌘R neu, und noch einmal, nachdem du die Anmeldung bestätigt hast."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is the browser page stuck? Reload it with ⇧⌘R, and once more after you approve the sign-in."
+          }
+        }
+      }
+    },
+    "Is the browser page stuck? Pull down to reload it or tap the reload button, and once more after you approve the sign-in.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hängt die Seite im Browser? Zieh sie zum Neuladen nach unten oder tippe auf die Neuladen-Taste, und noch einmal, nachdem du die Anmeldung bestätigt hast."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Is the browser page stuck? Pull down to reload it or tap the reload button, and once more after you approve the sign-in."
+          }
+        }
+      }
+    },
+    "You can also cancel and choose “Sign In with Email Code” to sign in inside the app.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst auch abbrechen und „Mit E-Mail-Code anmelden“ wählen, um dich in der App anzumelden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You can also cancel and choose “Sign In with Email Code” to sign in inside the app."
+          }
+        }
+      }
+    },
+    "Google doesn't allow signing in inside apps. Choose another way to sign in, for example a one-time PIN sent by email.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google erlaubt keine Anmeldung innerhalb von Apps. Wähle eine andere Anmeldeart, zum Beispiel eine einmalige PIN per E-Mail."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Google doesn't allow signing in inside apps. Choose another way to sign in, for example a one-time PIN sent by email."
+          }
+        }
+      }
+    },
+    "In the OpenTodo web app, open Settings › Integrations › API tokens and create a new token with Full access. Copy it and paste it here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne in der OpenTodo-Web-App „Einstellungen › Integrationen › API-Tokens“ und erstelle ein neues Token mit vollem Zugriff. Kopiere es und füge es hier ein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In the OpenTodo web app, open Settings › Integrations › API tokens and create a new token with Full access. Copy it and paste it here."
+          }
+        }
+      }
+    },
+    "Loading the Cloudflare login…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cloudflare-Anmeldung wird geladen …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loading the Cloudflare login…"
+          }
+        }
+      }
+    },
+    "No tasks on this device yet": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch keine Aufgaben auf diesem Gerät"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No tasks on this device yet"
+          }
+        }
+      }
+    },
+    "Open Browser Again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Browser erneut öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Browser Again"
+          }
+        }
+      }
+    },
+    "OpenTodo API token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenTodo-API-Token"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenTodo API Token"
+          }
+        }
+      }
+    },
+    "Opens the login page inside the app: for a one-time PIN by email, or GitHub. Google works only in the browser.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffnet die Anmeldeseite in der App. Melde dich mit einer Einmal-PIN per E-Mail oder mit GitHub an. Google funktioniert nur im Browser."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opens the login page inside the app: for a one-time PIN by email, or GitHub. Google works only in the browser."
+          }
+        }
+      }
+    },
+    "Paste a Client ID and Client Secret from Cloudflare Zero Trust; best for background sync, and your server's owner must allow it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge eine Client-ID und ein Client-Secret aus Cloudflare Zero Trust ein. Am besten für die Synchronisierung im Hintergrund; wer deinen Server betreibt, muss es erlauben."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste a Client ID and Client Secret from Cloudflare Zero Trust; best for background sync, and your server's owner must allow it."
+          }
+        }
+      }
+    },
+    "Paste your OpenTodo API token.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Füge dein OpenTodo-API-Token ein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste your OpenTodo API token."
+          }
+        }
+      }
+    },
+    "Paste your token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Token einfügen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paste your token"
+          }
+        }
+      }
+    },
+    "Server address": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Serveradresse"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server address"
+          }
+        }
+      }
+    },
+    "Server: %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server: %@"
+          }
+        }
+      }
+    },
+    "Sign In": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anmelden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In"
+          }
+        }
+      }
+    },
+    "Sign In with Email Code": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit E-Mail-Code anmelden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In with Email Code"
+          }
+        }
+      }
+    },
+    "Sign Out": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abmelden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign Out"
+          }
+        }
+      }
+    },
+    "Sign Out and Discard Changes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abmelden und Änderungen verwerfen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign Out and Discard Changes"
+          }
+        }
+      }
+    },
+    "Sign In with Cloudflare": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Cloudflare anmelden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In with Cloudflare"
+          }
+        }
+      }
+    },
+    "Sign In with Cloudflare Instead": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stattdessen mit Cloudflare anmelden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign In with Cloudflare Instead"
+          }
+        }
+      }
+    },
+    "Sign in with the account your server's owner gave access to. Google and GitHub open in your browser, where you may already be signed in. Dayline never reads your browser's data.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melde dich mit dem Konto an, dem der Betreiber deines Servers Zugriff gegeben hat. Google und GitHub öffnen sich in deinem Browser, wo du vielleicht schon angemeldet bist. Dayline liest nie die Daten deines Browsers."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with the account your server's owner gave access to. Google and GitHub open in your browser, where you may already be signed in. Dayline never reads your browser's data."
+          }
+        }
+      }
+    },
+    "Sign in with the account your server's owner gave access to. The login page opens inside the app. Dayline never reads your browser's data, and forgets this login when you sign out.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melde dich mit dem Konto an, dem der Betreiber deines Servers Zugriff gegeben hat. Die Anmeldeseite öffnet sich in der App. Dayline liest nie die Daten deines Browsers und vergisst diese Anmeldung, wenn du dich abmeldest."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with the account your server's owner gave access to. The login page opens inside the app. Dayline never reads your browser's data, and forgets this login when you sign out."
+          }
+        }
+      }
+    },
+    "Sign in with your own account on a login page inside the app; you sign in again when the session ends.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Melde dich mit deinem eigenen Konto auf einer Anmeldeseite in der App an. Wenn die Sitzung endet, meldest du dich erneut an."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with your own account on a login page inside the app; you sign in again when the session ends."
+          }
+        }
+      }
+    },
+    "Sign out of OpenTodo?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Von Dayline abmelden?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out of Dayline?"
+          }
+        }
+      }
+    },
+    "Signed In": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angemeldet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed In"
+          }
+        }
+      }
+    },
+    "Start Using Dayline": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline verwenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Using Dayline"
+          }
+        }
+      }
+    },
+    "Switch Account": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Konto wechseln"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch Account"
+          }
+        }
+      }
+    },
+    "Switch and Discard Changes": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wechseln und Änderungen verwerfen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch and Discard Changes"
+          }
+        }
+      }
+    },
+    "Switch to another account?": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zu einem anderen Konto wechseln?"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch to another account?"
+          }
+        }
+      }
+    },
+    "Syncing your tasks needs Full access: a read-only token can't save your changes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Synchronisieren deiner Aufgaben ist voller Zugriff nötig: Mit einem Token nur zum Lesen können deine Änderungen nicht gespeichert werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Syncing your tasks needs Full access: a read-only token can't save your changes."
+          }
+        }
+      }
+    },
+    "The address you open OpenTodo at in your browser. HTTPS is the default.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Adresse, unter der du OpenTodo im Browser öffnest. Standardmäßig wird HTTPS verwendet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The address you open OpenTodo at in your browser. HTTPS is the default."
+          }
+        }
+      }
+    },
+    "There's no copy of your tasks on this device yet. They appear as soon as your server can be reached.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Gerät gibt es noch keine Kopie deiner Aufgaben. Sie erscheinen, sobald dein Server erreichbar ist."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There's no copy of your tasks on this device yet. They appear as soon as your server can be reached."
+          }
+        }
+      }
+    },
+    "This connection is not encrypted. Use it only in a network you trust.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Verbindung ist nicht verschlüsselt. Verwende sie nur in einem Netzwerk, dem du vertraust."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This connection is not encrypted. Use it only in a network you trust."
+          }
+        }
+      }
+    },
+    "This isn't a server address. Example: opentodo.example.com": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist keine Serveradresse. Beispiel: opentodo.example.com"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This isn't a server address. Example: opentodo.example.com"
+          }
+        }
+      }
+    },
+    "This server is protected by Cloudflare Access": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Server ist durch Cloudflare Access geschützt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server is protected by Cloudflare Access"
+          }
+        }
+      }
+    },
+    "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab und löscht dessen lokale Kopie. Seine Aufgaben bleiben auf deinem Server."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server."
+          }
+        }
+      }
+    },
+    "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost.": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, geht sie verloren."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, gehen sie verloren."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld change hasn't been sent to your server yet. If you switch now, it's lost."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "This token can't sync your tasks. Create a token with Full access in OpenTodo and paste it here.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit diesem Token können deine Aufgaben nicht synchronisiert werden. Erstelle in OpenTodo ein Token mit vollem Zugriff und füge es hier ein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This token can't sync your tasks. Create a token with Full access in OpenTodo and paste it here."
+          }
+        }
+      }
+    },
+    "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab und löscht dessen lokale Kopie. Seine Aufgaben bleiben auf deinem Server."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server."
+          }
+        }
+      }
+    },
+    "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost.": {
+      "localizations": {
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, geht sie verloren."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, gehen sie verloren."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld change hasn't been sent to your server yet. If you switch now, it's lost."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Use a Service Token Instead": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stattdessen ein Service-Token verwenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use a Service Token Instead"
+          }
+        }
+      }
+    },
+    "Public server addresses need https://. Use http:// only for a server in your local network.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffentliche Serveradressen brauchen https://. Verwende http:// nur für einen Server in deinem lokalen Netzwerk."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Public server addresses need https://. Use http:// only for a server in your local network."
+          }
+        }
+      }
+    },
+    "Use Service Token": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Service-Token verwenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Service Token"
+          }
+        }
+      }
+    },
+    "Waiting for Cloudflare sign-in…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf die Anmeldung bei Cloudflare …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for Cloudflare sign-in…"
+          }
+        }
+      }
+    },
+    "Waiting for the sign-in in your browser…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warten auf die Anmeldung in deinem Browser …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for the sign-in in your browser…"
+          }
+        }
+      }
+    },
+    "You're signed in": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist angemeldet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're signed in"
+          }
+        }
+      }
+    },
+    "Your OpenTodo server": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein OpenTodo-Server"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your OpenTodo Server"
+          }
+        }
+      }
+    },
+    "Your tasks appear here once you've signed in again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben erscheinen hier, sobald du dich erneut angemeldet hast."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your tasks appear here once you've signed in again."
+          }
+        }
+      }
+    },
+    "Your tasks stay on your server. This device forgets your sign-in and its local copy.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben bleiben auf deinem Server. Dieses Gerät vergisst deine Anmeldung und seine lokale Kopie."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your tasks stay on your server. This device forgets your sign-in and its local copy."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

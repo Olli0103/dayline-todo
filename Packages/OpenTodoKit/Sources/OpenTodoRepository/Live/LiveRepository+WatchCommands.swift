@@ -1,0 +1,70 @@
+import Foundation
+import OpenTodoModel
+import OpenTodoPersistence
+import OpenTodoSync
+
+extension LiveRepository {
+    /// Handles a Watch mutation with an account-local durable receipt. Returns `true`
+    /// if this call performed it and `false` if the account had accepted it before.
+    @discardableResult
+    public func performFromWatch(_ command: Command) async throws -> Bool {
+        let id = command.id
+        let prior = try await store.write { tx -> CommandRecord? in
+            let record = try tx.commandRecord(id)
+            if try tx.hasWatchCommandReceipt(id) { return record }
+            // Preserve already queued or confirmed commands from an earlier app version.
+            if !record.ops.isEmpty || record.outcome != nil {
+                try tx.saveWatchCommandReceipt(id, outcome: record.outcome)
+                return record
+            }
+            return nil
+        }
+        if let prior {
+            if case let .rejected(reason) = prior.syncState { throw WatchCommandRefusal(reason: reason) }
+            return false
+        }
+        guard log[id] == nil else { throw AppError.offline }
+        log[id] = LogEntry(command: command)
+        var retainsUndo = false
+        defer { if !retainsUndo { log[id] = nil } }
+        do {
+            if let attempt = try await watchOccurrenceAttempt(id) {
+                try await performWatchOccurrence(attempt.action, retrying: attempt)
+            } else if let action = try await occurrenceAction(for: command) {
+                try await performWatchOccurrence(action)
+            } else {
+                retainsUndo = try await applyWatchLocalChange(command)
+                return retainsUndo
+            }
+            return true
+        } catch let refusal as WatchCommandRefusal {
+            try await finalizeWatchReceipt(id, outcome: .rejected(reason: refusal.reason))
+            throw refusal
+        } catch let error as CommandError {
+            let refusal = WatchCommandRefusal(error)
+            try await finalizeWatchReceipt(id, outcome: .rejected(reason: refusal.reason))
+            throw refusal
+        }
+    }
+
+    private func applyWatchLocalChange(_ command: Command) async throws -> Bool {
+        let now = clock.now()
+        let calendar = calendar
+        let result = try await store.write { tx -> (Command, [Command])? in
+            guard try !tx.hasWatchCommandReceipt(command.id) else { return nil }
+            let resolved = command.resolved(current: try WriteSafety.current(command.taskID, in: tx))
+            let plan = try Self.plan(resolved, now: now, calendar: calendar, carry: .derive, in: tx)
+            let ops = try tx.applyLocalChange(
+                LocalChange(
+                    commandID: command.id, tasks: [plan.updated] + plan.records, reminders: plan.reminders,
+                    comments: plan.comments, ops: plan.ops, now: now))
+            try WriteSafety.refreshReminderRows(touchedBy: plan.ops, except: resolved.reminderID, in: tx)
+            try tx.saveWatchCommandReceipt(command.id, outcome: ops.isEmpty ? .nothingToSend : nil)
+            return (resolved, plan.carried)
+        }
+        guard let (resolved, carried) = result else { return false }
+        log[command.id] = LogEntry(command: resolved, carried: carried)
+        await syncEngine.trigger(.localChange)
+        return true
+    }
+}

@@ -1,0 +1,416 @@
+import Observation
+import OpenTodoModel
+
+/// Decides whether the app shows the sign-in flow or its content, runs sign-out, and
+/// asks the user to sign in again when a credential stopped working.
+///
+/// With no account it holds a fresh ``SignInModel``; when that finishes, the account
+/// is kept and the content is shown. Sign-out asks first, and the question warns when
+/// changes have not been sent yet (docs/architecture.md: "Sign-out wipes sensitive
+/// local data after warning about unsent changes").
+///
+/// **Sign in again** (docs/design.md: "Sign in again", naming which of the two expired;
+/// drafts and unsent changes are kept): ``markNeedsSignIn(_:)`` keeps the account and its
+/// content and sets ``signInAgainReason``. ``signInAgain()`` then runs only the Cloudflare
+/// Access login when the Access session ended (``onSignInAgain``), or a new sign-in flow
+/// for the same server when the OpenTodo token was rejected (shown over the content while
+/// ``signIn`` is set and ``account`` is not `nil`). When Access denies the identity that
+/// logged in, ``signInWithAnotherAccount()`` runs the Access login again in a fresh session
+/// (issue #123), instead of only hiding the error.
+///
+/// **Another account** (issue #154, owner decision D7: one account per device): when the
+/// token flow of "Sign in again" returns another OpenTodo user (``isAnotherAccount``), the
+/// gate asks first, like sign-out, with the number of the signed-in account's unsent
+/// changes (``accountSwitchRequest``). Confirming hands the result on (the app deletes the
+/// old account, then stores the new one); cancelling changes nothing.
+///
+/// Storage is the app's job (``AccountSession`` in the live app): the gate only reports
+/// through its callbacks.
+@Observable
+@MainActor
+public final class SignInGateModel {
+    /// A pending sign-out question.
+    public struct SignOutRequest: Hashable, Sendable {
+        /// Changes not yet confirmed by the server; they are lost on sign-out.
+        public var unsentChangeCount: Int
+
+        public init(unsentChangeCount: Int) {
+            self.unsentChangeCount = max(0, unsentChangeCount)
+        }
+
+        /// Whether the question must warn that unsent changes will be lost.
+        public var warnsAboutUnsentChanges: Bool { unsentChangeCount > 0 }
+    }
+
+    /// A pending question before another account replaces the signed-in one (issue #154).
+    public struct AccountSwitchRequest: Hashable, Sendable {
+        /// The account the token flow signed in to.
+        public var newAccount: SignedInAccount
+        /// The signed-in account's changes not yet on the server; they are deleted with its
+        /// local data.
+        public var unsentChangeCount: Int
+        /// `true` when nothing says the sign-in is another OpenTodo user, only that it could
+        /// not be confirmed as the same one: the server is the same, but the signed-in
+        /// account or the new sign-in has no user ID (security review S18). The question
+        /// then says so instead of "another account".
+        public var identityIsUnconfirmed: Bool
+
+        public init(newAccount: SignedInAccount, unsentChangeCount: Int, identityIsUnconfirmed: Bool = false) {
+            self.newAccount = newAccount
+            self.unsentChangeCount = max(0, unsentChangeCount)
+            self.identityIsUnconfirmed = identityIsUnconfirmed
+        }
+
+        /// Whether the question must warn that unsent changes will be lost.
+        public var warnsAboutUnsentChanges: Bool { unsentChangeCount > 0 }
+    }
+
+    /// The signed-in account; `nil` shows the sign-in flow.
+    public private(set) var account: SignedInAccount?
+    /// The running sign-in flow: the first sign-in while there is no account, or a new
+    /// sign-in for the same account after its token was rejected.
+    public private(set) var signIn: SignInModel?
+    /// Set while the sign-out question is shown.
+    public private(set) var signOutRequest: SignOutRequest?
+    /// Set while the question before switching to another account is shown (issue #154).
+    public private(set) var accountSwitchRequest: AccountSwitchRequest?
+    /// Why the account has to sign in again; `nil` while it works.
+    public private(set) var signInAgainReason: AccountStatus?
+    /// Set while the Access login for "Sign in again" runs.
+    public private(set) var isSigningInAgain = false
+    /// The last failure of "Sign in again" that is not itself a reason to sign in again
+    /// (offline, tunnel down, access denied, …).
+    public private(set) var signInAgainError: AppError?
+
+    /// Called after a finished sign-in (first sign-in, or a new token for the account).
+    public var onSignedIn: (@MainActor (SignInResult) -> Void)?
+    /// Called after a confirmed sign-out. The app wipes the Keychain items, the Access
+    /// web view's data store and the local data here.
+    public var onSignedOut: (@MainActor (SignedInAccount) -> Void)?
+    /// Runs the Cloudflare Access login again for the current account; with `freshSession`,
+    /// the login web view's data for the server is discarded first, so another identity
+    /// can log in. Returns `false` when the user closed the login; throws the classified
+    /// failure.
+    public var onSignInAgain: (@MainActor (_ freshSession: Bool) async throws(AppError) -> Bool)?
+    /// Whether a finished sign-in belongs to another account than the signed-in one
+    /// (``AccountManager/isAnotherAccount(_:)`` in the live app). Without it, every new
+    /// token is for the signed-in account (fixture data).
+    public var isAnotherAccount: (@MainActor (SignInResult) -> Bool)?
+    /// Whether a sign-in that ``isAnotherAccount`` reports is one whose identity could not
+    /// be confirmed, not a known other user (``AccountManager/hasUnconfirmedIdentity(_:)``
+    /// in the live app); `false` without it.
+    public var hasUnconfirmedIdentity: (@MainActor (SignInResult) -> Bool)?
+    /// A problem with what the device keeps of the account, for the status banner
+    /// (``AccountSession`` sets it in the live app); `nil` shows none.
+    public var storageNotice: StorageNotice?
+    /// What the device keeps of the sign-in, for Settings › Copy Diagnostics
+    /// (``AccountSession/signInDiagnostics`` in the live app); `nil` without it.
+    @ObservationIgnored public var signInDiagnostics: (@MainActor () -> SettingsDiagnostics.SignIn)?
+    /// "Retry" of ``storageNotice`` (``AccountSession/retryStorage()`` in the live app).
+    public var onRetryStorage: (@MainActor () async -> Void)?
+    /// Whether ``retryStorage()`` is running.
+    public private(set) var isRetryingStorage = false
+
+    /// Counts the signed-in account's unsent changes for the account-switch question
+    /// (``UnsentChanges`` in the live app); 0 without it.
+    public var unsentChangeCount: (@MainActor () async -> Int)?
+
+    /// The other account's sign-in, held while ``accountSwitchRequest`` asks.
+    @ObservationIgnored private var pendingSwitch: SignInResult?
+
+    private let makeSignIn: @MainActor () -> SignInModel
+    private let makeSignInAgain: (@MainActor (SignedInAccount) -> SignInModel)?
+
+    /// - Parameters:
+    ///   - account: The stored account, or `nil` to start with the sign-in flow.
+    ///   - signInAgainReason: Why the stored account must sign in again, if it must.
+    ///   - makeSignIn: Creates a fresh flow (first launch and after every sign-out).
+    ///   - makeSignInAgain: Creates the flow for a new token of `account` (pre-filled with
+    ///     its server). Defaults to `makeSignIn`.
+    public init(
+        account: SignedInAccount?,
+        signInAgainReason: AccountStatus? = nil,
+        makeSignIn: @escaping @MainActor () -> SignInModel,
+        makeSignInAgain: (@MainActor (SignedInAccount) -> SignInModel)? = nil
+    ) {
+        self.account = account
+        self.makeSignIn = makeSignIn
+        self.makeSignInAgain = makeSignInAgain
+        if account == nil {
+            startSignIn()
+        } else if let signInAgainReason, signInAgainReason != .active {
+            self.signInAgainReason = signInAgainReason
+        }
+    }
+
+    /// Whether the sign-in flow runs over the content to renew the account's token.
+    public var isRenewingSignIn: Bool { account != nil && signIn != nil }
+
+    // MARK: Storage
+
+    /// The user picked "Retry" on the storage notice. Does nothing for a notice that
+    /// trying again cannot change, or while a try runs.
+    public func retryStorage() async {
+        guard storageNotice?.canRetry == true, !isRetryingStorage, let onRetryStorage else { return }
+        isRetryingStorage = true
+        defer { isRetryingStorage = false }
+        await onRetryStorage()
+    }
+
+    /// The stored account turned up after all (the account list could be read on a second
+    /// try): the sign-in flow closes and the account shows, with "Sign in again" when
+    /// `signInAgainReason` says so. Does nothing while an account is signed in.
+    public func restore(_ account: SignedInAccount, signInAgainReason reason: AccountStatus? = nil) {
+        guard self.account == nil else { return }
+        pendingSwitch = nil
+        accountSwitchRequest = nil
+        signIn = nil
+        self.account = account
+        signInAgainError = nil
+        signInAgainReason = reason.flatMap { $0 == .active ? nil : $0 }
+    }
+
+    /// The stored account turned up while a first sign-in was finishing, and that sign-in
+    /// is not for it (``AccountSession``, issue #387): the stored account shows, as
+    /// ``restore(_:signInAgainReason:)`` would have shown it, instead of the one that just
+    /// signed in.
+    public func show(_ account: SignedInAccount, signInAgainReason reason: AccountStatus? = nil) {
+        self.account = nil
+        restore(account, signInAgainReason: reason)
+    }
+
+    /// The account's credential works again without the user (a stored "token rejected"
+    /// that the server no longer confirms, issue #387): "Sign in again" goes, and so does
+    /// the flow that was renewing the token.
+    public func signedInAgain() {
+        guard account != nil else { return }
+        pendingSwitch = nil
+        accountSwitchRequest = nil
+        signIn = nil
+        signInAgainReason = nil
+        signInAgainError = nil
+    }
+
+    // MARK: Sign out
+
+    /// Asks before signing out. `unsentChangeCount` comes from the local store.
+    public func requestSignOut(unsentChangeCount: Int) {
+        guard account != nil else { return }
+        signOutRequest = SignOutRequest(unsentChangeCount: unsentChangeCount)
+    }
+
+    /// The user kept the account.
+    public func cancelSignOut() {
+        signOutRequest = nil
+    }
+
+    /// The user confirmed: forget the account and start a new sign-in flow.
+    public func confirmSignOut() {
+        guard signOutRequest != nil, let account else { return }
+        signOutRequest = nil
+        pendingSwitch = nil
+        accountSwitchRequest = nil
+        self.account = nil
+        signInAgainReason = nil
+        signInAgainError = nil
+        onSignedOut?(account)
+        startSignIn()
+    }
+
+    // MARK: Sign in again
+
+    /// A credential of the account stopped working (reported by sync). The content and
+    /// every unsent change stay; the app shows "Sign in again".
+    public func markNeedsSignIn(_ reason: AccountStatus) {
+        guard account != nil, reason != .active else { return }
+        // A rejected token outranks an ended Access session: the token needs the user too.
+        if signInAgainReason == .tokenRejected, reason == .accessExpired { return }
+        signInAgainReason = reason
+        signInAgainError = nil
+    }
+
+    /// Carries out "Sign in again" for the current ``signInAgainReason``.
+    public func signInAgain() async {
+        await signInAgain(freshSession: false)
+    }
+
+    /// "Sign in with another account" after Access denied the identity of the last
+    /// re-login (``signInAgainError`` is `accessDenied`): the Access login again, in a fresh
+    /// session of the app's own login web view.
+    public func signInWithAnotherAccount() async {
+        await signInAgain(freshSession: true)
+    }
+
+    /// Carries out what the user picked on the banner of ``signInAgainError``: Retry and
+    /// Sign in run the login again, "Sign in with another account" runs it in a fresh
+    /// session; anything else hides the error (the banner of ``signInAgainReason`` stays).
+    public func recoverSignInAgain(_ recovery: SignInModel.Recovery) async {
+        switch recovery {
+        case .retry, .signIn:
+            await signInAgain(freshSession: false)
+        case .signInWithAnotherAccount:
+            await signInAgain(freshSession: true)
+        case .useServiceToken, .pasteTokenAgain:
+            dismissSignInAgainError()
+        }
+    }
+
+    private func signInAgain(freshSession: Bool) async {
+        guard let account, !isSigningInAgain, let reason = signInAgainReason else { return }
+        switch reason {
+        case .active:
+            return
+        case .tokenRejected:
+            startSignInAgain(for: account)
+        case .accessExpired:
+            guard let onSignInAgain else {
+                startSignInAgain(for: account)
+                return
+            }
+            isSigningInAgain = true
+            signInAgainError = nil
+            defer { isSigningInAgain = false }
+            do {
+                if try await onSignInAgain(freshSession) {
+                    signInAgainReason = nil
+                }
+            } catch {
+                if AccountStatus(signInError: error) == .tokenRejected {
+                    signInAgainReason = .tokenRejected
+                    startSignInAgain(for: account)
+                } else {
+                    signInAgainError = error
+                }
+            }
+        }
+    }
+
+    // MARK: Sign in from a screen
+
+    /// The actions a screen offers that shows `error` instead of its content (a list
+    /// without a local copy, `ListPhase.unavailable`; issue #126), most important first:
+    /// the design system's actions for the error (``SignInModel/recoveries(for:)``) that
+    /// can be carried out there.
+    ///
+    /// - Retry is the screen's own: it retries the sync.
+    /// - Sign in, "Paste token again" and "Sign in with another account" are this gate's
+    ///   (``recover(_:from:)``), so they need a signed-in account (`signedIn`), like the
+    ///   "Sign in again" banner.
+    /// - "Use service token" is left out: the gate renews the credential the account
+    ///   already uses; a service token is chosen in the first sign-in.
+    public static func screenRecoveries(for error: AppError, signedIn: Bool) -> [SignInModel.Recovery] {
+        SignInModel.recoveries(for: error).filter { recovery in
+            switch recovery {
+            case .retry: true
+            case .signIn, .pasteTokenAgain, .signInWithAnotherAccount: signedIn
+            case .useServiceToken: false
+            }
+        }
+    }
+
+    /// ``screenRecoveries(for:signedIn:)`` for this gate's account.
+    public func screenRecoveries(for error: AppError) -> [SignInModel.Recovery] {
+        Self.screenRecoveries(for: error, signedIn: account != nil)
+    }
+
+    /// Carries out a sign-in action picked on a screen that shows `error`, through "Sign in
+    /// again" like the gate's banner: the account is marked for the credential `error`
+    /// names (``markNeedsSignIn(_:)``), then the Access login or the token flow runs.
+    /// "Sign in with another account" (Access denied the identity that logged in) runs the
+    /// Access login in a fresh session; Access denial marks the Access session as ended,
+    /// because it can't be used any more. Retry and "Use service token" do nothing here.
+    public func recover(_ recovery: SignInModel.Recovery, from error: AppError) async {
+        guard account != nil else { return }
+        switch recovery {
+        case .retry, .useServiceToken:
+            return
+        case .signIn, .pasteTokenAgain:
+            if let status = AccountStatus(signInError: error) { markNeedsSignIn(status) }
+            await signInAgain(freshSession: false)
+        case .signInWithAnotherAccount:
+            markNeedsSignIn(AccountStatus(signInError: error) ?? .accessExpired)
+            await signInAgain(freshSession: true)
+        }
+    }
+
+    /// Closes the sign-in flow that renews the token; the account stays marked.
+    public func cancelSignInAgain() {
+        guard isRenewingSignIn else { return }
+        pendingSwitch = nil
+        accountSwitchRequest = nil
+        signIn = nil
+    }
+
+    // MARK: Another account
+
+    /// The user confirmed the switch: the other account's sign-in goes on to the app, which
+    /// deletes the signed-in account (credentials and local data) before storing the new one.
+    public func confirmAccountSwitch() {
+        guard accountSwitchRequest != nil, let result = pendingSwitch else { return }
+        accountSwitchRequest = nil
+        pendingSwitch = nil
+        finish(result)
+    }
+
+    /// The user kept the signed-in account: the other account's sign-in is dropped and the
+    /// sign-in flow closes. Nothing else changes; "Sign in again" stays.
+    public func cancelAccountSwitch() {
+        guard pendingSwitch != nil else { return }
+        accountSwitchRequest = nil
+        pendingSwitch = nil
+        signIn = nil
+    }
+
+    /// Hides the last "Sign in again" failure.
+    public func dismissSignInAgainError() {
+        signInAgainError = nil
+    }
+
+    // MARK: Flow
+
+    private func startSignIn() {
+        attach(makeSignIn())
+    }
+
+    private func startSignInAgain(for account: SignedInAccount) {
+        attach(makeSignInAgain?(account) ?? makeSignIn())
+    }
+
+    private func attach(_ model: SignInModel) {
+        model.onFinish = { [weak self] result in
+            self?.complete(result)
+        }
+        signIn = model
+    }
+
+    private func complete(_ result: SignInResult) {
+        if account != nil, isAnotherAccount?(result) == true {
+            askBeforeSwitching(to: result)
+        } else {
+            finish(result)
+        }
+    }
+
+    /// Holds the other account's sign-in and asks once the unsent changes are counted. The
+    /// sign-in flow stays open behind the question.
+    private func askBeforeSwitching(to result: SignInResult) {
+        pendingSwitch = result
+        accountSwitchRequest = nil
+        let count = unsentChangeCount
+        let isUnconfirmed = hasUnconfirmedIdentity?(result) ?? false
+        Task { [weak self] in
+            let unsent = await count?() ?? 0
+            guard let self, self.pendingSwitch == result else { return }
+            self.accountSwitchRequest = AccountSwitchRequest(
+                newAccount: result.account, unsentChangeCount: unsent, identityIsUnconfirmed: isUnconfirmed)
+        }
+    }
+
+    private func finish(_ result: SignInResult) {
+        account = result.account
+        signIn = nil
+        signInAgainReason = nil
+        signInAgainError = nil
+        onSignedIn?(result)
+    }
+}

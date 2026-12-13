@@ -1,0 +1,56 @@
+import OpenTodoModel
+import OpenTodoWatchBridge
+import SwiftUI
+
+/// A task on the Watch: title, due, status, and one large action. Complete turns into
+/// "Mark as not done", which undoes it.
+struct WatchTaskDetailView: View {
+    let model: WatchTodayModel
+    let taskID: TaskID
+
+    var body: some View {
+        if model.content.row(for: taskID) != nil {
+            ScrollView {
+                WatchTaskDetailContent(model: model, taskID: taskID)
+            }
+        } else {
+            WatchText("This task is no longer in Today")
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// What the detail scrolls: the task and its action. A view of its own because the Watch
+/// snapshot tests draw it with `ImageRenderer`, which draws nothing for a `ScrollView`.
+struct WatchTaskDetailContent: View {
+    let model: WatchTodayModel
+    let taskID: TaskID
+
+    var body: some View {
+        if let row = model.content.row(for: taskID) {
+            VStack(alignment: .leading, spacing: 12) {
+                WatchTaskSummary(row: row, titleFont: .headline)
+                // Standard watchOS button styles: full width and at least 44 pt
+                // high by themselves, drawn by the system with Liquid Glass.
+                if row.isCompleted {
+                    Button {
+                        model.uncomplete(taskID)
+                    } label: {
+                        WatchButtonLabel("Mark as not done", systemImage: "arrow.uturn.backward")
+                    }
+                    .buttonStyle(.bordered)
+                    .watchButtonBorder()
+                } else {
+                    Button {
+                        model.complete(taskID)
+                    } label: {
+                        WatchButtonLabel("Complete", systemImage: "checkmark")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .watchButtonBorder()
+                    .handGestureShortcut(.primaryAction)
+                }
+            }
+        }
+    }
+}

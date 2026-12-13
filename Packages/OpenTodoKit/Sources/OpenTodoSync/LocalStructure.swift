@@ -1,0 +1,189 @@
+import Foundation
+import OpenTodoAPI
+import OpenTodoModel
+import OpenTodoPersistence
+
+/// The local side of structure changes (issue #320) and note appends (issue #321): reads
+/// what ``StructurePlanner`` needs, queues its writes as ordinary ops and derives the
+/// touched rows from the registers and the outbox, as a sync exchange does.
+package enum LocalStructure {
+    /// The rows a ``StructureIntent`` depends on, read inside the write transaction. The
+    /// user's rights come from the memberships the last exchange listed (``TeamDirectory``,
+    /// the one source of membership data) and the account's ID.
+    package static func snapshot(for intent: StructureIntent, me: UserID?, in tx: any LocalStoreTransaction) throws
+        -> StructureSnapshot
+    {
+        var snapshot = StructureSnapshot(
+            projects: try tx.liveProjects(),
+            sections: try tx.allSections().filter { $0.deletedAt == nil },
+            labels: try tx.allLabels().filter { $0.deletedAt == nil },
+            team: Team(me: me, memberships: try TeamDirectory.read(tx)))
+        switch intent {
+        case let .deleteSection(id):
+            snapshot.tasks = try tx.tasks(inSection: id)
+        case let .deleteLabel(id):
+            snapshot.tasks = try tx.tasks(carryingLabel: id)
+        case let .deleteProject(id) where snapshot.team.isShared(id):
+            let pending = try tx.pendingOps(.all, limit: nil)
+            let project = JSONCoding.encode(id.rawValue)
+            snapshot.taskRecords = try records(
+                .task, where: "project_id", equals: project, pending: pending, in: tx)
+            snapshot.noteRecords = try records(
+                "note", where: "project_id", equals: project, pending: pending, in: tx)
+        case let .moveTaskAcrossScopes(id, _):
+            let pending = try tx.pendingOps(.all, limit: nil)
+            let parents = try winningValues(.task, field: "parent_id", pending: pending, in: tx)
+            let deleted = try winningValues(.task, field: "deleted_at", pending: pending, in: tx)
+            for (task, value) in parents {
+                guard let parent = try? JSONDecoder().decode(String?.self, from: value), !isSet(deleted[task]) else {
+                    continue
+                }
+                snapshot.taskParents[task] = parent
+            }
+            let subtree = [id.rawValue] + StructurePlanner.descendants(of: id.rawValue, parents: snapshot.taskParents)
+            snapshot.taskRecords = try subtree.map {
+                try record(EntityRef(kind: .task, id: $0), pending: pending, in: tx)
+            }
+        case let .placeInDayOrder(_, _, shown):
+            snapshot.dayOrder = try UserPreferences.dayOrder(in: tx)
+            let onPage = Set(shown.map(\.rawValue))
+            for id in snapshot.dayOrder.order where !onPage.contains(id) {
+                if let task = try tx.task(TaskID(id)), !task.isDeleted, !task.isCompleted {
+                    snapshot.openDayOrderTasks.insert(id)
+                }
+            }
+        default:
+            break
+        }
+        return snapshot
+    }
+
+    /// Every entity of `kind` whose winning `field` is `value`, as stored.
+    private static func records(
+        _ kind: EntityKind, where field: String, equals value: Data, pending: [PendingOp],
+        in tx: any LocalStoreTransaction
+    ) throws -> [EntityRecord] {
+        let matches = try winningValues(kind, field: field, pending: pending, in: tx)
+            .filter { sameJSON($0.value, value) }.keys.sorted()
+        return try matches.map { try record(EntityRef(kind: kind, id: $0), pending: pending, in: tx) }
+    }
+
+    /// The winning value of every field of `entity`, from its registers and its queued ops
+    /// (refused ones left out, as ``RowMaterializer`` does).
+    private static func record(_ entity: EntityRef, pending: [PendingOp], in tx: any LocalStoreTransaction) throws
+        -> EntityRecord
+    {
+        let winners = RowMaterializer.winners(
+            registers: try tx.fieldRegisters(of: entity), pending: pending.filter { $0.entity == entity })
+        return EntityRecord(id: entity.id, fields: winners.mapValues(\.value))
+    }
+
+    /// The winning value of one field of every entity of `kind`, by entity ID.
+    private static func winningValues(
+        _ kind: EntityKind, field: String, pending: [PendingOp], in tx: any LocalStoreTransaction
+    ) throws -> [String: Data] {
+        var registers: [String: [FieldRegister]] = [:]
+        for register in try tx.fieldRegisters(kind: kind, field: field) {
+            registers[register.entity.id, default: []].append(register)
+        }
+        var queued: [String: [PendingOp]] = [:]
+        for op in pending where op.entity.kind == kind && op.field == field {
+            queued[op.entity.id, default: []].append(op)
+        }
+        var values: [String: Data] = [:]
+        for id in Set(registers.keys).union(queued.keys) {
+            let winners = RowMaterializer.winners(registers: registers[id] ?? [], pending: queued[id] ?? [])
+            if let winner = winners[field] { values[id] = winner.value }
+        }
+        return values
+    }
+
+    /// `true` for a value that is set: not missing and not JSON null.
+    private static func isSet(_ value: Data?) -> Bool {
+        guard let value else { return false }
+        return String(decoding: value, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) != "null"
+    }
+
+    /// `true` when two wire values are the same JSON string.
+    private static func sameJSON(_ a: Data, _ b: Data) -> Bool {
+        guard let left = try? JSONDecoder().decode(String?.self, from: a),
+            let right = try? JSONDecoder().decode(String?.self, from: b)
+        else { return a == b }
+        return left == right
+    }
+
+    /// Queues `writes` as one local change of `commandID` (one clock tick, in this order)
+    /// and derives the rows they touch.
+    package static func apply(
+        _ writes: [FieldWrite], commandID: CommandID?, now: Date, in tx: any LocalStoreTransaction
+    ) throws {
+        let ops = writes.map { write in
+            LocalOp(entity: entity(write), field: write.field, value: value(write.value))
+        }
+        try apply(ops, commandID: commandID, now: now, in: tx)
+    }
+
+    /// Queues a set of field ops together and materializes their touched rows.
+    package static func apply(
+        _ ops: [LocalOp], commandID: CommandID?, now: Date, in tx: any LocalStoreTransaction
+    ) throws {
+        try tx.applyLocalChange(LocalChange(commandID: commandID, ops: ops, now: now))
+        _ = try ExchangeApplier.materialize(Set(ops.map(\.entity)), purged: [], in: tx)
+    }
+
+    /// The wire JSON of a value.
+    package static func value(_ value: FieldValue) -> Data {
+        switch value {
+        case .null: JSONCoding.encode(String?.none)
+        case let .bool(bool): JSONCoding.encode(bool)
+        case let .milliseconds(milliseconds): JSONCoding.encode(milliseconds)
+        case let .number(number): JSONCoding.encode(number)
+        case let .string(string): JSONCoding.encode(string)
+        case let .strings(strings): JSONCoding.encode(strings)
+        case let .json(data): data
+        }
+    }
+
+    private static func entity(_ write: FieldWrite) -> EntityRef {
+        let kind: EntityKind =
+            switch write.entity {
+            case .project: .project
+            case .section: .section
+            case .label: .label
+            case .task: .task
+            case .note: "note"
+            case .userPreferences: UserPreferences.entity.kind
+            }
+        return EntityRef(kind: kind, id: write.id)
+    }
+
+    // MARK: - Note appends
+
+    /// The pending appends of a task's note (``NoteAppend``) in clock order: the winning
+    /// value of each `appends.<id>` field that is not empty, from the registers and the
+    /// queued ops (refused ones left out).
+    package static func noteAppends(of taskID: TaskID, in tx: any LocalStoreTransaction) throws -> [NoteAppend] {
+        let entity = EntityRef.task(taskID)
+        let registers = try tx.fieldRegisters(of: entity).filter { $0.field.hasPrefix(NoteAppend.fieldPrefix) }
+        let pending = try tx.pendingOps(.entity(entity), limit: nil).filter {
+            $0.field.hasPrefix(NoteAppend.fieldPrefix)
+        }
+        let winners = RowMaterializer.winners(registers: registers, pending: pending)
+        let unconfirmed = Set(pending.filter { !$0.status.isRejected }.map(\.field))
+        return winners.values
+            .sorted { $1.wins(over: $0) }
+            .compactMap { register in
+                guard let text = try? JSONDecoder().decode(String.self, from: register.value), !text.isEmpty else {
+                    return nil
+                }
+                return NoteAppend(
+                    id: String(register.field.dropFirst(NoteAppend.fieldPrefix.count)), text: text,
+                    isPending: unconfirmed.contains(register.field))
+            }
+    }
+
+    /// The op that adds `text` to the note of `taskID` under `appendID`.
+    package static func appendOp(_ text: String, appendID: String, to taskID: TaskID) -> LocalOp {
+        LocalOp(entity: .task(taskID), field: NoteAppend.field(appendID), value: JSONCoding.encode(text))
+    }
+}
