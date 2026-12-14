@@ -105,7 +105,9 @@ final class TaskTreesTests: XCTestCase {
         try await Task.sleep(for: .seconds(7))
         XCTAssertTrue(undo.isHittable, "Undo is still available to assistive navigation")
         app.typeKey("z", modifierFlags: .command)
-        XCTAssertTrue(parent.waitForExistence(timeout: 5), "Keyboard Undo brings the task back")
+        // Resolve the new row after reinsertion instead of querying the deleted element.
+        let restored = app.buttons.matching(identifier: "task-row-fixture-en-long-title").firstMatch
+        XCTAssertTrue(restored.waitForExistence(timeout: 12), "Keyboard Undo brings the task back")
         XCTAssertTrue(
             element("task-row-fixture-en-label-boxes", in: app).waitForExistence(timeout: 5), "With its subtask")
     }
@@ -139,8 +141,13 @@ final class TaskTreesTests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 5))
         if !home.isHittable { app.swipeDown() }
         home.tap()
-        XCTAssertTrue(parent.waitForExistence(timeout: 5))
-        XCTAssertTrue(subtask.waitForExistence(timeout: 5))
+        // The restored rows belong to a new Home view. Query that view after the transition.
+        waitUntil("Home shows the restored task", in: app) {
+            app.buttons.matching(identifier: "task-row-fixture-en-long-title").firstMatch.exists
+        }
+        waitUntil("Home shows the restored subtask", in: app) {
+            element("task-row-fixture-en-label-boxes", in: app).exists
+        }
     }
 
     // MARK: - Helpers

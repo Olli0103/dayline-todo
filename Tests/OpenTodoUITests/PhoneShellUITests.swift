@@ -191,7 +191,9 @@ final class PhoneShellUITests: XCTestCase {
         account.tap()
         XCTAssertTrue(accountPage.waitForExistence(timeout: 5))
         app.buttons["settings-close"].firstMatch.tap()
-        XCTAssertTrue(accountPage.waitForNonExistence(timeout: 5), "Close dismisses Settings")
+        waitUntil("Close dismisses Settings", in: app) {
+            !app.buttons["settings-page-account"].firstMatch.exists && account.isHittable
+        }
     }
 
     @MainActor
