@@ -190,13 +190,9 @@ extension LabsAccessGate.Refusal {
     }
 }
 
-/// The sheet of the Multi-Server Lab: `MultiServerLabView()` (App/Shared/Labs), and on the
-/// Mac a Done button below it, as a Mac sheet has no other way out. It shows the lab only
-/// while the gate allows it; the sheet itself closes when Labs locks or expires.
+/// The lab owns navigation and the Done button on both platforms.
 private struct LabsMultiServerLabHost: View {
     let gate: LabsAccessGate
-
-    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Group {
@@ -204,23 +200,6 @@ private struct LabsMultiServerLabHost: View {
                 MultiServerLabView()
             }
         }
-        #if os(macOS)
-        .frame(minWidth: 560, maxWidth: .infinity, minHeight: 420, maxHeight: .infinity)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            HStack {
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Text("Done", tableName: "LabsAccess")
-                }
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("labs-multi-server-done")
-            }
-            .padding()
-            .background(.bar)
-        }
-        #endif
         .appAccent()
     }
 }

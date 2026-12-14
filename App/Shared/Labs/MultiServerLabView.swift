@@ -38,6 +38,7 @@ struct MultiServerLabView: View {
                                     Image(systemName: "sun.max")
                                 }
                             }
+                            .accessibilityIdentifier("labs-today")
                             Button {
                                 destination = .inbox
                             } label: {
@@ -47,6 +48,7 @@ struct MultiServerLabView: View {
                                     Image(systemName: "tray")
                                 }
                             }
+                            .accessibilityIdentifier("labs-inbox")
                         } footer: {
                             lab("These lists combine the selected workspace on each server.")
                         }
@@ -103,6 +105,7 @@ struct MultiServerLabView: View {
                     } label: {
                         lab("Done")
                     }
+                    .accessibilityIdentifier("labs-multi-server-done")
                 }
                 if let coordinator, service != nil {
                     ToolbarItem(placement: .primaryAction) {
@@ -123,19 +126,25 @@ struct MultiServerLabView: View {
         #if os(macOS)
         .frame(minWidth: 520, idealWidth: 620, minHeight: 470, idealHeight: 600)
         #endif
-        .onChange(of: phase) { _, value in coordinator?.setActive(value == .active) }
+        .onChange(of: phase) { _, value in
+            LabsAccessGate.shared.refresh()
+            coordinator?.setActive(value == .active && LabsAccessGate.shared.isMultiServerLabAvailable)
+        }
         .onDisappear {
             access.finish(.cancelled)
             login = nil
             coordinator?.setActive(false)
             Task { await stop() }
         }
-        .sheet(item: $login, onDismiss: {
-            if let loginProblem {
-                problem = loginProblem
-                self.loginProblem = nil
+        .sheet(
+            item: $login,
+            onDismiss: {
+                if let loginProblem {
+                    problem = loginProblem
+                    self.loginProblem = nil
+                }
             }
-        }) { flow in
+        ) { flow in
             SignInFlowView(model: flow.model, onCancel: { login = nil })
                 .accessLoginSheet(access)
         }
@@ -249,6 +258,8 @@ struct MultiServerLabView: View {
     }
 
     private func start(samples: Bool) {
+        LabsAccessGate.shared.refresh()
+        guard LabsAccessGate.shared.isMultiServerLabAvailable else { return }
         guard !Self.inUse else { problem = LabProblem(AccountCoordinator.Failure.busy); return }
         do {
             if samples {
@@ -286,7 +297,8 @@ struct MultiServerLabView: View {
         guard let service else { return }
         let model = SignInModel(service: service, defaultServer: server?.name ?? "")
         model.onFinish = { [weak model] result in
-            guard let model, login?.model === model else { return }
+            LabsAccessGate.shared.refresh()
+            guard LabsAccessGate.shared.isMultiServerLabAvailable, let model, login?.model === model else { return }
             login = nil
             do { try coordinator.connect(result, renewing: server?.id) } catch { loginProblem = LabProblem(error) }
         }

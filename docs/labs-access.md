@@ -70,6 +70,8 @@ Xcode Cloud archives do not have `Config/Labs.xcconfig`, so they have no Labs. T
 
 To check a code as the app would: `scripts/labs/labs-sign verify --challenge <request code> --code <unlock code>`.
 
+See [the multi-server walkthrough](multi-server-labs.md) for the sample and connected test cases.
+
 ## Ending access
 
 - **The tester locks.** Lock Labs in the section forgets the unlock code and the switch, closes the lab and hides the section. The same unlock code works again until its expiry.

@@ -38,14 +38,13 @@ class LabsSignTests(unittest.TestCase):
 
     @classmethod
     def run_tool(cls, *arguments: str, key_from_environment: str | None = None) -> subprocess.CompletedProcess:
-        # HOME is the temporary folder, so neither the default key nor the build cache of the
-        # user is read or written.
+        # Foundation can resolve the user's real home even with HOME overridden.
+        # Always provide an isolated fallback for calls that omit --key.
         environment = {
             "PATH": os.environ["PATH"], "HOME": str(cls.home), "DAYLINE_LABS_SIGN_CACHE": str(cls.home / "cache")}
         if "DEVELOPER_DIR" in os.environ:
             environment["DEVELOPER_DIR"] = os.environ["DEVELOPER_DIR"]
-        if key_from_environment:
-            environment["DAYLINE_LABS_SIGNING_KEY"] = key_from_environment
+        environment["DAYLINE_LABS_SIGNING_KEY"] = key_from_environment or str(cls.home / "missing.pem")
         return subprocess.run([str(TOOL), *arguments], env=environment, capture_output=True, text=True, check=False)
 
     def issue(self, *arguments: str) -> str:

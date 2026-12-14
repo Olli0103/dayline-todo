@@ -43,7 +43,7 @@ KINDS: dict[str, re.Pattern[str]] = {
         r"\b(NaClBox|Salsa20|hsalsa20|xsalsa20\w*|Poly1305|Curve25519|EphemeralKeyPair)\b"),
     "own-hash": re.compile(r"\benum SHA256\b|\bSHA256\.hash\b"),
     # A cryptographic library or a system cryptography API beyond TLS, the Keychain and
-    # data protection. None is in use; any match is new.
+    # data protection. Only the Labs signature verifier uses these.
     "crypto-library": re.compile(
         r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*import\s+(?:CryptoKit|CommonCrypto|Crypto|_CryptoExtras|CryptoSwift|"
         r"Sodium|Clibsodium|OpenSSL|BoringSSL|CNIOBoringSSL|SwiftASN1|X509)\b"
@@ -63,10 +63,11 @@ KINDS: dict[str, re.Pattern[str]] = {
     "watch-link": re.compile(r"\bWCSession\b"),
 }
 
-# What the sources contain, as recorded in docs/release.md on 2026-12-11. Path → kinds.
+# What the sources contain, as recorded in docs/release.md on 2026-12-14. Path → kinds.
 RECORDED: dict[str, frozenset[str]] = {
     path: frozenset(kinds)
     for path, kinds in {
+        "App/Shared/LabsAccess/LabsUnlockCode.swift": {"crypto-library"},
         "App/Shared/SignIn/AccessLoginWebView.swift": {"system-tls"},
         "App/Shared/SignIn/WebAuthenticationBrowser.swift": {"system-tls"},
         "App/iOS/WatchLink/PhoneWatchLink.swift": {"watch-link"},

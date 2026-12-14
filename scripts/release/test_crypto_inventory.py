@@ -30,9 +30,16 @@ class RepositoryMatchesTheRecord(unittest.TestCase):
         problems = crypto_inventory.differences(crypto_inventory.scan(), crypto_inventory.RECORDED)
         self.assertEqual(problems, [], f"cryptography use changed; {RECORD}")
 
-    def test_no_cryptographic_library_or_further_system_api(self) -> None:
+    def test_only_labs_signature_verification_imports_a_crypto_library(self) -> None:
         users = [path for path, kinds in crypto_inventory.scan().items() if "crypto-library" in kinds]
-        self.assertEqual(users, [], f"a cryptographic library or API is new; {RECORD}")
+        self.assertEqual(users, ["App/Shared/LabsAccess/LabsUnlockCode.swift"], f"a cryptographic library or API is new; {RECORD}")
+
+        # Keep detecting new APIs even inside the one reviewed file.
+        for line in crypto_inventory.code_lines((ROOT / users[0]).read_text(encoding="utf-8")):
+            if line.strip() == "import CryptoKit":
+                continue
+            remaining = line.replace("P256.Signing.PublicKey", "").replace("P256.Signing.ECDSASignature", "")
+            self.assertIsNone(crypto_inventory.KINDS["crypto-library"].search(remaining), RECORD)
 
     def test_bundled_box_is_exactly_the_recorded_files(self) -> None:
         self.assertEqual(crypto_inventory.nacl_files(), crypto_inventory.NACL_FILES, RECORD)
