@@ -27,7 +27,7 @@ Start each agent with the public repository, base commit, acceptance criteria, a
 
 | Change | Expected GitHub checks |
 | --- | --- |
-| Only `docs/`, `website/`, `README.md` or `.github/FUNDING.yml` | Scope, roadmap and changelog checks. The Linux and Apple result jobs confirm that no app build was needed. |
+| Only `docs/`, `README.md`, `.github/FUNDING.yml`, `website/`, `wrangler.jsonc` or the two roadmap scripts (`scripts/release/roadmap.py` and `scripts/release/test_roadmap.py`) | Scope, roadmap and changelog checks. The Linux and Apple result jobs confirm that no app build was needed. |
 | Topic branch or draft with code | Early Linux feedback. An open PR handles new pushes to its branch. |
 | Review-ready Swift changes mapped to one to three iPhone suites | Full Linux tests and lint, Mac feature tests, app unit tests on both platforms and targeted UI tests on two Apple runners. |
 | Other review-ready code, including sign-in, sync, storage, workflows and reference images | Full Linux and Apple matrix. |

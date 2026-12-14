@@ -12,9 +12,9 @@ Push to a topic branch or open a draft PR for the short cycle. GitHub builds the
 
 Mark the PR ready for review to run the required checks for its current revision. Switch back to draft before another round of edits.
 
-- Changes confined to `README.md`, `docs/`, `website/` and `.github/FUNDING.yml` use the short checks without building the app. Both sides of a rename count.
-- Changes confined to [mapped Swift screens, feature code and corresponding tests](scripts/ci/apple_plan.py) run the full Linux suite and lint plus one Mac and one iPhone job. The jobs run app unit tests and selected UI checks. For example, a search change checks search on both platforms. See **Change scope** for the selected suites.
-- An unmapped code path or more than three selected iPhone suites triggers the full matrix. This includes authentication, sync, persistence, the Watch app, localization, snapshots and CI. A label cannot select a shorter run.
+- Changes confined to `README.md`, `docs/`, `.github/FUNDING.yml`, `website/`, `wrangler.jsonc`, `scripts/release/roadmap.py` and `scripts/release/test_roadmap.py` use the short checks without building the app. The Roadmap page check still runs the generator tests. Both sides of a rename count.
+- A small edit to one of the features listed in the CI workflow runs the full Linux suite and lint, Mac feature and app tests, and an iPhone launch test plus the relevant screen suite. The limit is three existing files and 100 lines added and deleted in total. The list includes search, project outlines, Quick Add parsing, repeat choices, task details, date selection, feedback links and row actions.
+- All other code changes require the full test matrix. This includes changes to authentication, sync, storage, app views, the Watch app, localization, snapshots and CI. A label cannot select a shorter run.
 
 The complete matrix runs nightly at 01:37 UTC on `main`. Before building for TestFlight, check that the exact release commit has a successful full run. If needed, use **Actions → CI → Run workflow** on the release revision. A focused check alone does not qualify a build for release.
 

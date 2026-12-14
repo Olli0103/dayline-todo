@@ -40,7 +40,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout: |
+            .github/workflows/ci.yml
+            scripts/release/changelog.py
+            scripts/ci/change_scope.py
+            website/changelog.html
+            website/changelog.xml
+            TestFlight/WhatToTest.*.txt
+            TestFlight/known-limits.*.txt
           sparse-checkout-cone-mode: false
       - name: Load the Apple test plan for ready pull requests
         if: github.event_name == 'pull_request' && !github.event.pull_request.draft
@@ -66,6 +73,7 @@ jobs:
           event = e["GITHUB_EVENT_NAME"]
           paths = []
           code = True
+          release_text = False
           focus = ""
           ready = event == "pull_request" and e.get("DRAFT") == "false"
           if event == "push" and e.get("PR_HANDLES_PUSH") == "yes":
@@ -81,10 +89,8 @@ jobs:
               diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
                                               base + sep + e["HEAD"], "--"])
               paths = diff.rstrip(b"\0").split(b"\0") if diff else []
-              code = not paths or not all(
-                  p in (b"README.md", b".github/FUNDING.yml") or p.startswith((b"website/", b"docs/"))
-                  for p in paths
-              )
+              from scripts.ci.change_scope import classify
+              code, release_text = classify(paths)
               # Keep this list narrow. Only modifications of existing files in
               # mapped areas, or additions and removals there, qualify.
               if ready and code:
@@ -106,10 +112,24 @@ jobs:
           with open(e["GITHUB_STEP_SUMMARY"], "a") as summary:
               print("### Test selection", plan, sep="\n\n", file=summary)
           with open(e["GITHUB_OUTPUT"], "a") as out:
+              print("release_text=" + str(release_text).lower(), file=out)
               print("code=" + str(code).lower(), file=out)
               print("full=" + str(full).lower(), file=out)
               print("suites=" + suites, file=out)
               print("focus=" + focus, file=out)
+          PY
+      - name: Check the changelog feed and TestFlight text
+        if: steps.classify.outputs.release_text == 'true'
+        run: |
+          python3 scripts/release/changelog.py feed
+          git ls-files --error-unmatch website/changelog.xml
+          git diff --exit-code -- website/changelog.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          for pattern in ("WhatToTest.*.txt", "known-limits.*.txt"):
+              for path in Path("TestFlight").glob(pattern):
+                  if path.is_symlink() or not path.read_text(encoding="utf-8").strip():
+                      raise SystemExit(f"Expected a non-empty UTF-8 text file: {path}")
           PY
 
   linux:
@@ -156,6 +176,7 @@ jobs:
       - name: Test release scripts
         working-directory: .
         run: |
+          python3 scripts/ci/test_change_scope.py
           bash -n scripts/release/archive.sh
           bash -n scripts/release/post-build.sh
           python3 -m unittest discover -s scripts/release -p 'test_*.py'
@@ -559,7 +580,7 @@ jobs:
           test "$SCOPE" = success
           case "$CODE/$LINUX" in
             true/success) echo "Swift package tests and lint passed" ;;
-            false/skipped) echo "Documentation, site or funding only" ;;
+            false/skipped) echo "Documentation, site, TestFlight text or funding only" ;;
             *) echo "::error::Unexpected Linux result $CODE/$LINUX"; exit 1 ;;
           esac
 
@@ -584,6 +605,6 @@ jobs:
           case "$CODE/$FULL/$APPLE/$IPHONE/$FOCUSED/$FOCUS" in
             true/true/success/success/skipped/) echo "All Apple suites passed" ;;
             true/false/skipped/skipped/success/?*) echo "Focused Apple tests passed for $FOCUS" ;;
-            false/false/skipped/skipped/skipped/) echo "Documentation, site or funding only" ;;
+            false/false/skipped/skipped/skipped/) echo "Documentation, site, TestFlight text or funding only" ;;
             *) echo "::error::Unexpected Apple result $CODE/$FULL/$APPLE/$IPHONE/$FOCUSED/$FOCUS"; exit 1 ;;
           esac
