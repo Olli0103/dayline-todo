@@ -35,7 +35,7 @@ public struct ReminderFollowUpRequest: Hashable, Sendable {
     /// end-to-end encrypted (the same rule as the reminder notifications).
     public var title: String?
     /// The account the task belongs to; `nil` when the notification that was acted on
-    /// named none (a location notification). A tap opens the task only while that account
+    /// named none (legacy data). A tap opens the task only while that account
     /// is open (``ReminderResponseHandler/openFollowUp(identifier:target:)``).
     public var accountID: AccountID?
 

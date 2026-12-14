@@ -109,8 +109,8 @@ public enum WatchReminderResponse: Hashable, Sendable {
         }
     }
 
-    /// The account a notification names (``accountIDKey``); `nil` when it names none (a
-    /// location notification, or one scheduled by an earlier build).
+    /// The account a notification names (``accountIDKey``); `nil` for an older notification
+    /// without an owner. The Watch delegate drops unowned location responses.
     public static func accountKey(fromUserInfo userInfo: [AnyHashable: Any]) -> String? {
         guard let key = userInfo[accountIDKey] as? String, !key.isEmpty else { return nil }
         return key

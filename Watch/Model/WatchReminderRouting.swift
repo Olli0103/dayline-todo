@@ -85,6 +85,7 @@ private final class WatchReminderDelegate: NSObject, UNUserNotificationCenterDel
                 userInfo: request.content.userInfo)
         else { return }
         let accountKey = WatchReminderResponse.accountKey(fromUserInfo: request.content.userInfo)
+        if request.identifier.hasPrefix(WatchReminderResponse.locationIdentifierPrefix), accountKey == nil { return }
         await MainActor.run { router?.handle(reminder, accountKey: accountKey) }
     }
 }
