@@ -844,7 +844,7 @@ struct ScreenSnapshotTests {
             NavigationStack {
                 TaskDetailAssigneeList(model: detail)
             }
-            .task { await detail.run() }, fixture, variant,
+            .task { await detail.run() }, fixture, variant, expectedPictures: 2,
             when: { lists.team.ownAvatar != nil && lists.team.mayHaveAvatar(Fixtures.teamMemberAlex) })
     }
 
@@ -859,6 +859,8 @@ struct ScreenSnapshotTests {
             NavigationStack {
                 ProjectScreen(lists: lists, projectID: fixture.teamProject(.renovation), scrollAnchor: .constant(nil))
             }, fixture, variant,
+            // At AX5 the fifth task (Return the borrowed ladder) is below the viewport.
+            expectedPictures: variant == .ax5 ? 2 : 3,
             when: { lists.team.ownAvatar != nil && lists.team.mayHaveAvatar(Fixtures.teamMemberAlex) })
     }
 
@@ -873,7 +875,7 @@ struct ScreenSnapshotTests {
         try await snapshot(
             TabRoot(fixture) {
                 ProjectsScreen(lists: lists, scrollAnchor: .constant(nil), model: overview)
-            }, fixture, variant,
+            }, fixture, variant, expectedPictures: 1,
             when: {
                 overview.hasLoadedEverything && lists.team.team.sharesProjects && !lists.assigned.tasks.isEmpty
                     && lists.team.ownAvatar != nil
@@ -892,7 +894,7 @@ struct ScreenSnapshotTests {
         try await snapshot(
             SheetHost {
                 SettingsSheet(account: account, status: lists.status, onSignOut: {})
-            }, fixture, variant, when: { lists.team.ownAvatar != nil })
+            }, fixture, variant, expectedPictures: 1, when: { lists.team.ownAvatar != nil })
     }
 
     @Test("Settings with the account's initial", arguments: ScreenVariant.allCases)
@@ -1286,6 +1288,7 @@ struct ScreenSnapshotTests {
         _ fixture: ScreenFixture,
         _ variant: ScreenVariant,
         on display: ScreenDisplay = .iPhone,
+        expectedPictures: Int = 0,
         when ready: @MainActor () -> Bool = { true },
         redrawsUntilStable: Bool = false,
         fileID: StaticString = #fileID,
@@ -1307,7 +1310,7 @@ struct ScreenSnapshotTests {
         #expect(ready(), "The screen's data loaded")
         let image = try await ScreenWindow.draw(
             content.screenContext(fixture, variant), variant: variant, display: display,
-            redrawsUntilStable: redrawsUntilStable)
+            expectedPictures: expectedPictures, redrawsUntilStable: redrawsUntilStable)
         let known = KnownLayoutIssue.all.first {
             $0.test == testName && $0.display == display && $0.variant == variant
                 && $0.languages.contains(fixture.language)
@@ -1708,12 +1711,18 @@ enum ScreenWindow {
     /// Time for the screen's tasks to read the fixture data and for a sheet to settle.
     static let settleTime = Duration.seconds(2)
 
+    /// Only the decoded image branch counts. Initials and placeholders never signal readiness.
+    private final class Pictures {
+        var visible = 0
+    }
+
     /// - Parameter redrawsUntilStable: Lay the views out anew and draw again until two
     ///   images in a row are the same, for a screen with a system view that finishes its
     ///   layout late (the When sheet's graphical calendar, whose rows can still change after
     ///   the settle time).
     static func draw(
-        _ content: some View, variant: ScreenVariant, display: ScreenDisplay, redrawsUntilStable: Bool = false
+        _ content: some View, variant: ScreenVariant, display: ScreenDisplay,
+        expectedPictures: Int = 0, redrawsUntilStable: Bool = false
     ) async throws -> UIImage {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         // As the app does in UI tests: sheets appear at once instead of sliding in.
@@ -1729,7 +1738,15 @@ enum ScreenWindow {
             window.traitOverrides.horizontalSizeClass = sizeClasses.horizontal
             window.traitOverrides.verticalSizeClass = sizeClasses.vertical
         }
-        window.rootViewController = UIHostingController(rootView: content)
+        let pictures = Pictures()
+        if expectedPictures > 0 {
+            window.rootViewController = UIHostingController(
+                rootView: content.environment(\.snapshotAvatarVisibility) { appeared in
+                    pictures.visible += appeared ? 1 : -1
+                })
+        } else {
+            window.rootViewController = UIHostingController(rootView: content)
+        }
         window.makeKeyAndVisible()
         defer {
             window.rootViewController?.dismiss(animated: false)
@@ -1737,6 +1754,17 @@ enum ScreenWindow {
             window.rootViewController = nil
         }
         try await Task.sleep(for: settleTime)
+        // The model can have JPEG data before SwiftUI has displayed the decoded pictures.
+        // Only wait longer for a picture fixture that is still showing placeholders.
+        if pictures.visible < expectedPictures {
+            let deadline = ContinuousClock.now + .seconds(6)
+            while pictures.visible < expectedPictures && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(
+                pictures.visible >= expectedPictures,
+                "Expected at least \(expectedPictures) profile pictures, saw \(pictures.visible) (\(variant.rawValue))")
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         format.opaque = true
