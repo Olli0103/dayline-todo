@@ -76,12 +76,12 @@ extension XCTestCase {
     /// missing element. Callers checking absence also require a visible screen marker.
     @MainActor
     func waitForScreen(
-        _ description: String, in app: XCUIApplication,
+        _ description: String, in app: XCUIApplication, timeout: TimeInterval = UIWait.timeout,
         file: StaticString = #filePath, line: UInt = #line,
         matching condition: ([String: any XCUIElementSnapshot]) -> Bool
     ) {
         var lastRead = "No snapshot"
-        waitUntil("\(description). \(lastRead)", in: app, file: file, line: line) {
+        waitUntil("\(description). \(lastRead)", in: app, timeout: timeout, file: file, line: line) {
             do {
                 var pending: [any XCUIElementSnapshot] = [try app.snapshot()]
                 var elements: [String: any XCUIElementSnapshot] = [:]

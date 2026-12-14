@@ -36,7 +36,6 @@ jobs:
       focus: ${{ steps.classify.outputs.focus }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -44,14 +43,13 @@ jobs:
             .github/workflows/ci.yml
             scripts/release/changelog.py
             scripts/ci/change_scope.py
+            scripts/ci/apple_plan.py
+            wrangler.jsonc
             website/changelog.html
             website/changelog.xml
             TestFlight/WhatToTest.*.txt
             TestFlight/known-limits.*.txt
           sparse-checkout-cone-mode: false
-      - name: Load the Apple test plan for ready pull requests
-        if: github.event_name == 'pull_request' && !github.event.pull_request.draft
-        run: git sparse-checkout add scripts/ci/apple_plan.py
       - name: Let an open pull request handle its own pushes
         if: github.event_name == 'push'
         env:
@@ -66,58 +64,7 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          python3 - <<'PY'
-          import os, subprocess
-          e = os.environ
-          event = e["GITHUB_EVENT_NAME"]
-          paths = []
-          code = True
-          release_text = False
-          focus = ""
-          ready = event == "pull_request" and e.get("DRAFT") == "false"
-          if event == "push" and e.get("PR_HANDLES_PUSH") == "yes":
-              code = False
-              print("Covered by the open PR")
-          elif event in ("pull_request", "push"):
-              base = e["BASE"]
-              sep = "..." if event == "pull_request" else ".."
-              if event == "push" and (not base.strip("0") or subprocess.call(
-                  ["git", "cat-file", "-e", base + "^{commit}"], stderr=subprocess.DEVNULL
-              )):
-                  base, sep = "origin/main", "..."
-              diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
-                                              base + sep + e["HEAD"], "--"])
-              paths = diff.rstrip(b"\0").split(b"\0") if diff else []
-              from scripts.ci.change_scope import classify
-              code, release_text = classify(paths)
-              # Keep this list narrow. Only modifications of existing files in
-              # mapped areas, or additions and removals there, qualify.
-              if ready and code:
-                  from scripts.ci.apple_plan import focused_suites
-                  focus = focused_suites(paths)
-          full = code and not focus and (event in ("workflow_dispatch", "schedule") or
-                                         (event == "pull_request" and e.get("DRAFT") != "true"))
-          # Narrow a quick run only for isolated edits to these known package targets.
-          # App, model, infrastructure and mixed edits run the entire Linux suite.
-          suites = ""
-          for target in ("OpenTodoFeatures", "OpenTodoDesignSystem", "OpenTodoWatchBridge", "OpenTodoExtensionBridge"):
-              roots = (f"Packages/OpenTodoKit/Sources/{target}/".encode(),
-                       f"Packages/OpenTodoKit/Tests/{target}Tests/".encode())
-              if not full and not ready and paths and all(p.startswith(roots) for p in paths):
-                  suites = target + "Tests"
-          plan = ("Mac and iPhone checks for " + focus if focus else "Full regression matrix" if full
-                  else "Linux only" if code else "No app build")
-          print(plan)
-          with open(e["GITHUB_STEP_SUMMARY"], "a") as summary:
-              print("### Test selection", plan, sep="\n\n", file=summary)
-          with open(e["GITHUB_OUTPUT"], "a") as out:
-              print("release_text=" + str(release_text).lower(), file=out)
-              print("code=" + str(code).lower(), file=out)
-              print("full=" + str(full).lower(), file=out)
-              print("suites=" + suites, file=out)
-              print("focus=" + focus, file=out)
-          PY
+        run: python3 scripts/ci/change_scope.py
       - name: Check the changelog feed and TestFlight text
         if: steps.classify.outputs.release_text == 'true'
         run: |
