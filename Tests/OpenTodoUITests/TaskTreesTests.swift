@@ -141,13 +141,7 @@ final class TaskTreesTests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 5))
         if !home.isHittable { app.swipeDown() }
         home.tap()
-        // The restored rows belong to a new Home view. Query that view after the transition.
-        waitUntil("Home shows the restored task", in: app) {
-            app.buttons.matching(identifier: "task-row-fixture-en-long-title").firstMatch.exists
-        }
-        waitUntil("Home shows the restored subtask", in: app) {
-            element("task-row-fixture-en-label-boxes", in: app).exists
-        }
+        waitForHomeTree("Home shows the restored task and its subtask", in: app)
     }
 
     // MARK: - Helpers
@@ -167,9 +161,18 @@ final class TaskTreesTests: XCTestCase {
         home.tap()
         let subtask = element("task-row-fixture-en-label-boxes", in: app)
         let parent = element("task-row-fixture-en-long-title", in: app)
-        XCTAssertTrue(subtask.waitForExistence(timeout: 5))
-        XCTAssertTrue(parent.exists)
+        waitForHomeTree("Home shows the task and its subtask before editing", in: app)
         return (subtask, parent)
+    }
+
+    /// Read both rows from one snapshot of the destination. Resolving a descendant
+    /// query during the navigation transition can stall inside XCTest (issue #41).
+    @MainActor
+    private func waitForHomeTree(_ description: String, in app: XCUIApplication) {
+        waitForScreen(description, in: app) { screen in
+            screen["task-row-fixture-en-long-title"]?.elementType == .button
+                && screen["task-row-fixture-en-label-boxes"] != nil
+        }
     }
 
     /// Taps the row's checkmark: it sits at the leading edge of the row, 44 pt wide, inside
