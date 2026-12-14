@@ -8,9 +8,9 @@ import OpenTodoRepository
 @MainActor
 public final class TaskLists {
     public let repository: any Repository
-    public let tree = TaskTree()
     public let status: StatusModel
     public let undo: UndoCoordinator
+    public let tree = TaskTree()
     public let projects: ProjectsModel
     /// The label names the task rows show.
     public let labels: LabelsModel
