@@ -368,6 +368,31 @@ struct MultiAccountStorageTests {
         #expect(hasData(of: id, in: manager))
     }
 
+    @Test("Clients retain their own origin and cannot send again after removal")
+    func clientOwnership() async throws {
+        defer { cleanUp() }
+        let manager = manager()
+        let a = try manager.add(signInResult(token: "ot_a", access: nil)).account
+        let b = try manager.add(signInResult(token: "ot_b", access: nil, server: Self.otherServer)).account
+        let transport = fixture.transport
+        transport.on("/api/v1/me", Answer.me())
+        var mismatch = a
+        mismatch.account = b.account
+        #expect(manager.client(for: mismatch, transport: transport) == nil)
+        let first = try #require(manager.client(for: a, transport: transport))
+        let second = try #require(manager.client(for: b, transport: transport))
+        _ = try await first.me()
+        try manager.select(a.id)
+        _ = try await second.me()
+        #expect(await manager.remove(a.id))
+        #expect(manager.client(for: a, transport: transport) == nil)
+        await #expect(throws: (any Error).self) { _ = try await first.me() }
+        _ = try await second.me()
+        let requests = transport.requests
+        #expect(requests.map { $0.url.host } == [liveHost, Self.otherServer.url.host, Self.otherServer.url.host])
+        #expect(requests.map { $0.headers["Authorization"] } == ["Bearer ot_a", "Bearer ot_b", "Bearer ot_b"])
+    }
+
     // MARK: - Remove
 
     @Test("Removing A deletes A only; no account is current until one is selected")

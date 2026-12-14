@@ -367,7 +367,12 @@ public final class AccountManager: Sendable {
 
     /// The API client of `account` over `transport` (the app passes its pausable one).
     public func client(for account: StoredAccount, transport: any HTTPTransport) -> OpenTodoClient? {
-        guard let server = ServerConfiguration(baseURL: account.account.server.url) else { return nil }
+        profileChange.lock()
+        defer { profileChange.unlock() }
+        guard let stored = state.withLock({ $0.list[account.id] }),
+            stored.account.server == account.account.server,
+            let server = ServerConfiguration(baseURL: stored.account.server.url)
+        else { return nil }
         return OpenTodoClient(
             server: server, transport: transport, auth: authProvider(for: account.id), environment: environment)
     }
@@ -870,14 +875,18 @@ public final class AccountManager: Sendable {
             }
             let now = environment.now()
             guard let access = Self.storedAccess(.loginToken(value), acceptedAt: now) else { throw .contract() }
-            do {
-                try credentials.setCredential(access, .accessToken, for: account)
-            } catch {
-                // Keep going for this session; the next launch asks again.
+            // The account may have been removed while the browser or server was open.
+            let applied = profileChange.withLock {
+                guard state.withLock({ $0.list[account] != nil && $0.auths[account] === auth }),
+                    auth.currentToken?.value == nil || auth.currentToken?.value == token.value
+                else { return false }
+                // A failed Keychain write still leaves the new credential usable in memory.
+                try? credentials.setCredential(access, .accessToken, for: account)
+                auth.updateAccess(access, adopting: token)
+                setStatus(.active, of: account, because: .signedIn)
+                return true
             }
-            auth.updateAccess(access, adopting: token)
-            setStatus(.active, of: account, because: .signedIn)
-            return true
+            return applied
         }
     }
 
@@ -979,7 +988,7 @@ public final class AccountManager: Sendable {
     private static func signOut(_ accounts: [StoredAccount], in state: inout State) {
         for account in accounts {
             state.list[account.id] = nil
-            state.auths[account.id] = nil
+            state.auths.removeValue(forKey: account.id)?.revoke()
             if !state.list.pendingSignOuts.contains(where: { $0.id == account.id }) {
                 state.list.pendingSignOuts.append(PendingSignOut(id: account.id, server: account.account.server))
             }
