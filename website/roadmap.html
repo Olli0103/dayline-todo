@@ -29,15 +29,25 @@
 
   <main class="page wrap">
     <h1>Roadmap</h1>
-    <p class="meta">What we’re building for Dayline, and in which order. Plans change, so this is a direction and not a promise. What has already shipped is in the <a href="/changelog">changelog</a>.</p>
+    <p class="meta">See what we’re working on for Dayline and what may come next. Plans can change. Find released features in the <a href="/changelog">changelog</a>.</p>
     <p>Missing something? Suggest a feature, or vote for one with a 👍, in the <a href="https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc">public feedback tracker</a>.</p>
-    <p>Dayline is a client for your own OpenTodo server. Some items need something from the server first, and say so. The lists headed “From the OpenTodo web app” were compared with OpenTodo 1.18.0, the latest release when we last checked.</p>
+    <p>Dayline connects to your own OpenTodo server. We compared features with OpenTodo 1.20.0. Dayline requires 1.6.0 or later and has been tested with 1.15.0. We’re checking compatibility with 1.20.0.</p>
 
     <section class="release roadmap" id="now" aria-labelledby="now-title">
       <h2 id="now-title">Now</h2>
-      <p><strong>Version 1, planned for early 2027.</strong> Most of this is already in the TestFlight beta. The rest is in progress.</p>
+      <p><strong>Version 1, planned for early 2027.</strong> We’re focusing on keeping your work safe across devices and making everyday edits easier.</p>
+      <h3 class="kind new">What we’re working on</h3>
       <ul>
-        <li>iPhone (including iPhone Duo), Mac and Apple Watch.</li>
+        <li>Keep note drafts available if someone else edits the same note.</li>
+        <li>Explain when the server declines a change to a project, section or label and help you recover your edit.</li>
+        <li>Show a clear way to try again if your saved tasks cannot be opened.</li>
+        <li>Keep the sidebar and task list usable when you open or fold an iPhone Duo.</li>
+        <li>Recognise German times like 8Uhr, keep the cursor where you type and show project sections on Mac. (<a href="https://github.com/OpenTodoApp/dayline-todo/issues/23">requested</a>)</li>
+        <li>Check that larger text fits and that VoiceOver reads controls clearly in English and German.</li>
+      </ul>
+      <h3 class="kind new">What’s in scope for version 1</h3>
+      <ul>
+        <li>iPhone, Mac and Apple Watch.</li>
         <li>Today, Upcoming, Inbox and projects.</li>
         <li>Quick Add that recognises dates, priorities, projects and repeat rules as you type.</li>
         <li>Repeating tasks.</li>
@@ -97,6 +107,7 @@
         <li>Goals with a pace tracker. Needs OpenTodo 1.18 or later.</li>
         <li>A calendar view with time blocking, calendar accounts connected through your server, and your tasks as a calendar feed.</li>
         <li>Editing rich notes that were written in the web app, standalone notes and attachments.</li>
+        <li>A journal for notes, voice notes and conversations about a passage. Needs OpenTodo 1.20 or later.</li>
         <li>The history of changes to a task, and an activity timeline.</li>
         <li>Reading and editing end-to-end encrypted content.</li>
         <li>The OpenTodo assistant.</li>
@@ -107,7 +118,8 @@
         <li>Billable work and invoice text. Needs OpenTodo 1.16 or later.</li>
         <li>Service desk requests. Needs OpenTodo 1.17 or later.</li>
         <li>Handing tasks to agent accounts. Needs OpenTodo 1.18 or later.</li>
-        <li>Import and export, integrations and routines. Server administration stays in the web app.</li>
+        <li>Custom colour themes and the option to try a routine before it runs.</li>
+        <li>Import, export and integrations such as Obsidian. Server administration stays in the web app.</li>
       </ul>
     </section>
   </main>

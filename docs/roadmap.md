@@ -13,7 +13,7 @@ What the generator understands: one "# " title, "## " sections, "### " sub-headi
 (tables, nested lists, images) stops it with an error. HTML comments like this one are never
 shown on the website; text that looks like HTML is shown as text.
 
-Rules for the words (the page is public, the repository is not):
+Writing for the public page
 - Now, Next, Later. Short lines a user understands. No dates except "v1: early 2027".
 - No issue numbers, work package names, pull requests or github.com links outside comments
   (the generator refuses them). The one exception is the public feedback tracker,
@@ -30,36 +30,39 @@ Rules for the words (the page is public, the repository is not):
   tells that story. Move items between sections as plans change.
 - Items that need something from the OpenTodo server say so.
 - Every item under "From the OpenTodo web app" ends with a comment naming the upstream version
-  that introduced the feature and its row in docs/research/gap-analysis.md.
+  that introduced the feature and the comparison topic. See docs/v1-plan.md.
 - When OpenTodo releases a new version, compare again and update the "Compared with" line
   (docs/release.md, "Roadmap").
 
-Compared with OpenTodo v1.18.0 (released 2026-12-10), the latest release when checked on
-2026-12-11 against its CHANGELOG.md and releases page. Baseline: docs/research/gap-analysis.md.
-
-State on 2026-12-11 (evening): selecting several tasks on iPhone, Trash and the notes preview in
-task rows are merged on main and in TestFlight build 20261211.2019. "Now" lists what version 1
-contains, so they stay there until version 1 is released. Background sync improves what "Now"
-already lists and gets no line of its own; the changelog tells it.
-
-Added 2026-12-12 from TestFlight feedback (owner: version 1): sorting tasks by hand in lists and
-Today, and formatted notes in task details. Added the same day at the owner's request: profile
-pictures from the server.
+Compared with OpenTodo v1.20.0 on 2026-12-14. The historical v0.20.0 feature
+comparison and the server compatibility checks are separate in docs/v1-plan.md.
+Keep v1 items here until the release. Track release evidence in the linked issues.
 -->
 
 # Roadmap
 
-What we’re building for Dayline, and in which order. Plans change, so this is a direction and not a promise. What has already shipped is in the [changelog](/changelog).
+See what we’re working on for Dayline and what may come next. Plans can change. Find released features in the [changelog](/changelog).
 
 Missing something? Suggest a feature, or vote for one with a 👍, in the [public feedback tracker](https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc).
 
-Dayline is a client for your own OpenTodo server. Some items need something from the server first, and say so. The lists headed “From the OpenTodo web app” were compared with OpenTodo 1.18.0, the latest release when we last checked.
+Dayline connects to your own OpenTodo server. We compared features with OpenTodo 1.20.0. Dayline requires 1.6.0 or later and has been tested with 1.15.0. We’re checking compatibility with 1.20.0.
 
 ## Now
 
-**Version 1, planned for early 2027.** Most of this is already in the TestFlight beta. The rest is in progress.
+**Version 1, planned for early 2027.** We’re focusing on keeping your work safe across devices and making everyday edits easier.
 
-- iPhone (including iPhone Duo), Mac and Apple Watch.
+### What we’re working on
+
+- Keep note drafts available if someone else edits the same note.
+- Explain when the server declines a change to a project, section or label and help you recover your edit.
+- Show a clear way to try again if your saved tasks cannot be opened.
+- Keep the sidebar and task list usable when you open or fold an iPhone Duo.
+- Recognise German times like 8Uhr, keep the cursor where you type and show project sections on Mac. ([requested](https://github.com/OpenTodoApp/dayline-todo/issues/23))
+- Check that larger text fits and that VoiceOver reads controls clearly in English and German.
+
+### What’s in scope for version 1
+
+- iPhone, Mac and Apple Watch.
 - Today, Upcoming, Inbox and projects.
 - Quick Add that recognises dates, priorities, projects and repeat rules as you type.
 - Repeating tasks.
@@ -117,6 +120,7 @@ Also in the OpenTodo web app today and not in Dayline. These are further out.
 - Goals with a pace tracker. Needs OpenTodo 1.18 or later. <!-- OpenTodo v1.18.0; gap analysis: "Goals and pace trackers" -->
 - A calendar view with time blocking, calendar accounts connected through your server, and your tasks as a calendar feed. <!-- OpenTodo v0.1.0, v0.5.0 and v0.14.0; gap analysis: "Calendars and time blocking" and "Global custom fields and synced calendar colours" (v1.17.0) -->
 - Editing rich notes that were written in the web app, standalone notes and attachments. <!-- OpenTodo v0.5.0 and v0.19.0; gap analysis: "Task notes opened on the web" -->
+- A journal for notes, voice notes and conversations about a passage. Needs OpenTodo 1.20 or later. <!-- OpenTodo v1.20.0; gap analysis: "Note comments, presence, shelving and resurfacing" -->
 - The history of changes to a task, and an activity timeline. <!-- OpenTodo v0.1.0 and v1.18.0; gap analysis: "Trash, restore and per-entity history" and "Activity, public links and guest pages" -->
 - Reading and editing end-to-end encrypted content. <!-- OpenTodo v0.1.0; gap analysis: "End-to-end encryption, assistant, closed-app push" -->
 - The OpenTodo assistant. <!-- OpenTodo v0.3.0; gap analysis: "End-to-end encryption, assistant, closed-app push" -->
@@ -127,5 +131,6 @@ Also in the OpenTodo web app today and not in Dayline. These are further out.
 - Billable work and invoice text. Needs OpenTodo 1.16 or later. <!-- OpenTodo v1.16.0; gap analysis: "Billable work and reusable invoice text" -->
 - Service desk requests. Needs OpenTodo 1.17 or later. <!-- OpenTodo v1.17.0 and v1.18.0; gap analysis: "Service desks, request forms and public replies" -->
 - Handing tasks to agent accounts. Needs OpenTodo 1.18 or later. <!-- OpenTodo v1.18.0; gap analysis: "Agent accounts and A2A delegation" -->
-- Import and export, integrations and routines. Server administration stays in the web app. <!-- OpenTodo v0.1.0 and v0.20.0; gap analysis: "Integrations, import/export, automation and instance administration" -->
+- Custom colour themes and the option to try a routine before it runs. <!-- OpenTodo v0.20.0; gap analysis: "Themes and routines" -->
+- Import, export and integrations such as Obsidian. Server administration stays in the web app. <!-- OpenTodo v0.1.0 and v0.20.0; gap analysis: "Obsidian capture and folder sync" -->
 
