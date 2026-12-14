@@ -142,29 +142,41 @@ final class ManualOrderTests: XCTestCase {
         tab("Inbox", in: app).tap()
         let milk = element("task-row-fixture-en-buy-milk", in: app)
         let ideas = element("task-row-fixture-en-weekend-ideas", in: app)
-        XCTAssertTrue(milk.waitForExistence(timeout: 10))
-        XCTAssertTrue(ideas.waitForExistence(timeout: 5))
-        XCTAssertLessThan(milk.frame.minY, ideas.frame.minY)
+        waitUntil("Both Inbox rows can receive the drag", in: app) {
+            milk.exists && ideas.exists && milk.isHittable && ideas.isHittable
+        }
+        // Wait for the tab transition to finish before resolving the coordinates.
+        var previous: [CGRect] = []
+        waitForScreen("The two Inbox rows have settled in their initial order", in: app) { screen in
+            guard let first = screen["task-row-fixture-en-buy-milk"]?.frame,
+                let second = screen["task-row-fixture-en-weekend-ideas"]?.frame,
+                !first.isEmpty, !second.isEmpty, first.minY < second.minY
+            else {
+                previous = []
+                return false
+            }
+            let frames = [first, second]
+            defer { previous = frames }
+            return previous == frames
+        }
 
-        // Press, then drag straight up into the upper part of the first row, where a
-        // finger lets go to put a row first. Not above the row: a point over no row is
-        // not a place in the list, and the list may refuse a drop there.
+        // Begin moving before a stationary long press opens the context menu.
+        // Hold inside the first row so the list can show its insertion position.
         let start = ideas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = milk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-        start.press(forDuration: 1.0, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.5)
-        // What the drag left on screen (a lifted row, an open menu, the order), for the
-        // report while the drag is a known failure.
+        start.press(forDuration: 0.5, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
+
         let screen = XCTAttachment(screenshot: app.screenshot())
         screen.name = "Inbox after the drag"
         screen.lifetime = .keepAlways
         add(screen)
 
-        // Known failure: on iPhone a drag does not reorder the list yet (issue #390, open).
-        // Strict: once the drag works, this reports it, and the expectation is removed.
-        XCTExpectFailure("Drag to reorder on iPhone does not work yet (#390)", strict: true) {
-            XCTAssertTrue(
-                wait { ideas.exists && milk.exists && ideas.frame.minY < milk.frame.minY }, "The drag reordered the Inbox")
-            XCTAssertTrue(app.buttons["undo-button"].waitForExistence(timeout: 5), "The move can be undone")
+        waitForScreen("The drag reordered the Inbox and offered Undo", in: app) { screen in
+            guard let first = screen["task-row-fixture-en-weekend-ideas"]?.frame,
+                let second = screen["task-row-fixture-en-buy-milk"]?.frame
+            else { return false }
+            return !first.isEmpty && !second.isEmpty && first.minY < second.minY
+                && screen["undo-button"]?.elementType == .button
         }
         XCTAssertTrue(milk.exists && ideas.exists, "No task was completed by the drag")
         XCTAssertFalse(app.buttons["row-action-complete"].exists, "The drag opened no swipe action")
