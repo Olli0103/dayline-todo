@@ -27,7 +27,10 @@ final class SearchTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "The Search tab shows its search field")
         XCTAssertTrue(field.isHittable, "The search field is visible without pulling the list down")
         if !hasKeyboardFocus(field) { field.tap() }
+        // Key delivery and rendering the groups are separate. On a busy runner
+        // the first accessibility query after typing took over 20 seconds.
         app.typeText("garden")
+        waitForValue("garden", of: field, timeout: 30, "The search field received the complete query")
 
         // Tasks, then projects.
         let tasks = element("search-group-tasks", in: app)

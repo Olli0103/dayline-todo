@@ -167,14 +167,16 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(location.value as? String, "0", "Location reminders are off by default")
         XCTAssertTrue(element("settings-location-status", in: app).exists, "The setting says what it does")
 
-        turnOn(location)
+        turnOn(location, in: app)
         let notNow = app.buttons["location-explanation-not-now"].firstMatch
-        XCTAssertTrue(
-            notNow.waitForExistence(timeout: 5),
-            "Turning them on explains first (switch value after the press: \(String(describing: location.value)))")
+        waitUntil("Turning on location reminders shows the explanation before asking", in: app) {
+            notNow.exists && notNow.isHittable
+        }
         XCTAssertTrue(app.buttons["location-explanation-continue"].firstMatch.exists)
         notNow.tap()
-        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        waitUntil("Not Now closes the explanation and returns to Settings", in: app) {
+            !notNow.exists && location.exists
+        }
         XCTAssertEqual(location.value as? String, "0", "Not Now leaves them off")
     }
 
@@ -244,9 +246,13 @@ final class SettingsTests: XCTestCase {
     /// because the app waited for the system's notification permission, which the UI-test
     /// simulator never reports (now stubbed with `-OpenTodoStubPermissions`).
     @MainActor
-    private func turnOn(_ row: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    private func turnOn(
+        _ row: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
         let control = row.switches.firstMatch
-        XCTAssertTrue(control.exists, "The row holds the switch itself", file: file, line: line)
+        waitUntil("The location switch is ready for a single tap", in: app, file: file, line: line) {
+            control.exists && control.isEnabled && control.isHittable
+        }
         XCTAssertEqual(
             control.value as? String, "0", "The switch is off before it is turned on", file: file, line: line)
         control.tap()
