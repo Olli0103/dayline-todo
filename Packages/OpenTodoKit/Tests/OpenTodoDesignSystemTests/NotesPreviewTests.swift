@@ -40,7 +40,10 @@ struct NotesPreviewTests {
             ("See [the offers](https://example.com/a_b) now", "See the offers now"),
             ("See [the **offers**][ref] now", "See the offers now"),
             ("![a photo](https://example.com/p.png) of it", "a photo of it"),
-            ("Mail <mailto:a@example.com> or <https://example.com>", "Mail mailto:a@example.com or https://example.com"),
+            // A mail address shows without its scheme, as in the formatted note.
+            ("Mail <mailto:a@example.com> or <https://example.com>", "Mail a@example.com or https://example.com"),
+            ("Mail <MAILTO:a@example.com?subject=Hi>", "Mail a@example.com"),
+            ("Mail <mailto:?subject=Hi>", "Mail mailto:?subject=Hi"),
             ("one<br>two <b>bold</b>", "one two bold"),
             ("Title\n=====\nText\n-----", "Title Text"),
             ("| a | b |\n|---|:-:|\n| c | d |", "| a | b | | c | d |"),

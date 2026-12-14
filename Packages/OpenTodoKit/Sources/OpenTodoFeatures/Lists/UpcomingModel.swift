@@ -167,6 +167,10 @@ public final class UpcomingModel {
     @ObservationIgnored private let calendar: Calendar
     /// `true` while the account has day parts on (`user_prefs.day_parts`).
     @ObservationIgnored private var usesDayParts = false
+    /// The account's day order as Upcoming reads it (issue #390): `upcoming_sort_by`,
+    /// `upcoming_sort_dir` and the list Today and Upcoming share (`today_manual_order`,
+    /// ``DayOrderSettings/page(_:)``).
+    public private(set) var dayOrder = DayOrderSettings.none
     /// The repository's latest days, before the order by part of the day.
     @ObservationIgnored private var latest: [UpcomingDay] = []
     /// The repository's latest planned tasks, before grouping.
@@ -266,9 +270,17 @@ public final class UpcomingModel {
     public func run() async {
         await withDiscardingTaskGroup { group in
             group.addTask { await self.observeDayParts() }
+            group.addTask { await self.observeDayOrder() }
             group.addTask { await self.observeWeekStart() }
             group.addTask { await self.observePlanned() }
             group.addTask { await self.observeUpcoming() }
+        }
+    }
+
+    private func observeDayOrder() async {
+        for await settings in repository.dayOrder() {
+            dayOrder = settings.page(.upcoming)
+            show()
         }
     }
 
@@ -311,9 +323,52 @@ public final class UpcomingModel {
     }
 
     private func show() {
-        allDays = usesDayParts ? latest.map { $0.orderedByDayPart(calendar: calendar) } : latest
+        allDays = (usesDayParts ? latest.map { $0.orderedByDayPart(calendar: calendar) } : latest).map { day in
+            var day = day
+            day.tasks = dayOrderRuns(day.tasks).flatMap { DayOrder.sorted($0, by: dayOrder) }
+            return day
+        }
         let listed = Set(latest.flatMap { $0.tasks.map(\.id) })
         plannedTasks = latestPlanned.filter { !listed.contains($0.id) }
+    }
+
+    /// The rows that take part in the day order, in list order: the tasks of every day
+    /// (issue #390; upstream passes the page's tasks to a move). The planned part has
+    /// no day and no order by hand.
+    public var dayOrderRows: [TaskItem] { days.flatMap(\.tasks) }
+
+    /// The day that lists `task`, or `nil` for a task of the planned part or not in
+    /// Upcoming.
+    public func day(listing task: TaskItem) -> CalendarDay? {
+        days.first { day in day.tasks.contains { $0.id == task.id } }?.day
+    }
+
+    /// The rows `task` moves among by hand, in list order, itself included: "in Upcoming,
+    /// within its day, and while day parts are on, within its part of that day" (upstream
+    /// OpenSpec builtin-view-options v1.15.0, "Manual order of the day"). `nil` for a task
+    /// no day lists.
+    public func dayOrderGroup(of task: TaskItem) -> [TaskItem]? {
+        guard let day = days.first(where: { day in day.tasks.contains { $0.id == task.id } }) else { return nil }
+        return dayOrderRuns(day.tasks).first { run in run.contains { $0.id == task.id } }
+    }
+
+    /// `rows`, one day's tasks, split where the day order stops: all of them as one run,
+    /// or with day parts on one run per stretch of rows in the same part of the day (as
+    /// ``TodayModel`` splits a group).
+    private func dayOrderRuns(_ rows: [TaskItem]) -> [[TaskItem]] {
+        guard usesDayParts else { return rows.isEmpty ? [] : [rows] }
+        var runs: [[TaskItem]] = []
+        var last: PartOfDay?
+        for task in rows {
+            let placed = task.placedPartOfDay(calendar: calendar)
+            if !runs.isEmpty, placed == last {
+                runs[runs.count - 1].append(task)
+            } else {
+                runs.append([task])
+            }
+            last = placed
+        }
+        return runs
     }
 
     /// **Do today** on a planned task (issue #188): due today, and the sector cleared in

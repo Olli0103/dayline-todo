@@ -25,6 +25,14 @@ import OpenTodoRepository
 /// - **Recognised words:** with a ``QuickAddParsing``, the line is parsed while the user types; recognised words set their
 ///   option, are highlighted (``tokens``) and are left out of the saved title. Choosing
 ///   an option by hand, or ``clear(_:)``, keeps the words as text.
+/// - **The device first, the server within a budget (issue #427):** with a
+///   ``QuickAddStagedParsing`` the device's reading is applied as soon as typing pauses;
+///   the server's answer replaces it when it arrives, at most one request a second. An
+///   answer later than ``serverBudget`` is dropped when the user chose an option by hand
+///   meanwhile; one for a line that has changed is always dropped. Saving never waits.
+///   What the server read stays while its words stay: the device's reading at the next
+///   pause does not take it away, so an option does not come and go while the user types.
+/// - **Why a `#project` was not applied:** ``projectHint``.
 @Observable
 @MainActor
 public final class QuickAddModel {
@@ -66,6 +74,9 @@ public final class QuickAddModel {
     /// set. The Mac's Quick Entry panel hands it on to a window's undo stack
     /// (``QuickAddUndoHandoff``); windows observe ``lastSaved`` instead.
     @ObservationIgnored public var onSave: (@MainActor (QuickAddSavedTask) -> Void)?
+    /// Words of the line that look like an option but were not applied, with the reason
+    /// (issue #427): a `#name` that names no project, several, or one the user may only view.
+    public private(set) var hints: [QuickAddHint] = []
 
     /// The projects the user can pick, and their names.
     public let projects: ProjectsModel
@@ -82,8 +93,20 @@ public final class QuickAddModel {
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let recognitionEnabled: @MainActor () -> Bool
     @ObservationIgnored private let parseDelay: Duration
+    @ObservationIgnored private let serverBudget: Duration
+    @ObservationIgnored private let serverInterval: Duration
     @ObservationIgnored private var parseTask: Task<Void, Never>?
+    /// When the last request that may reach the server started.
     @ObservationIgnored private var lastParseStart: ContinuousClock.Instant?
+    /// Counts the options chosen by hand, so a late server answer can tell that one was.
+    @ObservationIgnored private var handEdits = 0
+    /// The value of ``handEdits`` when each option was last chosen by hand, so an answer
+    /// can tell which options were chosen after its line was read.
+    @ObservationIgnored private var handEditOfOption: [QuickAddOption: Int] = [:]
+    /// What the server's last answer read that the device did not read the same way (words
+    /// only the server knows, or words it reads otherwise). While those words stay in the
+    /// line, the device's reading at the next pause keeps them (``keepingServerWords(_:)``).
+    @ObservationIgnored private var serverTokens: [QuickAddToken] = []
 
     /// - Parameters:
     ///   - repository: Where the `create` command goes.
@@ -91,6 +114,9 @@ public final class QuickAddModel {
     ///   - store: Keeps the draft across termination. The model starts from its draft.
     ///   - parsing: Typed-date recognition; `nil` for none (see ``parsing``).
     ///   - parseDelay: How long typing pauses before the line is parsed.
+    ///   - serverBudget: How long after its request a server answer is applied without
+    ///     asking whether the user chose an option by hand meanwhile.
+    ///   - serverInterval: The shortest time between two requests that may reach the server.
     ///   - calendar: The user's calendar and time zone, for "today".
     ///   - now: The clock, for "today" and the creation time.
     public init(
@@ -99,7 +125,9 @@ public final class QuickAddModel {
         store: any QuickAddDraftStore,
         parsing: (any QuickAddParsing)? = nil,
         recognitionEnabled: @escaping @MainActor () -> Bool = { true },
-        parseDelay: Duration = .milliseconds(400),
+        parseDelay: Duration = .milliseconds(250),
+        serverBudget: Duration = .milliseconds(800),
+        serverInterval: Duration = .seconds(1),
         calendar: Calendar = .current,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -109,6 +137,8 @@ public final class QuickAddModel {
         self.parsing = parsing
         self.recognitionEnabled = recognitionEnabled
         self.parseDelay = parseDelay
+        self.serverBudget = serverBudget
+        self.serverInterval = serverInterval
         self.calendar = calendar
         self.now = now
         draft = store.load() ?? .new(for: .inbox, today: CalendarDay(now(), in: calendar))
@@ -126,6 +156,7 @@ public final class QuickAddModel {
                 draft.tokens = QuickAddLine.relocate(draft.tokens, in: newValue)
                 draft.keptAsText.removeAll { !newValue.contains($0.text) }
             }
+            hints.removeAll { !newValue.contains($0.text) }
             scheduleParse()
         }
     }
@@ -136,6 +167,21 @@ public final class QuickAddModel {
     /// Recognised words in ``title``, sorted by position, for highlighting. Always empty
     /// without ``parsing``.
     public var tokens: [QuickAddToken] { draft.tokens }
+
+    /// The user chose `options` by hand: a chip's menu or picker, or its ×.
+    private func choseByHand(_ options: QuickAddOption...) {
+        handEdits += 1
+        for option in options { handEditOfOption[option] = handEdits }
+    }
+
+    /// Why a `#name` of the line set no project; `nil` when there is nothing to say. It
+    /// is shown while the project is the context's or was set by other words of the line
+    /// ("#Work #nowhere" applies Work and still explains `#nowhere`), and goes once the
+    /// user chose a project by hand.
+    public var projectHint: QuickAddHint? {
+        let chosenByHand = draft.projectID != draft.initialProjectID && !draft.optionsFromWords.contains(.project)
+        return chosenByHand ? nil : hints.first
+    }
 
     /// `true` when `option` was set by recognised words; its chip's × then keeps the
     /// words as text.
@@ -156,6 +202,7 @@ public final class QuickAddModel {
     public var projectID: ProjectID? {
         get { draft.projectID }
         set {
+            choseByHand(.project)
             edit {
                 $0.keepWordsAsText(for: .project)
                 $0.projectID = newValue
@@ -168,6 +215,7 @@ public final class QuickAddModel {
     public var due: Due? {
         get { draft.due }
         set {
+            if newValue == nil { choseByHand(.due, .recurrence) } else { choseByHand(.due) }
             edit {
                 $0.keepWordsAsText(for: .due)
                 $0.due = newValue
@@ -202,6 +250,7 @@ public final class QuickAddModel {
         weekend: WhenWeekendDay = .default
     ) {
         let planner = planner(weekStart: weekStart, weekend: weekend)
+        if choice == .someday || choice == .noDate { choseByHand(.due, .recurrence) } else { choseByHand(.due) }
         edit {
             $0.keepWordsAsText(for: .due)
             if choice == .someday || choice == .noDate { $0.keepWordsAsText(for: .recurrence) }
@@ -225,6 +274,7 @@ public final class QuickAddModel {
     /// kept as text, as when choosing a date by hand.
     public func setRepeat(_ rule: RepeatRule?) {
         let today = today
+        choseByHand(.recurrence)
         edit { draft in
             draft.keepWordsAsText(for: .recurrence)
             draft.recurrence = rule?.canonical
@@ -243,6 +293,7 @@ public final class QuickAddModel {
     public var priority: Int {
         get { draft.priority }
         set {
+            choseByHand(.priority)
             edit {
                 $0.keepWordsAsText(for: .priority)
                 $0.priority = min(max(newValue, 1), TaskItem.defaultPriority)
@@ -253,6 +304,7 @@ public final class QuickAddModel {
     /// × on a chip: removes the option (no date, no priority, no project). Words that
     /// set it stay in the title as plain text and aren't recognised again.
     public func clear(_ option: QuickAddOption) {
+        choseByHand(option)
         edit { draft in
             draft.keepWordsAsText(for: option)
             switch option {
@@ -379,51 +431,156 @@ public final class QuickAddModel {
     }
 
     private func clearRecognisedOptions() {
-        guard !draft.optionsFromWords.isEmpty || !draft.tokens.isEmpty else { return }
-        apply([], to: title)
+        serverTokens = []
+        guard !draft.optionsFromWords.isEmpty || !draft.tokens.isEmpty || !hints.isEmpty else { return }
+        apply(nil, to: title)
     }
 
-    /// Parses the line after typing pauses, at most once a second (docs/design.md,
-    /// "Capture": at most 60 parse requests a minute per account; the account's repository
-    /// keeps that budget across all its windows, ``Repository/parseQuickAdd(_:today:now:)``).
+    /// Parses the line after typing pauses (``parseDelay``). The device's reading needs no
+    /// network and is never held back; a request that may reach the server starts at most
+    /// once a second (docs/design.md, "Capture": at most 60 parse requests a minute per
+    /// account; the account's repository keeps that budget across all its windows,
+    /// ``Repository/parseQuickAdd(_:today:now:)``).
     private func scheduleParse() {
         guard parsing != nil, recognitionEnabled() else { return }
         parseTask?.cancel()
-        var delay = parseDelay
-        if let lastParseStart {
-            delay = max(delay, .seconds(1) - lastParseStart.duration(to: .now))
-        }
-        parseTask = Task { [weak self, delay] in
-            try? await Task.sleep(for: delay)
+        parseTask = Task { [weak self, parseDelay] in
+            try? await Task.sleep(for: parseDelay)
             guard !Task.isCancelled else { return }
-            await self?.parseNow()
+            await self?.parse(paced: true)
         }
     }
 
     /// Parses the line now and applies what was recognised: recognised words set their
     /// option, and an option set by words that are gone returns to how the context
-    /// started. Nothing changes when parsing fails, answers for a line that has changed
-    /// since, or there is no ``parsing``; the line is then saved as typed.
+    /// started. With a ``QuickAddStagedParsing`` the device's reading is applied first and
+    /// the server's when it answers. Nothing changes when parsing fails, answers for a
+    /// line that has changed since, or there is no ``parsing``; the line is then saved as
+    /// typed, or with what the device read.
     public func parseNow() async {
+        await parse(paced: false)
+    }
+
+    private func parse(paced: Bool) async {
         guard let parsing, recognitionEnabled() else { return }
         let line = draft.title
-        lastParseStart = .now
-        let result: QuickAddParseResult?
+        func isCurrent() -> Bool {
+            !Task.isCancelled && recognitionEnabled() && draft.title == line && !isSaving
+        }
+        /// Waits until ``serverInterval`` (a second) has passed since the last request that
+        /// may reach the server.
+        func pace() async {
+            guard paced, let lastParseStart else { return }
+            let wait = serverInterval - lastParseStart.duration(to: .now)
+            if wait > .zero { try? await Task.sleep(for: wait) }
+        }
         if line.allSatisfy(\.isWhitespace) {
-            result = nil
-        } else {
+            serverTokens = []
+            apply(nil, to: line)
+            return
+        }
+        // Before the device's reading and the wait for the server's turn: an option chosen
+        // by hand during either is "in the meantime" for a late answer.
+        let editsAtStart = handEdits
+        guard let staged = parsing as? any QuickAddStagedParsing else {
+            await pace()
+            guard isCurrent() else { return }
+            lastParseStart = .now
+            let result: QuickAddParseResult?
             do {
                 result = try await parsing.parse(line)
             } catch {
                 return
             }
+            guard isCurrent() else { return }
+            apply(result, to: line)
+            return
         }
-        guard !Task.isCancelled, recognitionEnabled(), draft.title == line, !isSaving else { return }
-        apply(result?.tokens ?? [], to: line)
+        let preview = await staged.preview(line)
+        guard isCurrent() else { return }
+        apply(keepingChoicesByHand(keepingServerWords(preview), since: editsAtStart, in: line), to: line)
+
+        await pace()
+        guard isCurrent() else { return }
+        let asked = ContinuousClock.now
+        lastParseStart = asked
+        let refined: QuickAddParseResult?
+        do {
+            refined = try await staged.refined(line, preview: preview)
+        } catch {
+            // Offline, refused or too slow: what the device read stands.
+            return
+        }
+        guard isCurrent() else { return }
+        // A late answer never overrides what the user chose by hand in the meantime.
+        if asked.duration(to: .now) > serverBudget, handEdits != editsAtStart { return }
+        serverTokens = (refined?.tokens ?? []).filter { !(preview?.tokens.contains($0) ?? false) }
+        apply(keepingChoicesByHand(refined, since: editsAtStart, in: line), to: line)
     }
 
-    private func apply(_ found: [QuickAddToken], to line: String) {
+    /// `result` without the words for an option the user chose by hand after `edits`, that
+    /// is, after the line was read. Choosing an option by hand keeps its recognised words
+    /// as text; these words are the same case, only that their recognition arrives after
+    /// the choice. They are kept as text too, so the next parse does not bring them back.
+    ///
+    /// A late answer is dropped whole before it gets here (``serverBudget``). This applies
+    /// to an answer in time, and to the device's own reading.
+    private func keepingChoicesByHand(_ result: QuickAddParseResult?, since edits: Int, in line: String)
+        -> QuickAddParseResult?
+    {
+        let chosen = Set(handEditOfOption.filter { $0.value > edits }.keys)
+        guard !chosen.isEmpty, var result else { return result }
+        let late = result.tokens.filter { chosen.contains($0.option) }
+            .compactMap { QuickAddToken(value: $0.value, range: $0.range, in: line) }
+        guard !late.isEmpty else { return result }
+        result.tokens.removeAll { chosen.contains($0.option) }
+        edit { draft in
+            for token in late
+            where !draft.keptAsText.contains(where: { $0.option == token.option && $0.text == token.text }) {
+                draft.keptAsText.append(token)
+            }
+        }
+        return result
+    }
+
+    /// The device's reading with what the server read in its last answer, for words that
+    /// are still in the line as they were (``QuickAddDraft/tokens`` follows the words as
+    /// the line changes and drops a token whose words are gone).
+    ///
+    /// Without this, a word only the server reads lost its option at every pause until the
+    /// server answered again, and for good when it did not: the chip came and went, and a
+    /// task saved in between had lost what the chip had shown. The server's reading stands
+    /// in for the device's of exactly the same words, and is added where the device read
+    /// neither the option nor any of the words. The server's next answer replaces it all.
+    private func keepingServerWords(_ preview: QuickAddParseResult?) -> QuickAddParseResult? {
+        let held = draft.tokens.filter { token in
+            serverTokens.contains { $0.value == token.value && $0.text == token.text }
+        }
+        guard !held.isEmpty else { return preview }
+        var result = preview ?? QuickAddParseResult()
+        for token in held {
+            if let index = result.tokens.firstIndex(where: { $0.option == token.option && $0.range == token.range }) {
+                result.tokens[index] = token
+            } else if !result.tokens.contains(where: { $0.option == token.option || $0.range.overlaps(token.range) }),
+                !result.hints.contains(where: { $0.range.overlaps(token.range) })
+            {
+                result.tokens.append(token)
+            }
+        }
+        return result
+    }
+
+    private func apply(_ result: QuickAddParseResult?, to line: String) {
         let team = team
+        let found = result?.tokens ?? []
+        var hints = result?.hints ?? []
+        // A `#project` the user may only view is not applied (below); say so.
+        for token in found {
+            guard case let .project(id) = token.value, let team, !team.canWriteTasks(in: id) else { continue }
+            hints.append(
+                QuickAddHint(text: token.text, range: token.range, reason: .viewOnly(projects.name(for: id) ?? "")))
+        }
+        self.hints = hints.sorted { $0.range.lowerBound < $1.range.lowerBound }
         edit { draft in
             let tokens = found.compactMap { QuickAddToken(value: $0.value, range: $0.range, in: line) }
                 .filter { token in
@@ -593,6 +750,9 @@ public final class QuickAddModel {
     /// A fresh draft in the same context, with new IDs.
     private func reset() {
         parseTask?.cancel()
+        hints = []
+        serverTokens = []
+        handEditOfOption = [:]
         draft = .new(for: draft.context, today: today)
         phase = .editing
         store.save(nil)

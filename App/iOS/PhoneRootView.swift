@@ -92,6 +92,11 @@ struct PhoneShell: View {
         .background {
             ShellKeyboardUndo(undo: lists.undo, quickAdd: quickAdd, nativeUndo: nativeUndo)
         }
+        .background {
+            ShellKeyboardNewTask(
+                quickAdd: quickAdd, context: quickAddContext(navigation.selection),
+                isEnabled: showsAccessory && !isShowingSettings)
+        }
         .onChange(of: navigation) { old, state in
             storedNavigation = state.encoded() ?? Data()
             // Back from a task's detail: VoiceOver continues on its row, or on the next
@@ -376,6 +381,30 @@ private struct ShellKeyboardUndo: View {
         }
         .keyboardShortcut("z", modifiers: .command)
         .disabled(undo.latestUndo == nil && quickAdd.lastSaved == nil)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// ⌘N on a hardware keyboard opens Quick Add for the list on screen, as the Add Task
+/// control does and as on the Mac (issue #413). Like ``ShellKeyboardUndo`` it is part of
+/// the shell, since the tab bar's accessory is hosted apart from it; it is not shown, not
+/// hit and not read out. Off where Add Task is off (a task's detail, Trash), under
+/// Settings and while Quick Add is open. Holding ⌘ lists it as "Add Task".
+private struct ShellKeyboardNewTask: View {
+    let quickAdd: QuickAddModel
+    let context: QuickAddContext
+    let isEnabled: Bool
+
+    var body: some View {
+        Button {
+            quickAdd.present(in: context, from: QuickAddAccessoryButton.sourceID)
+        } label: {
+            Text("Add Task", tableName: "QuickAdd")
+        }
+        .keyboardShortcut("n", modifiers: .command)
+        .disabled(!isEnabled || quickAdd.isPresented)
         .opacity(0)
         .allowsHitTesting(false)
         .accessibilityHidden(true)

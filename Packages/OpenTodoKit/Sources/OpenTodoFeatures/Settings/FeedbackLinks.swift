@@ -18,12 +18,12 @@ public enum FeedbackLinks {
     }
 
     /// The tracker's "new issue" page, without a query.
-    static let newIssue = "https://github.com/Olli0103/dayline-feedback/issues/new"
+    static let newIssue = "https://github.com/OpenTodoApp/dayline-todo/issues/new"
 
     /// The bug form, with the build ("1.0 (42)"), the device and the system ("iOS 27.2.0").
     public static func reportProblem(app: SettingsDiagnostics.AppInfo, device: Device) -> URL? {
         url([
-            ("template", "bug.yml"),
+            ("template", "bug_report.yml"),
             ("build", "\(app.version) (\(app.build))"),
             ("device", device.rawValue),
             ("os", app.system),
@@ -32,7 +32,7 @@ public enum FeedbackLinks {
 
     /// The feature form, with the device.
     public static func suggestFeature(device: Device) -> URL? {
-        url([("template", "feature.yml"), ("devices", device.rawValue)])
+        url([("template", "feature_request.yml"), ("device", device.rawValue)])
     }
 
     /// RFC 3986 unreserved characters: everything else in a value is percent-encoded, so a

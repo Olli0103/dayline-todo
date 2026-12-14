@@ -74,7 +74,7 @@ private struct AccountSettings: View {
                         if account.server.usesHTTP {
                             Text("Unencrypted connection", tableName: "Settings")
                                 .font(.footnote)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(.secondaryText)
                         }
                     }
                 } label: {

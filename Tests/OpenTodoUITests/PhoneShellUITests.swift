@@ -35,6 +35,23 @@ final class PhoneShellUITests: XCTestCase {
         XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.exists)
     }
 
+    /// ⌘N on a hardware keyboard opens Quick Add for the list on screen (issue #413).
+    @MainActor
+    func testCommandNOpensQuickAdd() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launch()
+        XCTAssertTrue(element("task-row-fixture-en-call-plumber", in: app).waitForExistence(timeout: 10))
+
+        app.typeKey("n", modifierFlags: .command)
+        let title = element("quick-add-title", in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 10), "Command-N opens Quick Add")
+
+        // Nothing typed: Cancel closes without asking.
+        app.buttons["quick-add-cancel"].tap()
+        waitUntil("Quick Add closes", in: app) { !element("quick-add-title", in: app).exists }
+        draftCleanup.draftWasDiscarded()
+    }
+
     @MainActor
     func testCompleteThreeSelectedInboxTasksAndUndo() {
         let app = launch()

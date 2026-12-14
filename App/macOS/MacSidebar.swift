@@ -22,6 +22,10 @@ import SwiftUI
 /// tasks assigned to others, whether or not the list shows them (Q4).
 ///
 /// A task dragged onto the Inbox or a project moves there (issue #336).
+///
+/// The rows' symbols are decoration and hidden from assistive technology: the title beside
+/// each names the list, and the Accessibility Inspector otherwise reports an image
+/// without a description, or reads the symbol's name ("tray") before the title (#413).
 struct MacSidebar: View {
     let lists: TaskLists
     let counts: ProjectCountsModel
@@ -54,6 +58,7 @@ struct MacSidebar: View {
                     } icon: {
                         Image(systemName: "tray")
                             .foregroundStyle(.accentText)
+                            .accessibilityHidden(true)
                     }
                 }
                 // A task dropped here leaves its project (issue #336).
@@ -64,6 +69,7 @@ struct MacSidebar: View {
                     } icon: {
                         Image(systemName: "sun.max.fill")
                             .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
                     }
                 }
                 // No count, as in the concept (docs/ux-concept.md §3.3): Upcoming has
@@ -74,6 +80,7 @@ struct MacSidebar: View {
                     } icon: {
                         Image(systemName: "calendar")
                             .foregroundStyle(.red)
+                            .accessibilityHidden(true)
                     }
                 }
                 if lists.team.offersAssignedToMe {
@@ -83,6 +90,7 @@ struct MacSidebar: View {
                         } icon: {
                             // The user's own picture when they have one (issue #397).
                             AssignedToMeIcon(diameter: 18)
+                                .accessibilityHidden(true)
                         }
                     }
                 }
@@ -130,6 +138,7 @@ struct MacSidebar: View {
                     } icon: {
                         Image(systemName: "checkmark.circle")
                             .foregroundStyle(.green)
+                            .accessibilityHidden(true)
                     }
                 }
                 row(.trash, count: 0) {
@@ -137,6 +146,7 @@ struct MacSidebar: View {
                         Text("Trash", tableName: "Trash")
                     } icon: {
                         Image(systemName: "trash")
+                            .accessibilityHidden(true)
                     }
                 }
             }
@@ -153,12 +163,12 @@ struct MacSidebar: View {
             EmptyView()
         case .empty:
             Text("No projects", tableName: "Mac")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .selectionDisabled()
         case .content where lists.projects.rows.isEmpty:
             // Every project is archived (issue #418): they are in the section below.
             Text("No projects", tableName: "Mac")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .selectionDisabled()
         case .content:
             // Sub-projects under a disclosure triangle (OutlineGroup).

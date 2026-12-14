@@ -9,6 +9,10 @@ import SwiftUI
 /// the editor shows the raw text.
 ///
 /// - Text takes the surrounding font and foreground style, and every text size.
+/// - A word wider than its line (a heading at the largest text size) is hyphenated by the
+///   rules of the environment's language, as the other components' texts are
+///   (issue #428: a German heading was broken by another language's rules,
+///   "Wochenen-dausflug").
 /// - Links open in the browser (or Mail); only `http`, `https` and `mailto` addresses are
 ///   links at all, and nothing else is ever opened from here.
 /// - VoiceOver reads headings as headings and links as links; a list's bullet is not
@@ -17,12 +21,15 @@ import SwiftUI
 public struct FormattedNotes: View {
     private let markdown: NotesMarkdown
 
+    @Environment(\.locale) private var locale
+
     public init(_ markdown: NotesMarkdown) {
         self.markdown = markdown
     }
 
     public var body: some View {
         NotesBlocks(blocks: markdown.blocks)
+            .typesettingLanguage(locale.language)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(
                 \.openURL,
@@ -121,6 +128,11 @@ private struct NotesBlock: View {
 /// What stands in place of an end-to-end encrypted title or note in the task detail
 /// (issue #401): a lock and "Encrypted note" or "Encrypted title". This client cannot
 /// decrypt, and the ciphertext is never shown or read out.
+///
+/// Each placeholder has the colour of what it stands for (issue #428,
+/// ``EncryptedValuePlaceholder/isProminent``): the title's is the label colour, as a title
+/// is and as a task row shows "Encrypted title" (``TaskTitlePresentation``); the note's is
+/// the quieter colour of notes.
 public struct EncryptedValueLabel: View {
     private let value: EncryptedValuePlaceholder
 
@@ -136,7 +148,7 @@ public struct EncryptedValueLabel: View {
         } icon: {
             Image(systemName: "lock")
         }
-        .foregroundStyle(.secondaryText)
+        .foregroundStyle(value.isProminent ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.secondaryText))
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
@@ -185,4 +197,13 @@ extension EncryptedValuePlaceholder {
 /// The values of a task that can be end-to-end encrypted and have a placeholder.
 public enum EncryptedValuePlaceholder: Sendable, CaseIterable {
     case title, notes
+
+    /// Whether the placeholder is drawn in the label colour, like the value it stands for
+    /// (issue #428): a title is, in the task detail as in a task row; a note is not.
+    public var isProminent: Bool {
+        switch self {
+        case .title: true
+        case .notes: false
+        }
+    }
 }

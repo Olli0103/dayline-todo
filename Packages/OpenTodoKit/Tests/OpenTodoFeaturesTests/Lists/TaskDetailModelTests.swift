@@ -71,6 +71,34 @@ struct TaskDetailModelTests {
         #expect(await eventually { detail.titleDraft == "Buy milk" && detail.task?.title == "Buy milk" })
     }
 
+    /// The steps of the UI test `TaskDetailTests` at model level: When, then Priority, then
+    /// one Undo. Each edit is its own undo step and writes only its own field, so undoing
+    /// the priority leaves the date, also when the two edits follow each other at once
+    /// (before the first has come back on the task's stream).
+    @Test("Undo after When and Priority reverts only the priority")
+    func undoRevertsOnlyTheLastOfTwoEdits() async throws {
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        let (detail, detailRun) = open(.onboardingGuide, lists: lists)
+        defer { detailRun.cancel() }
+        #expect(await eventually { detail.phase == .loaded })
+        let before = try #require(await repository.task(T.onboardingGuide.en))
+        #expect(before.due == nil && before.priority == TaskItem.defaultPriority)
+        let tomorrow = Due.allDay(CalendarDay(Fixtures.referenceDate, in: Fixtures.referenceCalendar).adding(days: 1))
+
+        await detail.applyWhen(.tomorrow, calendar: Fixtures.referenceCalendar)
+        await detail.setPriority(1)
+        let edited = try #require(await repository.task(T.onboardingGuide.en))
+        #expect(edited.due == tomorrow && edited.priority == 1)
+
+        await lists.undo.undo()
+        let undone = try #require(await repository.task(T.onboardingGuide.en))
+        #expect(undone.priority == TaskItem.defaultPriority, "Undo removes the priority again")
+        #expect(undone.due == tomorrow, "Undo reverted only the priority")
+        #expect(await eventually { detail.task?.priority == TaskItem.defaultPriority && detail.task?.due == tomorrow })
+        #expect(await staysTrue { detail.task?.due == tomorrow }, "the detail keeps showing Tomorrow")
+    }
+
     @Test("Committing the same title twice at once saves it once, so one undo reverts it")
     func concurrentCommits() async {
         let (lists, run) = makeLists(repository)

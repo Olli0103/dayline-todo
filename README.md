@@ -135,9 +135,9 @@ Dayline uses SwiftUI and a shared [Swift package](Packages/OpenTodoKit). The Xco
 
 ## Contributing
 
-[Report a bug](https://github.com/Olli0103/dayline-todo/issues/new?template=bug_report.yml), [request a feature](https://github.com/Olli0103/dayline-todo/issues/new?template=feature_request.yml), help with translations or open a pull request. Read [Contributing](CONTRIBUTING.md) first. Use fictional data in examples, screenshots and tests.
+[Report a bug](https://github.com/OpenTodoApp/dayline-todo/issues/new?template=bug_report.yml), [request a feature](https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml), help with translations or open a pull request. Read [Contributing](CONTRIBUTING.md) first. Use fictional data in examples, screenshots and tests.
 
-[Meet the contributors](https://github.com/Olli0103/dayline-todo/graphs/contributors) · [View star history](https://star-history.com/#Olli0103/dayline-todo&Date)
+[Meet the contributors](https://github.com/OpenTodoApp/dayline-todo/graphs/contributors) · [View star history](https://star-history.com/#OpenTodoApp/dayline-todo&Date)
 
 ## Support the project
 

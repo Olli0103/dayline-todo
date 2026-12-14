@@ -13,7 +13,16 @@ import os
 /// - `LaunchAccounts`: `AppAccounts.make()`: the account list, the Keychain, and for a
 ///   stored account opening and migrating its database.
 /// - `LaunchConnect`: `AppAccounts.connect()`: notifications, App Intents, Spotlight, the
-///   widgets' link, the Watch link, the network path and the background tasks.
+///   widgets' link, the Watch link, the network path and the background tasks. Inside it,
+///   so that a trace says which of them takes the time: `LaunchReminders` (the
+///   notification categories and delegate, the location monitor, registering the
+///   background tasks), `LaunchFollowAccount` (what follows the account: the intents,
+///   Spotlight, the reminders and the badge, the widgets' shared folder, the Watch link)
+///   and `LaunchBackgroundSync` (the first background requests, the Mac's poll).
+///
+/// And one event, `LaunchFirstWindow`: the first window's content appeared. It splits
+/// `LaunchToFirstList` into the time until SwiftUI showed the window and the time the
+/// first list then took to get its rows.
 ///
 /// A launch without a window (an App Intent, a Watch command, a background refresh) begins
 /// `LaunchToFirstList` and never ends it. The names carry no data: nothing about the
@@ -27,6 +36,7 @@ enum LaunchSignpost {
     private static let signposter = OSSignposter(subsystem: subsystem, category: category)
     private static var launch: OSSignpostIntervalState?
     private static var hasBegun = false
+    private static var hasShownWindow = false
 
     /// The start of the launch; only the first call counts.
     static func begin() {
@@ -41,6 +51,13 @@ enum LaunchSignpost {
         guard let state = launch else { return }
         launch = nil
         signposter.endInterval("LaunchToFirstList", state)
+    }
+
+    /// The first window's content appeared; only the first call counts.
+    static func firstWindowAppeared() {
+        guard !hasShownWindow else { return }
+        hasShownWindow = true
+        signposter.emitEvent("LaunchFirstWindow")
     }
 
     /// Runs `work` inside an interval named `name`.

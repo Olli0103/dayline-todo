@@ -19,6 +19,22 @@ final class SignInFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testSignInButtonSubmitsTokenWithoutReturn() {
+        let app = XCUIApplication.signIn(scenario: "tunnelOnly")
+        app.enterServer()
+        let field = app.secureTextFields["signIn.apiToken"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("ot_uitest-not-a-token")
+        let signIn = app.buttons["signIn.signIn"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10))
+        if !signIn.isHittable { app.swipeUp() }
+        XCTAssertTrue(signIn.isHittable)
+        signIn.tap()
+        app.expectSignedIn(connection: "Connected directly")
+    }
+
+    @MainActor
     func testModeBAccessLoginHappyPath() {
         let app = XCUIApplication.signIn(scenario: "accessLogin")
         app.enterServer()

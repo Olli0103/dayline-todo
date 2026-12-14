@@ -85,11 +85,14 @@ struct QuickAddView: View {
                     if retries { isTitleFocused = true }
                 }
             }
+            // For Instruments and the performance tests: typed text arrives from here on.
+            .onChange(of: isTitleFocused) { _, isFocused in
+                if isFocused { QuickAddSignpost.finished() }
+            }
             .onChange(of: recognitionEnabled, initial: true) { _, _ in model.recognitionPreferenceChanged() }
-            .onChange(of: text) { _, new in textChanged(new) }
-            .onChange(of: model.title) { _, title in
-                // The model changed the line itself: saved, discarded or restored.
-                if String(text.characters) != title { restyle() }
+            .onChange(of: model.title) { _, _ in
+                // Read the current draft. More typing may have arrived since this change.
+                if String(text.characters) != model.title { restyle() }
             }
             .onChange(of: model.tokens) { _, _ in restyle() }
             .onChange(of: model.failure) { _, failure in
@@ -167,6 +170,9 @@ struct QuickAddView: View {
             if let failure = model.failure {
                 failureMessage(failure)
             }
+            if let hint = model.projectHint {
+                projectHintMessage(hint)
+            }
             chips
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -174,8 +180,19 @@ struct QuickAddView: View {
 
     // MARK: - Title
 
+    // Commit each edit before a delayed draft or highlighting callback can replace
+    // the editor's newer text. Styling writes to local state do not count as keystrokes.
+    private var editorText: Binding<AttributedString> {
+        Binding(
+            get: { text },
+            set: { edited in
+                text = edited
+                textChanged(edited)
+            })
+    }
+
     private var titleEditor: some View {
-        TextEditor(text: $text, selection: $selection)
+        TextEditor(text: editorText, selection: $selection)
             .font(.title3.weight(.medium))
             // Typed characters without attributes of their own take this colour.
             .foregroundStyle(Self.titleColor)
@@ -503,10 +520,10 @@ struct QuickAddView: View {
                     .font(.subheadline.weight(.semibold))
                 Text(verbatim: failureDetail(failure))
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                 Text("Your text is kept. Add tries again.", tableName: "QuickAdd")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -515,6 +532,39 @@ struct QuickAddView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("quick-add-error")
+    }
+
+    // MARK: - Project hint
+
+    /// Why the line's `#name` set no project (issue #427); the words stay in the title.
+    private func projectHintMessage(_ hint: QuickAddHint) -> some View {
+        Label {
+            Text(verbatim: projectHintText(hint))
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "number")
+        }
+        .font(.footnote)
+        // 4.5:1 in both appearances, as the failure message above it.
+        .foregroundStyle(.secondaryText)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("quick-add-project-hint")
+    }
+
+    private func projectHintText(_ hint: QuickAddHint) -> String {
+        switch hint.reason {
+        case .noProject:
+            return String(localized: "No project matches “\(hint.text)”.", table: "QuickAdd", locale: locale)
+        case let .severalProjects(names):
+            let list = names.formatted(.list(type: .and).locale(locale))
+            return String(
+                localized: "“\(hint.text)” matches several projects: \(list).", table: "QuickAdd", locale: locale)
+        case .severalReferences:
+            return String(localized: "A task can be in one project only.", table: "QuickAdd", locale: locale)
+        case let .viewOnly(name):
+            return String(
+                localized: "You can only view “\(name)”, not add tasks to it.", table: "QuickAdd", locale: locale)
+        }
     }
 
     private func failureDetail(_ failure: QuickAddModel.Failure) -> String {
@@ -580,6 +630,20 @@ struct QuickAddView: View {
         }
     }
 
+    /// VoiceOver: the chip's × as an action of the chip itself, as on the task detail's
+    /// chips, so clearing needs no second stop (issue #413). The × stays a button too.
+    @ViewBuilder
+    private func clearActionButton(_ option: QuickAddOption?) -> some View {
+        if let option {
+            let model = model
+            Button {
+                model.clear(option)
+            } label: {
+                clearLabel(option)
+            }
+        }
+    }
+
     /// Says which words set the option, for VoiceOver; the highlight shows it on screen.
     private func recognisedHint(_ option: QuickAddOption) -> Text {
         guard let words = model.recognisedWords(for: option) else { return Text(verbatim: "") }
@@ -616,6 +680,7 @@ struct QuickAddView: View {
                     ?? [Text("Date", tableName: "QuickAdd")]
             )
             .accessibilityHint(recognisedHint(.due))
+            .accessibilityActions { clearActionButton(hasPlan ? .due : nil) }
             .accessibilityIdentifier("quick-add-date")
             .whenDraftPicker(isPresented: $isPickingDate, model: model)
         }
@@ -677,6 +742,7 @@ struct QuickAddView: View {
                 hasPriority ? priorityName(model.priority) : Text("Priority", tableName: "QuickAdd")
             ])
             .accessibilityHint(recognisedHint(.priority))
+            .accessibilityActions { clearActionButton(hasPriority ? .priority : nil) }
             .accessibilityIdentifier("quick-add-priority")
         }
     }
@@ -735,6 +801,7 @@ struct QuickAddView: View {
                     : [Text("Repeat", tableName: "Repeat")]
             )
             .accessibilityHint(recognisedHint(.recurrence))
+            .accessibilityActions { clearActionButton(hasRepeat ? .recurrence : nil) }
             .accessibilityIdentifier("quick-add-repeat")
         }
         .sheet(isPresented: $isEditingCustomRepeat) {

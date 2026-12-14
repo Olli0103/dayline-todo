@@ -261,8 +261,38 @@ public protocol QuickAddParsing: Sendable {
 public struct QuickAddParseResult: Hashable, Sendable {
     /// The recognised words, each with what it sets and where it is in the line.
     public var tokens: [QuickAddToken]
+    /// Words that look like an option but were not applied, with the reason (issue #427).
+    public var hints: [QuickAddHint]
 
-    public init(tokens: [QuickAddToken] = []) {
+    public init(tokens: [QuickAddToken] = [], hints: [QuickAddHint] = []) {
         self.tokens = tokens
+        self.hints = hints
+    }
+}
+
+/// Why a `#project` in the line was not applied (issue #427): the words stay in the title,
+/// and Quick Add says why instead of dropping them silently.
+public struct QuickAddHint: Hashable, Sendable {
+    public enum Reason: Hashable, Sendable {
+        /// No project has that name.
+        case noProject
+        /// Several projects fit; their names, at most four.
+        case severalProjects([String])
+        /// The line names more than one project.
+        case severalReferences
+        /// The project exists, but the user may only view it (issue #334); its name.
+        case viewOnly(String)
+    }
+
+    /// The words as typed, `#` included.
+    public var text: String
+    /// Where the words are in the line, counted in `Character`s.
+    public var range: Range<Int>
+    public var reason: Reason
+
+    public init(text: String, range: Range<Int>, reason: Reason) {
+        self.text = text
+        self.range = range
+        self.reason = reason
     }
 }

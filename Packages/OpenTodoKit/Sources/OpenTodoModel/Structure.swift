@@ -53,10 +53,14 @@ public enum StructureIntent: Hashable, Sendable {
     /// web/src/lib/viewOrderMove.ts v1.15.0, `moveInViewOrder` on `user_prefs`): one
     /// batch on the account's preferences, `today_manual_order` and, on the first move
     /// under another order, `today_sort_by` "position" and `today_sort_dir` "asc"
-    /// (``DayOrder/patch(_:shown:moving:to:isOpen:)``). No task is written. `shown` are
-    /// the rows of Today that take part in the order (the day's tasks, not Overdue), in
-    /// display order.
-    case placeInDayOrder(TaskID, DayOrder.Placement, shown: [TaskID])
+    /// (``DayOrder/patch(_:shown:moving:to:pins:isOpen:)``). No task is written. `shown`
+    /// are the rows of `page` that take part in the order, in display order: Today's
+    /// tasks of the day (not Overdue), or the tasks of Upcoming's days. A first move in
+    /// Upcoming writes `upcoming_sort_by` and `upcoming_sort_dir` instead; the list is the
+    /// same. `pins`: the task was dropped at a line in another day, whose date is written
+    /// right before (``DayOrder/patch(_:shown:moving:to:pins:isOpen:)``).
+    case placeInDayOrder(
+        TaskID, DayOrder.Placement, shown: [TaskID], page: DayOrderPage = .today, pins: Bool = false)
 
     /// The kind of entity the intent is about, and its ID.
     public var subject: (kind: StructureEntity, id: String) {

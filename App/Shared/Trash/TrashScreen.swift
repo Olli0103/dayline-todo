@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoRepository
 import SwiftUI
@@ -138,6 +139,7 @@ private struct TrashRow: View {
     let restore: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.locale) private var locale
+    @Environment(\.timeZone) private var timeZone
 
     var body: some View {
         let layout =
@@ -180,11 +182,11 @@ private struct TrashRow: View {
                 if let projectName = item.projectName {
                     Text(verbatim: projectName)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                 }
                 Text("Deleted \(deletionDate)", tableName: "Trash")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .fixedSize(horizontal: false, vertical: true)
         }
@@ -193,7 +195,9 @@ private struct TrashRow: View {
     }
 
     private var deletionDate: String {
-        item.deletedAt.formatted(.dateTime.day().month().year().hour().minute().locale(locale))
+        var style = Date.FormatStyle().day().month().year().hour().minute().locale(locale)
+        style.timeZone = timeZone
+        return item.deletedAt.formatted(style)
     }
 
     private var kind: Text {

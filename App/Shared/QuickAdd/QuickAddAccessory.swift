@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
@@ -38,7 +39,7 @@ struct QuickAddAccessoryButton: View {
                             HStack(spacing: 8) {
                                 title
                                 Text(verbatim: target)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.secondaryText)
                             }
                         }
                         title

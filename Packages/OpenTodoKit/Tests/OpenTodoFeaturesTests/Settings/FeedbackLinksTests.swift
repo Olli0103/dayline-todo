@@ -12,12 +12,12 @@ struct FeedbackLinksTests {
     func reportProblem() {
         #expect(
             FeedbackLinks.reportProblem(app: Self.app, device: .iPhone)?.absoluteString
-                == "https://github.com/Olli0103/dayline-feedback/issues/new?template=bug.yml"
+                == "https://github.com/OpenTodoApp/dayline-todo/issues/new?template=bug_report.yml"
                 + "&build=1.0%20%2820261211.1345%29&device=iPhone&os=iOS%2027.2.0")
         let mac = SettingsDiagnostics.AppInfo(version: "1.0", build: "7", system: "macOS 27.1.0")
         #expect(
             FeedbackLinks.reportProblem(app: mac, device: .mac)?.absoluteString
-                == "https://github.com/Olli0103/dayline-feedback/issues/new?template=bug.yml"
+                == "https://github.com/OpenTodoApp/dayline-todo/issues/new?template=bug_report.yml"
                 + "&build=1.0%20%287%29&device=Mac&os=macOS%2027.1.0")
     }
 
@@ -25,10 +25,10 @@ struct FeedbackLinksTests {
     func suggestFeature() {
         #expect(
             FeedbackLinks.suggestFeature(device: .iPhoneDuo)?.absoluteString
-                == "https://github.com/Olli0103/dayline-feedback/issues/new?template=feature.yml&devices=iPhone%20Duo")
+                == "https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml&device=iPhone%20Duo")
         #expect(
             FeedbackLinks.suggestFeature(device: .appleWatch)?.absoluteString
-                == "https://github.com/Olli0103/dayline-feedback/issues/new?template=feature.yml&devices=Apple%20Watch")
+                == "https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml&device=Apple%20Watch")
     }
 
     @Test("The device is exactly one of the four the forms list")
@@ -48,12 +48,12 @@ struct FeedbackLinksTests {
             let components = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false))
             #expect(components.scheme == "https")
             #expect(components.host == "github.com")
-            #expect(components.path == "/Olli0103/dayline-feedback/issues/new")
+            #expect(components.path == "/OpenTodoApp/dayline-todo/issues/new")
             #expect(components.fragment == nil)
             #expect(components.user == nil)
             let names = (components.queryItems ?? []).map(\.name)
-            #expect(names == ["template", "build", "device", "os"] || names == ["template", "devices"])
-            #expect(components.queryItems?.first { $0.name == "device" || $0.name == "devices" }?.value == device.rawValue)
+            #expect(names == ["template", "build", "device", "os"] || names == ["template", "device"])
+            #expect(components.queryItems?.first { $0.name == "device" }?.value == device.rawValue)
         }
         let report = try #require(FeedbackLinks.reportProblem(app: hostile, device: device))
         let items = try #require(URLComponents(url: report, resolvingAgainstBaseURL: false)?.queryItems)

@@ -189,7 +189,7 @@ public struct TaskRowPresentation: Hashable, Sendable {
         // `now` on the account's day: every "today" of the row is the list's.
         let dayNow = DayStart(minutes: dayStartMinutes).accountTime(now, in: calendar)
         let headingDay = context.headingDay(now: dayNow, calendar: calendar)
-        notesPreview = task.areNotesEncrypted ? nil : NotesPreview.text(for: task.notes)
+        notesPreview = task.areNotesEncrypted ? nil : NotesPreview.cachedText(for: task.notes)
         due = task.due.flatMap {
             let due = DuePresentation(
                 due: $0, now: now, calendar: calendar, locale: locale, isCompleted: task.isCompleted,

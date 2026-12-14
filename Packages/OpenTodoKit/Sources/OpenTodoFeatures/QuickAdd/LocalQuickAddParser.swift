@@ -41,88 +41,181 @@ public struct LocalQuickAddParser: QuickAddParsing {
         let now = now()
         let dayStart = DayStart(minutes: dayStartMinutes())
         let today = dayStart.day(of: now, in: calendar)
-        let grammar = LocalQuickAddGrammar(line: line, today: today)
-        guard let phrases = grammar.phrases() else { return nil }
-
-        let date = phrases.dates.first
-        let time = phrases.times.first
-        let repeatPhrase = phrases.repeats.first
-        let priority = phrases.priorities.first
+        let grammar = LocalQuickAddGrammar(line: line, today: today, now: now, calendar: calendar)
+        var phrases = grammar.phrases()
 
         var tokens: [QuickAddToken] = []
+        var hints: [QuickAddHint] = []
+        func offsets(_ range: Range<String.Index>) -> Range<Int> {
+            line.distance(from: line.startIndex, to: range.lowerBound)..<line.distance(
+                from: line.startIndex, to: range.upperBound)
+        }
         func add(_ value: QuickAddToken.Value, at range: Range<String.Index>) {
-            let start = line.distance(from: line.startIndex, to: range.lowerBound)
-            let end = line.distance(from: line.startIndex, to: range.upperBound)
-            tokens.append(QuickAddToken(value: value, range: start..<end, text: String(line[range])))
+            tokens.append(QuickAddToken(value: value, range: offsets(range), text: String(line[range])))
         }
 
-        let firstDay: CalendarDay
-        if let date {
-            firstDay = date.value
-        } else if let time {
-            // A standalone time means the next occurrence of that wall time.
-            let earliest = LocalQuickAddGrammar.day(
-                forTimeAlone: time.value, today: today, dayStart: dayStart, now: now, calendar: calendar)
-            firstDay = repeatPhrase?.value.firstOccurrence(onOrAfter: earliest) ?? earliest
-        } else {
-            firstDay = repeatPhrase?.value.firstOccurrence(onOrAfter: today) ?? today
-        }
-
-        // Match the server's floating due values. The device zone decides which day to use.
-        let due = Due(date: firstDay, time: time?.value)
-        if let date { add(.due(due), at: date.range) }
-        if let time { add(.due(due), at: time.range) }
-        if let repeatPhrase {
-            let rule = repeatPhrase.value
-            if case let .until(lastDay) = rule.end, firstDay > lastDay { return nil }
-            let firstDue = date == nil && time == nil ? due : nil
-            add(.recurrence(rule.stored(due: firstDay), firstDue: firstDue), at: repeatPhrase.range)
-        }
-        if let priority { add(.priority(priority.value), at: priority.range) }
         if !phrases.projects.isEmpty {
             let visible = await projects().filter { !EncryptedValue.isEncrypted($0.name) }
             try Task.checkCancellation()
-            var foundProject = false
-            for phrase in phrases.projects {
-                switch Self.project(matching: phrase.value, in: visible) {
-                case .missing: continue
-                case .ambiguous: return nil
+            // A name of several words ("#Paper Work") takes the words after the `#`, so they
+            // are read as nothing else.
+            var references = phrases.projects.map { phrase in
+                ProjectMatcher.reference(at: phrase.range, in: line, projects: visible)
+            }
+            let long = references.map(\.range).filter { range in !phrases.projects.contains { $0.range == range } }
+            if !long.isEmpty {
+                phrases = grammar.phrases(shielding: long)
+                references = references.filter { reference in
+                    long.contains(reference.range) || phrases.projects.contains { $0.range == reference.range }
+                }
+            }
+            let matched = references.filter { if case .matched = $0.match { true } else { false } }
+            for reference in references {
+                let range = offsets(reference.range)
+                let text = String(line[reference.range])
+                switch reference.match {
                 case let .matched(id):
-                    guard !foundProject else { return nil }
-                    add(.project(id), at: phrase.range)
-                    foundProject = true
+                    if matched.count == 1 {
+                        add(.project(id), at: reference.range)
+                    } else {
+                        hints.append(QuickAddHint(text: text, range: range, reason: .severalReferences))
+                    }
+                case .missing:
+                    hints.append(QuickAddHint(text: text, range: range, reason: .noProject))
+                case let .ambiguous(names):
+                    hints.append(QuickAddHint(text: text, range: range, reason: .severalProjects(names)))
                 }
             }
         }
 
-        guard !tokens.isEmpty else { return nil }
-        return QuickAddParseResult(tokens: tokens.sorted { $0.range.lowerBound < $1.range.lowerBound })
-    }
+        let date = phrases.date
+        let time = phrases.time
+        var repetition = phrases.repetition
 
-    private enum ProjectMatch {
+        func firstDay(with repetition: LocalQuickAddGrammar.Phrase<LocalQuickAddGrammar.Repetition>?) -> CalendarDay {
+            if let date { return date.value }
+            guard let time else { return repetition?.value.rule.firstOccurrence(onOrAfter: today) ?? today }
+            // A standalone time means the next occurrence of that wall time.
+            let earliest = LocalQuickAddGrammar.day(
+                forTimeAlone: time.value, today: today, dayStart: dayStart, now: now, calendar: calendar)
+            return repetition?.value.rule.firstOccurrence(onOrAfter: earliest) ?? earliest
+        }
+        var day = firstDay(with: repetition)
+        var rule = repetition?.value.rule(startingOn: day)
+        // A series that ends before it starts is no rule; its words stay text.
+        if case let .until(lastDay)? = rule?.end, day > lastDay {
+            repetition = nil
+            rule = nil
+            day = firstDay(with: nil)
+        }
+
+        // Match the server's floating due values. The device zone decides which day to use.
+        let due = Due(date: day, time: time?.value)
+        if let date { add(.due(due), at: date.range) }
+        if let time, time.range != date?.range { add(.due(due), at: time.range) }
+        if let repetition, let rule {
+            let firstDue = date == nil && time == nil ? due : nil
+            add(.recurrence(rule.stored(due: day), firstDue: firstDue), at: repetition.range)
+        }
+        if let priority = phrases.priority { add(.priority(priority.value), at: priority.range) }
+
+        guard !tokens.isEmpty || !hints.isEmpty else { return nil }
+        return QuickAddParseResult(tokens: tokens.sorted { $0.range.lowerBound < $1.range.lowerBound }, hints: hints)
+    }
+}
+
+/// How `#name` finds a project on the device (issue #427).
+///
+/// The typed name and the project names are compared without case, accents, spaces and
+/// punctuation (so a leading emoji never matters). Per name, the first rule that finds a
+/// project decides: the whole name; the start of the name; the start of one of its words
+/// ("#sap" finds "Work SAP"); any part of the name, from three characters on. Exactly one
+/// project is a match; several are ambiguous and none is applied. `#A/B` names B inside A.
+/// A name of several words can be typed with its spaces ("#Paper Work"): the longest whole
+/// name that follows the `#` wins.
+enum ProjectMatcher {
+    enum Match: Hashable {
         case missing
-        case ambiguous
+        /// The names of the projects the words could mean, at most four.
+        case ambiguous([String])
         case matched(ProjectID)
     }
 
-    private static func project(matching path: String, in projects: [Project]) -> ProjectMatch {
-        var parent: ProjectID?
-        for component in path.split(separator: "/", omittingEmptySubsequences: false) {
-            let name = normalizedProjectName(component)
-            guard !name.isEmpty else { return .missing }
-            let names = projects.lazy
-                .filter { parent == nil || $0.parentID == parent }
-                .map { (id: $0.id, name: normalizedProjectName($0.name)) }
-            let exact = Array(names.filter { $0.name == name })
-            let matches = exact.isEmpty ? Array(names.filter { $0.name.hasPrefix(name) }) : exact
-            guard !matches.isEmpty else { return .missing }
-            guard matches.count == 1 else { return .ambiguous }
-            parent = matches[0].id
+    /// The reference that starts at `range` (a `#word`), extended over a whole project name
+    /// of several words when one follows.
+    static func reference(
+        at range: Range<String.Index>, in line: String, projects: [Project]
+    ) -> (range: Range<String.Index>, match: Match) {
+        var best: (end: String.Index, ids: [ProjectID], names: [String])?
+        for project in projects {
+            let words = project.name.split(whereSeparator: \.isWhitespace)
+            guard words.count > 1, let end = end(of: words, after: line.index(after: range.lowerBound), in: line),
+                end > range.upperBound
+            else { continue }
+            if let current = best, current.end > end { continue }
+            if let current = best, current.end == end {
+                best = (end, current.ids + [project.id], current.names + [project.name])
+            } else {
+                best = (end, [project.id], [project.name])
+            }
         }
-        return parent.map(ProjectMatch.matched) ?? .missing
+        if let best {
+            let match: Match = best.ids.count == 1 ? .matched(best.ids[0]) : .ambiguous(Array(best.names.prefix(4)))
+            return (range.lowerBound..<best.end, match)
+        }
+        return (range, match(String(line[range].dropFirst()), in: projects))
     }
 
-    private static func normalizedProjectName(_ name: some StringProtocol) -> String {
-        name.lowercased().filter { !$0.isWhitespace && $0 != "-" && $0 != "_" }
+    /// Where `words` end when the line spells them out from `start`, single words apart by
+    /// spaces, and ends or goes on with a space after them.
+    private static func end(of words: [Substring], after start: String.Index, in line: String) -> String.Index? {
+        var index = start
+        for (position, word) in words.enumerated() {
+            if position > 0 {
+                let spaces = line[index...].prefix { $0 == " " || $0 == "\t" }
+                guard !spaces.isEmpty else { return nil }
+                index = spaces.endIndex
+            }
+            guard let end = line.index(index, offsetBy: word.count, limitedBy: line.endIndex),
+                folded(line[index..<end]) == folded(word)
+            else { return nil }
+            index = end
+        }
+        guard index == line.endIndex || line[index].isWhitespace else { return nil }
+        return index
+    }
+
+    static func match(_ path: String, in projects: [Project]) -> Match {
+        var parent: ProjectID?
+        for component in path.split(separator: "/", omittingEmptySubsequences: false) {
+            let name = normalized(component)
+            guard !name.isEmpty else { return .missing }
+            let candidates = projects.filter { parent == nil || $0.parentID == parent }
+                .map { (project: $0, name: normalized($0.name)) }
+                .filter { !$0.name.isEmpty }
+            let rules: [((project: Project, name: String)) -> Bool] = [
+                { $0.name == name },
+                { $0.name.hasPrefix(name) },
+                { candidate in words(candidate.project.name).contains { $0.hasPrefix(name) } },
+                { name.count >= 3 && $0.name.contains(name) },
+            ]
+            let found = rules.lazy.map { rule in candidates.filter(rule) }.first { !$0.isEmpty } ?? []
+            guard !found.isEmpty else { return .missing }
+            guard found.count == 1 else { return .ambiguous(found.prefix(4).map(\.project.name)) }
+            parent = found[0].project.id
+        }
+        return parent.map(Match.matched) ?? .missing
+    }
+
+    private static func folded(_ text: some StringProtocol) -> String {
+        String(text).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    private static func normalized(_ name: some StringProtocol) -> String {
+        folded(name).filter { $0.isLetter || $0.isNumber }
+    }
+
+    private static func words(_ name: String) -> [String] {
+        folded(name).split { !$0.isLetter && !$0.isNumber }.map(String.init)
     }
 }

@@ -11,14 +11,15 @@ The source is a small subset of Markdown: one `# ` title, an introduction, `## `
 `### ` sub-headings, paragraphs, one-line `- ` items, **bold** and [text](link) with an
 https:// or site-relative link. HTML comments are for the maintainer and never reach the page.
 Everything else is escaped, so the page stays plain HTML under the site's Content-Security-Policy
-(no inline script or style). Because the repository is private, text that names an issue, a work
-package or github.com outside a comment is an error instead of a line on the website.
+(no inline script or style). The page is written for people who use the app, so text that names
+an issue, a work package or github.com outside a comment is an error instead of a line on the
+website.
 
-The one exception is the public feedback tracker, https://github.com/Olli0103/dayline-feedback:
+The one exception is the public feedback tracker, https://github.com/OpenTodoApp/dayline-todo:
 links to it, its issue list and its two forms are allowed anywhere, and a "- " item may link
 the request it came from, with the word "requested" as the link's text:
 
-  - Saved filters. ([requested](https://github.com/Olli0103/dayline-feedback/issues/12))
+  - Saved filters. ([requested](https://github.com/OpenTodoApp/dayline-todo/issues/12))
 """
 
 from __future__ import annotations
@@ -46,10 +47,10 @@ LINK = re.compile(r"^(?:https://[^\s\"<>]+|/[^\s\"<>/][^\s\"<>]*|/)$")
 PRIVATE = re.compile(r"#[0-9]+|\bWP-?[0-9]+|github\.com|\bpull request", re.IGNORECASE)
 # The public feedback tracker, the only GitHub repository the page may link. The shapes are
 # spelled out (no "..", no other path), so a link can't be made to resolve into another repository.
-FEEDBACK = "https://github.com/Olli0103/dayline-feedback"
+FEEDBACK = "https://github.com/OpenTodoApp/dayline-todo"
 FEEDBACK_ISSUE = re.compile(re.escape(FEEDBACK) + r"/issues/[1-9][0-9]*")
 FEEDBACK_LINK = re.compile(
-    re.escape(FEEDBACK) + r"(?:/issues(?:/[1-9][0-9]*|/new\?template=(?:bug|feature)\.yml|\?q=[A-Za-z0-9%+:._-]+)?)?")
+    re.escape(FEEDBACK) + r"(?:/issues(?:/[1-9][0-9]*|/new\?template=(?:bug_report|feature_request)\.yml|\?q=[A-Za-z0-9%+:._-]+)?)?")
 REQUESTED = "requested"  # the link text of an item's feedback issue
 UNSUPPORTED = re.compile(r"^(?:\s+\S|\||>|```|!\[|[0-9]+[.)]\s)")
 

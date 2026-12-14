@@ -124,6 +124,19 @@ public struct NotesMarkdown: Hashable, Sendable {
         return url
     }
 
+    /// What a link without a text of its own shows for the address `target`
+    /// (`<address>`): the address as written, and for a `mailto` address the recipient
+    /// alone, without the scheme and without a subject or body after `?`. The link still
+    /// opens the whole address.
+    public static func linkText(_ target: String) -> String {
+        let target = target.trimmingCharacters(in: .whitespaces)
+        let scheme = "mailto:"
+        guard target.count > scheme.count, target.prefix(scheme.count).lowercased() == scheme else { return target }
+        let recipient = target.dropFirst(scheme.count).prefix { $0 != "?" }
+        // "mailto:?subject=…" names nobody: the address as written says more.
+        return recipient.isEmpty ? target : String(recipient)
+    }
+
     /// The text of `runs` without its styles.
     public static func plainText(_ runs: [Inline]) -> String {
         runs.map(\.text).joined()
@@ -575,14 +588,15 @@ private struct InlineParser {
         return nil
     }
 
-    /// "<https://example.com>" at `start`: shown as its address.
+    /// "<https://example.com>" at `start`: shown as its address. A mail address is shown
+    /// as the recipient ("<mailto:team@example.com>" as "team@example.com", issue #428).
     private func autolink(at start: Int, in range: Range<Int>) -> (text: String, url: URL, end: Int)? {
         guard let last = lastClosing[">"], last > start else { return nil }
         let limit = min(range.upperBound, start + Self.maximumLinkAddress)
         guard let close = characters[start..<limit].firstIndex(of: ">") else { return nil }
         let inner = String(characters[(start + 1)..<close])
         guard let url = NotesMarkdown.linkURL(inner) else { return nil }
-        return (inner, url, close + 1)
+        return (NotesMarkdown.linkText(inner), url, close + 1)
     }
 
     /// A bare "http://…" or "https://…" at `start`, up to the next space; punctuation

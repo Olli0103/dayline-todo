@@ -131,12 +131,20 @@ struct UpcomingScreen: View {
                         onToggleCompletion: { await model.toggleCompletion(of: task) },
                         onRetrySync: { await lists.status.retryFailedChanges() }
                     )
-                    // Drag to another day, or Move to… a day of the week strip (issue #336).
-                    // Upcoming keeps its own order: no Move Up or Move Down.
-                    .taskOrdering(task, lists: lists, list: nil, targets: dayTargets(except: section.day))
+                    // Drag within the day or to another day, Move Up and Move Down in the
+                    // day order Upcoming shares with Today (issue #390), or Move to… a day
+                    // of the week strip (issue #336).
+                    .taskOrdering(
+                        task, lists: lists, list: nil, targets: dayTargets(except: section.day), dayOrder: .upcoming)
                 }
-                // A drop among a day's rows moves the task to that day.
-                .taskInsertDestination(lists: lists) { task, _ in _ = await lists.drop(task, onDay: section.day) }
+                // A drop among a day's rows places the task there in the day order; from
+                // another day it also moves to this day, as one undo step.
+                .taskInsertDestination(lists: lists) { task, index in
+                    _ = await lists.dropInUpcoming(task, at: index, in: section.tasks, day: section.day)
+                }
+                .taskMove(section.tasks) { task, index in
+                    _ = await lists.dropInUpcoming(task, at: index, in: section.tasks, day: section.day)
+                }
             }
             if let quickAdd {
                 UpcomingAddTaskRow(day: section.day) {

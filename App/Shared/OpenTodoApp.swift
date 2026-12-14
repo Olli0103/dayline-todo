@@ -79,6 +79,8 @@ struct OpenTodoApp: App {
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     accounts.scenePhaseChanged(phase)
                 }
+                // For Instruments (issue #414): when the first window showed its content.
+                .onAppear { LaunchSignpost.firstWindowAppeared() }
         }
         #if os(macOS)
         .defaultSize(width: 1_100, height: 700)

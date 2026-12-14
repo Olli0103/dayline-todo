@@ -182,6 +182,31 @@ struct NotesMarkdownTests {
         #expect(runs("![a chart](https://example.com/list)") == [Inline("a chart", link: example)])
     }
 
+    @Test("A mail address in angle brackets shows the recipient, not the scheme")
+    func mailAutolink() {
+        let mail = URL(string: "mailto:team@example.com")!
+        #expect(runs("Write to <mailto:team@example.com>") == [
+            Inline("Write to "), Inline("team@example.com", link: mail),
+        ])
+        // The scheme in capitals, and a subject: the recipient is shown, the whole address opens.
+        let subject = URL(string: "MAILTO:team@example.com?subject=Trip")!
+        #expect(runs("<MAILTO:team@example.com?subject=Trip>") == [Inline("team@example.com", link: subject)])
+        // A link with a text of its own keeps that text.
+        #expect(runs("[mailto:team@example.com](mailto:team@example.com)") == [
+            Inline("mailto:team@example.com", link: mail)
+        ])
+    }
+
+    @Test("The text of a link without one")
+    func linkText() {
+        #expect(NotesMarkdown.linkText("https://example.com/list") == "https://example.com/list")
+        #expect(NotesMarkdown.linkText("mailto:team@example.com") == "team@example.com")
+        #expect(NotesMarkdown.linkText(" mailto:team@example.com?subject=Hi&body=x ") == "team@example.com")
+        // No recipient: the address as written.
+        #expect(NotesMarkdown.linkText("mailto:?subject=Hi") == "mailto:?subject=Hi")
+        #expect(NotesMarkdown.linkText("mailto:") == "mailto:")
+    }
+
     @Test("A bare web address is a link, without the sentence's punctuation")
     func bareLinks() {
         #expect(runs("Read https://example.com/list.") == [
@@ -323,5 +348,12 @@ struct NotesMarkdownTests {
         #expect(EncryptedValuePlaceholder.title.text(locale: Locale(identifier: "en")) == "Encrypted title")
         #expect(EncryptedValuePlaceholder.notes.text(locale: Locale(identifier: "de")) == "Verschlüsselte Notiz")
         #expect(EncryptedValuePlaceholder.title.text(locale: Locale(identifier: "de")) == "Verschlüsselter Titel")
+    }
+
+    @Test("An encrypted title's placeholder has a title's colour, a note's the notes' colour")
+    func encryptedPlaceholderProminence() {
+        // As a task row shows "Encrypted title": in the label colour (issue #428).
+        #expect(EncryptedValuePlaceholder.title.isProminent)
+        #expect(!EncryptedValuePlaceholder.notes.isProminent)
     }
 }

@@ -4,7 +4,7 @@ contact_links:
     url: https://dayline-todo.app/support
     about: Joining the beta, signing in, Cloudflare Access, Quick Entry on the Mac, and how to reach us.
   - name: Security vulnerability
-    url: https://github.com/Olli0103/dayline-todo/security/advisories/new
+    url: https://github.com/OpenTodoApp/dayline-todo/security/advisories/new
     about: Report security problems privately, never in a public issue.
   - name: OpenTodo server
     url: https://open-todo.app/

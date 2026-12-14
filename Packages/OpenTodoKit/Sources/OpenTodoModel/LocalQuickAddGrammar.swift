@@ -7,26 +7,70 @@ import Foundation
 /// (`LocalQuickAddParser`, OpenTodoFeatures) and the Watch's dictation
 /// (``LocalDuePhrase``, used by OpenTodoWatchBridge, which links no feature code) read
 /// the same phrases (issue #350).
+///
+/// The phrases follow Todoist's Quick Add in English and German (issue #427); the list is
+/// in docs/architecture.md, "Quick Add". One conflict (two dates, two priorities, an
+/// unfinished repeat rule) leaves only the words in conflict as text; everything else on
+/// the line is still read.
 package struct LocalQuickAddGrammar {
     package struct Phrase<Value> {
         package let value: Value
         package let range: Range<String.Index>
     }
 
+    /// A repeat rule as typed. `span` is "for 3 weeks": the series ends that long after its
+    /// first date, which only the reader of the first date can turn into `until`.
+    package struct Repetition {
+        package let rule: RepeatRule
+        package let span: (count: Int, unit: RepeatRule.Unit)?
+
+        /// The rule for a series starting on `firstDay`, `span` written as its `until` date.
+        package func rule(startingOn firstDay: CalendarDay) -> RepeatRule {
+            guard let span else { return rule }
+            var bounded = rule
+            let end: CalendarDay
+            switch span.unit {
+            case .day: end = firstDay.adding(days: span.count)
+            case .week: end = firstDay.adding(days: span.count * 7)
+            case .month: end = LocalQuickAddGrammar.adding(months: span.count, to: firstDay)
+            case .year: end = LocalQuickAddGrammar.adding(months: span.count * 12, to: firstDay)
+            }
+            // "for 3 weeks" from a Monday ends on the Sunday three weeks later.
+            bounded.end = .until(end.adding(days: -1))
+            return bounded
+        }
+    }
+
     package struct Phrases {
-        package let dates: [Phrase<CalendarDay>]
-        package let times: [Phrase<WallTime>]
-        package let repeats: [Phrase<RepeatRule>]
-        package let priorities: [Phrase<Int>]
+        /// The day the line names. `nil` when it names none, or several (``hasDueConflict``).
+        package let date: Phrase<CalendarDay>?
+        /// The wall time the line names. "in 2 hours" is a day and a time at once: both
+        /// phrases then have the same range.
+        package let time: Phrase<WallTime>?
+        package let repetition: Phrase<Repetition>?
+        package let priority: Phrase<Int>?
+        /// Every `#name` reference, without the `#`.
         package let projects: [Phrase<String>]
+        /// Two dates, two times, or a date and a time in the same words: left as text.
+        package let hasDueConflict: Bool
+        /// The line has repeat words, whether they make a rule or not.
+        package let hasRepeatWords: Bool
     }
 
     package let line: String
     package let today: CalendarDay
+    private let now: Date?
+    private let calendar: Calendar?
 
-    package init(line: String, today: CalendarDay) {
+    /// - Parameters:
+    ///   - now: The current time, for offsets in hours and minutes ("in 2 hours"). Without
+    ///     it (or `calendar`) those are not read.
+    ///   - calendar: A Gregorian calendar in the device's time zone.
+    package init(line: String, today: CalendarDay, now: Date? = nil, calendar: Calendar? = nil) {
         self.line = line
         self.today = today
+        self.now = now
+        self.calendar = calendar
     }
 
     /// The day a time without a date means: the next occurrence of that wall-clock minute.
@@ -41,70 +85,167 @@ package struct LocalQuickAddGrammar {
         return instant.map { $0 < currentMinute } == true ? day.adding(days: 1) : day
     }
 
-    package func phrases() -> Phrases? {
-        let protected = matches(Self.protected).map(\.range)
+    /// Reads the line.
+    /// - Parameter shielded: Parts of the line that are already taken (a project name of
+    ///   several words): nothing is read inside them.
+    package func phrases(shielding shielded: [Range<String.Index>] = []) -> Phrases {
+        let protected = matches(Self.protected).map(\.range) + shielded
         let references = matches(Self.references, excluding: protected)
         let projects = references.filter { $0[0].hasPrefix("#") }.map {
             Phrase(value: String($0[0].dropFirst()), range: $0.range)
         }
         let literal = protected + references.map(\.range)
-        guard let repeats = repeatPhrases(excluding: literal), repeats.count <= 1 else { return nil }
+        let repeats = repeatPhrases(excluding: literal)
+        let repetition = repeats.blocked.isEmpty && repeats.found.count == 1 ? repeats.found.first : nil
+        // Repeat words that make no single rule are not read as anything else either.
+        let reserved = literal + repeats.blocked + repeats.found.map(\.range)
 
-        let reserved = literal + repeats.map(\.range)
-        let dateMatches = matches(Self.dates, excluding: reserved)
-        // A slash date that could be swapped would depend on the date-order preference.
-        guard !dateMatches.contains(where: Self.hasAmbiguousDateOrder) else { return nil }
-        let dates = dateMatches.compactMap { match in
-            date(match).map { Phrase(value: $0, range: match.range) }
+        var dates: [(day: CalendarDay, time: WallTime?, range: Range<String.Index>)] = []
+        var taken = reserved
+        for match in matches(Self.dates, excluding: reserved) {
+            // "deadline friday" is the server's deadline, which Quick Add does not set.
+            if Self.isDeadline(before: match.range.lowerBound, in: line) {
+                taken.append(match.range)
+            } else if let value = date(match) {
+                dates.append((value.day, value.time, match.range))
+            }
         }
-        let times = matches(Self.times, excluding: reserved).compactMap { match in
+        var times = matches(Self.times, excluding: taken).compactMap { match in
             Self.time(match).map { Phrase(value: $0, range: match.range) }
+        }
+        // "tom night", "morgen früh", "Freitag Abend": a part of the day right after a day.
+        if dates.count == 1, dates[0].time == nil,
+            let part = matches(Self.partAfterDate, in: dates[0].range.upperBound..<line.endIndex, excluding: taken)
+                .first(where: { $0.range.lowerBound == dates[0].range.upperBound }),
+            let hour = Self.dayPartHours[part["part"]],
+            !times.contains(where: { $0.range.overlaps(part.range) })
+        {
+            times.append(Phrase(value: WallTime(hour: hour), range: part.range))
         }
         let priorities = matches(Self.priorities, excluding: reserved).compactMap { match in
             Int(match[1]).map { Phrase(value: $0, range: match.range) }
         }
-        guard dates.count <= 1, times.count <= 1, priorities.count <= 1 else { return nil }
-        if let date = dates.first, let time = times.first, date.range.overlaps(time.range) { return nil }
-        return Phrases(dates: dates, times: times, repeats: repeats, priorities: priorities, projects: projects)
+
+        // The same time twice is no conflict: the first is taken, as on the server ("Call
+        // tomorrow 3pm 3pm" keeps the second "3pm" in the title).
+        if let first = times.first, times.allSatisfy({ $0.value == first.value }) { times = [first] }
+
+        var date = dates.first.map { Phrase(value: $0.day, range: $0.range) }
+        var time = times.first
+        var conflict = dates.count > 1 || times.count > 1
+        if let found = dates.first, let moment = found.time {
+            // "in 2 hours" names the time itself; another time contradicts it.
+            if times.isEmpty { time = Phrase(value: moment, range: found.range) } else { conflict = true }
+        } else if let date, let time, date.range.overlaps(time.range) {
+            conflict = true
+        }
+        if conflict {
+            date = nil
+            time = nil
+        }
+        return Phrases(
+            date: date, time: time, repetition: repetition, priority: priorities.count == 1 ? priorities.first : nil,
+            projects: projects, hasDueConflict: conflict,
+            hasRepeatWords: !repeats.found.isEmpty || !repeats.blocked.isEmpty)
     }
 
-    // MARK: - Dates and times
+    // MARK: - Dates
 
-    private func date(_ match: Match) -> CalendarDay? {
+    private func date(_ match: Match) -> (day: CalendarDay, time: WallTime?)? {
+        if let day = day(match) { return day.year <= 9999 ? (day, nil) : nil }
+        guard let count = Int(match["count"]), count > 0, let unit = Self.offsetUnits[match["unit"]] else { return nil }
+        let day: CalendarDay
+        switch unit {
+        case .minute, .hour:
+            guard let now, let calendar else { return nil }
+            let moment = now.addingTimeInterval(Double(count) * (unit == .hour ? 3_600 : 60))
+            let clock = calendar.dateComponents([.hour, .minute], from: moment)
+            let day = CalendarDay(moment, in: calendar)
+            guard day.year <= 9999 else { return nil }
+            return (day, WallTime(hour: clock.hour ?? 0, minute: clock.minute ?? 0))
+        case .day: day = today.adding(days: count)
+        case .week: day = today.adding(days: count * 7)
+        case .month: day = Self.adding(months: count, to: today)
+        case .year: day = Self.adding(months: count * 12, to: today)
+        }
+        return day.year <= 9999 ? (day, nil) : nil
+    }
+
+    private func day(_ match: Match) -> CalendarDay? {
         switch match["relative"] {
-        case "today", "heute": return today
-        case "tomorrow", "morgen": return today.adding(days: 1)
-        case "übermorgen", "uebermorgen": return today.adding(days: 2)
-        case _ where !match["relative"].isEmpty: return today.adding(days: 2)  // (the) day after tomorrow
-        default: break
+        case "": break
+        case "today", "tod", "heute", "heu": return today
+        case "tomorrow", "tom", "tmr", "tmrw", "morgen", "mor": return today.adding(days: 1)
+        default: return today.adding(days: 2)  // (the) day after tomorrow, übermorgen
+        }
+        let nextMonday = today.adding(days: 8 - today.isoWeekday)
+        if !match["nextWeek"].isEmpty { return nextMonday }
+        if !match["nextMonth"].isEmpty { return Self.adding(months: 1, to: today.with(day: 1)) }
+        if !match["nextYear"].isEmpty { return CalendarDay(year: today.year + 1, month: 1, day: 1) }
+        if !match["weekend"].isEmpty { return today.isoWeekday >= 6 ? today : today.adding(days: 6 - today.isoWeekday) }
+        if !match["nextWeekend"].isEmpty { return nextMonday.adding(days: 5) }
+        if !match["monthEnd"].isEmpty { return Self.lastDay(ofMonth: today.month, year: today.year) }
+        if let month = Self.months[match["partMonth"]] {
+            let middle = match["monthPart"].hasPrefix("mi")
+            var year = today.year
+            while true {
+                let day =
+                    middle ? CalendarDay(year: year, month: month, day: 15) : Self.lastDay(ofMonth: month, year: year)
+                if day >= today { return day }
+                year += 1
+            }
         }
         if let weekday = Self.weekdays[match["weekday"]] {
+            // Todoist: "next fri" is the Friday of next week, "fri" the next one after today.
+            if !match["nextDay"].isEmpty { return nextMonday.adding(days: weekday - 1) }
             let days = (weekday - today.isoWeekday + 7) % 7
             return today.adding(days: days == 0 ? 7 : days)
         }
-        if let count = Int(match["count"]), count > 0 {
-            let days = match["weeks"].isEmpty ? count : count * 7
-            let result = today.adding(days: days)
-            return result.year <= 9999 ? result : nil
+        if let year = Int(match["isoYear"]), let month = Int(match["isoMonth"]), let day = Int(match["isoDay"]) {
+            return explicitDate(month: month, day: day, year: year)
         }
-        if let month = Int(match["slashMonth"]), let day = Int(match["slashDay"]) {
-            return explicitDate(month: month, day: day, year: nil)
+        if let first = Int(match["slashA"]), let second = Int(match["slashB"]) {
+            // Without the account's date order only a pair that reads one way is a date.
+            let year = Int(match["slashYear"])
+            // "24/7" is "around the clock", not 24 July; with a year it is a date.
+            if first == 24, second == 7, year == nil { return nil }
+            if first > 12, second <= 12 { return explicitDate(month: second, day: first, year: year) }
+            if second > 12 || first == second { return explicitDate(month: first, day: second, year: year) }
+            return nil
         }
         if let day = Int(match["dotDay"]), let month = Int(match["dotMonth"]) {
             return explicitDate(month: month, day: day, year: Int(match["dotYear"]))
         }
         if let month = Self.months[match["monthFirst"]], let day = Int(match["dayAfterMonth"]) {
+            guard Self.hasValidSuffix(match["suffixAfterMonth"], day: day) else { return nil }
             return explicitDate(month: month, day: day, year: Int(match["yearAfterDay"]))
         }
         if let day = Int(match["dayFirst"]), let month = Self.months[match["monthAfterDay"]] {
+            guard Self.hasValidSuffix(match["suffixBeforeMonth"], day: day) else { return nil }
             return explicitDate(month: month, day: day, year: Int(match["yearAfterMonth"]))
         }
+        if let day = Int(match["ordinalDay"]) {
+            guard Self.hasValidSuffix(match["ordinalSuffix"], day: day) else { return nil }
+            return dayOfMonth(day)
+        }
+        if let day = Int(match["dotOnlyDay"]) { return dayOfMonth(day) }
         return nil
     }
 
-    private static func hasAmbiguousDateOrder(_ match: Match) -> Bool {
-        guard let month = Int(match["slashMonth"]), let day = Int(match["slashDay"]) else { return false }
-        return (1...12).contains(month) && (1...12).contains(day) && month != day
+    /// "1st", "22nd", "3." and a bare number are fine; "1th" is not a date.
+    private static func hasValidSuffix(_ suffix: String, day: Int) -> Bool {
+        suffix.isEmpty || suffix == "." || RepeatRule.ordinal(day).hasSuffix(suffix)
+    }
+
+    /// The next day with this number, from today on, in a month that has it.
+    private func dayOfMonth(_ day: Int) -> CalendarDay? {
+        guard (1...31).contains(day) else { return nil }
+        var month = today.with(day: 1)
+        while true {
+            let date = CalendarDay(year: month.year, month: month.month, day: day)
+            if date.isValid, date >= today { return date }
+            month = Self.adding(months: 1, to: month)
+        }
     }
 
     private func explicitDate(month: Int, day: Int, year: Int?) -> CalendarDay? {
@@ -119,13 +260,32 @@ package struct LocalQuickAddGrammar {
         return date.year <= 9999 ? date : nil
     }
 
+    /// `day` moved by whole months; a day the month lacks becomes its last day.
+    fileprivate static func adding(months: Int, to day: CalendarDay) -> CalendarDay {
+        let index = day.year * 12 + (day.month - 1) + months
+        let year = index / 12
+        let month = index % 12 + 1
+        return CalendarDay(year: year, month: month, day: min(day.day, CalendarDay.length(ofMonth: month, year: year)))
+    }
+
+    private static func lastDay(ofMonth month: Int, year: Int) -> CalendarDay {
+        CalendarDay(year: year, month: month, day: CalendarDay.length(ofMonth: month, year: year))
+    }
+
+    /// `true` when the word right before `index` is "deadline".
+    private static func isDeadline(before index: String.Index, in line: String) -> Bool {
+        let lead = line[..<index]
+        guard let last = lead.last, last.isWhitespace else { return false }
+        let words = lead.split(whereSeparator: \.isWhitespace)
+        return words.last?.lowercased() == "deadline"
+    }
+
+    // MARK: - Times
+
     private static func time(_ match: Match) -> WallTime? {
-        switch match["namedTime"] + match["partOfDay"] {
-        case "morning", "morgens": return WallTime(hour: 9)
-        case "noon", "mittags": return WallTime(hour: 12)
-        case "evening", "abends": return WallTime(hour: 18)
-        default: break
-        }
+        let part = match["namedTime"] + match["germanPart"] + match["partOfDay"] + match["atNight"]
+        if let hour = dayPartHours[part] { return WallTime(hour: hour) }
+        if let hour = Int(match["bareHour"]) { return hour < 24 ? WallTime(hour: hour) : nil }
         guard let hour = Int(match["hour"]) else { return nil }
         let minute = Int(match["minute"]) ?? 0
         let suffix = match["suffix"]
@@ -138,64 +298,211 @@ package struct LocalQuickAddGrammar {
         return WallTime(hour: hour, minute: minute)
     }
 
+    /// The wall time a part of the day means.
+    private static let dayPartHours: [String: Int] = [
+        "morning": 9, "morgens": 9, "früh": 9, "frueh": 9,
+        "vormittags": 10, "vormittag": 10,
+        "noon": 12, "midday": 12, "mittags": 12, "mittag": 12,
+        "afternoon": 15, "nachmittags": 15, "nachmittag": 15,
+        "evening": 18, "abends": 18, "abend": 18,
+        "night": 21, "nachts": 21, "nacht": 21,
+    ]
+
     // MARK: - Repetition
 
-    private func repeatPhrases(excluding reserved: [Range<String.Index>]) -> [Phrase<RepeatRule>]? {
-        var phrases: [Phrase<RepeatRule>] = []
-        let starts = matches(Self.repeatStart, excluding: reserved)
-        for start in starts {
-            let lower = start.range.lowerBound
-            let limit =
-                line.index(lower, offsetBy: RepeatRule.maximumLength + 1, limitedBy: line.endIndex)
-                ?? line.endIndex
-            let boundary = reserved.lazy.map(\.lowerBound).filter { $0 > lower }.min() ?? line.endIndex
-            let words = matches(Self.repeatWord, in: lower..<min(limit, boundary))
-            let german = start[0] != "every"
-            let normalized = words.map { word in
-                german ? Self.germanRepeatWords[word[0]] ?? word[0] : word[0]
-            }
+    private typealias Word = (text: String, source: Int)
 
-            // Only RepeatRule decides whether a phrase is complete. Try its longest prefix
-            // first so modifiers like "after completion" and "for 3 times" stay with the rule.
-            let prefix = normalized.indices.dropFirst().reversed().first { end in
-                let length = line.distance(from: lower, to: words[end].range.upperBound)
-                guard length <= RepeatRule.maximumLength else { return false }
-                return RepeatRule.parse(normalized[...end].joined(separator: " ")) != nil
-            }
-            if let prefix, let rule = RepeatRule.parse(normalized[...prefix].joined(separator: " ")) {
-                var remainder = normalized.dropFirst(prefix + 1)
-                if remainder.first == "," {
-                    remainder = remainder.dropFirst()
-                    if let next = remainder.first, Self.weekdays[next] != nil { return nil }
-                }
-                if let next = remainder.first, Self.repeatContinuation.contains(next) {
-                    // "in 2 days" and "in the morning" can follow a complete rule as due phrases.
-                    // A month after "in" belongs to the rule and was consumed if valid.
-                    let following = remainder.dropFirst().first
-                    let duePhrase = next == "in" && (following.flatMap(Int.init) != nil || following == "the")
-                    if !duePhrase { return nil }
-                }
-                phrases.append(Phrase(value: rule, range: lower..<words[prefix].range.upperBound))
-            } else if let next = normalized.dropFirst().first,
-                Int(next) != nil || Self.weekdays[words[1][0]] != nil || Self.repeatUnits.contains(next)
-            {
-                // Incomplete rules must not turn a weekday in the same phrase into a due date.
-                return nil
+    private func repeatPhrases(
+        excluding reserved: [Range<String.Index>]
+    ) -> (found: [Phrase<Repetition>], blocked: [Range<String.Index>]) {
+        var found: [Phrase<Repetition>] = []
+        var blocked: [Range<String.Index>] = []
+        for start in matches(Self.repeatStart, excluding: reserved) {
+            let lower = start.range.lowerBound
+            // A start inside an unfinished phrase before it was read there.
+            if blocked.contains(where: { $0.contains(lower) }) { continue }
+            let boundary = reserved.lazy.map(\.lowerBound).filter { $0 > lower }.min() ?? line.endIndex
+            switch repeatPhrase(from: start, upTo: boundary) {
+            case let .rule(phrase): found.append(phrase)
+            case .unfinished: blocked.append(lower..<boundary)
+            case .none: break
             }
         }
-        return phrases
+        if found.count > 1 {
+            // Two rules contradict each other: neither is applied.
+            blocked += found.map(\.range)
+            found = []
+        }
+        return (found, blocked)
+    }
+
+    private enum RepeatReading {
+        case rule(Phrase<Repetition>)
+        /// Repeat words that make no rule; a weekday among them must not become a due date.
+        case unfinished
+        /// Not a repeat phrase at all ("alle Rechnungen").
+        case none
+    }
+
+    private func repeatPhrase(from start: Match, upTo boundary: String.Index) -> RepeatReading {
+        let lower = start.range.lowerBound
+        let headEnd = start.range.upperBound
+        let limit = line.index(lower, offsetBy: RepeatRule.maximumLength + 1, limitedBy: line.endIndex) ?? line.endIndex
+        let sources = matches(Self.repeatWord, in: headEnd..<max(headEnd, min(limit, boundary)))
+        let head = start[0]
+        let german = !["every", "every!", "ev", "daily", "weekly", "monthly", "yearly"].contains(head)
+        var words: [Word] = (Self.repeatHeads[head] ?? ["every"]).map { ($0, -1) }
+        words += Self.normalized(sources.map { $0[0] }, german: german)
+
+        func end(of word: Word) -> String.Index { word.source < 0 ? headEnd : sources[word.source].range.upperBound }
+        func text(upTo index: Int) -> String { words[...index].map(\.text).joined(separator: " ") }
+
+        // Only RepeatRule decides whether a phrase is complete. Try its longest prefix
+        // first so modifiers like "after completion" and "for 3 times" stay with the rule.
+        let prefix = words.indices.dropFirst().reversed().first { index in
+            line.distance(from: lower, to: end(of: words[index])) <= RepeatRule.maximumLength
+                && RepeatRule.parse(text(upTo: index)) != nil
+        }
+        guard let prefix, var rule = RepeatRule.parse(text(upTo: prefix)) else {
+            // Incomplete rules must not turn a weekday in the same phrase into a due date.
+            guard let next = words.dropFirst().first else { return .none }
+            let startsRule =
+                Int(next.text) != nil || RepeatRule.weekdays[next.text] != nil || Self.repeatUnits.contains(next.text)
+            return startsRule ? .unfinished : .none
+        }
+        if head.hasSuffix("!") {
+            // Todoist's "every! 3 days": counted from the day the task is completed.
+            guard case .interval = rule.pattern else { return .unfinished }
+            rule.afterCompletion = true
+        }
+        var upper = end(of: words[prefix])
+        var span: (count: Int, unit: RepeatRule.Unit)?
+        var remainder = words.dropFirst(prefix + 1)
+        if remainder.first?.text == "," {
+            remainder = remainder.dropFirst()
+            if let next = remainder.first, RepeatRule.weekdays[next.text] != nil { return .unfinished }
+        }
+        if let next = remainder.first, Self.repeatContinuation.contains(next.text) {
+            let following = remainder.dropFirst().first
+            if next.text == "until", rule.end == .never, let day = untilDay(after: end(of: next), upTo: boundary) {
+                // "until aug 3", "bis 3. Aug": any date the grammar reads.
+                rule.end = .until(day.value)
+                upper = day.range.upperBound
+            } else if next.text == "for", rule.end == .never, let following,
+                let count = RepeatRule.positive(following.text, maximum: RepeatRule.maximumInterval),
+                let unitWord = remainder.dropFirst(2).first, let unit = Self.unit(unitWord.text)
+            {
+                // "for 3 weeks", "für 3 Wochen".
+                span = (count, unit)
+                upper = end(of: unitWord)
+            } else {
+                // "in 2 days" and "in the morning" can follow a complete rule as due phrases.
+                // A month after "in" belongs to the rule and was consumed if valid.
+                let number = following.flatMap { Int($0.text) } != nil
+                let duePhrase = next.text == "in" && (number || following?.text == "the")
+                // An ordinary word after it ("every day after work", "every Monday in
+                // Berlin", "every week on Zoom"), or a `#project`, makes the word a word of
+                // the title: the rule before it is complete. Only a word that could still
+                // become part of a rule, or the end of the line while it is typed, leaves
+                // the rule unfinished.
+                let continuesRule = following.map { Self.isRepeatVocabulary($0.text) } ?? (boundary == line.endIndex)
+                if !duePhrase, continuesRule { return .unfinished }
+            }
+        }
+        return .rule(Phrase(value: Repetition(rule: rule, span: span), range: lower..<upper))
+    }
+
+    /// The date right after "until"/"bis".
+    private func untilDay(after index: String.Index, upTo boundary: String.Index) -> Phrase<CalendarDay>? {
+        guard index < boundary else { return nil }
+        let first = line[index..<boundary].firstIndex { !$0.isWhitespace } ?? boundary
+        guard first < boundary, let match = matches(Self.dates, in: first..<boundary).first,
+            match.range.lowerBound == first, let value = date(match), value.time == nil
+        else { return nil }
+        return Phrase(value: value.day, range: match.range)
+    }
+
+    private static func unit(_ word: String) -> RepeatRule.Unit? {
+        RepeatRule.Unit(rawValue: word.hasSuffix("s") ? String(word.dropLast()) : word)
+    }
+
+    /// The words after the repeat start in the stored grammar's English: German words
+    /// translated, number words as digits, "other" and German "zweiten" as an interval.
+    private static func normalized(_ sources: [String], german: Bool) -> [Word] {
+        func english(_ word: String) -> String { german ? germanRepeatWords[word] ?? word : word }
+        var words: [Word] = []
+        var index = 0
+        while index < sources.count {
+            let word = sources[index]
+            let next = index + 1 < sources.count ? sources[index + 1] : nil
+            if index == 0, let step = german ? germanSteps[word] : (word == "other" ? 2 : nil), let next {
+                if let unit = unit(english(next)) {
+                    // "every other week", "jeden zweiten Tag", "jede dritte Woche".
+                    words += [("\(step)", index), (unit.rawValue + "s", index + 1)]
+                    index += 2
+                    continue
+                }
+                // "every other friday", "jeden zweiten Freitag": every 2 weeks. "Jeden zweiten
+                // Freitag im Monat" stays the second Friday of each month.
+                let ofMonth = index + 2 < sources.count && ["im", "des", "of", "in"].contains(sources[index + 2])
+                if step == 2, let day = weekdays[next], !ofMonth {
+                    words += [("2", index), ("weeks", index), ("on", index), (englishWeekdays[day - 1], index + 1)]
+                    index += 2
+                    continue
+                }
+            }
+            // "im Monat", "des Monats" after an ordinal weekday add nothing to the rule, but
+            // belong to its words.
+            if german, (word == "im" && next == "monat") || (word == "des" && next == "monats"), !words.isEmpty {
+                words[words.count - 1].source = index + 1
+                index += 2
+                continue
+            }
+            words.append((numberWords[word].map { "\($0)" } ?? english(word), index))
+            index += 1
+        }
+        return words
     }
 
     private static let repeatContinuation: Set<String> = ["after", "until", "for", "on", "and", "of", "in"]
+    /// Whether `word` (as ``normalized(_:german:)`` leaves it) could be part of a repeat
+    /// rule after one of ``repeatContinuation``: a number, an ordinal, a weekday, a unit, a
+    /// month, or one of the rule's own words.
+    private static func isRepeatVocabulary(_ word: String) -> Bool {
+        if word.first?.isNumber == true { return true }
+        if RepeatRule.weekdays[word] != nil || months[word] != nil || unit(word) != nil { return true }
+        return repeatUnits.contains(word) || repeatContinuation.contains(word)
+            || ["the", "completion", "second", "third", "fourth", "fifth", "other", "every", "times", "time", "weekend"]
+                .contains(word)
+    }
     private static let repeatUnits: Set<String> = ["day", "week", "month", "year", "weekday", "first", "last"]
+    private static let repeatHeads: [String: [String]] = [
+        "daily": ["every", "day"], "täglich": ["every", "day"], "taeglich": ["every", "day"],
+        "weekly": ["every", "week"], "wöchentlich": ["every", "week"], "woechentlich": ["every", "week"],
+        "monthly": ["every", "month"], "monatlich": ["every", "month"],
+        "yearly": ["every", "year"], "jährlich": ["every", "year"], "jaehrlich": ["every", "year"],
+    ]
+    private static let numberWords: [String: Int] = [
+        "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+        "eleven": 11, "twelve": 12,
+        "zwei": 2, "drei": 3, "vier": 4, "fünf": 5, "fuenf": 5, "sechs": 6, "sieben": 7, "acht": 8, "neun": 9,
+        "zehn": 10, "elf": 11, "zwölf": 12, "zwoelf": 12,
+    ]
+    /// "jeden zweiten", "jede dritte": every second, third … one.
+    private static let germanSteps: [String: Int] = {
+        var steps: [String: Int] = [:]
+        for (stem, step) in ["zweite": 2, "dritte": 3, "vierte": 4, "fünfte": 5, "sechste": 6] {
+            for ending in ["", "n", "s", "r"] { steps[stem + ending] = step }
+        }
+        return steps
+    }()
     private static let germanRepeatWords: [String: String] = {
         var words = [
-            "jede": "every", "jeden": "every", "jedes": "every", "alle": "every",
             "tag": "day", "tage": "days", "tagen": "days", "woche": "week", "wochen": "weeks",
-            "monat": "month", "monate": "months", "jahr": "year", "jahre": "years",
-            "werktag": "weekday", "werktage": "weekdays",
+            "monat": "month", "monate": "months", "monaten": "months", "jahr": "year", "jahre": "years",
+            "jahren": "years", "werktag": "weekday", "werktage": "weekdays",
             "am": "on", "und": "and", "nach": "after", "erledigung": "completion",
-            "bis": "until", "für": "for", "mal": "times", "im": "in",
+            "bis": "until", "für": "for", "fuer": "for", "mal": "times", "im": "in",
             "ersten": "first", "zweiten": "second", "dritten": "third", "vierten": "fourth", "letzten": "last",
         ]
         for (name, day) in weekdays { words[name] = englishWeekdays[day - 1] }
@@ -242,38 +549,104 @@ package struct LocalQuickAddGrammar {
         return result
     }()
 
-    private static let protected = pattern(#""[^"]*(?:"|$)|https?://\S+|[\p{L}\p{M}\p{N}_.+-]+@[\p{L}\p{M}\p{N}.-]+"#)
+    private enum OffsetUnit { case minute, hour, day, week, month, year }
+
+    private static let offsetUnits: [String: OffsetUnit] = {
+        let spellings: [(OffsetUnit, [String])] = [
+            (.minute, ["minutes", "minute", "minuten", "mins", "min"]),
+            (.hour, ["hours", "hour", "hrs", "hr", "h", "stunden", "stunde", "std"]),
+            (.day, ["days", "day", "d", "tagen", "tage", "tag"]),
+            (.week, ["weeks", "week", "wks", "wk", "w", "wochen", "woche"]),
+            (.month, ["months", "month", "mo", "monaten", "monate", "monat"]),
+            (.year, ["years", "year", "yrs", "yr", "y", "jahren", "jahre", "jahr"]),
+        ]
+        var result: [String: OffsetUnit] = [:]
+        for (unit, names) in spellings {
+            for name in names { result[name] = unit }
+        }
+        return result
+    }()
+
+    /// Longest first, so "days" is not read as "d".
+    private static func alternation(_ words: some Sequence<String>) -> String {
+        words.sorted { ($0.count, $0) > ($1.count, $1) }.joined(separator: "|")
+    }
+
+    private static let word = #"[\p{L}\p{M}\p{N}_]"#
+    private static let protected = pattern(
+        // Quotes, links, mail addresses, and Todoist's `{deadline}`, which Quick Add does not set.
+        #""[^"]*(?:"|$)|https?://\S+|[\p{L}\p{M}\p{N}_.+-]+@[\p{L}\p{M}\p{N}.-]+|\{[^{}]*\}"#)
     private static let references = bounded(##"[#@][\p{L}\p{M}\p{N}_/-]+"##)
     private static let priorities = bounded(#"p([1-4])"#)
-    private static let repeatStart = bounded("every|jede[ns]?|alle")
+    /// The short forms are lowercase only: "EV" and "Jed" are words of their own.
+    private static let repeatStart = pattern(
+        #"(?<!\#(word))(?:(?:every|alle)!(?=\h)|(?:every|jede[ns]?|alle|(?-i:ev|jed)|daily|weekly|monthly|yearly"#
+            + #"|t(?:ä|ae)glich|w(?:ö|oe)chentlich|monatlich|j(?:ä|ae)hrlich)(?!\#(word)))"#)
     private static let repeatWord = pattern(#"[\p{L}\p{M}\p{N}]+(?:-[\p{L}\p{M}\p{N}]+)*|[^\s]"#)
 
     private static let dates: NSRegularExpression = {
-        let weekday = weekdays.keys.sorted().joined(separator: "|")
-        let month = months.keys.sorted().joined(separator: "|")
+        // The German two-letter forms are words of other languages too ("to do", "so", "mi"):
+        // as a date they are capitalised as in German, not the first word, and no "Fr." title.
+        let short = germanWeekdays.map { String($0.prefix(2)).capitalized }.joined(separator: "|")
+        // Not after "to" either: "To Do" in a title is not Thursday.
+        let weekday =
+            alternation(weekdays.keys.filter { $0.count > 2 }) + #"|(?<=\h)(?<!\b[Tt][Oo]\h)(?-i:\#(short))(?!\.)"#
+        let month = alternation(months.keys)
+        let unit = alternation(offsetUnits.keys)
+        let next = #"n(?:ä|ae)chste"#
+        let numeric = #"(?<![0-9][./:-])"#
+        // The short forms are lowercase only: "Tom" is a name and "Tod" a German noun.
+        let alternatives = [
+            #"(?<relative>today|heute|(?:the\h+)?day\h+after\h+tomorrow|tomorrow|morgen|übermorgen|uebermorgen"#
+                + #"|(?-i:tod|tom|tmrw|tmr|heu|mor))"#,
+            #"(?<nextWeek>next\h+week|(?:\#(next)|kommende)\h+woche)"#,
+            #"(?<nextMonth>next\h+month|(?:\#(next)n|kommenden)\h+monat)"#,
+            #"(?<nextYear>next\h+year|(?:\#(next)s|kommendes)\h+jahr)"#,
+            #"(?<nextWeekend>next\h+weekend|(?:\#(next)s|kommendes)\h+wochenende)"#,
+            #"(?<weekend>this\h+weekend|(?:dieses|am)\h+wochenende)"#,
+            #"(?<monthEnd>end\h+of\h+(?:the\h+)?month|monatsende|ende\h+des\h+monats)"#,
+            #"(?<monthPart>mid|mitte|end\h+of|ende)\h+(?<partMonth>\#(month))"#,
+            #"(?:(?<nextDay>next|\#(next)[nrsm]?|kommende[nrsm]?)\h+|(?:this|diese[nrsm]?)\h+)?(?<weekday>\#(weekday))"#,
+            #"(?:in\h+|\+\h?)(?<count>[0-9]{1,4})\h?(?<unit>\#(unit))"#,
+            #"\#(numeric)(?<isoYear>[0-9]{4})-(?<isoMonth>[0-9]{2})-(?<isoDay>[0-9]{2})(?![./:-]?[0-9])"#,
+            #"\#(numeric)(?<slashA>[0-9]{1,2})/(?<slashB>[0-9]{1,2})(?:/(?<slashYear>[0-9]{4}))?(?![./:-][0-9]|/)"#,
+            #"\#(numeric)(?<dotDay>[0-9]{1,2})\.(?<dotMonth>[0-9]{1,2})\.(?<dotYear>[0-9]{4})?(?![./:-][0-9])"#,
+            #"(?<monthFirst>\#(month))\.?\h+(?<dayAfterMonth>[0-9]{1,2})(?<suffixAfterMonth>st|nd|rd|th)?"#
+                + #"(?:,?\h+(?<yearAfterDay>[0-9]{4}))?(?![./:-][0-9])"#,
+            #"\#(numeric)(?<dayFirst>[0-9]{1,2})(?<suffixBeforeMonth>st|nd|rd|th|\.)?\h+(?:of\h+)?"#
+                + #"(?<monthAfterDay>\#(month))(?:\.?\h+(?<yearAfterMonth>[0-9]{4}))?"#,
+            // "27th" alone; "3rd friday" belongs to a repeat pattern, not to a date.
+            #"\#(numeric)(?<ordinalDay>[0-9]{1,2})(?<ordinalSuffix>st|nd|rd|th)"#
+                + #"(?!\h+(?:\#(alternation(weekdays.keys))|weekday)(?!\#(word)))"#,
+            // "am 27.": the German day of the month needs its "am"; "27." alone ends a sentence.
+            #"am\h+(?<dotOnlyDay>[0-9]{1,2})\.(?![0-9]|\h*(?:\#(month))(?!\#(word)))"#,
+        ]
+        // "starting aug 3", "ab 3. Aug": the first date of a series is the due date.
+        return pattern(
+            #"(?<!\#(word))(?:(?:starting|ab)\h+)?(?:"# + alternatives.joined(separator: "|") + #")(?!\#(word))"#)
+    }()
+
+    private static let times: NSRegularExpression = {
+        let unit = alternation(offsetUnits.keys)
         return bounded(
             [
-                #"(?<relative>today|heute|(?:the\h+)?day\h+after\h+tomorrow|tomorrow|morgen|übermorgen|uebermorgen)"#,
-                #"(?:(?:next|nächste[nrsm]?|naechste[nrsm]?)\h+)?(?<weekday>\#(weekday))"#,
-                #"in\h+(?<count>[0-9]{1,6})\h+(?:days?|tag|tagen?|(?<weeks>weeks?|wochen?))"#,
-                #"(?<![0-9][./:-])(?<slashMonth>[0-9]{1,2})/(?<slashDay>[0-9]{1,2})(?![./:-][0-9]|/)"#,
-                #"(?<![0-9][./:-])(?<dotDay>[0-9]{1,2})\.(?<dotMonth>[0-9]{1,2})\.(?<dotYear>[0-9]{4})?(?![./:-][0-9])"#,
-                #"(?<monthFirst>\#(month))\.?\h+(?<dayAfterMonth>[0-9]{1,2})(?:\h+(?<yearAfterDay>[0-9]{4}))?(?![./:-][0-9])"#,
-                #"(?<![0-9][./:-])(?<dayFirst>[0-9]{1,2})\.?\h+(?<monthAfterDay>\#(month))(?:\.?\h+(?<yearAfterMonth>[0-9]{4}))?"#,
+                #"(?:at\h+)?(?<namedTime>noon|midday)"#,
+                #"(?<germanPart>morgens|vormittags|mittags|nachmittags|abends|nachts)"#,
+                #"in\h+the\h+(?<partOfDay>morning|afternoon|evening)|at\h+(?<atNight>night)"#,
+                #"(?:(?:at|um)\h+)?(?<![0-9][.:/+-])(?=[0-9]{1,2}(?::|\h*(?:am|pm|uhr)))"#
+                    + #"(?<hour>[0-9]{1,2})(?::(?<minute>[0-9]{2}))?(?:\h*(?<suffix>am|pm|uhr))?(?![.:/+-][0-9])"#,
+                // "at 10", "um 9": a bare hour needs its preposition, and no unit after it.
+                #"(?:at|um)\h+(?<bareHour>[0-9]{1,2})(?![0-9]|[.,:/+-][0-9]|\h*(?:[%€$]|(?:\#(unit))(?!\#(word))))"#,
             ].joined(separator: "|"))
     }()
 
-    private static let times = bounded(
-        [
-            #"(?:at\h+)?(?<namedTime>noon|mittags|morgens|abends)"#,
-            #"in\h+the\h+(?<partOfDay>morning|evening)"#,
-            #"(?:(?:at|um)\h+)?(?<![0-9][.:/+-])(?=[0-9]{1,2}(?::|\h*(?:am|pm|uhr)))"#
-                + #"(?<hour>[0-9]{1,2})(?::(?<minute>[0-9]{2}))?(?:\h*(?<suffix>am|pm|uhr))?(?![.:/+-][0-9])"#,
-        ].joined(separator: "|"))
+    /// A part of the day right after a day: "tom night", "morgen früh", "Freitag Abend".
+    private static let partAfterDate = pattern(
+        #"\h+(?:(?:in\h+the|am)\h+)?(?<part>morning|afternoon|evening|night|fr(?:ü|ue)h|vormittag|mittag|nachmittag"#
+            + #"|abend|nacht)(?!\#(word))"#)
 
     private static func bounded(_ source: String) -> NSRegularExpression {
-        let word = #"[\p{L}\p{M}\p{N}_]"#
-        return pattern("(?<!\(word))(?:\(source))(?!\(word))")
+        pattern("(?<!\(word))(?:\(source))(?!\(word))")
     }
 
     private static func pattern(_ source: String) -> NSRegularExpression {
@@ -309,4 +682,8 @@ package struct LocalQuickAddGrammar {
             return Match(range: span, line: line, result: match)
         }
     }
+}
+
+extension CalendarDay {
+    fileprivate func with(day: Int) -> CalendarDay { CalendarDay(year: year, month: month, day: day) }
 }

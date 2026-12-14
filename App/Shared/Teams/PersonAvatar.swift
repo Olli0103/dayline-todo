@@ -246,11 +246,20 @@ struct AssignedToMeIcon: View {
 /// The assignee at the trailing edge of a task row (issue #397, owner decision of
 /// 2026-12-12): their picture or initial, small. Hidden from VoiceOver: the row's label
 /// names the assignee ("Assigned to Alex", "Assigned to you").
+///
+/// 22 pt at the default text size, growing with the text up to 44 pt (issue #428): at 32
+/// pt it stayed small beside a title three times its usual size and the metadata's
+/// symbols. Not further, because its column takes its width from the title.
 struct TaskRowAvatar: View {
     let avatar: TeamModel.RowAvatar
 
+    /// The diameter at the default text size and the largest it grows to.
+    static let diameter: CGFloat = 22
+    static let maximumDiameter: CGFloat = 44
+
     var body: some View {
-        PersonAvatar(userID: avatar.userID, name: avatar.name, diameter: 22, maximumDiameter: 32)
+        PersonAvatar(
+            userID: avatar.userID, name: avatar.name, diameter: Self.diameter, maximumDiameter: Self.maximumDiameter)
             .accessibilityHidden(true)
     }
 }

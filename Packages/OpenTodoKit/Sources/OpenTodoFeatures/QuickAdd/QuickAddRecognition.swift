@@ -4,10 +4,17 @@ import OpenTodoRepository
 
 /// Parser selection shared by the iPhone sheet, Mac popover and Mac Quick Entry.
 public enum QuickAddRecognition {
-    public static func parser(for repository: any Repository) -> any QuickAddParsing {
+    /// The on-device parser alone for a repository without the parse route (fixtures, the
+    /// demo); otherwise the device first and the server within its time limit
+    /// (``LocalFirstQuickAddParser``), unless the device's choice is
+    /// ``QuickAddRecognitionMode/onDevice``, which is read at every parse.
+    public static func parser(
+        for repository: any Repository,
+        mode: @escaping @Sendable () -> QuickAddRecognitionMode = { QuickAddRecognitionMode.current() }
+    ) -> any QuickAddParsing {
         let local = LocalQuickAddParser(repository: repository)
         guard repository.supportsServerQuickAddParsing else { return local }
-        return FallbackQuickAddParser(primary: ServerQuickAddParser(repository: repository), fallback: local)
+        return LocalFirstQuickAddParser(local: local, server: ServerQuickAddParser(repository: repository), mode: mode)
     }
 }
 
