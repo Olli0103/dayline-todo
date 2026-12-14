@@ -78,8 +78,16 @@ jobs:
               diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
                                               base + sep + e["HEAD"], "--"])
               paths = diff.rstrip(b"\0").split(b"\0") if diff else []
+              # The Roadmap page workflow tests the generator on every PR.
+              # Other release scripts and CI changes still require app checks.
+              site_files = {
+                  b"wrangler.jsonc",
+                  b"scripts/release/roadmap.py",
+                  b"scripts/release/test_roadmap.py",
+              }
               code = not paths or not all(
-                  p in (b"README.md", b".github/FUNDING.yml") or p.startswith((b"website/", b"docs/"))
+                  p in site_files or p in (b"README.md", b".github/FUNDING.yml")
+                  or p.startswith((b"website/", b"docs/"))
                   for p in paths
               )
               # Keep this list narrow. Only modifications of existing files in

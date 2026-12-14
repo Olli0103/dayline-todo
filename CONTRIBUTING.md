@@ -12,7 +12,7 @@ Push to a topic branch or open a draft PR for the short cycle. GitHub builds the
 
 Mark the PR ready for review to run the required checks for its current revision. Switch back to draft before another round of edits.
 
-- Changes confined to `README.md`, `docs/`, `website/` and `.github/FUNDING.yml` use the short checks without building the app. Both sides of a rename count.
+- Changes confined to `README.md`, `docs/`, `.github/FUNDING.yml`, `website/`, `wrangler.jsonc`, `scripts/release/roadmap.py` and `scripts/release/test_roadmap.py` use the short checks without building the app. The Roadmap page check still runs the generator tests. Both sides of a rename count.
 - A small edit to one of the features listed in the CI workflow runs the full Linux suite and lint, Mac feature and app tests, and an iPhone launch test plus the relevant screen suite. The limit is three existing files and 100 lines added and deleted in total. The list includes search, project outlines, Quick Add parsing, repeat choices, task details, date selection, feedback links and row actions.
 - All other code changes require the full test matrix. This includes changes to authentication, sync, storage, app views, the Watch app, localization, snapshots and CI. A label cannot select a shorter run.
 
