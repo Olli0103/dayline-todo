@@ -6,7 +6,7 @@ import retry_apple_runner as retry
 
 class RunnerRetryTests(unittest.TestCase):
     def setUp(self):
-        self.mac = dict(id=11, name="Mac, Watch and snapshots", conclusion="cancelled",
+        self.mac = dict(id=11, name="Mac and Watch", conclusion="cancelled",
                         steps=[], runner_id=None)
         self.phone = dict(self.mac, id=12, name="iPhone (remaining)")
         self.summary = dict(name="macOS (Xcode 27)", conclusion="failure")

@@ -2,6 +2,13 @@
 # Build the app once per platform, then run unit and selected UI tests on that build.
 set -euo pipefail
 mkdir -p "$RESULTS"
+finish() {
+    python3 scripts/ci/report_timings.py results >> "$GITHUB_STEP_SUMMARY" || true
+    if [[ "$PLATFORM" == Mac && -n "${RESULT_BUNDLE:-}" ]]; then
+        scripts/ci/mac-ui-tests.sh report || rm -rf "$RESULT_BUNDLE"
+    fi
+}
+trap finish EXIT
 selection="$(python3 scripts/ci/apple_plan.py)"
 read -r -a tests <<< "$selection"
 filters=()
@@ -14,7 +21,6 @@ if [[ "$PLATFORM" == Mac ]]; then
     # disables automatic desktop captures and keeps the existing screen lock.
     scripts/ci/mac-ui-tests.sh build
     export ONLY_TESTING="$selection" RESULT_BUNDLE="$bundle"
-    trap 'scripts/ci/mac-ui-tests.sh report || rm -rf "$RESULT_BUNDLE"' EXIT
     scripts/ci/mac-ui-tests.sh test
 else
     destination="$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.2 --per-runner "$RUNNER_NAME")"

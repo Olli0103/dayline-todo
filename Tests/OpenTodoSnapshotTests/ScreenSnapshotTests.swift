@@ -107,7 +107,7 @@ struct ScreenSnapshotTests {
                 Section {
                     BrowserLoginReloadHint(mentionsEmailCode: true)
                 }
-            }, ScreenFixture(), variant)
+            }, ScreenFixture(), variant, staticLayout: true)
     }
 
     /// Signed in, but the Cloudflare Access session has ended: "Sign in again" is the
@@ -620,7 +620,7 @@ struct ScreenSnapshotTests {
                 .safeAreaBar(edge: .bottom, spacing: 0) {
                     PhoneSelectionToolbar(count: selection.count, commands: selection.commands, onDone: {}) { _ in }
                 }
-            }, fixture, variant)
+            }, fixture, variant, staticLayout: true)
     }
 
     /// Today with the invented calendar events above its tasks: an all-day event, then
@@ -728,7 +728,7 @@ struct ScreenSnapshotTests {
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color(uiColor: .systemBackground))
-        try await snapshot(widget, fixture, variant, testName: testName)
+        try await snapshot(widget, fixture, variant, staticLayout: true, testName: testName)
     }
 
     // MARK: Teams (issue #159)
@@ -1286,6 +1286,7 @@ struct ScreenSnapshotTests {
         _ fixture: ScreenFixture,
         _ variant: ScreenVariant,
         on display: ScreenDisplay = .iPhone,
+        staticLayout: Bool = false,
         when ready: @MainActor () -> Bool = { true },
         redrawsUntilStable: Bool = false,
         fileID: StaticString = #fileID,
@@ -1294,6 +1295,12 @@ struct ScreenSnapshotTests {
         line: UInt = #line,
         column: UInt = #column
     ) async throws {
+        let started = ContinuousClock.now
+        defer {
+            let duration = started.duration(to: .now)
+            let identity = "\(testName) \(variant.rawValue) \(fixture.language.rawValue) \(display)"
+            print("Snapshot \(identity) took \(duration)")
+        }
         let lists = fixture.lists
         let observing = Task { await lists.run() }
         defer { observing.cancel() }
@@ -1306,7 +1313,7 @@ struct ScreenSnapshotTests {
         }
         #expect(ready(), "The screen's data loaded")
         let image = try await ScreenWindow.draw(
-            content.screenContext(fixture, variant), variant: variant, display: display,
+            content.screenContext(fixture, variant), staticLayout: staticLayout, variant: variant, display: display,
             redrawsUntilStable: redrawsUntilStable)
         let known = KnownLayoutIssue.all.first {
             $0.test == testName && $0.display == display && $0.variant == variant
@@ -1713,7 +1720,8 @@ enum ScreenWindow {
     ///   layout late (the When sheet's graphical calendar, whose rows can still change after
     ///   the settle time).
     static func draw(
-        _ content: some View, variant: ScreenVariant, display: ScreenDisplay, redrawsUntilStable: Bool = false
+        _ content: some View, staticLayout: Bool = false, variant: ScreenVariant, display: ScreenDisplay,
+        redrawsUntilStable: Bool = false
     ) async throws -> UIImage {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         // As the app does in UI tests: sheets appear at once instead of sliding in.
@@ -1736,7 +1744,12 @@ enum ScreenWindow {
             window.isHidden = true
             window.rootViewController = nil
         }
-        try await Task.sleep(for: settleTime)
+        // Only immutable fixtures opt in. Sheets, calendars and asynchronous
+        // content retain their settling and relayout policies.
+        let baseline = ProcessInfo.processInfo.environment["DAYLINE_SNAPSHOT_BASELINE"] == "baseline"
+        let checkFrames = staticLayout && !baseline && !redrawsUntilStable
+        let deadline = ContinuousClock.now + settleTime
+        if !checkFrames { try await Task.sleep(for: settleTime) }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
         format.opaque = true
@@ -1749,6 +1762,17 @@ enum ScreenWindow {
             return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
                 _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
             }
+        }
+        if checkFrames {
+            var previous: Data?
+            while ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(150))
+                let frame = render()
+                guard let pixels = frame.pngData() else { break }
+                if previous == pixels { return frame }
+                previous = pixels
+            }
+            if ContinuousClock.now < deadline { try await ContinuousClock().sleep(until: deadline) }
         }
         guard redrawsUntilStable else { return render() }
         // The graphical calendar keeps the row height of the size it first laid out its
