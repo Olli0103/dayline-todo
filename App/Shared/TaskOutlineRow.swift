@@ -8,6 +8,18 @@ struct TaskOutlineRow<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
+        if entry.depth == 0 && entry.total == 0 {
+            content()
+        } else {
+            outline
+                #if os(iOS)
+                // The stack is the list row, so the link's insets no longer reach the list.
+                .taskListRowInsets()
+                #endif
+        }
+    }
+
+    private var outline: some View {
         HStack(spacing: 6) {
             content()
             if entry.total > 0 {
