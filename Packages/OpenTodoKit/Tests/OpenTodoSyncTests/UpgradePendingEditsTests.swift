@@ -47,18 +47,20 @@ struct UpgradePendingEditsTests {
     static let cursor: Int64 = 2
 
     /// An edit of a synced task (one command, two fields) and a task captured offline.
+    /// `field` is the op-schema name: a task's note is `description` there (``TaskField``)
+    /// and `notes` only in the local row.
     static let queued = [
         QueuedOp(
             id: "0a000000-0000-4000-8000-000000000001", command: "command-rename", task: "task-seeds",
             field: "title", text: "Order tomato seeds", ts: 1_765_000_000_001),
         QueuedOp(
             id: "0a000000-0000-4000-8000-000000000002", command: "command-rename", task: "task-seeds",
-            field: "notes", text: "Ask at the market", ts: 1_765_000_000_002),
+            field: "description", text: "Ask at the market", ts: 1_765_000_000_002),
         QueuedOp(
             id: "0a000000-0000-4000-8000-000000000003", command: "command-capture", task: "task-hose",
             field: "title", text: "Fix the hose", ts: 1_765_000_000_003),
         QueuedOp(
-            id: "0a000000-0000-4000-8000-000000000004", command: nil, task: "task-hose", field: "notes",
+            id: "0a000000-0000-4000-8000-000000000004", command: nil, task: "task-hose", field: "description",
             text: "Behind the shed", ts: 1_765_000_000_004),
     ]
 
@@ -73,7 +75,7 @@ struct UpgradePendingEditsTests {
         server.write("project", "project-garden", "name", .string("Garden"), ts: 10)
         server.write("task", "task-seeds", "title", .string("Order seeds"), ts: 11)
         server.write("task", "task-fence", "title", .string("Paint the fence"), ts: 12)
-        server.write("task", "task-fence", "notes", .string("Two coats"), ts: 13)
+        server.write("task", "task-fence", "description", .string("Two coats"), ts: 13)
         return server
     }
 
@@ -219,13 +221,15 @@ struct UpgradePendingEditsTests {
             #expect(logged.filter { $0 == id }.count == 1)
         }
         #expect(server.values("task", "task-seeds")["title"] == .string("Order tomato seeds"))
-        #expect(server.values("task", "task-seeds")["notes"] == .string("Ask at the market"))
+        #expect(server.values("task", "task-seeds")["description"] == .string("Ask at the market"))
         #expect(server.values("task", "task-hose")["title"] == .string("Fix the hose"))
-        #expect(server.values("task", "task-hose")["notes"] == .string("Behind the shed"))
+        #expect(server.values("task", "task-hose")["description"] == .string("Behind the shed"))
         let seeds = try await third.store.task("task-seeds")
         #expect(seeds?.title == "Order tomato seeds")
         #expect(seeds?.notes == "Ask at the market")
-        #expect(try await third.store.task("task-hose")?.title == "Fix the hose")
+        let hose = try await third.store.task("task-hose")
+        #expect(hose?.title == "Fix the hose")
+        #expect(hose?.notes == "Behind the shed")
         // What another device wrote in the meantime arrived as well.
         let fence = try await third.store.task("task-fence")
         #expect(fence?.title == "Paint the fence")
