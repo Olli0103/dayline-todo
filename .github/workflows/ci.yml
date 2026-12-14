@@ -108,7 +108,9 @@ jobs:
       - name: Check CI selection, result verification and runner retries
         working-directory: .
         run: |
-          for script in scripts/ci/{pr-apple,run-apple-tests,run-snapshots}.sh; do bash -n "$script"; done
+          bash -n scripts/ci/pr-apple.sh
+          bash -n scripts/ci/run-apple-tests.sh
+          bash -n scripts/ci/run-snapshots.sh
           python3 scripts/ci/test_partition.py
           python3 scripts/ci/test_reporting.py
           python3 scripts/ci/test_apple_plan.py
