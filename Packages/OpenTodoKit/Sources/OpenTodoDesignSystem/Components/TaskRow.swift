@@ -68,6 +68,7 @@ public struct TaskRow: View {
     private let onToggleCompletion: () -> Void
     private let onRetrySync: (() -> Void)?
 
+    @Environment(\.taskRowScale) private var scale
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -175,11 +176,11 @@ public struct TaskRow: View {
                     .disabled(!isCompletionEnabled)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: scale < 1 ? 2 : 4) {
                 // Done from the tap on (``isCompleting``), not only once the list has it.
                 let showsDone = task.isCompleted || isCompleting
                 Text(taskTitle: task.title, locale: locale)
-                    .font(.body)
+                    .taskRowFont(.body)
                     .foregroundStyle(showsDone ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
                     // A skipped occurrence was not done: muted, but not struck through.
                     .strikethrough(showsDone && !task.isSkippedOccurrence)
@@ -188,7 +189,7 @@ public struct TaskRow: View {
                 if let notes = presentation.notesPreview {
                     // One line, cut at its end: a preview, the notes are in the detail.
                     Text(verbatim: notes)
-                        .font(.subheadline)
+                        .taskRowFont(.subheadline)
                         .foregroundStyle(.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -282,7 +283,7 @@ public struct TaskRow: View {
         if let skipped = presentation.skippedText {
             // The state of a skipped occurrence, in words and with Skip's symbol (issue #417).
             Label(skipped, systemImage: CompletionPresentation.skippedStatusSymbolName)
-                .font(.subheadline)
+                .taskRowFont(.subheadline)
                 .foregroundStyle(.secondaryText)
                 .accessibilityIdentifier("task-row-skipped")
         }
@@ -311,7 +312,7 @@ public struct TaskRow: View {
                     // symbols (design review L-10).
                     ProjectColorDot(projectColor, alignment: .leading)
                 }
-                .font(.subheadline)
+                .taskRowFont(.subheadline)
                 .foregroundStyle(.secondaryText)
             }
         }
@@ -323,7 +324,7 @@ public struct TaskRow: View {
                 } icon: {
                     Image(systemName: "person.crop.circle")
                 }
-                .font(.subheadline)
+                .taskRowFont(.subheadline)
                 .foregroundStyle(.secondaryText)
             }
         }
@@ -341,7 +342,7 @@ public struct TaskRow: View {
         }
         if let priorityText = presentation.priorityText {
             Label(priorityText, systemImage: "flag")
-                .font(.subheadline)
+                .taskRowFont(.subheadline)
                 .foregroundStyle(.secondaryText)
         }
         if presentation.syncStatus != nil {
@@ -371,7 +372,7 @@ private struct LabelChip: View {
 
     var body: some View {
         Text(verbatim: text)
-            .font(.footnote)
+            .taskRowFont(.footnote)
             .foregroundStyle(.secondaryText)
             .padding(.horizontal, 6)
             .padding(.vertical, 1)
@@ -395,7 +396,7 @@ private struct SectorLabel: View {
         } icon: {
             Image(systemName: presentation.symbolName)
         }
-        .font(.subheadline)
+        .taskRowFont(.subheadline)
         .foregroundStyle(.secondaryText)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
@@ -417,7 +418,7 @@ private struct DeadlineLabel: View {
         } icon: {
             Image(systemName: presentation.symbolName)
         }
-        .font(.subheadline)
+        .taskRowFont(.subheadline)
         .foregroundStyle(style)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))

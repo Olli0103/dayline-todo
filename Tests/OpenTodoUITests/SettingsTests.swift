@@ -10,6 +10,30 @@ final class SettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testTextSizePreviewPersistsAndResets() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "appearance", in: app)
+        let slider = app.sliders["settings-text-size"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 5))
+        let preview = element("settings-text-size-preview", in: app)
+        let baseline = preview.frame.height
+        slider.adjust(toNormalizedSliderPosition: 1)
+        let enlarged = preview.frame.height
+        XCTAssertGreaterThan(enlarged, baseline)
+
+        app.terminate()
+        let relaunched = launch(resettingSettings: false)
+        openSettings(in: relaunched)
+        open(page: "appearance", in: relaunched)
+        let restored = element("settings-text-size-preview", in: relaunched)
+        XCTAssertTrue(restored.waitForExistence(timeout: 5))
+        XCTAssertEqual(restored.frame.height, enlarged, accuracy: 1)
+        relaunched.buttons["settings-text-size-reset"].firstMatch.tap()
+        XCTAssertEqual(restored.frame.height, baseline, accuracy: 1)
+    }
+
+    @MainActor
     func testChangeAccentFromTheAccountButton() {
         let app = launch(resettingSettings: true)
         openSettings(in: app)

@@ -79,7 +79,7 @@ public struct SyncStatusBadge: View {
                 }
             }
         }
-        .font(.footnote)
+        .taskRowFont(.footnote)
         .typesettingLanguage(locale.language)
     }
 
