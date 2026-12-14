@@ -66,7 +66,11 @@ struct MacInspector: View {
 /// Every edit saves immediately and can be undone with ⌘Z (docs/design.md, "View and
 /// edit details"): the title on Return or when it loses focus (Escape puts back the saved
 /// title), the notes when they lose focus, everything else as soon as it changes. No Save
-/// button, no hidden unsaved state.
+/// button, no hidden unsaved state. Selecting another task saves what was typed, except a
+/// note draft that meets another version (issue #27): when another device changed the
+/// note during editing, or the note became read-only, nothing is written over it; a
+/// notice under the notes says so, and the draft waits for the user's choice, also when
+/// the task is selected again (``NoteDraftNotice``).
 ///
 /// A note that became a document in the OpenTodo web app (or is end-to-end encrypted) is
 /// read-only; **Add to Note…** under a document queues text for its end (issue #321,
@@ -86,6 +90,8 @@ struct MacTaskDetail: View {
     @State private var reminderForm: LocationReminderFormRequest?
     /// The When chip's popover.
     @State private var isPickingWhen = false
+    /// Both versions of a note that another device changed during editing (issue #27).
+    @State private var isComparingNoteVersions = false
     var focus: FocusState<MacFocus?>.Binding
     let whenRequest: Int
 
@@ -284,6 +290,12 @@ struct MacTaskDetail: View {
 
                 notes(task)
 
+                // A draft that could not simply be saved (issue #27): another device changed
+                // the note, or it became read-only. The user decides what happens to it.
+                if model.noteConflict != nil || model.unsavedNoteDraft != nil {
+                    NoteDraftNotice(model: model) { isComparingNoteVersions = true }
+                }
+
                 if task.serverFacts.hasNoteDocument, !task.areNotesEncrypted {
                     NoteAppendsView(appends: appends.appends) { isAddingToNote = true }
                 }
@@ -354,6 +366,7 @@ struct MacTaskDetail: View {
             $reminderForm, placeName: model.rows(calendar: calendar)?.reminders.placeName,
             actions: WhereActions(model: model))
         .refusedChangeSheet(model)
+        .noteDraftConflictSheet(model, isPresented: $isComparingNoteVersions)
     }
 
     private func completionButton(_ task: TaskItem) -> some View {
