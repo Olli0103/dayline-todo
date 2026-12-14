@@ -399,6 +399,29 @@ enum DesignString: String, CaseIterable, Sendable {
     case noteDraftUnsavedDetail = "This note can no longer be edited here. Copy your draft to keep it."
     case noteDraftDiscard = "Discard Draft"
 
+    // MARK: Refused changes to projects, sections and labels (issue #26)
+    /// The argument is the project's name as the lists show it again.
+    case refusedProjectTitle = "Your change to the project “%@” was refused."
+    /// The argument is the section's name as the lists show it again.
+    case refusedSectionTitle = "Your change to the section “%@” was refused."
+    /// The argument is the label's name as the lists show it again.
+    case refusedLabelTitle = "Your change to the label “%@” was refused."
+    /// The notice's action; opens what was refused.
+    case refusedStructureShow = "Show…"
+    case refusedStructureExplanation =
+        "The lists show the server's version again. What you entered stays on this device until you discard it."
+    /// The server refused to create the item.
+    case refusedStructureNew = "The server didn't save it. It is on this device only."
+    case refusedStructureName = "Name"
+    case refusedStructureColor = "Colour"
+    case refusedStructureCopy = "Copy Name"
+    case refusedStructureCorrectTitle = "Enter It Again"
+    case refusedStructureCorrectFooter = "Saving sends it as a new change."
+    case refusedStructureSave = "Save"
+    case refusedStructureNotAllowed =
+        "Your role in this project doesn't allow this change, so it can't be entered again here."
+    case refusedStructureDiscard = "Discard My Change"
+
     /// The English text: the key itself, except for semantic keys.
     var defaultValue: String {
         switch self {

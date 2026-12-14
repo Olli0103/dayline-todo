@@ -66,6 +66,7 @@ public final class TaskLists {
         let team = TeamModel(repository: repository)
         team.projects = projects
         structure.projects = projects
+        status.structure = structure
         self.team = team
         assigned = AssignedModel(
             repository: repository, undo: undo, status: status, projects: projects, calendar: calendar)

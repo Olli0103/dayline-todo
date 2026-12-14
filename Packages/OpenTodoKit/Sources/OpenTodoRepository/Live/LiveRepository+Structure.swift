@@ -58,7 +58,9 @@ extension LiveRepository {
 
     /// Writes the previous values of a structure change back as a new change (an entity
     /// it created goes to the trash). Always queued as ops, also when the original has not
-    /// been sent yet: dropping a create's ops would leave its row behind.
+    /// been sent yet: dropping a create's ops would leave its row behind. Writes on a
+    /// project, section or label for which the server refused the change are left out
+    /// (issue #26): the refused write is not sent again.
     func undoStructure(_ commandID: CommandID) async throws -> CommandID {
         guard let step = structureSteps[commandID] else { throw CommandError.unknownCommand(commandID) }
         guard !step.isUndone else { throw CommandError.alreadyUndone(commandID) }
@@ -67,15 +69,20 @@ extension LiveRepository {
         structureSteps[commandID]?.isUndone = true
         let inverseID = CommandID.generate()
         let now = clock.now()
+        let allowed: [FieldWrite]
         do {
-            try await store.write { tx in
-                try LocalStructure.apply(inverse, commandID: inverseID, now: now, in: tx)
+            allowed = try await store.write { tx in
+                let allowed = try LocalStructure.withoutRefused(inverse, of: commandID, in: tx)
+                // The server took the whole change back already: nothing is left to undo.
+                guard !allowed.isEmpty else { throw CommandError.alreadyUndone(commandID) }
+                try LocalStructure.apply(allowed, commandID: inverseID, now: now, in: tx)
+                return allowed
             }
         } catch {
             structureSteps[commandID]?.isUndone = false
             throw error
         }
-        structureSteps[inverseID] = StructureStep(writes: inverse)
+        structureSteps[inverseID] = StructureStep(writes: allowed)
         await syncEngine.trigger(.localChange)
         return inverseID
     }

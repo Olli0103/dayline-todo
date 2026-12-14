@@ -324,6 +324,15 @@ public final class WorkspaceScopedRepository: Repository {
         await base.dismissPurgedUnsentChanges()
     }
 
+    /// Every workspace's: the notice belongs to the account (issue #26).
+    public func refusedStructureChanges() -> AsyncStream<[RefusedStructureChange]> {
+        base.refusedStructureChanges()
+    }
+
+    public func dismissRefusedStructureChange(_ id: CommandID) async {
+        await base.dismissRefusedStructureChange(id)
+    }
+
     /// The account's "Complete subtasks with parent" choice (issue #148): an account
     /// setting, the same in every workspace.
     public func setKeepsOpenSubtasks(_ keeps: Bool) async throws {

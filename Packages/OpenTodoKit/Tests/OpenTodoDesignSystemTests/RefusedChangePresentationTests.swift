@@ -121,4 +121,73 @@ struct RefusedChangePresentationTests {
         #expect(PurgeNoticePresentation(taskCount: 3, locale: Self.german).title.hasPrefix("3 Aufgaben "))
         #expect(many.detail != one.detail)
     }
+
+    // MARK: Refused changes to projects, sections and labels (issue #26)
+
+    private func refused(
+        _ kind: RefusedStructureChange.Kind, reason: String = "forbidden", name: String? = "Finished",
+        isNew: Bool = false
+    ) -> RefusedStructureChange {
+        RefusedStructureChange(
+            id: "c", kind: kind, entityID: "x", currentName: "Done", reason: reason, name: name, isNew: isNew)
+    }
+
+    @Test("A refused project, section or label change names the item and the reason, in English and German")
+    func refusedStructure() {
+        let english = RefusedStructurePresentation(refused(.section), canCorrect: true, locale: Self.english)
+        #expect(english.title == "Your change to the section “Done” was refused.")
+        #expect(english.reason == "You don't have permission to make this change.")
+        #expect(english.accessibilityLabel == english.title + " " + english.reason)
+        #expect(english.showTitle == "Show…")
+        #expect(english.sheetTitle == "Refused Change")
+        #expect(english.rowsTitle == "Your Change")
+        #expect(english.nameTitle == "Name")
+        #expect(english.colorTitle == "Colour")
+        #expect(english.copyTitle == "Copy Name")
+        #expect(english.correctTitle == "Enter It Again")
+        #expect(english.saveTitle == "Save")
+        #expect(english.discardTitle == "Discard My Change")
+        #expect(english.notAllowedText == nil)
+
+        let german = RefusedStructurePresentation(refused(.section), canCorrect: true, locale: Self.german)
+        #expect(german.title == "Deine Änderung am Abschnitt „Done“ wurde abgelehnt.")
+        #expect(german.reason == "Du hast keine Berechtigung für diese Änderung.")
+        #expect(german.showTitle == "Anzeigen…")
+        #expect(german.sheetTitle == "Abgelehnte Änderung")
+        #expect(german.nameTitle == "Name")
+        #expect(german.colorTitle == "Farbe")
+        #expect(german.copyTitle == "Namen kopieren")
+        #expect(german.correctTitle == "Erneut eingeben")
+        #expect(german.saveTitle == "Sichern")
+        #expect(german.discardTitle == "Meine Änderung verwerfen")
+        #expect(german.explanation.hasPrefix("Die Listen zeigen wieder die Version des Servers."))
+
+        #expect(
+            RefusedStructurePresentation(refused(.project), canCorrect: true, locale: Self.english).title
+                == "Your change to the project “Done” was refused.")
+        #expect(
+            RefusedStructurePresentation(refused(.label), canCorrect: true, locale: Self.german).title
+                == "Deine Änderung am Label „Done“ wurde abgelehnt.")
+        #expect(
+            RefusedStructurePresentation(refused(.label, reason: "invalid"), canCorrect: true, locale: Self.german)
+                .reason == "Der Server hat diesen Wert nicht akzeptiert.")
+    }
+
+    @Test("Without the right to change it, the sheet says why the value can't be entered again")
+    func refusedStructureWithoutRights() {
+        let english = RefusedStructurePresentation(refused(.project), canCorrect: false, locale: Self.english)
+        #expect(
+            english.notAllowedText
+                == "Your role in this project doesn't allow this change, so it can't be entered again here.")
+        let german = RefusedStructurePresentation(refused(.project), canCorrect: false, locale: Self.german)
+        #expect(german.notAllowedText?.hasPrefix("Deine Rolle in diesem Projekt erlaubt diese Änderung nicht") == true)
+        // A move has no value, and a refused new item is explained on its own.
+        #expect(RefusedStructurePresentation(refused(.project, name: nil), canCorrect: false).notAllowedText == nil)
+        let new = RefusedStructurePresentation(refused(.section, isNew: true), canCorrect: false, locale: Self.english)
+        #expect(new.notAllowedText == nil)
+        #expect(new.explanation == "The server didn't save it. It is on this device only.")
+        #expect(
+            RefusedStructurePresentation(refused(.section, isNew: true), canCorrect: false, locale: Self.german)
+                .explanation == "Der Server hat es nicht gespeichert. Es ist nur auf diesem Gerät.")
+    }
 }

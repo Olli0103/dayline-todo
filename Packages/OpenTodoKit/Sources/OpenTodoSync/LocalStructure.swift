@@ -131,6 +131,22 @@ package enum LocalStructure {
         _ = try ExchangeApplier.materialize(Set(ops.map(\.entity)), purged: [], in: tx)
     }
 
+    /// `writes` without those on a project, section or label for which the server refused
+    /// ops of `command` (issue #26): undoing such a change must not send the refused write
+    /// again, and the row already shows the server's value.
+    package static func withoutRefused(
+        _ writes: [FieldWrite], of command: CommandID, in tx: any LocalStoreTransaction
+    ) throws -> [FieldWrite] {
+        let refused = try RefusedStructureChanges.refusedEntities(of: command, in: tx)
+        if !refused.isEmpty { return writes.filter { !refused.contains(entity($0)) } }
+        // A notice can be dismissed, superseded or evicted. Never infer acceptance
+        // from its absence, including when the outcome history has expired too.
+        switch try tx.commandRecord(command).syncState {
+        case .rejected, .unknown, .cancelled: return []
+        case .pending, .sent, .confirmed, .failed: return writes
+        }
+    }
+
     /// The wire JSON of a value.
     package static func value(_ value: FieldValue) -> Data {
         switch value {
