@@ -96,17 +96,15 @@ struct MultiServerLabView: View {
             .disabled(closing || coordinator?.busy == true)
             .navigationTitle(lab("Multi-server test"))
             .navigationDestination(item: $destination) { route in
-                if let coordinator { LabTasks(coordinator: coordinator, route: route) }
+                if let coordinator {
+                    LabTasks(coordinator: coordinator, route: route)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) { doneButton }
+                        }
+                }
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        lab("Done")
-                    }
-                    .accessibilityIdentifier("labs-multi-server-done")
-                }
+                ToolbarItem(placement: .cancellationAction) { doneButton }
                 if let coordinator, service != nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
@@ -127,7 +125,6 @@ struct MultiServerLabView: View {
         .frame(minWidth: 520, idealWidth: 620, minHeight: 470, idealHeight: 600)
         #endif
         .onChange(of: phase) { _, value in
-            LabsAccessGate.shared.refresh()
             coordinator?.setActive(value == .active && LabsAccessGate.shared.isMultiServerLabAvailable)
         }
         .onDisappear {
@@ -171,6 +168,11 @@ struct MultiServerLabView: View {
             Text(verbatim: server.name)
             lab("Only the local Labs copy and its credentials will be removed.")
         }
+    }
+
+    private var doneButton: some View {
+        Button { dismiss() } label: { lab("Done") }
+            .accessibilityIdentifier("labs-multi-server-done")
     }
 
     @ViewBuilder private func servers(_ coordinator: AccountCoordinator) -> some View {
@@ -258,7 +260,6 @@ struct MultiServerLabView: View {
     }
 
     private func start(samples: Bool) {
-        LabsAccessGate.shared.refresh()
         guard LabsAccessGate.shared.isMultiServerLabAvailable else { return }
         guard !Self.inUse else { problem = LabProblem(AccountCoordinator.Failure.busy); return }
         do {
@@ -297,7 +298,6 @@ struct MultiServerLabView: View {
         guard let service else { return }
         let model = SignInModel(service: service, defaultServer: server?.name ?? "")
         model.onFinish = { [weak model] result in
-            LabsAccessGate.shared.refresh()
             guard LabsAccessGate.shared.isMultiServerLabAvailable, let model, login?.model === model else { return }
             login = nil
             do { try coordinator.connect(result, renewing: server?.id) } catch { loginProblem = LabProblem(error) }

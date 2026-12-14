@@ -16,11 +16,6 @@
 	<!-- Keychain access group for the credentials; empty uses the app's default group. -->
 	<key>OpenTodoKeychainAccessGroup</key>
 	<string>$(OPENTODO_KEYCHAIN_ACCESS_GROUP)</string>
-	<!-- Labs access for invited testers (docs/labs-access.md): the owner's public key from the
-	     untracked Config/Labs.xcconfig. Empty in every other build, which then has no Labs.
-	     A public key only: the app verifies unlock codes and can sign none. -->
-	<key>DaylineLabsPublicKey</key>
-	<string>$(DAYLINE_LABS_PUBLIC_KEY)</string>
 	<!-- The App Group shared with the widget extension (WP-51; Config/Base.xcconfig). -->
 	<key>OpenTodoAppGroup</key>
 	<string>$(OPENTODO_APP_GROUP)</string>

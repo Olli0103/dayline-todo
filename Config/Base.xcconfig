@@ -13,14 +13,8 @@ OPENTODO_KEYCHAIN_ACCESS_GROUP =
 // Group, below). Set it to App/OpenTodo-KeychainSharing.entitlements together with
 // OPENTODO_KEYCHAIN_ACCESS_GROUP.
 OPENTODO_APP_ENTITLEMENTS =
-// Labs access for invited testers (docs/labs-access.md): the owner's public key, set only
-// in the untracked Config/Labs.xcconfig. Empty means the build has no Labs at all.
-DAYLINE_LABS_PUBLIC_KEY =
 
 #include? "Local.xcconfig"
-// The owner's Labs public key (scripts/labs/labs-sign public-key). Git-ignored, and absent
-// from a clean clone; applies to Debug and Release (TestFlight) builds alike.
-#include? "Labs.xcconfig"
 // Xcode Cloud archives only: the bundle ID prefix and team of the App Store Connect app, written
 // by ci_scripts/ci_pre_xcodebuild.sh from Xcode Cloud's variables. Never exists anywhere else and
 // is git-ignored (docs/release.md, "Xcode Cloud").

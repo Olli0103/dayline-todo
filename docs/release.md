@@ -18,7 +18,7 @@ The source is [roadmap.md](roadmap.md). Run `python3 scripts/release/roadmap.py 
 
 **Owner decision, 2026-12-11 (issue #356): the answer stays "No".** The basis is not that all of the app's cryptography is the operating system's: one piece is the app's own, listed below. The basis is that everything that protects the user's data is the operating system's, and that the one bundled piece serves sign-in only. This section is the record of that decision: what ships, why the answer follows, and what rests on the owner's judgement. It is a developer's reading of the rules, not legal advice.
 
-### What ships (inventory, searched 2026-12-14)
+### What ships (inventory, searched 2026-12-11)
 
 Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources`; [`scripts/release/crypto_inventory.py`](../scripts/release/crypto_inventory.py) repeats the search.
 
@@ -32,12 +32,11 @@ Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources`; [`s
 | iPhone and Watch link | `PhoneWatchLink.swift`, `WatchConnectivityLink.swift` (`WCSession`) | Apple's WatchConnectivity; the app adds nothing | Yes, in transit, by the system | The user's own paired Watch |
 | Random numbers | `NaClBox.swift` (`SecRandomCopyBytes`) | The system's generator, for the one-time key pair below | No | Nobody |
 | **Opening the Access sign-in handover** | `Curve25519.swift`, `Salsa20.swift`, `Poly1305.swift`, `NaClBox.swift` in `OpenTodoCredentials/NaCl`; called from `AccessHandover.swift` and `BrowserAccessLogin.swift` | **The app's own Swift code:** NaCl `crypto_box`, that is X25519 key agreement ([RFC 7748](https://www.rfc-editor.org/rfc/rfc7748)), HSalsa20 key derivation and XSalsa20-Poly1305 with a 256-bit key (published by D. J. Bernstein; Poly1305 also in [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439)). Checked against published test vectors | **No.** It decrypts one message per sign-in: the Access token that Cloudflare sealed to a key pair made for that sign-in. The key pair lives in memory until the sign-in ends. The app never encrypts with it (`seal` is internal and used by tests only) | Cloudflare's relay `login.cloudflareaccess.org`: the public key goes out, the sealed token comes back |
-| Labs invitations | `LabsUnlockCode.swift` | Apple CryptoKit checks an ECDSA P-256 signature with a public key. The offline signing tool and private key stay outside the app. | No | Nobody |
 | Name-based IDs | `NameID.swift` | The app's own SHA-256 (FIPS 180-4), a hash | No: nothing is encrypted; it derives the IDs of repeating tasks' occurrences | Nobody |
 
 The handover box and the SHA-256 are linked into the iPhone and Mac app only. The Watch app, the Watch complication and the widget and Share extensions link neither, hold no credentials and make no network connection (the Watch reaches the server through the iPhone).
 
-Not present: CommonCrypto or any third-party cryptographic library; certificate pinning or any other change to the system's trust evaluation; an encrypted database; end-to-end encryption of tasks; any protocol besides HTTPS. The only third-party code that ships is GRDB.
+Not present: CryptoKit, CommonCrypto or any third-party cryptographic library; certificate pinning or any other change to the system's trust evaluation; an encrypted database; end-to-end encryption of tasks; any protocol besides HTTPS. The only third-party code that ships is GRDB.
 
 ### Why the answer is "No"
 
