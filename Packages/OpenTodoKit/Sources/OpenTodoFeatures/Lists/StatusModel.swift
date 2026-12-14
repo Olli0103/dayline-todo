@@ -15,6 +15,13 @@ public final class StatusModel {
     /// (``Repository/purgedUnsentChanges()``, issue #299): above 0, the lists show a
     /// one-time notice until ``dismissPurgeNotice()``.
     public private(set) var purgedUnsentTasks = 0
+    /// The changes to projects, sections and labels that the server refused, with what the
+    /// user entered (``Repository/refusedStructureChanges()``, issue #26): the lists show a
+    /// notice for each until ``dismissRefusedStructureChange(_:)`` or a correction.
+    public private(set) var refusedStructureChanges: [RefusedStructureChange] = []
+    /// The window's structure model: the user's current rights, and entering a refused
+    /// change again (``StructureModel/correct(_:name:)``).
+    @ObservationIgnored public weak var structure: StructureModel?
 
     @ObservationIgnored private let repository: any Repository
 
@@ -38,7 +45,15 @@ public final class StatusModel {
         await withDiscardingTaskGroup { group in
             group.addTask { await self.observeStatus() }
             group.addTask { await self.observePurges() }
+            group.addTask { await self.observeRefusals() }
         }
+    }
+
+    /// Discards what the user entered for a refused change: its notice goes, the lists
+    /// keep the server's version.
+    public func dismissRefusedStructureChange(_ change: RefusedStructureChange) async {
+        refusedStructureChanges.removeAll { $0.id == change.id }
+        await repository.dismissRefusedStructureChange(change.id)
     }
 
     /// Dismisses the purge notice: it shows again only after the next such purge.
@@ -56,6 +71,12 @@ public final class StatusModel {
     private func observePurges() async {
         for await count in repository.purgedUnsentChanges() where count != purgedUnsentTasks {
             purgedUnsentTasks = count
+        }
+    }
+
+    private func observeRefusals() async {
+        for await changes in repository.refusedStructureChanges() where changes != refusedStructureChanges {
+            refusedStructureChanges = changes
         }
     }
 

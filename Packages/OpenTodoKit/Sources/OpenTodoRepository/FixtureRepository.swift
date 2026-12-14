@@ -80,6 +80,7 @@ public actor FixtureRepository: Repository {
         case showsOthersTasks(AsyncStream<Bool>.Continuation)
         case dayOrder(AsyncStream<DayOrderSettings>.Continuation)
         case purgedUnsentChanges(AsyncStream<Int>.Continuation)
+        case refusedStructureChanges(AsyncStream<[RefusedStructureChange]>.Continuation)
     }
 
     private let latency: Duration
@@ -121,6 +122,8 @@ public actor FixtureRepository: Repository {
     /// Tasks with unsent changes deleted by ``simulatePurge(of:)`` since the notice was
     /// last dismissed (``purgedUnsentChanges()``).
     private var purgedUnsentCount = 0
+    /// What ``simulateRefusal(_:)`` scripted (``refusedStructureChanges()``, issue #26).
+    private var refusedStructure: [RefusedStructureChange] = []
     /// Final states of commands that left the outbox, or never entered it (issue #75).
     private var commandOutcomes: [CommandID: CommandSyncState] = [:]
     private var isOffline = false
@@ -712,6 +715,22 @@ public actor FixtureRepository: Repository {
 
     public func dismissPurgedUnsentChanges() async {
         purgedUnsentCount = 0
+        notify()
+    }
+
+    public nonisolated func refusedStructureChanges() -> AsyncStream<[RefusedStructureChange]> {
+        observe { .refusedStructureChanges($0) }.mapDistinct { $0 }
+    }
+
+    public func dismissRefusedStructureChange(_ id: CommandID) async {
+        refusedStructure.removeAll { $0.id == id }
+        notify()
+    }
+
+    /// Lists `change` as a change to a project, section or label that the "server"
+    /// refused (issue #26). The rows are not touched: they already show what the server has.
+    public func simulateRefusal(_ change: RefusedStructureChange) {
+        refusedStructure.append(change)
         notify()
     }
 
@@ -1451,6 +1470,7 @@ public actor FixtureRepository: Repository {
         case let .showsOthersTasks(c): result = c.yield(accountShowsOthersTasks).isLive
         case let .dayOrder(c): result = c.yield(accountDayOrder).isLive
         case let .purgedUnsentChanges(c): result = c.yield(purgedUnsentCount).isLive
+        case let .refusedStructureChanges(c): result = c.yield(refusedStructure).isLive
         }
         return result
     }

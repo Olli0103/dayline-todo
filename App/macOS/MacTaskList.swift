@@ -554,7 +554,8 @@ struct MacTaskListColumn: View {
         }
     }
 
-    /// The failed-write banner, the purge notice (issue #299) and the sync banner, if any.
+    /// The failed-write banner, the purge notice (issue #299), the refused changes to
+    /// projects, sections and labels (issue #26) and the sync banner, if any.
     @ViewBuilder
     private var banners: some View {
         if hasBanners {
@@ -565,6 +566,9 @@ struct MacTaskListColumn: View {
                 if let notice = lists.status.purgeNotice {
                     MacPurgeNoticeBanner(notice: notice) { await lists.status.dismissPurgeNotice() }
                 }
+                ForEach(lists.status.refusedStructureChanges) { change in
+                    MacRefusedStructureBanner(status: lists.status, change: change)
+                }
                 if let banner = lists.status.banner {
                     MacStatusBanner(banner: banner) { await lists.status.retryFailedChanges() }
                 }
@@ -574,6 +578,7 @@ struct MacTaskListColumn: View {
 
     private var hasBanners: Bool {
         lists.status.banner != nil || lists.undo.failure != nil || lists.status.purgeNotice != nil
+            || !lists.status.refusedStructureChanges.isEmpty
     }
 
     private func taskList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {

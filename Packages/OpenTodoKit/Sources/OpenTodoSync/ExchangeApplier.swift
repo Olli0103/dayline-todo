@@ -116,6 +116,7 @@ enum ExchangeApplier {
             try metadata.write(tx)
             try adjustClock(serverTime: response.serverTime, receivedAt: receivedAt, restamping: answer, in: tx)
             result.diagnostics = try materialize(answer.touched(), purged: [], in: tx)
+            try RefusedStructureChanges.changes(in: tx)
             result.regenerated = true
             result.restamped = answer.clockSkew.count
             return result
@@ -167,6 +168,8 @@ enum ExchangeApplier {
         var touched = answer.touched()
         touched.formUnion(received.map(\.entity))
         result.diagnostics = try materialize(touched, purged: purgedSet, in: tx)
+        // Issue #26: what the user entered for an item that just left the account goes too.
+        try RefusedStructureChanges.changes(in: tx)
 
         // Issue #159: who created which task, and what others changed. Not from a first
         // copy or a new member's catch-up pages: those replay history, not news.
@@ -232,9 +235,14 @@ enum ExchangeApplier {
     /// dropped, and so are those of projects, sections and labels (issue #320) and of
     /// notes (copied when a shared project is deleted, issue #334), which no task's refused
     /// changes list: their command's outcome records the refusal and the rows go back to
-    /// the server's values. `unknown_field` ops are kept as failed and offered again on
-    /// Retry.
+    /// the server's values. What the user entered for a project, section or label is kept
+    /// first (``RefusedStructureChanges``, issue #26). `unknown_field` ops are kept as
+    /// failed and offered again on Retry.
     private static func settleRefusals(_ answer: Classification, in tx: any LocalStoreTransaction) throws {
+        try RefusedStructureChanges.record(
+            answer.final.compactMap { refusal in
+                answer.sentByID[refusal.opID].map { (op: $0, reason: refusal.reason) }
+            }, in: tx)
         try tx.markOpsRejected(answer.final)
         let structureKinds: Set<EntityKind> = [.project, .section, .label, "note"]
         let reemitted = answer.final.map(\.opID).filter { id in

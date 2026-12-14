@@ -215,7 +215,8 @@ public actor LiveRepository: Repository {
     let quickAddParseLimiter = QuickAddParseLimiter()
     /// Counts for Settings diagnostics over this account session. No request data is retained.
     public internal(set) var quickAddParseFailures: [QuickAddParseFailure: Int] = [:]
-    /// Signals a dismissed purge notice to ``purgedUnsentChanges()`` (issue #299).
+    /// Signals a dismissed purge notice to ``purgedUnsentChanges()`` (issue #299) and a
+    /// discarded refusal to ``refusedStructureChanges()`` (issue #26).
     private let noticeDismissals = ChangeSignal()
 
     /// - Parameters:
@@ -843,6 +844,46 @@ public actor LiveRepository: Repository {
     /// Clears the count of ``purgedUnsentChanges()``: the user has seen the notice.
     public func dismissPurgedUnsentChanges() async {
         _ = try? await store.write { tx in try PurgedUnsentChanges.dismiss(in: tx) }
+        noticeDismissals.signal()
+    }
+
+    /// The refused changes to projects, sections and labels of this account's store
+    /// (``RefusedStructureChanges``, issue #26), read after every sync activity and every
+    /// dismissal, without repeats; none when the store cannot be read.
+    public nonisolated func refusedStructureChanges() -> AsyncStream<[RefusedStructureChange]> {
+        let store = store
+        let activity = syncEngine.activity()
+        let dismissals = noticeDismissals.stream()
+        let (events, eventSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: [RefusedStructureChange].self, bufferingPolicy: .bufferingNewest(1))
+        let forwarding = Task {
+            await withDiscardingTaskGroup { group in
+                group.addTask { for await _ in activity { eventSink.yield() } }
+                group.addTask { for await _ in dismissals { eventSink.yield() } }
+            }
+            eventSink.finish()
+        }
+        let task = Task {
+            var last: [RefusedStructureChange]?
+            for await _ in events {
+                let value = (try? await store.write { tx in try RefusedStructureChanges.changes(in: tx) }) ?? []
+                guard value != last else { continue }
+                last = value
+                continuation.yield(value)
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in
+            forwarding.cancel()
+            task.cancel()
+        }
+        return stream
+    }
+
+    /// Discards what the user entered for a refused change (``refusedStructureChanges()``).
+    public func dismissRefusedStructureChange(_ id: CommandID) async {
+        _ = try? await store.write { tx in try RefusedStructureChanges.dismiss(id, in: tx) }
         noticeDismissals.signal()
     }
 

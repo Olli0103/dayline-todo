@@ -82,3 +82,65 @@ public struct RefusedChangeItem: Hashable, Sendable {
         self.value = value
     }
 }
+
+/// A change to a project, a section or a label that the server refused for good, with
+/// what the user entered (issue #26).
+///
+/// The lists show the server's version again: the refused ops have left the outbox and
+/// are never sent again. What the user entered is kept in the account's own store until
+/// the user discards it, and is listed only while the item is still in the account: an
+/// item that was deleted, or whose shared project left the account, lists nothing.
+public struct RefusedStructureChange: Hashable, Sendable, Identifiable {
+    public enum Kind: String, Hashable, Sendable, CaseIterable {
+        case project
+        case section
+        case label
+    }
+
+    /// The refused command.
+    public var id: CommandID
+    public var kind: Kind
+    /// The project's, section's or label's ID.
+    public var entityID: String
+    /// Its name as the lists show it again.
+    public var currentName: String
+    /// The project whose role decides who may change it: the project itself, a section's
+    /// project, `nil` for a label.
+    public var projectID: ProjectID?
+    /// The server's reason code (`forbidden`, `invalid`, …).
+    public var reason: String
+    /// The name the user entered, when the server refused the name.
+    public var name: String?
+    /// The colour the user chose, when the server refused the colour.
+    public var color: String?
+    /// The server refused to create the item: it exists on this device only.
+    public var isNew: Bool
+
+    public init(
+        id: CommandID, kind: Kind, entityID: String, currentName: String, projectID: ProjectID? = nil,
+        reason: String, name: String? = nil, color: String? = nil, isNew: Bool = false
+    ) {
+        self.id = id
+        self.kind = kind
+        self.entityID = entityID
+        self.currentName = currentName
+        self.projectID = projectID
+        self.reason = reason
+        self.name = name
+        self.color = color
+        self.isNew = isNew
+    }
+
+    /// `true` when the user may enter the value again: there is a name or a colour to
+    /// enter, the item exists on the server, and `rights` (the user's current role in
+    /// ``projectID``) allow the change. A label belongs to the account, not to a project;
+    /// a section has a name only.
+    public func canCorrect(with rights: ProjectRights) -> Bool {
+        guard !isNew, name != nil || color != nil else { return false }
+        return switch kind {
+        case .project: rights.canEditProject
+        case .section: name != nil && rights.canEditSections
+        case .label: true
+        }
+    }
+}
