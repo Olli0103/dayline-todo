@@ -124,16 +124,41 @@ public struct CalendarDay: Hashable, Sendable, Codable, Comparable, CustomString
     /// Parses `"YYYY-MM-DD"`. Returns `nil` for any other format or a date that does
     /// not exist.
     public init?(_ string: String) {
-        let parts = string.split(separator: "-", omittingEmptySubsequences: false)
-        guard parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
-              let y = Int(parts[0]), let m = Int(parts[1]), let d = Int(parts[2])
-        else { return nil }
-        self.init(year: y, month: m, day: d)
+        // Read fixed-width ASCII fields without splitting the string for every task row.
+        let bytes = string.utf8
+        guard bytes.count == 10 else { return nil }
+        var value = 0
+        for (index, byte) in bytes.enumerated() {
+            if index == 4 || index == 7 {
+                guard byte == UInt8(ascii: "-") else { return nil }
+            } else if byte == UInt8(ascii: "+") && (index == 0 || index == 5 || index == 8) {
+                // Preserve the leading "+" accepted by Int on a fixed-width field.
+                value *= 10
+            } else {
+                let digit = byte &- UInt8(ascii: "0")
+                guard digit < 10 else { return nil }
+                value = value * 10 + Int(digit)
+            }
+        }
+        self.init(year: value / 10_000, month: value / 100 % 100, day: value % 100)
         guard isValid else { return nil }
     }
 
     /// `true` when this date exists in the Gregorian calendar.
     public var isValid: Bool {
+        // Use Foundation for historical dates and years outside the four-digit format.
+        // Modern date-only values need no midnight or daylight-saving resolution.
+        if (1583...9999).contains(year) {
+            guard day >= 1 else { return false }
+            switch month {
+            case 2:
+                let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+                return day <= (leap ? 29 : 28)
+            case 4, 6, 9, 11: return day <= 30
+            case 1, 3, 5, 7, 8, 10, 12: return day <= 31
+            default: return false
+            }
+        }
         guard let start = start(in: Calendar.utcGregorian) else { return false }
         return CalendarDay(start, in: Calendar.utcGregorian) == self
     }
