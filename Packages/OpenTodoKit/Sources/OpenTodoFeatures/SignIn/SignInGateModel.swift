@@ -33,13 +33,18 @@ public final class SignInGateModel {
     public struct SignOutRequest: Hashable, Sendable {
         /// Changes not yet confirmed by the server; they are lost on sign-out.
         public var unsentChangeCount: Int
+        /// `true` when the unsent changes could not be counted, because the account's
+        /// database cannot be used and did not report them (issue #28). The question then
+        /// warns that changes may be lost, without a number.
+        public var unsentChangesAreUnknown: Bool
 
-        public init(unsentChangeCount: Int) {
+        public init(unsentChangeCount: Int, unsentChangesAreUnknown: Bool = false) {
             self.unsentChangeCount = max(0, unsentChangeCount)
+            self.unsentChangesAreUnknown = unsentChangesAreUnknown
         }
 
         /// Whether the question must warn that unsent changes will be lost.
-        public var warnsAboutUnsentChanges: Bool { unsentChangeCount > 0 }
+        public var warnsAboutUnsentChanges: Bool { unsentChangeCount > 0 || unsentChangesAreUnknown }
     }
 
     /// A pending question before another account replaces the signed-in one (issue #154).
@@ -110,6 +115,15 @@ public final class SignInGateModel {
     public var onRetryStorage: (@MainActor () async -> Void)?
     /// Whether ``retryStorage()`` is running.
     public private(set) var isRetryingStorage = false
+    /// Why the signed-in account's database cannot be used, while it cannot (issue #28;
+    /// ``AccountSession`` sets it in the live app). The app shows it instead of the
+    /// account's content, so a database that did not open never looks like an empty
+    /// account; `nil` shows the content.
+    public var databaseUnavailable: DatabaseUnavailable?
+    /// "Retry" of ``databaseUnavailable`` (``AccountSession/retryDatabase()`` in the live app).
+    public var onRetryDatabase: (@MainActor () async -> Void)?
+    /// Whether ``retryDatabase()`` is running.
+    public private(set) var isRetryingDatabase = false
 
     /// Counts the signed-in account's unsent changes for the account-switch question
     /// (``UnsentChanges`` in the live app); 0 without it.
@@ -157,6 +171,15 @@ public final class SignInGateModel {
         await onRetryStorage()
     }
 
+    /// The user picked "Retry" on the database notice. Does nothing without a notice, or
+    /// while a try runs.
+    public func retryDatabase() async {
+        guard databaseUnavailable != nil, !isRetryingDatabase, let onRetryDatabase else { return }
+        isRetryingDatabase = true
+        defer { isRetryingDatabase = false }
+        await onRetryDatabase()
+    }
+
     /// The stored account turned up after all (the account list could be read on a second
     /// try): the sign-in flow closes and the account shows, with "Sign in again" when
     /// `signInAgainReason` says so. Does nothing while an account is signed in.
@@ -196,7 +219,20 @@ public final class SignInGateModel {
     /// Asks before signing out. `unsentChangeCount` comes from the local store.
     public func requestSignOut(unsentChangeCount: Int) {
         guard account != nil else { return }
-        signOutRequest = SignOutRequest(unsentChangeCount: unsentChangeCount)
+        signOutRequest = signOutQuestion(unsentChangeCount: unsentChangeCount)
+    }
+
+    /// The sign-out question for `unsentChangeCount`, counted in the open repository. While
+    /// the account's database cannot be used (``databaseUnavailable``, issue #28) no
+    /// repository is open and that count says nothing: the question then carries what the
+    /// database itself reported, or says that the unsent changes are unknown, so a sign-out
+    /// never promises that nothing is lost when nobody could look.
+    public func signOutQuestion(unsentChangeCount: Int) -> SignOutRequest {
+        guard let databaseUnavailable else { return SignOutRequest(unsentChangeCount: unsentChangeCount) }
+        guard let counted = databaseUnavailable.unsentChangeCount else {
+            return SignOutRequest(unsentChangeCount: 0, unsentChangesAreUnknown: true)
+        }
+        return SignOutRequest(unsentChangeCount: counted)
     }
 
     /// The user kept the account.

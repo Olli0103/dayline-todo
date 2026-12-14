@@ -3603,6 +3603,142 @@
         }
       }
     },
+    "Your tasks on this device can't be opened": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben auf diesem Gerät können nicht geöffnet werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your tasks on this device can't be opened"
+          }
+        }
+      }
+    },
+    "Dayline can't read its copy of your tasks right now. You're still signed in and nothing was deleted. Unlock the device, free up some storage and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline kann seine Kopie deiner Aufgaben gerade nicht lesen. Du bleibst angemeldet und es wurde nichts gelöscht. Entsperre das Gerät, gib Speicherplatz frei und versuch es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline can't read its copy of your tasks right now. You're still signed in and nothing was deleted. Unlock the device, free up some storage and try again."
+          }
+        }
+      }
+    },
+    "Your tasks couldn't be prepared for this version": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben konnten nicht für diese Version vorbereitet werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your tasks couldn't be prepared for this version"
+          }
+        }
+      }
+    },
+    "The copy on this device is unchanged and nothing was deleted. You're still signed in. Try again, or quit Dayline and open it again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopie auf diesem Gerät ist unverändert und es wurde nichts gelöscht. Du bleibst angemeldet. Versuch es erneut oder beende Dayline und öffne es wieder."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copy on this device is unchanged and nothing was deleted. You're still signed in. Try again, or quit Dayline and open it again."
+          }
+        }
+      }
+    },
+    "Your tasks were saved by a newer version of Dayline": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben wurden mit einer neueren Version von Dayline gespeichert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your tasks were saved by a newer version of Dayline"
+          }
+        }
+      }
+    },
+    "This version can't read them and leaves them unchanged. Nothing was deleted. Update Dayline on this device, then try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Version kann sie nicht lesen und lässt sie unverändert. Es wurde nichts gelöscht. Aktualisiere Dayline auf diesem Gerät und versuch es dann erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This version can't read them and leaves them unchanged. Nothing was deleted. Update Dayline on this device, then try again."
+          }
+        }
+      }
+    },
+    "1 change on this device hasn't been sent to your server yet. It's kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Änderung auf diesem Gerät wurde noch nicht an deinen Server gesendet. Sie bleibt erhalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 change on this device hasn't been sent to your server yet. It's kept."
+          }
+        }
+      }
+    },
+    "%lld changes on this device haven't been sent to your server yet. They're kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Änderungen auf diesem Gerät wurden noch nicht an deinen Server gesendet. Sie bleiben erhalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld changes on this device haven't been sent to your server yet. They're kept."
+          }
+        }
+      }
+    },
     "Skipped": {
       "extractionState": "manual",
       "localizations": {

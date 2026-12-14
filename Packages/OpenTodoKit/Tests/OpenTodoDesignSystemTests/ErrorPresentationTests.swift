@@ -172,4 +172,51 @@ struct ErrorPresentationTests {
         #expect(StorageNotice.storeUnavailable.canRetry && StorageNotice.signOutUnfinished.canRetry)
         #expect(!StorageNotice.signingProblem.canRetry && !StorageNotice.signInNotSaved.canRetry)
     }
+
+    // MARK: - Unavailable database (issue #28)
+
+    @Test("Every database problem has its own title and message in English and German, and Retry")
+    func databaseProblems() {
+        var titles: Set<String> = []
+        for problem in DatabaseProblem.allCases {
+            let english = ErrorPresentation(DatabaseUnavailable(problem), locale: Self.english)
+            let german = ErrorPresentation(DatabaseUnavailable(problem), locale: Self.german)
+            #expect(!english.title.isEmpty && english.message?.isEmpty == false)
+            #expect(german.title != english.title && german.message != english.message, "German for \(problem)")
+            #expect(english.actions == [.retry])
+            #expect(german.actions == [.retry])
+            #expect(!english.symbolName.isEmpty)
+            #expect(english.details.isEmpty, "No count was reported: no number is shown")
+            #expect(english.message?.contains("othing was deleted") == true)
+            titles.insert(english.title)
+        }
+        #expect(titles.count == DatabaseProblem.allCases.count)
+        #expect(
+            ErrorPresentation(DatabaseUnavailable(.newerSchema), locale: Self.english).title
+                == "Your tasks were saved by a newer version of Dayline")
+        #expect(
+            ErrorPresentation(DatabaseUnavailable(.openFailed), locale: Self.german).title
+                == "Deine Aufgaben auf diesem Gerät können nicht geöffnet werden")
+    }
+
+    @Test("Unsent changes are named only when they were counted and there are any")
+    func databaseUnsentChanges() {
+        func details(_ count: Int?, _ locale: Locale) -> [String] {
+            ErrorPresentation(DatabaseUnavailable(.migrationFailed, unsentChangeCount: count), locale: locale).details
+        }
+        #expect(details(nil, Self.english).isEmpty)
+        #expect(details(0, Self.english).isEmpty)
+        #expect(details(1, Self.english) == ["1 change on this device hasn't been sent to your server yet. It's kept."])
+        #expect(
+            details(3, Self.english)
+                == ["3 changes on this device haven't been sent to your server yet. They're kept."])
+        #expect(
+            details(1, Self.german)
+                == ["1 Änderung auf diesem Gerät wurde noch nicht an deinen Server gesendet. Sie bleibt erhalten."])
+        #expect(
+            details(3, Self.german)
+                == ["3 Änderungen auf diesem Gerät wurden noch nicht an deinen Server gesendet. Sie bleiben erhalten."])
+        // A count is kept as counted, never negative.
+        #expect(DatabaseUnavailable(.migrationFailed, unsentChangeCount: -2).unsentChangeCount == 0)
+    }
 }
