@@ -90,10 +90,9 @@ struct QuickAddView: View {
                 if isFocused { QuickAddSignpost.finished() }
             }
             .onChange(of: recognitionEnabled, initial: true) { _, _ in model.recognitionPreferenceChanged() }
-            .onChange(of: text) { _, new in textChanged(new) }
-            .onChange(of: model.title) { _, title in
-                // The model changed the line itself: saved, discarded or restored.
-                if String(text.characters) != title { restyle() }
+            .onChange(of: model.title) { _, _ in
+                // Read the current draft. More typing may have arrived since this change.
+                if String(text.characters) != model.title { restyle() }
             }
             .onChange(of: model.tokens) { _, _ in restyle() }
             .onChange(of: model.failure) { _, failure in
@@ -181,8 +180,19 @@ struct QuickAddView: View {
 
     // MARK: - Title
 
+    // Commit each edit before a delayed draft or highlighting callback can replace
+    // the editor's newer text. Styling writes to local state do not count as keystrokes.
+    private var editorText: Binding<AttributedString> {
+        Binding(
+            get: { text },
+            set: { edited in
+                text = edited
+                textChanged(edited)
+            })
+    }
+
     private var titleEditor: some View {
-        TextEditor(text: $text, selection: $selection)
+        TextEditor(text: editorText, selection: $selection)
             .font(.title3.weight(.medium))
             // Typed characters without attributes of their own take this colour.
             .foregroundStyle(Self.titleColor)
