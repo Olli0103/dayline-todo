@@ -37,7 +37,7 @@ struct TodayScreen: View {
         TaskListScaffold(
             phase: model.phase.showingCalendarEvents(!events.isEmpty),
             status: lists.status,
-            rowIDs: model.tasks.map(\.id.rawValue),
+            rowIDs: lists.todayRows.map(\.id.rawValue),
             scrollAnchor: $scrollAnchor
         ) {
             CaptureEmptyState(kind: .today, context: .today)
@@ -78,7 +78,7 @@ struct TodayScreen: View {
         }
         // When sheet (WP-37b) for Overdue › Reschedule and the rows' Schedule.
         .whenPickerHost(lists: lists)
-        .phoneTaskSelection(lists: lists, rows: model.sections.flatMap(\.tasks))
+        .phoneTaskSelection(lists: lists, rows: lists.todayRows)
     }
 
     /// Overdue and This Evening always have a heading. The title already says Today,
@@ -104,20 +104,27 @@ struct TodayScreen: View {
     /// under another order switches Today to it. Overdue keeps its order.
     @ViewBuilder
     private func rows(_ section: TodaySection) -> some View {
+        let outline = lists.dayRows(section.tasks, among: Set(model.tasks.map(\.id)))
         if section.group == .overdue {
-            ForEach(section.tasks) { task in
-                row(task, context: .overdueGroup)
+            ForEach(outline) { entry in
+                let task = entry.task
+                TaskOutlineRow(entry: entry, tree: lists.tree) {
+                    row(task, context: entry.depth == 0 ? .overdueGroup : .standard)
+                }
             }
         } else {
-            ForEach(section.tasks) { task in
-                row(task, context: .today)
-                    .dayOrdering(task, lists: lists)
+            ForEach(outline) { entry in
+                let task = entry.task
+                TaskOutlineRow(entry: entry, tree: lists.tree) {
+                    row(task, context: entry.depth == 0 ? .today : .standard)
+                        .dayOrdering(task, lists: lists)
+                }
             }
             .taskInsertDestination(lists: lists) { task, index in
-                _ = await lists.dropInDay(task, at: index, in: section.tasks)
+                _ = await lists.dropInDay(task, at: outline.insertionIndex(index, in: section.tasks), in: section.tasks)
             }
-            .taskMove(section.tasks) { task, index in
-                _ = await lists.dropInDay(task, at: index, in: section.tasks)
+            .taskMove(outline.map(\.task)) { task, index in
+                _ = await lists.dropInDay(task, at: outline.insertionIndex(index, in: section.tasks), in: section.tasks)
             }
         }
     }
@@ -149,29 +156,33 @@ struct InboxScreen: View {
         TaskListScaffold(
             phase: model.phase,
             status: lists.status,
-            rowIDs: model.tasks.map(\.id.rawValue),
+            rowIDs: lists.inboxRows.map(\.id.rawValue),
             scrollAnchor: $scrollAnchor
         ) {
             CaptureEmptyState(kind: .inbox, context: .inbox)
         } rows: {
             Section {
-                ForEach(model.tasks) { task in
-                    // Inbox tasks have no project.
-                    TaskListRow(
-                        task: task,
-                        projectName: nil,
-                        labelNames: lists.labels.names(for: task),
-                        onToggleCompletion: { await model.toggleCompletion(of: task) },
-                        onRetrySync: { await lists.status.retryFailedChanges() }
-                    )
-                    // Drag to reorder, or Move Up and Move Down (issues #336, #390).
-                    .taskOrdering(task, lists: lists, list: model.tasks)
+                let outline = lists.tree.rows(model.tasks)
+                ForEach(outline) { entry in
+                    let task = entry.task
+                    TaskOutlineRow(entry: entry, tree: lists.tree) {
+                        // Inbox tasks have no project.
+                        TaskListRow(
+                            task: task,
+                            projectName: nil,
+                            labelNames: lists.labels.names(for: task),
+                            onToggleCompletion: { await model.toggleCompletion(of: task) },
+                            onRetrySync: { await lists.status.retryFailedChanges() }
+                        )
+                        // Drag to reorder, or Move Up and Move Down (issues #336, #390).
+                        .taskOrdering(task, lists: lists, list: model.tasks)
+                    }
                 }
                 .taskInsertDestination(lists: lists) { task, index in
-                    _ = await lists.drop(task, at: index, in: model.tasks, heading: .inbox)
+                    _ = await lists.drop(task, at: outline.insertionIndex(index, in: model.tasks), in: model.tasks, heading: .inbox)
                 }
-                .taskMove(model.tasks) { task, index in
-                    _ = await lists.drop(task, at: index, in: model.tasks, heading: .inbox)
+                .taskMove(outline.map(\.task)) { task, index in
+                    _ = await lists.drop(task, at: outline.insertionIndex(index, in: model.tasks), in: model.tasks, heading: .inbox)
                 }
             }
             // A list without a heading has no hairline above its first row (design review L-6).
@@ -185,7 +196,7 @@ struct InboxScreen: View {
                 ListMoreMenu()
             }
         }
-        .phoneTaskSelection(lists: lists, rows: model.tasks)
+        .phoneTaskSelection(lists: lists, rows: lists.inboxRows)
     }
 }
 

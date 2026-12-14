@@ -420,6 +420,8 @@ public actor LiveRepository: Repository {
         store.observeReminders(of: taskID)
     }
 
+    public nonisolated func subtaskRows() -> AsyncStream<[TaskItem]> { store.observeSubtaskRows() }
+
     public nonisolated func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
         store.observeSubtasks(of: taskID)
     }

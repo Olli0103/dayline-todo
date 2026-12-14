@@ -221,6 +221,9 @@ final class PhoneShellUITests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 10))
         home.tap()
 
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
         let boxes = element("task-row-fixture-en-label-boxes", in: app)
         XCTAssertTrue(boxes.waitForExistence(timeout: 5))
         boxes.tap()

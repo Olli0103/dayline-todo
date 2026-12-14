@@ -322,10 +322,12 @@ struct MacShell: View {
             // The account's day, which begins at its day start, as the list does (issue #218).
             let day = DayStart(minutes: lists.upcoming.dayStartMinutes).accountTime(fixedNow ?? Date(), in: calendar)
             let date = day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale))
-            return Text("\(date) · \(visibleTasks.count) open", tableName: "Mac")
+            return Text("\(date) · \(lists.today.tasks.count) open", tableName: "Mac")
         }
         // A project's completed rows (Show Completed) are not open tasks.
         var openCount = visibleTasks.count
+        if sidebarSelection == .inbox { openCount = lists.inbox.tasks.count }
+        if sidebarSelection == .upcoming { openCount = lists.upcoming.tasks.count }
         if case .project = sidebarSelection { openCount = project?.tasks.count ?? 0 }
         return Text("\(openCount) open tasks", tableName: "Mac")
     }
@@ -334,11 +336,11 @@ struct MacShell: View {
     private var visibleTasks: [TaskItem] {
         if isSearching { return lists.search.results }
         switch sidebarSelection {
-        case .today: return lists.today.tasks
-        case .inbox: return lists.inbox.tasks
-        case .upcoming: return lists.upcoming.tasks
+        case .today: return lists.todayRows
+        case .inbox: return lists.inboxRows
+        case .upcoming: return lists.upcomingRows
         case .assigned: return lists.assigned.tasks
-        case .project: return (project?.tasks ?? []) + (shownProjectCompleted?.tasks ?? [])
+        case .project: return lists.tree.rows(project?.tasks ?? []).map(\.task) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
         case .trash, nil: return []
         }

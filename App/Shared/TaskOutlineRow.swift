@@ -1,0 +1,50 @@
+import OpenTodoFeatures
+import SwiftUI
+
+/// A sibling of the navigation link so disclosure never opens the inspector or editor.
+struct TaskOutlineRow<Content: View>: View {
+    let entry: TaskTree.Row
+    let tree: TaskTree
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 6) {
+            content()
+            if entry.total > 0 {
+                let count = Text(verbatim: "\(entry.done)/\(entry.total)")
+                let progress =
+                    count
+                    .font(.subheadline.monospacedDigit())
+                    .fixedSize()
+                if entry.done < entry.total {
+                    Button {
+                        tree.toggle(entry.id)
+                    } label: {
+                        HStack(spacing: 5) {
+                            progress
+                            Image(systemName: entry.expanded ? "chevron.down" : "chevron.forward")
+                                .font(.caption.bold())
+                                .frame(width: 12)
+                        }
+                        #if os(iOS)
+                        .frame(minWidth: 44, minHeight: 44)
+                        #else
+                        .frame(minHeight: 26)
+                        #endif
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Subtasks", tableName: "TaskDetail"))
+                    .accessibilityValue(count)
+                    .accessibilityAddTraits(entry.expanded ? .isSelected : [])
+                    .accessibilityIdentifier("subtasks-toggle-\(entry.id.rawValue)")
+                } else {
+                    progress.foregroundStyle(.secondary)
+                        .accessibilityLabel(Text("Subtasks", tableName: "TaskDetail"))
+                        .accessibilityValue(count)
+                }
+            }
+        }
+        .padding(.leading, CGFloat(min(entry.depth, 6)) * 16)
+    }
+}

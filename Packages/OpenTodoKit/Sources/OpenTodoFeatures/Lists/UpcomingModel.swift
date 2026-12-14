@@ -322,6 +322,9 @@ public final class UpcomingModel {
         today = DayStart(minutes: minutes).day(of: now(), in: calendar)
     }
 
+    /// Fast membership test when rendering many days with nested rows.
+    public private(set) var listedIDs: Set<TaskID> = []
+
     private func show() {
         allDays = (usesDayParts ? latest.map { $0.orderedByDayPart(calendar: calendar) } : latest).map { day in
             var day = day
@@ -330,6 +333,7 @@ public final class UpcomingModel {
         }
         let listed = Set(latest.flatMap { $0.tasks.map(\.id) })
         plannedTasks = latestPlanned.filter { !listed.contains($0.id) }
+        listedIDs = listed.union(plannedTasks.map(\.id))
     }
 
     /// The rows that take part in the day order, in list order: the tasks of every day
