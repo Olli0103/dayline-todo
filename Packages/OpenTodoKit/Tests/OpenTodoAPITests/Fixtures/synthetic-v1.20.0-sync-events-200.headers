@@ -1,0 +1,6 @@
+HTTP/2 200 
+content-type: text/event-stream; charset=utf-8
+cache-control: no-cache
+server: cloudflare
+cf-ray: 0000000000000000-AAA
+
