@@ -10,18 +10,6 @@ struct LabSidebarSource {
     let name: String
     /// Every project the account can access.
     let projects: [OpenTodoModel.Project]
-
-    init(owner: RouteOwner, name: String, projects: [OpenTodoModel.Project]) {
-        self.owner = owner
-        self.name = name
-        self.projects = projects
-    }
-}
-
-/// One layout for every window: a pin made in one window shows in the others.
-@MainActor
-private enum LabSidebarShared {
-    static let model = LabSidebarModel()
 }
 
 /// The Labs sidebar across several servers: `Section`s to place inside a `List` (it has
@@ -33,7 +21,7 @@ private enum LabSidebarShared {
 struct LabSidebar: View {
     private let sources: [LabProjectSource]
     private let onOpen: (ProjectRef) -> Void
-    private let model = LabSidebarShared.model
+    private let model: LabSidebarModel
 
     @State private var filter = ""
     @State private var showsHidden = false
@@ -45,8 +33,9 @@ struct LabSidebar: View {
         case rename(String)
     }
 
-    init(sources: [LabSidebarSource], onOpen: @escaping (ProjectRef) -> Void) {
+    init(sources: [LabSidebarSource], model: LabSidebarModel, onOpen: @escaping (ProjectRef) -> Void) {
         self.sources = sources.map { LabProjectSource(owner: $0.owner, name: $0.name, projects: $0.projects) }
+        self.model = model
         self.onOpen = onOpen
     }
 
