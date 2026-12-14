@@ -33,6 +33,9 @@ public final class TaskLists {
     public let team: TeamModel
     /// Assigned to me (issue #159).
     public let assigned: AssignedModel
+    /// The note drafts a task detail could not save and must not lose (issue #27): kept
+    /// for the task's next detail in this window, never for another repository.
+    public let noteDrafts: NoteDraftShelf
     let now: @Sendable () -> Date
 
     /// - Parameters:
@@ -49,6 +52,7 @@ public final class TaskLists {
     ) {
         self.repository = repository
         self.now = now
+        noteDrafts = NoteDraftShelf()
         status = StatusModel(repository: repository)
         let undo = UndoCoordinator(repository: repository, toastDuration: toastDuration, now: now)
         let parentOffer = ParentCompletionOffer(repository: repository, undo: undo, now: now)
@@ -116,6 +120,6 @@ public final class TaskLists {
         let seed = repository.unscoped is LiveRepository ? nil : initialTask
         return TaskDetailModel(
             taskID: id, initialTask: seed, repository: repository, undo: undo, status: status,
-            projects: projects, team: team, now: now)
+            projects: projects, team: team, noteDrafts: noteDrafts, now: now)
     }
 }

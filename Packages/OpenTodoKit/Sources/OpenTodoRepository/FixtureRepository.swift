@@ -317,6 +317,17 @@ public actor FixtureRepository: Repository {
         notify()
     }
 
+    /// Replaces a stored task with `task`, as if a sync had brought another device's
+    /// revision of it (issue #27): a note saved there, or a note that became a document
+    /// (``TaskServerFacts/hasNoteDocument``), which no command of this client writes.
+    /// Nothing is queued for sending. A task this repository does not hold is ignored.
+    public func receiveRevision(_ task: TaskItem) {
+        guard tasks[task.id] != nil else { return }
+        store(task, for: task.id)
+        refreshSyncState(of: task.id)
+        notify()
+    }
+
     /// Replaces the account's ID and shared projects, as if a sync exchange had listed other
     /// memberships (issue #159).
     public func setTeam(_ team: Team) {

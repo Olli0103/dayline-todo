@@ -358,6 +358,35 @@ enum DesignString: String, CaseIterable, Sendable {
         "They were removed for good, or their shared project is no longer in your account, so their changes couldn't be kept."
     case dismiss = "Dismiss"
 
+    // MARK: Note drafts and other devices (issue #27)
+    /// The notice under the notes while a draft and a newer saved version both wait.
+    case noteDraftConflictNotice = "This note changed while you were editing it."
+    case noteDraftConflictNoticeDetail = "Your draft is not saved. Choose which version to keep."
+    /// The notice's action; opens both versions.
+    case noteDraftCompare = "Compare Versions…"
+    /// The title of the sheet with both versions.
+    case noteDraftConflictTitle = "Note Changed"
+    case noteDraftConflictExplanation =
+        "The saved note is no longer the one your draft started from, for example because another device edited it. Both versions are kept until you choose one."
+    /// The heading of the text the user typed and has not saved.
+    case noteDraftYours = "Your Draft"
+    /// The heading of the note as it is stored now.
+    case noteDraftStored = "Saved Version"
+    /// In place of a version without text.
+    case noteDraftEmpty = "No notes"
+    case noteDraftKeepDraft = "Keep My Draft"
+    case noteDraftKeepDraftFooter = "Your draft replaces the saved version. Undo brings it back."
+    case noteDraftKeepStored = "Keep Saved Version"
+    case noteDraftKeepStoredFooter = "Your draft is discarded. Copy it first if you still need it."
+    case noteDraftCopyDraft = "Copy Draft"
+    case noteDraftCopyStored = "Copy Saved Version"
+    /// Said in place of a Copy action right after it copied.
+    case noteDraftCopied = "Copied"
+    /// The notice under a note that became read-only while the user was typing.
+    case noteDraftUnsavedTitle = "Your draft was not saved."
+    case noteDraftUnsavedDetail = "This note can no longer be edited here. Copy your draft to keep it."
+    case noteDraftDiscard = "Discard Draft"
+
     /// The English text: the key itself, except for semantic keys.
     var defaultValue: String {
         switch self {
