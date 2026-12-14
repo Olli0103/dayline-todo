@@ -787,6 +787,8 @@ private struct AboutSettings: View {
             } label: {
                 Text("Version", tableName: "Settings")
             }
+            // Five taps reveal Labs, in a build that has it (docs/labs-access.md).
+            .revealsLabsAccess()
             LabeledContent {
                 if let version = account?.serverVersion {
                     Text(verbatim: "OpenTodo \(version)")
@@ -797,6 +799,8 @@ private struct AboutSettings: View {
                 Text("Server version", tableName: "Settings")
             }
         }
+        // Labs for invited testers: nothing unless revealed or unlocked.
+        LabsAccessSection()
         // The onboarding again (issue #193).
         if let onboarding {
             ShowWelcomeSection(actions: onboarding)

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# The owner's offline signing tool for Labs access: makes the signing key, prints the public
+# key for Config/Labs.xcconfig and signs unlock codes for testers' request codes.
+# docs/labs-access.md has the whole procedure.
+#
+# Usage: scripts/labs/labs-sign help
+#
+# Needs a Mac with Xcode or the Swift toolchain (CryptoKit). The tool is compiled from
+# scripts/labs/LabsSign/main.swift and the app's own App/Shared/LabsAccess/LabsUnlockCode.swift,
+# so it always writes the format the app reads. The binary is cached outside the repository
+# and rebuilt when either source changes. Nothing here uses the network.
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+sources=("$root/scripts/labs/LabsSign/main.swift" "$root/App/Shared/LabsAccess/LabsUnlockCode.swift")
+
+[[ "$(uname -s)" == "Darwin" ]] || { echo "labs-sign: needs macOS (CryptoKit)." >&2; exit 1; }
+command -v swiftc >/dev/null 2>&1 || { echo "labs-sign: swiftc not found; install Xcode or its command line tools." >&2; exit 1; }
+
+version="$(cat "${sources[@]}" | shasum -a 256 | cut -c1-16)"
+cache="${DAYLINE_LABS_SIGN_CACHE:-$HOME/Library/Caches/DaylineLabsSign}"
+binary="$cache/labs-sign-$version"
+
+if [[ ! -x "$binary" ]]; then
+    mkdir -p "$cache"
+    rm -f "$cache"/labs-sign-*
+    swiftc -O -o "$binary.building" "${sources[@]}" >&2
+    mv "$binary.building" "$binary"
+fi
+
+exec "$binary" "$@"
