@@ -255,4 +255,3 @@ struct WidgetOpenRequestTests {
         #expect(OpenRequest.widget(.quickAdd) == nil)
     }
 }
-
