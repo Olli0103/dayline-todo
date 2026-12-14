@@ -107,6 +107,7 @@ Things the OpenTodo web app can do and Dayline can’t yet. Until then, they kee
 Ideas we’re exploring. Nothing here is decided.
 
 - Ramble: say what’s on your mind and get proposed tasks to check before they’re saved.
+- **Time blocking in Today.** Drag tasks without a set time into gaps on a daily timeline. Move or resize blocks as plans change. Filter by project or switch workspaces to keep work and home separate.
 - Near-live updates in shared projects.
 
 ### From the OpenTodo web app
@@ -118,7 +119,7 @@ Also in the OpenTodo web app today and not in Dayline. These are further out.
 - Boards, dependencies between tasks and estimates. <!-- OpenTodo v0.1.0 and v0.5.0; gap analysis: "Advanced project and planning tools" -->
 - Habits with streaks, objectives and custom fields. <!-- OpenTodo v0.6.0; gap analysis: "Advanced project and planning tools" and "Global custom fields and synced calendar colours" (v1.17.0) -->
 - Goals with a pace tracker. Needs OpenTodo 1.18 or later. <!-- OpenTodo v1.18.0; gap analysis: "Goals and pace trackers" -->
-- A calendar view with time blocking, calendar accounts connected through your server, and your tasks as a calendar feed. <!-- OpenTodo v0.1.0, v0.5.0 and v0.14.0; gap analysis: "Calendars and time blocking" and "Global custom fields and synced calendar colours" (v1.17.0) -->
+- A calendar view, calendar accounts connected through your server, and your tasks as a calendar feed. <!-- OpenTodo v0.1.0, v0.5.0 and v0.14.0; gap analysis: "Calendars and time blocking" and "Global custom fields and synced calendar colours" (v1.17.0) -->
 - Editing rich notes that were written in the web app, standalone notes and attachments. <!-- OpenTodo v0.5.0 and v0.19.0; gap analysis: "Task notes opened on the web" -->
 - A journal for notes, voice notes and conversations about a passage. Needs OpenTodo 1.20 or later. <!-- OpenTodo v1.20.0; gap analysis: "Note comments, presence, shelving and resurfacing" -->
 - The history of changes to a task, and an activity timeline. <!-- OpenTodo v0.1.0 and v1.18.0; gap analysis: "Trash, restore and per-entity history" and "Activity, public links and guest pages" -->
