@@ -197,6 +197,8 @@ Deleting a project (issue #393): the confirmation says it can be restored from t
 
 ## Task row
 
+**Settings → Appearance → Task text size** scales task titles, note previews and metadata from 80% to 150% in 10% steps. At 100% the row uses the system text styles. Below 100%, rows also use tighter vertical spacing, with a minimum height of 44 pt on iPhone. The completion target, menus, settings and task detail keep their usual sizes. The choice is local to the device.
+
 One `TaskRow` everywhere, on the list's system background:
 
 1. **Completion circle.** Open: an empty circle; done: a filled checkmark. Priority 1 and 2 tint the circle: system red, and for priority 2 #B34700 in light mode (system orange is 2.31:1 on white, below the 3:1 a graphical object needs) and system orange in dark mode (`PriorityTint`, `PriorityPalette`; owner decision of 2026-12-10). An open tinted circle (P1 and P2; the owner confirmed the fill for P1 on 2026-12-10) has a light inner fill of its colour (15 %), as in Todoist. Priority 3 and 4 use the neutral colour; a done circle is always the accent colour, whatever the priority. The circle is 24 pt (18 pt on the Mac, scaled with the text size) and sits on the list's leading margin, 12 pt before the title, with its 44×44 pt hit area around it; a one-line row is about 48 pt high (design review L-2). With **Differentiate Without Color** on, the metadata line also shows "P1"/"P2". VoiceOver reads the priority.
