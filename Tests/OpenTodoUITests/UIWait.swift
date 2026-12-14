@@ -36,13 +36,17 @@ extension XCTestCase {
         line: UInt = #line,
         _ condition: () -> Bool
     ) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
+        let start = ProcessInfo.processInfo.systemUptime
+        var attempts = 1
         while !condition() {
-            guard Date() < deadline else {
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            guard elapsed < timeout else {
                 attachScreen(of: app)
-                XCTFail("\(what()): not within \(Int(timeout)) s", file: file, line: line)
+                let timing = "\(attempts) checks in \(Int(elapsed)) s, budget \(Int(timeout)) s"
+                XCTFail("\(what()): \(timing)", file: file, line: line)
                 return false
             }
+            attempts += 1
             RunLoop.current.run(until: Date().addingTimeInterval(UIWait.interval))
         }
         return true
@@ -68,6 +72,34 @@ extension XCTestCase {
 
 #if os(iOS)
 extension XCTestCase {
+    /// One accessibility tree per attempt. A failed read must never count as a
+    /// missing element. Callers checking absence also require a visible screen marker.
+    @MainActor
+    func waitForScreen(
+        _ description: String, in app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line,
+        matching condition: ([String: any XCUIElementSnapshot]) -> Bool
+    ) {
+        var lastRead = "No snapshot"
+        waitUntil("\(description). \(lastRead)", in: app, file: file, line: line) {
+            do {
+                var pending: [any XCUIElementSnapshot] = [try app.snapshot()]
+                var elements: [String: any XCUIElementSnapshot] = [:]
+                while let node = pending.popLast() {
+                    if !node.identifier.isEmpty, elements[node.identifier] == nil {
+                        elements[node.identifier] = node
+                    }
+                    pending.append(contentsOf: node.children.reversed())
+                }
+                lastRead = "Read \(elements.count) identifiers"
+                return condition(elements)
+            } catch {
+                lastRead = error.localizedDescription
+                return false
+            }
+        }
+    }
+
     /// Taps Add task in the bottom accessory once it can be tapped, and returns Quick Add's
     /// title field once the sheet shows it (issue #302). Each step waits for its condition
     /// (``waitUntil(_:in:timeout:file:line:_:)``); a failure says whether Add task never

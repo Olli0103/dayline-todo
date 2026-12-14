@@ -168,6 +168,9 @@ jobs:
           bash -n scripts/release/archive.sh
           bash -n scripts/release/post-build.sh
           python3 -m unittest discover -s scripts/release -p 'test_*.py'
+      - name: Test Apple runner retry policy
+        working-directory: .
+        run: python3 scripts/ci/test_retry_apple_runner.py
       - name: swift format lint
         working-directory: .
         run: |

@@ -130,13 +130,12 @@ final class SettingsTests: XCTestCase {
         if !row.isHittable { row.swipeUp() }
         XCTAssertEqual(row.value as? String, "1", "Subtasks are completed with their parent by default")
         let control = row.switches.firstMatch
-        XCTAssertTrue(control.exists, "The row holds the switch itself")
-        waitUntil("The subtasks switch is ready to tap", in: app) {
-            control.isEnabled && control.isHittable
+        waitUntil("The row holds a tappable subtasks switch", in: app) {
+            control.exists && control.isEnabled && control.isHittable
         }
         control.tap()
-        waitUntil("The switch turns off", in: app) {
-            row.value as? String == "0"
+        waitForScreen("The subtasks switch turns off", in: app) { screen in
+            screen["settings-complete-subtasks"]?.value as? String == "0"
         }
     }
 

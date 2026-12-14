@@ -36,6 +36,10 @@ The [CI workflow](../.github/workflows/ci.yml) decides from the diff, including 
 
 When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count, especially when compact screens skip wide-layout tests.
 
+For same-repository pull requests, [Retry unassigned Apple jobs](../.github/workflows/retry-apple-runner.yml) checks the first failed CI attempt. It requires GitHub’s hosted-runner acquisition error, no assigned runner and no executed steps. It can retry one affected job or a batch when every failed suite qualifies. Mixed failures with multiple unassigned jobs need manual review. Check the attempt number before a manual retry. A failed assertion, simulator timeout or manual cancellation alone never triggers a retry.
+
+For iPhone UI checks that compare several rows, use `waitForScreen` to read one accessibility snapshot per attempt. When checking that an element disappeared, require a marker for the expected screen in the same snapshot. Failed reads do not count as absence. The shared wait reports elapsed time and attempt count alongside the screenshot and element tree.
+
 ## Updating the roadmap
 
 Edit [roadmap.md](roadmap.md) first. Use **Now**, **Next** and **Later** for user-facing plans. Put issue dependencies and test evidence in the [v1 plan](v1-plan.md) or the tracker. Record the upstream version and feature in a source comment on each comparison item.
