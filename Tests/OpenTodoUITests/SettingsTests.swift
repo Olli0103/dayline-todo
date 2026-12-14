@@ -131,11 +131,13 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(row.value as? String, "1", "Subtasks are completed with their parent by default")
         let control = row.switches.firstMatch
         XCTAssertTrue(control.exists, "The row holds the switch itself")
+        waitUntil("The subtasks switch is ready to tap", in: app) {
+            control.isEnabled && control.isHittable
+        }
         control.tap()
-        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: row)
-        XCTAssertEqual(
-            XCTWaiter.wait(for: [off], timeout: 5), .completed,
-            "The switch turns off (value: \(String(describing: row.value)))")
+        waitUntil("The switch turns off", in: app) {
+            row.value as? String == "0"
+        }
     }
 
     @MainActor

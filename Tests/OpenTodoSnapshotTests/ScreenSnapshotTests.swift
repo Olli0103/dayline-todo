@@ -796,7 +796,7 @@ struct ScreenSnapshotTests {
             when: {
                 let assigned = fixture.lists.assigned
                 return assigned.tasks.count == 2 && assigned.tasks.allSatisfy { assigned.projectName(for: $0) != nil }
-            })
+            }, redrawsUntilStable: variant == .ax5)
     }
 
     @Test("Member picker", arguments: ScreenVariant.allCases)

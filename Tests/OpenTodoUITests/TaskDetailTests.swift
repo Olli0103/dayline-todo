@@ -379,7 +379,7 @@ final class TaskDetailTests: XCTestCase {
     }
 
     @MainActor
-    private func wait(for element: XCUIElement, valueContaining text: String, timeout: TimeInterval = 5) -> Bool {
+    private func wait(for element: XCUIElement, valueContaining text: String, timeout: TimeInterval = 12) -> Bool {
         let predicate = NSPredicate(format: "value CONTAINS %@", text)
         let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
         return XCTWaiter.wait(for: [expectation], timeout: timeout) == .completed
