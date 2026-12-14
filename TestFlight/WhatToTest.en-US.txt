@@ -1,59 +1,15 @@
-Dayline build 20261213.904 (iPhone, Mac, Apple Watch)
+Dayline build 20261214.638 (iPhone, Mac, Apple Watch)
 
 NEW IN THIS BUILD
-- If the browser sign-in page hangs, Dayline shows how to reload it after 20 seconds.
-- Profile pictures from your server for you and the people you share projects with, with initials when there is no picture.
-- Tasks in shared projects show a small picture or initial of the person they are assigned to.
-- Archived projects appear in a collapsed Archived section, read-only; their tasks show only there and in Search, their reminders stay silent, and they are no longer offered when moving or adding tasks.
-- The Complete Task shortcut names the task it completed and offers Reopen.
-- Reminder notifications show the due time on a second line, and the project when task titles are shown.
-- A date or time typed into a task's title is offered as a suggestion to set When, on iPhone and Mac.
-- Tasks dictated on Apple Watch get their date and time from what you say, shown for review before saving.
-- Notes in a task are shown formatted: headings, bold and italic text, lists, checklists, links, quotes and code. Tap the notes to edit the raw text.
-- Today follows the order chosen in the web app: due date, priority, created, deadline, title or manual order.
-- Arrange Today by hand while it is set to manual order. Drag tasks or use Move Up and Move Down; the order is shared with the web app.
-- Move Up and Move Down in the task menu in the Inbox and in projects, on iPhone and Mac.
-- On the Mac, completing a task shows "Completed: …" with an Undo button at the bottom of the window for a few seconds.
-- The Mac inspector shows a task's subtasks as a checklist, and subtasks can be added there.
-- When the sign-in can't be read from the Keychain, Dayline says so and offers Retry instead of asking for your token.
-- Copy Diagnostics now shows why the sign-in state last changed.
-- Clearer message when a public server address doesn't use https.
-- The assignee and comment authors now show their role in the project.
-- Search shows skipped occurrences as Skipped, with Undo Skip.
-- The When sheet shows compact shortcuts with the calendar visible right away.
-- Tasks completed one right after the other share one message and one Undo.
-- Completing a repeating task says which date was completed and when the next one is.
-- After closing a task, VoiceOver continues on the row you came from, or on the next one if the task is gone.
-- On the Mac, the keyboard returns to the task list after closing the inspector or moving a task.
-- The Add Task row stays readable at the largest text sizes in German.
-- Accent-coloured text on the Mac in dark mode is easier to read.
-- Voice Control can activate Quick Add options, task detail chips, the workspace switcher and Upcoming days by their short names.
-- Dayline does less work when it starts if calendar events are turned off.
-- Fixed: You stay signed in after an app update or a device restart; Dayline no longer asks you to sign in again when the device's Keychain couldn't be read for a moment.
-- Fixed: A wrong "Sign in again" clears by itself once the server accepts your token.
-- Fixed: Opening Dayline right after a restart no longer drops queued widget and share-sheet tasks, the Watch's data, reminders or your Quick Add draft.
-- Fixed: The account button could keep its light-mode colour in dark mode.
-- Fixed: A Spotlight result for a task now only opens the task; it no longer offers to complete it.
-- Fixed: The Location Reminders screen on iPhone now updates while it is open when a reminder is changed on another device.
-- Fixed: The location reminder editor on Mac now reports the current radius to VoiceOver after you pick another preset.
-- Fixed: On the weekend day itself, the When sheet no longer offers a Weekend shortcut for a week later.
-- Fixed: Lists now show the first line of a task's notes under its title on live accounts, not just in the demo data.
-- Fixed: Tasks with an end-to-end encrypted title or note now show "Encrypted title" or "Encrypted note" with a lock in lists, Search, widgets, the task and on Apple Watch instead of unreadable text.
-- Fixed: A long press on a project section heading on iPhone opens its menu.
-- Fixed: On the Mac, Edit › Undo undid the typing in Search instead of the last task change.
-- Fixed: After restoring something from the Trash, Undo no longer offers to undo its deletion.
-- Fixed: Completing a task in Assigned no longer vibrates twice.
-- Fixed: On the Mac, Delete in the Task menu and Command-Delete now work on the selected tasks without clicking into the list first.
-- Fixed: The Mac's Labels window has its New Label button again.
-- Fixed: With "Complete subtasks with parent" turned off, the open subtasks of a completed task now stay in Today and your other lists instead of disappearing.
-- Fixed: Deleting a project from its own screen no longer says it may have been deleted on another device, and the confirmation now points to the Trash in Dayline.
-- Fixed: On the open iPhone Duo, lists now sit next to the sidebar instead of sliding underneath it, and the last task is no longer hidden behind the Add Task bar.
-- Fixed: At the largest text sizes, the empty Notes placeholder in a task no longer appears as large as typed notes.
-- Fixed: Today's date under the title is no longer cut off at the largest text sizes.
-- Fixed: Reminder chips no longer break into single letters at very large text sizes after a synced rename.
-- Fixed: On Apple Watch at large text sizes, a German word that fits its line is no longer split; only a word wider than the whole line is hyphenated.
-- Fixed: The Today widget no longer cuts off its header or the "N more" line when there are many tasks.
-- Fixed: "Last sent" in Settings › Apple Watch only updates when Today was actually handed to the Watch, and a send that didn't go through is tried again.
+- Navigate tasks with a sidebar on wide iPhone screens and tabs on smaller screens.
+- Quick Add keeps your choices while recognizing dates and other details.
+- Report problems and suggest features directly from Dayline.
+- Fixed: Sign-in can recover after a failed server check.
+
+PLEASE TEST
+1. Switch between lists, open a task, return to its list and check the sidebar in landscape.
+2. Enter a date in Quick Add, change the project while typing and save the task.
+3. Try signing in again after correcting an unavailable server.
 
 KNOWN LIMITS
 - No push: reminders and team notifications come from synced data and are refreshed in the background.
