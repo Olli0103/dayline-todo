@@ -115,7 +115,8 @@ enum ExchangeApplier {
             metadata.firstCopyComplete = false
             try metadata.write(tx)
             try adjustClock(serverTime: response.serverTime, receivedAt: receivedAt, restamping: answer, in: tx)
-            result.diagnostics = try materialize(answer.touched(), purged: [], in: tx)
+            result.diagnostics = try materialize(
+                answer.touched(), purged: [], refusedFields: answer.refusedFields, in: tx)
             try RefusedStructureChanges.changes(in: tx)
             result.regenerated = true
             result.restamped = answer.clockSkew.count
@@ -167,7 +168,7 @@ enum ExchangeApplier {
 
         var touched = answer.touched()
         touched.formUnion(received.map(\.entity))
-        result.diagnostics = try materialize(touched, purged: purgedSet, in: tx)
+        result.diagnostics = try materialize(touched, purged: purgedSet, refusedFields: answer.refusedFields, in: tx)
         // Issue #26: what the user entered for an item that just left the account goes too.
         try RefusedStructureChanges.changes(in: tx)
 
@@ -222,6 +223,16 @@ enum ExchangeApplier {
                 }
             }
             acknowledged = sent.map(\.id).filter { !rejected.contains($0) }
+        }
+
+        var refusedFields: [EntityRef: Set<String>] {
+            var fields: [EntityRef: Set<String>] = [:]
+            for rejection in final {
+                guard let op = sentByID[rejection.opID], RefusedStructureChanges.kinds.contains(op.entity.kind)
+                else { continue }
+                fields[op.entity, default: []].insert(op.field)
+            }
+            return fields
         }
 
         /// Entities whose rows may change: everything sent.
@@ -311,12 +322,23 @@ enum ExchangeApplier {
     /// reminders and comments (``RowMaterializer``). Saved locations and reminders stored before
     /// this version are derived by the store's migration v7, not by ``catchUpRows(in:)``.
     static func materialize(
-        _ touched: Set<EntityRef>, purged: Set<EntityRef>, in tx: any LocalStoreTransaction
+        _ touched: Set<EntityRef>, purged: Set<EntityRef>, refusedFields: [EntityRef: Set<String>] = [:],
+        in tx: any LocalStoreTransaction
     ) throws -> [SyncDiagnostic] {
         var diagnostics: [SyncDiagnostic] = []
         for entity in touched.sorted() where !purged.contains(entity) {
             let pending = try tx.pendingOps(.entity(entity), limit: nil)
-            let winners = RowMaterializer.winners(registers: try tx.fieldRegisters(of: entity), pending: pending)
+            let registers = try tx.fieldRegisters(of: entity)
+            var winners = RowMaterializer.winners(registers: registers, pending: pending)
+            // An optional field can be absent on a confirmed item. After a refusal
+            // restore its default only if neither a register nor a queued edit wins.
+            // These defaults are for the row only and never enter the sync store.
+            if let fields = refusedFields[entity], !registers.isEmpty {
+                for field in ["deleted_at", "color"] where fields.contains(field) && winners[field] == nil {
+                    winners[field] = FieldRegister(
+                        entity: entity, field: field, value: Data("null".utf8), ts: 0, device: "")
+                }
+            }
             switch entity.kind {
             case .task:
                 let id = TaskID(entity.id)

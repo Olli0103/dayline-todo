@@ -181,6 +181,13 @@ struct AccountSwitchTests {
         let setup = try await Self.setUp(unsent: 2)
         defer { setup.cleanUp() }
         let gate = setup.session.gate
+        let first = try #require(setup.opened.repositories.first)
+        let refusal = RefusedStructureChange(
+            id: "c1", kind: .label, entityID: "label", currentName: "Original", reason: "invalid", name: "Draft")
+        await first.simulateRefusal(refusal)
+        var oldNotices = first.refusedStructureChanges().makeAsyncIterator()
+        let beforeSwitch = await oldNotices.next()
+        #expect(beforeSwitch == [refusal])
         var reported: [ObjectIdentifier?] = []
         setup.session.onRepositoryChange = { repository in
             reported.append(repository.map { ObjectIdentifier($0 as AnyObject) })
@@ -212,6 +219,9 @@ struct AccountSwitchTests {
         // What follows the account saw the old one close, then the new one open (#123).
         let second = try #require(setup.opened.repositories.last)
         #expect(reported == [nil, ObjectIdentifier(second)])
+        var newNotices = second.refusedStructureChanges().makeAsyncIterator()
+        let afterSwitch = await newNotices.next()
+        #expect(afterSwitch == [])
         #expect(setup.session.quickAddDraftStore?.load() == nil, "The new account starts without the old draft")
         #expect(setup.fixture.presenter.calls == [.discard(liveServer)])
     }

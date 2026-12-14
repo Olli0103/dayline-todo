@@ -470,6 +470,19 @@ struct LiveStructureTests {
         #expect(queued.allSatisfy { $0.entity == .task(task) })
     }
 
+    @Test("A refused deletion restores a section with no prior tombstone", arguments: StoreKind.allCases)
+    func refusedDeletion(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.update { $0.refuse = { $0.entity == "section" ? "forbidden" : nil } }
+        let id = try await h.repository.perform(StructureCommand(.deleteSection("done")))
+        await h.repository.flush()
+        let sections = try #require(await firstValue(from: h.repository.sections("work")))
+        #expect(sections.contains { $0.id == "done" && $0.deletedAt == nil })
+        let notices = await firstValue(from: h.repository.refusedStructureChanges())
+        #expect(notices?.map(\.id) == [id])
+        #expect(try await h.outbox().isEmpty)
+    }
+
     @Test("Undoing a refused change sends nothing: the server already took it back", arguments: StoreKind.allCases)
     func undoAfterRefusal(kind: StoreKind) async throws {
         let h = try await harness(kind)
