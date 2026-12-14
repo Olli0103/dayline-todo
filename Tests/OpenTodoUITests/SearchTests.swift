@@ -32,8 +32,9 @@ final class SearchTests: XCTestCase {
         // Tasks, then projects.
         let tasks = element("search-group-tasks", in: app)
         let projects = element("search-group-projects", in: app)
-        XCTAssertTrue(tasks.waitForExistence(timeout: 10), "Matching tasks have a group")
-        XCTAssertTrue(projects.waitForExistence(timeout: 5), "Matching projects have a group")
+        waitUntil("Matching tasks and projects have groups", in: app) {
+            tasks.exists && projects.exists
+        }
         XCTAssertEqual(tasks.label, "Tasks", "VoiceOver reads the group's name")
         XCTAssertEqual(projects.label, "Projects")
         XCTAssertLessThan(tasks.frame.minY, projects.frame.minY, "Tasks come before projects")
