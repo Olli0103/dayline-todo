@@ -135,9 +135,9 @@ Dayline uses SwiftUI and a shared [Swift package](Packages/OpenTodoKit). The Xco
 
 ## Contributing
 
-[Report a bug](https://github.com/Olli0103/dayline-todo/issues/new?template=bug_report.yml), [request a feature](https://github.com/Olli0103/dayline-todo/issues/new?template=feature_request.yml), help with translations or open a pull request. Read [Contributing](CONTRIBUTING.md) first. Use fictional data in examples, screenshots and tests.
+[Report a bug](https://github.com/OpenTodoApp/dayline-todo/issues/new?template=bug_report.yml), [request a feature](https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml), help with translations or open a pull request. Read [Contributing](CONTRIBUTING.md) first. Use fictional data in examples, screenshots and tests.
 
-[Meet the contributors](https://github.com/Olli0103/dayline-todo/graphs/contributors) · [View star history](https://star-history.com/#Olli0103/dayline-todo&Date)
+[How we work](docs/workflow.md) · [Plan for version 1](docs/v1-plan.md) · [Meet the contributors](https://github.com/OpenTodoApp/dayline-todo/graphs/contributors)
 
 ## Support the project
 
@@ -148,6 +148,16 @@ If Dayline helps you, share it with another OpenTodo user or support development
 Dayline wouldn't exist without [OpenTodo](https://open-todo.app/), the free, open-source task manager you host yourself, made by the OpenTodo contributors ([OpenTodo on GitHub](https://github.com/OpenTodoApp/OpenTodo)). Its server keeps your tasks, its sync protocol keeps your devices in step, and its documentation is what Dayline is built from. Thank you to everyone who builds OpenTodo.
 
 Dayline is maintained separately from the OpenTodo server. Apple, iPhone, Mac and Apple Watch are trademarks of Apple Inc.
+
+## Star history
+
+<a href="https://www.star-history.com/#OpenTodoApp/dayline-todo&amp;Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=OpenTodoApp/dayline-todo&amp;type=Date&amp;theme=dark">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=OpenTodoApp/dayline-todo&amp;type=Date">
+    <img alt="GitHub stars over time for OpenTodoApp/dayline-todo" src="https://api.star-history.com/svg?repos=OpenTodoApp/dayline-todo&amp;type=Date" width="800">
+  </picture>
+</a>
 
 ## License
 

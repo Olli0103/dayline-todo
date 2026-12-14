@@ -1,13 +1,89 @@
-# Development
+# How we work on Dayline
 
-Start a branch from main and open a pull request. Read [Contributing](../CONTRIBUTING.md) and follow the [build instructions](../README.md#build-from-source). Use fictional data in test cases and screenshots.
+[Pick an issue](https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+label%3Aready) · [Plan for version 1](v1-plan.md) · [Public roadmap](roadmap.md) · [Contributing](../CONTRIBUTING.md)
+
+Development happens in [OpenTodoApp/dayline-todo](https://github.com/OpenTodoApp/dayline-todo). Start from the current `main`. Use a fork if you cannot push a branch. Keep each pull request small enough for someone else to reproduce the problem and verify the fix.
+
+## From a report to a merged fix
+
+1. **Triage.** Search open and closed issues. Link duplicates and record the affected platform, expected behaviour and a short reproduction with fictional data. Use the [private reporting channel](../SECURITY.md) for security concerns. Keep tester identities, private screenshots and raw logs out of GitHub.
+2. **Choose a task.** A maintainer applies `ready` when scope and acceptance criteria are clear. A priority label sets the order of work. It never grants permission to run a workflow or to merge. Check for an existing branch or draft first.
+3. **Claim it.** Name the issue, files you expect to touch and the test you will add. Once claimed, replace `ready` with `in progress`. If work stops, record what remains and return the issue to the queue when someone else can pick it up.
+4. **Open a draft.** Link the issue, describe the behaviour before and after the change, and include the changelog line required by [Contributing](../CONTRIBUTING.md). Use `Refs` for partial work. A closing keyword is appropriate only when the change meets every acceptance criterion.
+5. **Request review.** Review the diff, update English and German strings together, and include relevant test results. For visual changes, compare light, dark and large-text examples. Explain any changed reference images. Keep a separate commit for intentional image updates.
+6. **Finish.** A maintainer checks the final revision and merges after required checks pass. Remove `in progress`. Leave `needs device` open with the remaining steps until someone records the hardware result.
+
+## Working in parallel
+
+Use the [Dayline Roadmap project](https://github.com/orgs/OpenTodoApp/projects/5) to coordinate work. The [public roadmap](https://dayline-todo.app/roadmap) is available without project access.
+
+Start with two independent changes and a separate reviewer. Each contributor or coding agent gets one issue, one branch and one area to edit. The [v1 plan](v1-plan.md#parallel-work) identifies boundaries. A third change can proceed when it shares no files or assumptions with those already under review.
+
+For example, the Mac project list and German Quick Add recognition in [issue 23](https://github.com/OpenTodoApp/dayline-todo/issues/23) can progress separately. Coordinate text entry and caret changes if they use the same editor. One person integrates shared localisation catalogues, project files and snapshot references. Agree on schema changes before editing callers.
+
+Start each agent with the public repository, base commit, acceptance criteria, allowed paths and a stopping point. Keep release credentials out of the session. A reviewer should read the actual diff and check how the change handles interrupted sync, account switches, permission changes and accessibility where applicable. Automated findings are advisory. If Codex review is enabled, start with one review when the PR opens and request another only for a material change.
 
 ## CI
 
-GitHub-hosted Linux checks the Swift package, release tools, dependency pins and lint. Changes limited to website/, docs/ or README.md use only the scope, changelog and roadmap checks. Mixed changes run the complete suite. The GitHub-hosted Mac uses Xcode 27.2 for the Mac, iPhone and Watch builds, unit and UI tests and snapshot comparisons. The roadmap and changelog checks also run on every pull request. Maintainers approve workflow runs for outside contributors and review changes before merging.
+| Change | Expected GitHub checks |
+| --- | --- |
+| Only `docs/`, `website/`, `README.md` or `.github/FUNDING.yml` | Scope, roadmap and changelog checks. The Linux and Apple result jobs confirm that no app build was needed. |
+| Topic branch or draft with code | Early Linux feedback. An open PR handles new pushes to its branch. |
+| Review-ready change to a listed feature | Full Linux tests and lint plus focused Mac and iPhone checks for eligible edits to at most three existing files and 100 lines added and deleted combined. |
+| Other review-ready code, including sign-in, sync, storage, workflows and reference images | Full Linux and Apple matrix. |
 
-## Development and releases
+The [CI workflow](../.github/workflows/ci.yml) decides from the diff, including both sides of renames. GitHub-hosted runners handle public contributions. Maintainers review external changes before authorising a run. Keep credentials and signing jobs out of PR workflows.
 
-Development happens directly here. Start feature branches from the current main branch and use pull requests. The maintainer merges reviewed changes after the required checks pass.
+When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count, especially when compact screens skip wide-layout tests.
 
-TestFlight builds are prepared locally from a reviewed revision of main. The public checks require neither a signing team nor release credentials. Keep local signing configuration, keys, signed packages and raw diagnostic logs out of pull requests. The [release notes guide](release.md) explains the changelog format.
+## Updating the roadmap
+
+Edit [roadmap.md](roadmap.md) first. Use **Now**, **Next** and **Later** for user-facing plans. Put issue dependencies and test evidence in the [v1 plan](v1-plan.md) or the tracker. Record the upstream version and feature in a source comment on each comparison item.
+
+```sh
+python3 scripts/release/roadmap.py
+python3 scripts/release/roadmap.py --check
+python3 -m unittest discover -s scripts/release -p 'test_roadmap.py'
+```
+
+Commit the Markdown and [generated page](../website/roadmap.html) together. The Roadmap check compares the generated HTML byte for byte and checks site navigation. After merge, check the deployed commit in Cloudflare and verify [the live roadmap](https://dayline-todo.app/roadmap). If deployment is pending, report the repository update and the live site separately.
+
+## Performance
+
+The performance tests measure; they assert no budget. They are skipped unless the test runner's environment has `OPENTODO_PERFORMANCE=1`, because a number taken on a busy machine says nothing and each test launches the app several times. They run on the app's fictional `large` data set with 2,750 tasks: 250 in the Inbox and in each of ten projects.
+
+| What | Test | Metric |
+|---|---|---|
+| Launch to the first list | `PerformanceTests/testLaunchToToday`, `MacPerformanceTests/testLaunchToToday` | `XCTApplicationLaunchMetric` and the app's `LaunchToFirstList` signpost |
+| Scrolling Today, the Inbox and a project with 250 tasks | `PerformanceTests/testScrollToday`, `testScrollInbox`, `testScrollProject` | Scroll deceleration signposts. A device reports hitches; a Simulator reports durations only. |
+| Quick Add from the tap until text can be typed | `PerformanceTests/testOpenQuickAdd` | The app's `QuickAddToEditor` signpost |
+| The Mac while idle | `MacPerformanceTests/testIdleWithWindow` | `XCTCPUMetric` over 30 s |
+
+On an iPhone Simulator, with a destination of your own:
+
+```bash
+TEST_RUNNER_OPENTODO_PERFORMANCE=1 scripts/ci/xcodebuild.sh test -scheme OpenTodo -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:OpenTodoUITests/PerformanceTests
+```
+
+On the Mac, after `scripts/ci/mac-ui-tests.sh build`. The run takes over the keyboard and the mouse.
+
+```bash
+TEST_RUNNER_OPENTODO_PERFORMANCE=1 ONLY_TESTING=OpenTodoUITests/MacPerformanceTests scripts/ci/mac-ui-tests.sh test
+```
+
+These runs use a Debug build, because fixture data is compiled out of Release builds. They compare one revision with another on the same machine. They are not the app's speed on a device.
+
+**Release builds on a device** are measured with Instruments and your own account or a local set of fictional tasks. The app's signposts are in the subsystem `OpenTodo`, category `Performance` (`App/Shared/LaunchSignpost.swift`, `App/Shared/QuickAdd/QuickAddSignpost.swift`):
+
+- `LaunchToFirstList`, with `LaunchAccounts`, `LaunchConnect` and its parts inside it, and the event `LaunchFirstWindow`. Use the App Launch template for a cold launch, after a restart of the device, and for what happens before the app's own code runs. For a warm launch, terminate the app and open it again.
+- `QuickAddToEditor`, from asking for Quick Add until its title field has the keyboard focus. On the Mac the popover does not always report its focus. Discard a run whose interval ends only when Quick Add closes.
+- Scrolling hitches: the Animation Hitches template, in Today, the Inbox and a project with 250 tasks.
+- Idle wake-ups on the Mac: Instruments, for example the System Trace template, with the window open and nothing happening. Sync work is started by `SyncScheduler` and `LiveUpdates`. Compare a run with the network off to tell it apart from UI updates.
+
+No budgets are set yet. They follow the first measurements on real hardware. A report names the hardware class, the OS version, the build configuration, the size of the data set, the number of runs and the summary timings. Share the summary and keep raw traces private, because a trace can hold task titles.
+
+## Release decisions
+
+The nightly full run is scheduled for 01:37 UTC. Before a TestFlight build, verify a successful full matrix for the exact release commit on `main`. Dispatch the full CI workflow on that revision if needed. Record the commit, run, outstanding device checks and known limits in the release checklist.
+
+Only a maintainer-approved revision goes to the separate signing process. Keep signing configuration, keys, signed packages and diagnostic logs private. Check the processed iPhone and Mac builds in App Store Connect. Decide separately on internal distribution, an external beta, App Review submission and public release. See the [release notes guide](release.md) and [release checklist](https://github.com/OpenTodoApp/dayline-todo/issues/33).
