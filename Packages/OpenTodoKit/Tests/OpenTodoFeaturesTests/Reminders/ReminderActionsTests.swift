@@ -129,6 +129,8 @@ struct ReminderNotificationCategoryTests {
     func watchReadsTheSameNotification() {
         #expect(WatchReminderResponse.identifierPrefix == ReminderNotificationRequest.identifierPrefix)
         #expect(WatchReminderResponse.taskIDKey == ReminderNotificationRequest.UserInfoKey.taskID)
+        // Issue #60: the Watch reads the account a notification names from the same key.
+        #expect(WatchReminderResponse.accountIDKey == ReminderNotificationRequest.UserInfoKey.accountID)
         #expect(WatchReminderResponse.completeAction == ReminderNotificationAction.complete.rawValue)
         #expect(WatchReminderResponse.openAction == ReminderNotificationAction.open.rawValue)
         #expect(WatchReminderResponse.snoozeIdentifierPrefix == SnoozedReminderRequest.identifierPrefix)

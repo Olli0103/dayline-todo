@@ -163,13 +163,23 @@ public final class WatchTodayStore {
     }
 
     /// Queues completing a task from the Complete button of a reminder notification, when
-    /// watchOS hands that button to the Watch app (issue #27). Only a task this Watch shows
-    /// open: the snapshot is the iPhone's open account, so a notification of another
-    /// account changes nothing. `false` when nothing was queued.
+    /// watchOS hands that button to the Watch app (issue #27). Only for a notification of
+    /// the account whose Today this Watch shows (`accountKey`, issue #60: another account
+    /// can have a task with the same ID), and only a task it shows open. `false` when
+    /// nothing was queued.
     @discardableResult
-    public func completeFromReminder(_ taskID: TaskID) -> Bool {
-        guard let row = content().row(for: taskID), !row.isCompleted else { return false }
+    public func completeFromReminder(_ taskID: TaskID, accountKey: String?) -> Bool {
+        guard WatchReminderResponse.complete(taskID).isAllowed(
+            notificationAccount: accountKey, phoneAccount: phoneAccount),
+            let row = content().row(for: taskID), !row.isCompleted
+        else { return false }
         return complete(taskID)
+    }
+
+    /// Whether a tap on a notification of `accountKey` may show its task here
+    /// (``WatchReminderResponse/isAllowed(notificationAccount:phoneAccount:)``).
+    public func opensReminderTask(_ taskID: TaskID, accountKey: String?) -> Bool {
+        WatchReminderResponse.open(taskID).isAllowed(notificationAccount: accountKey, phoneAccount: phoneAccount)
     }
 
     /// Queues the undo of a completion ("Mark as not done"); not while signed out.

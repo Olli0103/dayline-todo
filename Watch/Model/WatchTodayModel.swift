@@ -86,9 +86,15 @@ final class WatchTodayModel {
     }
 
     /// The Complete button of a reminder notification, when watchOS hands it to the Watch
-    /// app (issue #27): only a task this Watch shows open.
-    func completeFromReminder(_ taskID: TaskID) {
-        if store.completeFromReminder(taskID) { send(force: true) }
+    /// app (issue #27): only a task this Watch shows open, of the account the notification
+    /// names (issue #60).
+    func completeFromReminder(_ taskID: TaskID, accountKey: String?) {
+        if store.completeFromReminder(taskID, accountKey: accountKey) { send(force: true) }
+    }
+
+    /// Whether a tapped notification of `accountKey` may show its task here (issue #60).
+    func opensReminderTask(_ taskID: TaskID, accountKey: String?) -> Bool {
+        store.opensReminderTask(taskID, accountKey: accountKey)
     }
 
     /// Undo of a completion ("Mark as not done").

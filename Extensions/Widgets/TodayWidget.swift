@@ -107,7 +107,8 @@ struct TodayWidgetView: View {
             default:
                 TodayWidgetContentView(content: entry.content, date: entry.date, size: size) { row, circle in
                     // Only a task the widget can complete, still open, gets here.
-                    Button(intent: CompleteTaskWidgetIntent(taskID: row.id)) {
+                    // The account the row was drawn for goes with it (issue #60).
+                    Button(intent: CompleteTaskWidgetIntent(taskID: row.id, account: entry.content.account)) {
                         circle
                     }
                     .buttonStyle(.plain)
