@@ -334,6 +334,40 @@ struct MultiAccountStorageTests {
         #expect(manager.accounts.first { $0.id == b }?.status == .active)
     }
 
+    @Test("Concurrent enrolment of the same identity creates exactly one account")
+    func concurrentEnrolment() async throws {
+        defer { cleanUp() }
+        let manager = manager()
+        let login = signInResult(access: nil)
+        let attempts = await withTaskGroup(of: Result<AccountID, AccountChangeError>.self) { group in
+            for _ in 0..<12 {
+                group.addTask {
+                    do throws(AccountChangeError) {
+                        return .success(try manager.add(login).account.id)
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+            }
+            return await group.reduce(into: []) { $0.append($1) }
+        }
+        let id = try #require(manager.currentAccount?.id)
+        #expect(attempts.filter { $0 == .success(id) }.count == 1)
+        #expect(attempts.filter { $0 == .failure(.alreadyEnrolled(id)) }.count == 11)
+        #expect(registry.stored.accounts.map(\.id) == [id])
+    }
+
+    @Test("A stale removal request cannot schedule deletion of an unknown folder")
+    func unknownRemoval() throws {
+        defer { cleanUp() }
+        let manager = manager()
+        let id = AccountID.generate()
+        try writeData(of: id, in: manager)
+        #expect(!manager.beginRemoval(id))
+        #expect(!manager.hasPendingSignOut)
+        #expect(hasData(of: id, in: manager))
+    }
+
     // MARK: - Remove
 
     @Test("Removing A deletes A only; no account is current until one is selected")

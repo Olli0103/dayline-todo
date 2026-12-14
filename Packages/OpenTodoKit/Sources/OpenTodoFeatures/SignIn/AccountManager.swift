@@ -166,6 +166,10 @@ public final class AccountManager: Sendable {
     private let dataDirectory: URL?
     private let removeFolder: RemoveFolder
     private let excludeFromBackup: ExcludeFromBackup
+    // A profile change spans several state accesses and Keychain operations. Serialize
+    // the whole check-and-write without holding the state mutex across those calls.
+    // Always acquire this lock before the state mutex, never across an await.
+    private let profileChange = NSLock()
     private let state: Mutex<State>
 
     /// Loads the account list and checks the current account's credentials: a missing
@@ -432,6 +436,8 @@ public final class AccountManager: Sendable {
     /// refuse a duplicate or an unconfirmed identity.
     @discardableResult
     public func store(_ result: SignInResult) -> (account: StoredAccount, problem: AccountStorageError?) {
+        profileChange.lock()
+        defer { profileChange.unlock() }
         let existing = state.withLock { state -> StoredAccount? in
             let existing = state.list.accounts.first { Self.isSameAccount($0.account, result.account) }
             // With several accounts allowed, nobody is signed out for a sign-in.
@@ -557,6 +563,8 @@ public final class AccountManager: Sendable {
     public func add(
         _ result: SignInResult
     ) throws(AccountChangeError) -> (account: StoredAccount, problem: AccountStorageError?) {
+        profileChange.lock()
+        defer { profileChange.unlock() }
         guard allowsMultipleAccounts else { throw .multipleAccountsDisabled }
         reloadStore()
         switch enrolment(of: result) {
@@ -580,6 +588,8 @@ public final class AccountManager: Sendable {
     public func renew(
         _ account: AccountID, with result: SignInResult
     ) throws(AccountChangeError) -> (account: StoredAccount, problem: AccountStorageError?) {
+        profileChange.lock()
+        defer { profileChange.unlock() }
         guard let stored = state.withLock({ $0.list[account] }) else { throw .unknownAccount }
         guard Self.isSameAccount(stored.account, result.account) else {
             let unconfirmed =
@@ -598,6 +608,8 @@ public final class AccountManager: Sendable {
     public func select(
         _ account: AccountID
     ) throws(AccountChangeError) -> (account: StoredAccount, problem: AccountStorageError?) {
+        profileChange.lock()
+        defer { profileChange.unlock() }
         let selected = state.withLock { state -> StoredAccount? in
             guard let stored = state.list[account] else { return nil }
             state.list.currentID = account
@@ -631,15 +643,16 @@ public final class AccountManager: Sendable {
     /// - Returns: whether the record was written (see ``beginSignOut(_:)``).
     @discardableResult
     public func beginRemoval(_ account: AccountID) -> Bool {
-        state.withLock { state in
-            if let stored = state.list[account] {
-                Self.signOut([stored], in: &state)
-            } else if !state.list.pendingSignOuts.contains(where: { $0.id == account }) {
-                state.list.pendingSignOuts.append(PendingSignOut(id: account))
+        profileChange.lock()
+        defer { profileChange.unlock() }
+        let known = state.withLock { state in
+            guard let stored = state.list[account] else {
+                return state.list.pendingSignOuts.contains { $0.id == account }
             }
-            state.auths[account] = nil
+            Self.signOut([stored], in: &state)
+            return true
         }
-        return persist()
+        return known && persist()
     }
 
     // MARK: - Sign-ins that could not be stored
@@ -664,12 +677,16 @@ public final class AccountManager: Sendable {
     /// The marked data folders (``markUnsavedSignIn(_:)``) and who each belongs to.
     private func unsavedSignIns() -> [(id: AccountID, folder: AccountDataFolder, owner: UnsavedSignIn?)] {
         guard let dataDirectory,
-            let folders = try? FileManager.default.contentsOfDirectory(at: dataDirectory, includingPropertiesForKeys: nil)
+            let folders = try? FileManager.default.contentsOfDirectory(
+                at: dataDirectory, includingPropertiesForKeys: nil)
         else { return [] }
         return folders.compactMap { url in
             let folder = AccountDataFolder(url: url)
             guard let data = try? Data(contentsOf: folder.unsavedSignIn) else { return nil }
-            return (AccountID(rawValue: url.lastPathComponent), folder, try? JSONDecoder().decode(UnsavedSignIn.self, from: data))
+            return (
+                AccountID(rawValue: url.lastPathComponent), folder,
+                try? JSONDecoder().decode(UnsavedSignIn.self, from: data)
+            )
         }
     }
 
@@ -805,7 +822,8 @@ public final class AccountManager: Sendable {
     public func reauthenticateAccess(_ account: AccountID, freshSession: Bool = false) async throws(AppError) -> Bool {
         guard let stored = state.withLock({ $0.list[account] }),
             !stored.account.server.usesHTTP,
-            let presenter = stored.account.accessLoginRoute == .systemBrowser ? browserPresenter ?? presenter : presenter,
+            let presenter = stored.account.accessLoginRoute == .systemBrowser
+                ? browserPresenter ?? presenter : presenter,
             let server = ServerConfiguration(baseURL: stored.account.server.url)
         else { throw .contract() }
         let auth = authProvider(for: account)
@@ -908,6 +926,8 @@ public final class AccountManager: Sendable {
     @discardableResult
     public func beginSignOut(_ account: AccountID) -> Bool {
         if allowsMultipleAccounts { return beginRemoval(account) }
+        profileChange.lock()
+        defer { profileChange.unlock() }
         state.withLock { state in
             Self.signOut(state.list.accounts, in: &state)
             if !state.list.pendingSignOuts.contains(where: { $0.id == account }) {
