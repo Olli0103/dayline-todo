@@ -29,10 +29,12 @@ Start each agent with the public repository, base commit, acceptance criteria, a
 | --- | --- |
 | Only `docs/`, `website/`, `README.md` or `.github/FUNDING.yml` | Scope, roadmap and changelog checks. The Linux and Apple result jobs confirm that no app build was needed. |
 | Topic branch or draft with code | Early Linux feedback. An open PR handles new pushes to its branch. |
-| Review-ready change to a listed feature | Full Linux tests and lint plus focused Mac and iPhone checks for eligible edits to at most three existing files and 100 lines added and deleted combined. |
+| Review-ready Swift changes mapped to one to three iPhone suites | Full Linux tests and lint, Mac feature tests, app unit tests on both platforms and targeted UI tests on two Apple runners. |
 | Other review-ready code, including sign-in, sync, storage, workflows and reference images | Full Linux and Apple matrix. |
 
 The [CI workflow](../.github/workflows/ci.yml) decides from the diff, including both sides of renames. GitHub-hosted runners handle public contributions. Maintainers review external changes before authorising a run. Keep credentials and signing jobs out of PR workflows.
+
+The [test selection rules](../scripts/ci/apple_plan.py) use the affected screens. For example, changes in Search and Settings together run both iPhone suites, launch, completion and undo, Mac search and settings checks. Changes outside the mapping trigger all five Apple jobs even when mixed with a mapped screen. The **Change scope** summary records the plan. The [PR test script](../scripts/ci/pr-apple.sh) checks the selected targets, suites and smoke tests against the Xcode result tree. A missing or entirely skipped selection fails the job. The full run retains the four iPhone partitions, Watch tests, Mac UI tests and snapshot comparisons. Both plans reuse an ad-hoc signed Mac build for the app unit and UI tests.
 
 When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count, especially when compact screens skip wide-layout tests.
 
