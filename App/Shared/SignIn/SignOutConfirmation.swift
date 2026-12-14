@@ -50,7 +50,12 @@ struct SignOutMessage: View {
     let request: SignInGateModel.SignOutRequest
 
     var body: some View {
-        if request.warnsAboutUnsentChanges {
+        if request.unsentChangesAreUnknown {
+            // The account's database could not be read (issue #28): no number, no promise.
+            Text(
+                "This device's copy of your tasks couldn't be read, so it may hold changes that haven't been sent to your server yet. If you sign out now, they're lost.",
+                tableName: "SignIn")
+        } else if request.warnsAboutUnsentChanges {
             Text(
                 "\(request.unsentChangeCount) changes haven't been sent to your server yet. If you sign out now, they're lost.",
                 tableName: "SignIn")

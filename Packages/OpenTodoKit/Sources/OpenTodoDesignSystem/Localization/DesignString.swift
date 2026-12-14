@@ -215,6 +215,18 @@ enum DesignString: String, CaseIterable, Sendable {
     case signInNotSavedTitle = "Your sign-in couldn't be saved"
     case signInNotSavedMessage = "You stay signed in until you quit the app. After that, you need to sign in again."
 
+    // MARK: Unavailable database (issue #28)
+    case databaseOpenFailedTitle = "Your tasks on this device can't be opened"
+    case databaseOpenFailedMessage = "Dayline can't read its copy of your tasks right now. You're still signed in and nothing was deleted. Unlock the device, free up some storage and try again."
+    case databaseMigrationFailedTitle = "Your tasks couldn't be prepared for this version"
+    case databaseMigrationFailedMessage = "The copy on this device is unchanged and nothing was deleted. You're still signed in. Try again, or quit Dayline and open it again."
+    case databaseNewerSchemaTitle = "Your tasks were saved by a newer version of Dayline"
+    case databaseNewerSchemaMessage = "This version can't read them and leaves them unchanged. Nothing was deleted. Update Dayline on this device, then try again."
+    /// Exactly one unsent change was counted in the database.
+    case databaseUnsentChange = "1 change on this device hasn't been sent to your server yet. It's kept."
+    /// The argument is the number of unsent changes counted in the database, at least 2.
+    case databaseUnsentChanges = "%lld changes on this device haven't been sent to your server yet. They're kept."
+
     // MARK: Error actions
     case retry = "Retry"
     case signIn = "Sign In"

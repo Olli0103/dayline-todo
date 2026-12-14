@@ -11,6 +11,10 @@ import OpenTodoModel
 /// - The schema is migrated to the latest version when the store is opened
 ///   (``SQLiteSchema``). The device ID is created by the first migration and kept for
 ///   the database's lifetime.
+/// - A database that cannot be used throws `DatabaseUnavailable` (issue #28) and is left
+///   as it is: a file that does not open, a migration that fails (it is rolled back) and
+///   a schema written by a newer version of the app (no migration runs and no table is
+///   written). The store never deletes, replaces or resets a database.
 /// - Observable queries use GRDB's `ValueObservation`: the query runs again after
 ///   every committed transaction that touches its tables, and unchanged results are
 ///   not yielded twice.
@@ -39,7 +43,13 @@ public final class SQLiteLocalStore: LocalStore {
     /// For tests: `faultInjector` is called at every ``WriteStep`` and may throw to
     /// simulate a crash at that point.
     convenience init(fileURL: URL, faultInjector: FaultInjector?) throws {
-        let pool = try DatabasePool(path: fileURL.path, configuration: Self.configuration())
+        let pool: DatabasePool
+        do {
+            pool = try DatabasePool(path: fileURL.path, configuration: Self.configuration())
+        } catch {
+            // The file is kept as it is; the underlying failure names a path and is not passed on.
+            throw DatabaseUnavailable(.openFailed)
+        }
         try self.init(writer: pool, faultInjector: faultInjector)
     }
 
@@ -51,7 +61,7 @@ public final class SQLiteLocalStore: LocalStore {
     init(writer: any DatabaseWriter, faultInjector: FaultInjector?) throws {
         self.writer = writer
         self.faultInjector = faultInjector
-        try SQLiteSchema.migrator(deviceID: { SyncCheckpoint.makeDeviceID() }).migrate(writer)
+        try Self.migrate(writer)
         let cache = ReminderSnapshotCache()
         reminderCache = cache
         // The callback and snapshot read both run on the writer queue, so no projection
@@ -66,6 +76,41 @@ public final class SQLiteLocalStore: LocalStore {
         var configuration = Configuration()
         configuration.label = "OpenTodoLocalStore"
         return configuration
+    }
+
+    /// Brings the database to this version's schema, or throws `DatabaseUnavailable` and
+    /// leaves the database as it is (issue #28):
+    /// - the applied migrations cannot be read: ``DatabaseProblem/openFailed``;
+    /// - the database names a migration this version does not know, so a newer version
+    ///   wrote it: ``DatabaseProblem/newerSchema``, checked before any migration runs
+    ///   (GRDB itself would ignore the unknown names and go on);
+    /// - a migration fails: ``DatabaseProblem/migrationFailed``. Each migration runs in its
+    ///   own transaction, so the failed one is rolled back and the earlier ones stay. The
+    ///   unsent changes are then counted in the outbox, which every schema since `v1` has.
+    private static func migrate(_ writer: any DatabaseWriter) throws {
+        let migrator = SQLiteSchema.migrator(deviceID: { SyncCheckpoint.makeDeviceID() })
+        let isNewer: Bool
+        do {
+            isNewer = try writer.read { db in try migrator.hasBeenSuperseded(db) }
+        } catch {
+            throw DatabaseUnavailable(.openFailed)
+        }
+        guard !isNewer else { throw DatabaseUnavailable(.newerSchema) }
+        do {
+            try migrator.migrate(writer)
+        } catch {
+            throw DatabaseUnavailable(.migrationFailed, unsentChangeCount: unsentChangeCount(in: writer))
+        }
+    }
+
+    /// The outbox's changes, each counted once: ops of one command together, an op without
+    /// a command on its own, whatever their status (as `LiveRepository.unsentChangeCount()`
+    /// counts them). `nil` when the outbox cannot be read.
+    private static func unsentChangeCount(in writer: any DatabaseWriter) -> Int? {
+        try? writer.read { db in
+            try Int.fetchOne(
+                db, sql: "SELECT COUNT(DISTINCT COALESCE('c:' || command_id, 'o:' || id)) FROM pending_ops")
+        }
     }
 
     /// The identifiers of the migrations applied to this database, in order.

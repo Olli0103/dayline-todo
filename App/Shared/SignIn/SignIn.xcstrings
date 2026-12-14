@@ -953,6 +953,22 @@
         }
       }
     },
+    "This device's copy of your tasks couldn't be read, so it may hold changes that haven't been sent to your server yet. If you sign out now, they're lost.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopie deiner Aufgaben auf diesem Gerät konnte nicht gelesen werden. Sie kann Änderungen enthalten, die noch nicht an deinen Server gesendet wurden. Wenn du dich jetzt abmeldest, gehen sie verloren."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This device's copy of your tasks couldn't be read, so it may hold changes that haven't been sent to your server yet. If you sign out now, they're lost."
+          }
+        }
+      }
+    },
     "This isn't a server address. Example: opentodo.example.com": {
       "localizations": {
         "de": {
