@@ -40,7 +40,7 @@ struct RefusedStructureSheet: View {
     private var content: some View {
         let canCorrect = status.structure?.canCorrect(change) ?? false
         let presentation = RefusedStructurePresentation(change, canCorrect: canCorrect, locale: locale)
-        NavigationStack {
+        return NavigationStack {
             Form {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
