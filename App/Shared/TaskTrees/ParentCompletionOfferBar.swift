@@ -62,7 +62,7 @@ private struct ParentCompletionOfferBar: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Text("All its subtasks are done.", tableName: "TaskTrees")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)

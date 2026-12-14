@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A task can be in one project only." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Aufgabe kann nur in einem Projekt sein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A task can be in one project only."
+          }
+        }
+      }
+    },
     "Add" : {
       "localizations" : {
         "de" : {
@@ -449,6 +465,22 @@
         }
       }
     },
+    "No project matches “%@”." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Projekt passt zu „%@“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No project matches “%@”."
+          }
+        }
+      }
+    },
     "Opens Dayline with a new task ready to type." : {
       "localizations" : {
         "de" : {
@@ -737,6 +769,22 @@
         }
       }
     },
+    "You can only view “%@”, not add tasks to it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ kannst du nur ansehen, aber keine Aufgaben hinzufügen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can only view “%@”, not add tasks to it."
+          }
+        }
+      }
+    },
     "Your text is kept. Add tries again." : {
       "localizations" : {
         "de" : {
@@ -813,6 +861,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "to Today"
+          }
+        }
+      }
+    },
+    "“%@” matches several projects: %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ passt zu mehreren Projekten: %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” matches several projects: %2$@."
           }
         }
       }

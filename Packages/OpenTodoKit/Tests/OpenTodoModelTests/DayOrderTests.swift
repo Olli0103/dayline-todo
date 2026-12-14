@@ -157,6 +157,61 @@ struct DayOrderTests {
         #expect(Set(patch.order).count == patch.order.count, "Each ID once: the server refuses repeats")
     }
 
+    @Test("Upcoming reads its own sort fields and shares the list with Today")
+    func pages() {
+        #expect(DayOrderPage.today.sortByField == "today_sort_by" && DayOrderPage.today.sortDirectionField == "today_sort_dir")
+        #expect(DayOrderPage.upcoming.sortByField == "upcoming_sort_by")
+        #expect(DayOrderPage.upcoming.sortDirectionField == "upcoming_sort_dir")
+        let stored = DayOrderSettings(
+            sortBy: "title", sortDirection: "desc", order: ["a", "b"], upcomingSortBy: "position",
+            upcomingSortDirection: "")
+        #expect(stored.page(.today) == stored)
+        #expect(!stored.isManual && stored.sort == .title && stored.isDescending)
+        let upcoming = stored.page(.upcoming)
+        #expect(upcoming.isManual && upcoming.order == ["a", "b"], "The same list under Upcoming's own sort")
+        #expect(DayOrderSettings(sortBy: "position").page(.upcoming).sort == .due, "Today's choice is not Upcoming's")
+    }
+
+    @Test("A first move in Upcoming is seeded from what Upcoming shows and keeps Today's placements")
+    func upcomingFirstMove() throws {
+        // Upstream: "reorders within a day of Upcoming, switching only Upcoming to Manual order,
+        // seeded from what it shows": Thursday lists gym then bank, Friday shop.
+        let stored = DayOrderSettings(sortBy: "title", order: ["t1"]).page(.upcoming)
+        let patch = try #require(
+            DayOrder.patch(stored, shown: ["gym", "bank", "shop"], moving: "bank", to: .before("gym"), isOpen: keepAll))
+        #expect(patch == DayOrder.Patch(order: ["bank", "gym", "t1"], switchesToManual: true))
+    }
+
+    @Test("A line in another day places the task there; where the sequence already agrees it is pinned")
+    func pins() throws {
+        // Upstream: "a line in another day writes the date and the place": call (Wednesday) after gym (Thursday).
+        let manual = DayOrderSettings(sortBy: "position", order: ["gym", "shop"])
+        let dropped = try #require(
+            DayOrder.patch(
+                manual, shown: ["call", "gym", "shop"], moving: "call", to: .after("gym"), pins: true, isOpen: keepAll))
+        #expect(dropped == DayOrder.Patch(order: ["gym", "call", "shop"], switchesToManual: false))
+
+        // Upstream: "pins a task dropped into another day even where the sequence already agrees".
+        let empty = DayOrderSettings(sortBy: "position")
+        #expect(DayOrder.patch(empty, shown: ["mon", "tue"], moving: "mon", to: .before("tue"), isOpen: keepAll) == nil)
+        let pinned = try #require(
+            DayOrder.patch(empty, shown: ["mon", "tue"], moving: "mon", to: .before("tue"), pins: true, isOpen: keepAll))
+        #expect(pinned == DayOrder.Patch(order: ["mon"], switchesToManual: false))
+
+        // The rows above it are stored with it, and the other placements stay; hidden closed IDs leave.
+        let placed = DayOrderSettings(sortBy: "position", order: ["x", "gone", "today"])
+        let through = try #require(
+            DayOrder.patch(
+                placed, shown: ["x", "mon", "tue"], moving: "mon", to: .before("tue"), pins: true,
+                isOpen: { $0 == "today" }))
+        #expect(through.order == ["x", "mon", "today"])
+        // A task that already has its place there writes nothing.
+        let already = DayOrderSettings(sortBy: "position", order: ["mon"])
+        #expect(
+            DayOrder.patch(already, shown: ["mon", "tue"], moving: "mon", to: .before("tue"), pins: true, isOpen: keepAll)
+                == nil)
+    }
+
     @Test("Arranging tasks keeps the due order of the unplaced ones")
     func arranged() {
         let t0 = Date(timeIntervalSince1970: 1_773_223_200)

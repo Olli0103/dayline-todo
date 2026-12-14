@@ -97,6 +97,23 @@
         }
       }
     },
+    "Include Time" : {
+      "comment" : "The When picker's switch above the Time row: on, the day gets a time.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Uhrzeit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include Time"
+          }
+        }
+      }
+    },
     "Move All to Today" : {
       "localizations" : {
         "de" : {

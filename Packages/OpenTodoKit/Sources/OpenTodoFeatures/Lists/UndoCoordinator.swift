@@ -878,6 +878,33 @@ public final class UndoCoordinator {
         }
     }
 
+    /// Performs a task command and then a structure change as **one** undo step (one
+    /// toast, one Edit › Undo entry): a task dropped at a line in another day of
+    /// Upcoming gets the day and its place in the day order (issue #390; upstream "a
+    /// line in another day … writes the date and the place in one batch, with one
+    /// Undo"). Undo reverts the structure change, then the task's.
+    ///
+    /// A failed task command stores nothing and is kept for Retry like any write (Retry
+    /// then stores the task's change alone). A structure change that is refused or has
+    /// nothing to write (the place already agrees) leaves the task's change as the step.
+    /// - Returns: `true` when the task command was stored.
+    @discardableResult
+    public func perform(_ command: Command, then structure: StructureCommand, action: UndoAction) async -> Bool {
+        let first: CommandID
+        do {
+            first = try await repository.perform(command)
+            clearFailure(ifPerformed: command)
+        } catch is CancellationError {
+            return false
+        } catch {
+            failure = WriteFailure(reason: Self.reason(for: error), operation: .perform(command, action))
+            return false
+        }
+        if let second = try? await repository.perform(structure) { groups[first] = [first, second] }
+        await offer(first, action)
+        return true
+    }
+
     /// Offers Undo for a stored step: the toast, and ``onPerform``. A completion of a
     /// repeating task gets its dates first, and a completion that follows another closely
     /// joins it (see the type's notes).

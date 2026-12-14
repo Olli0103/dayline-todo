@@ -5,6 +5,8 @@ import OpenTodoRepository
 import SwiftUI
 #if os(iOS)
 import OpenTodoWatchBridge
+#elseif os(macOS)
+import AppKit
 #endif
 
 extension AppLaunchMode {
@@ -41,6 +43,9 @@ final class AppAccounts {
     let onboarding: OnboardingModel
     private let fixtureRepository: any Repository
     @ObservationIgnored private var networkPath: NetworkPathObserver?
+    /// Whether anybody can see the app: the scene phase, and on the Mac whether a window
+    /// has a visible part (issue #414). The foreground sync poll follows it.
+    @ObservationIgnored private var visibility = AppVisibility()
     /// The demo data's repository, made when the demo is first shown (live mode).
     @ObservationIgnored private var demoStore: FixtureRepository?
     /// The windows' view of ``contentRepository``, filtered by the chosen workspace (issue
@@ -157,8 +162,9 @@ final class AppAccounts {
     /// Watch command): App Intents, Quick Add's draft and the Watch link follow the account
     /// (issue #123), and the network path reaches the sync triggers.
     func connect() {
-        // Reminder notifications and the background refresh (issue #156).
-        AppReminders.shared.connect(session: session)
+        // Reminder notifications and the background refresh (issue #156). The signposts in
+        // here say where the launch's time goes (issue #414, `LaunchSignpost`).
+        LaunchSignpost.interval("LaunchReminders") { AppReminders.shared.connect(session: session) }
         session?.onRepositoryChange = { [weak self] repository in
             self?.onboarding.accountChanged(isSignedIn: repository != nil)
             self?.repositoryDidChange()
@@ -191,7 +197,7 @@ final class AppAccounts {
         }
         // Siri: a change made in the background is sent before the app is suspended (WP-50).
         AppIntentBridge.shared.sync = sync
-        repositoryDidChange()
+        LaunchSignpost.interval("LaunchFollowAccount") { repositoryDidChange() }
         if let sync {
             let live = liveUpdates
             let observer = NetworkPathObserver()
@@ -205,11 +211,27 @@ final class AppAccounts {
         // The Mac keeps the live-updates stream open while the app runs (issue #159), also
         // when its last window is closed: the app keeps running then (issue #377).
         liveUpdates?.setEnabled(true)
+        // A window that is completely covered, on another Space or behind a sleeping
+        // display keeps its scene active: the 30 s poll would go on for nobody. AppKit
+        // reports it as the app's occlusion state; the poll then stops like without an
+        // active window (the 5 min background poll and the stream go on), and a window
+        // that shows again syncs at once (issue #414). Never removed: this object lives as
+        // long as the app. The state is read when the notification comes, not here: the
+        // app object is not set up yet while the app's `init()` runs.
+        if sync != nil {
+            _ = NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeOcclusionStateNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.coveredChanged(!NSApplication.shared.occlusionState.contains(.visible))
+                }
+            }
+        }
         #endif
         // After the background tasks were registered (`AppReminders.connect` above): the
         // next background runs, the flush on the way to the background, and on the Mac the
         // poll and the sync on wake (issue #377).
-        AppBackgroundSync.shared.connect(session: session)
+        LaunchSignpost.interval("LaunchBackgroundSync") { AppBackgroundSync.shared.connect(session: session) }
     }
 
     /// Whether any scene of the app is active (`.foreground` and the poll).
@@ -217,7 +239,8 @@ final class AppAccounts {
         // What the launch could not read (the account list or the Keychain before the first
         // unlock) is read again, and a stored "token rejected" is checked once (issue #387).
         if phase == .active { recoverSignIn() }
-        sync?.setSceneActive(phase == .active)
+        visibility.isSceneActive = phase == .active
+        sync?.setSceneActive(visibility.isInFront)
         #if os(iOS)
         // The iPhone keeps the live-updates stream only in the foreground (issue #159): it
         // opens when the app becomes active and closes when it goes to the background, not
@@ -243,6 +266,16 @@ final class AppAccounts {
             AppExtensionLink.shared.scenePhaseChanged(isActive: phase == .active)
         }
     }
+
+    #if os(macOS)
+    /// The Mac's windows are all covered (or none is open), or one shows again: the
+    /// foreground sync poll stops and starts with it (``AppVisibility``, issue #414).
+    private func coveredChanged(_ isCovered: Bool) {
+        guard isCovered != visibility.isCovered else { return }
+        visibility.isCovered = isCovered
+        sync?.setSceneActive(visibility.isInFront)
+    }
+    #endif
 
     /// The account list and the Keychain are read again when the launch could not read
     /// them, and a stored "token rejected" is checked with the server (issue #387,

@@ -37,6 +37,14 @@ __pycache__/
 
 # App Store Connect API keys never belong in the repo (docs/release.md).
 *.p8
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.keychain-db
+.env
+.env.local
+asc-issuer-id.txt
 .wrangler/
 
 # Images of the app's screen snapshot cases with a filed layout bug: recorded on every

@@ -31,7 +31,8 @@ struct LocalDuePhraseTests {
             ("the day after tomorrow", 2026, 12, 12), ("übermorgen", 2026, 12, 12),
             ("Friday", 2026, 12, 11), ("Freitag", 2026, 12, 11),
             ("Thursday", 2026, 12, 17), ("Donnerstag", 2026, 12, 17),
-            ("next Friday", 2026, 12, 11), ("nächsten Freitag", 2026, 12, 11),
+            // "next" is the weekday of next week, as in Todoist (issue #427).
+            ("next Friday", 2026, 12, 18), ("nächsten Freitag", 2026, 12, 18),
             ("in 3 days", 2026, 12, 13), ("in 3 Tagen", 2026, 12, 13),
             ("in 2 weeks", 2026, 12, 24), ("in 2 Wochen", 2026, 12, 24),
             ("12/24", 2026, 12, 24), ("24.12.", 2026, 12, 24), ("24. Dezember", 2026, 12, 24),

@@ -226,7 +226,7 @@ public final class SignInModel {
             await retry()
         case .signIn:
             if error == .unauthorized || error == .expired {
-                pasteTokenAgain()
+                await recoverTokenEntry()
             } else {
                 accessCredential = nil
                 connectionMode = .accessLogin
@@ -245,7 +245,7 @@ public final class SignInModel {
             go(to: .accessLogin)
             await runAccessLogin(freshSession: true, route: accessLoginRoute ?? .webView)
         case .pasteTokenAgain:
-            pasteTokenAgain()
+            await recoverTokenEntry()
         }
     }
 
@@ -345,7 +345,12 @@ public final class SignInModel {
     }
 
     private func runTokenCheck() async {
-        guard let server, let connectionMode else { return }
+        guard let server, let connectionMode else {
+            apiToken = ""
+            go(to: .server)
+            fail(.contract())
+            return
+        }
         let typed = apiToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else {
             inputProblem = .emptyToken
@@ -400,9 +405,18 @@ public final class SignInModel {
         }
     }
 
-    private func pasteTokenAgain() {
+    private func recoverTokenEntry() async {
+        // An authentication error can arrive during the server probe, before the
+        // connection mode is known. Finish the current step before asking for a token.
+        guard step == .apiToken else {
+            if step == .server {
+                await submitServer()
+            } else {
+                await retry()
+            }
+            return
+        }
         apiToken = ""
-        go(to: .apiToken)
         error = nil
         inputProblem = nil
         fieldToFocus = .apiToken

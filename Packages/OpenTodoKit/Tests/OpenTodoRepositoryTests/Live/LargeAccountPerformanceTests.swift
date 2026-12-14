@@ -300,6 +300,9 @@ struct LargeAccountPerformanceTests {
             let start = ContinuousClock.now
             let runners = windows.map { window in Task { await window.run() } }
             defer { for runner in runners { runner.cancel() } }
+            // The launch's first usable list (issue #414): Today's rows alone.
+            try await waitForWindows { windows.allSatisfy { $0.today.hasLoaded } }
+            print("PERF \(windowCount) window(s) Today first: \(start.duration(to: .now))")
             try await waitForWindows {
                 windows.allSatisfy { $0.today.hasLoaded && $0.upcoming.hasLoaded && $0.counts.counts.today > 0 }
             }
@@ -331,7 +334,7 @@ struct LargeAccountPerformanceTests {
     private func waitForWindows(_ predicate: () -> Bool) async throws {
         let end = ContinuousClock.now.advanced(by: .seconds(30))
         while !predicate() && ContinuousClock.now < end {
-            try await Task.sleep(for: .milliseconds(2))
+            try await Task.sleep(for: .milliseconds(1))
         }
         try #require(predicate())
     }

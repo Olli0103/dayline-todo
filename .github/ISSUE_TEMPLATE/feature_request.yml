@@ -29,6 +29,7 @@ body:
       multiple: true
       options:
         - iPhone
+        - iPhone Duo
         - Mac
         - Apple Watch
   - type: textarea

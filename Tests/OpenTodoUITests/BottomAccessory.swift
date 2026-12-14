@@ -90,10 +90,14 @@ extension XCTestCase {
     }
 
     /// Where the floating Quick Add accessory or the tab bar starts, whichever is higher.
+    /// A tab bar that stands on the trailing edge (iPhone Duo folded: 69 pt wide, as high
+    /// as the window) is beside the rows, not below them, and does not count: with it the
+    /// free space ended at y 0, and every row was dragged about without ever being clear.
     @MainActor
     private func bottomBarsTop(in app: XCUIApplication) -> CGFloat {
         let bars = [app.buttons["quick-add-open"].firstMatch, app.tabBars.firstMatch].filter(\.exists)
-        return bars.map(\.frame).filter(isUsable).map(\.minY).min() ?? app.frame.maxY
+        return bars.map(\.frame).filter(isUsable).filter { $0.width > $0.height }.map(\.minY).min()
+            ?? app.frame.maxY
     }
 
     /// Where the navigation bar ends (with a large title, below the title). With several

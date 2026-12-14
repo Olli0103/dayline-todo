@@ -49,8 +49,9 @@ public enum UserPreferences {
         return minutes <= 6 * 60 ? minutes : 0
     }
 
-    /// The account's day order (issue #390): `today_sort_by`, `today_sort_dir` and
-    /// `today_manual_order` (``DayOrderSettings``). A change made on this device and not
+    /// The account's day order (issue #390): `today_sort_by`, `today_sort_dir`,
+    /// `today_manual_order` and Upcoming's `upcoming_sort_by` and `upcoming_sort_dir`
+    /// (``DayOrderSettings``). A change made on this device and not
     /// confirmed yet wins over the stored register, so a move shows at once, offline
     /// too; a refused change does not count. A missing value, or one of another type,
     /// reads as its default (an empty string, an empty list); list entries that are not
@@ -72,7 +73,10 @@ public enum UserPreferences {
             order = list.compactMap { $0 as? String }
         }
         return DayOrderSettings(
-            sortBy: try string("today_sort_by"), sortDirection: try string("today_sort_dir"), order: order)
+            sortBy: try string(DayOrderPage.today.sortByField),
+            sortDirection: try string(DayOrderPage.today.sortDirectionField), order: order,
+            upcomingSortBy: try string(DayOrderPage.upcoming.sortByField),
+            upcomingSortDirection: try string(DayOrderPage.upcoming.sortDirectionField))
     }
 
     /// ``dayOrder(in:)-(LocalStoreTransaction)`` in a transaction of its own.

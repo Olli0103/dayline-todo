@@ -76,6 +76,19 @@ struct LocalizationTests {
         }
     }
 
+    @Test("A remembered text is the bundle's text, for every key and language (issue #414)")
+    func rememberedTextsMatchTheBundle() {
+        for language in ["de", "en", "fr", nil] {
+            for key in DesignString.allCases {
+                let fresh = Localizer.lookUp(key, language: language)
+                #expect(Localizer.format(for: key, language: language) == fresh, "\(language ?? "nil"): \(key)")
+                #expect(Localizer.format(for: key, language: language) == fresh, "asked again")
+            }
+        }
+        // One entry per key and language, however often a row asks.
+        #expect(Localizer.rememberedFormatCount <= DesignString.allCases.count * 8)
+    }
+
     @Test("An unsupported language falls back to a supported one")
     func unsupportedLanguageFallsBack() {
         let french = Localizer(locale: Locale(identifier: "fr_FR"))(.complete)

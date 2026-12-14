@@ -104,9 +104,9 @@ class ParseTests(unittest.TestCase):
 
     def test_feedback_tracker_is_the_only_github_link(self) -> None:
         tracker = roadmap.FEEDBACK
-        self.assertEqual(tracker, "https://github.com/Olli0103/dayline-feedback")
+        self.assertEqual(tracker, "https://github.com/OpenTodoApp/dayline-todo")
         allowed = (tracker, f"{tracker}/issues", f"{tracker}/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc",
-                   f"{tracker}/issues/new?template=bug.yml", f"{tracker}/issues/new?template=feature.yml")
+                   f"{tracker}/issues/new?template=bug_report.yml", f"{tracker}/issues/new?template=feature_request.yml")
         for url in allowed:
             with self.subTest(url=url):
                 page = roadmap.render_page(f"# T\n\nVote in the [tracker]({url}).\n\n## S\n\n- a, see [the tracker]({url})\n")
@@ -114,22 +114,22 @@ class ParseTests(unittest.TestCase):
         refused = (
             "https://github.com/Olli0103/dayline-todo",
             "https://github.com/Olli0103/dayline-todo/issues/12",
-            "https://github.com/Olli0103/dayline-feedback-internal",
-            "https://github.com/Olli0103/dayline-feedback.git",
-            "https://github.com/Olli0103/dayline-feedback/../opentodo-apple",
-            "https://github.com/Olli0103/dayline-feedback/%2e%2e/opentodo-apple/issues/1",
-            "https://github.com/Olli0103/dayline-feedback/issues/../../opentodo-apple",
-            "https://github.com/Olli0103/dayline-feedback/issues?q=a&redirect=/Olli0103/dayline-todo",
-            "https://github.com/Olli0103/dayline-feedback/pull/3",
-            "https://github.com/Olli0103/dayline-feedback/blob/main/README.md",
-            "https://github.com/Olli0103/dayline-feedback/issues/new?template=other.yml",
-            "https://github.com/olli0103/dayline-feedback",
-            "https://github.com/someone/dayline-feedback",
+            "https://github.com/OpenTodoApp/dayline-todo-internal",
+            "https://github.com/OpenTodoApp/dayline-todo.git",
+            "https://github.com/OpenTodoApp/dayline-todo/../opentodo-apple",
+            "https://github.com/OpenTodoApp/dayline-todo/%2e%2e/opentodo-apple/issues/1",
+            "https://github.com/OpenTodoApp/dayline-todo/issues/../../opentodo-apple",
+            "https://github.com/OpenTodoApp/dayline-todo/issues?q=a&redirect=/Olli0103/dayline-todo",
+            "https://github.com/OpenTodoApp/dayline-todo/pull/3",
+            "https://github.com/OpenTodoApp/dayline-todo/blob/main/README.md",
+            "https://github.com/OpenTodoApp/dayline-todo/issues/new?template=other.yml",
+            "https://github.com/opentodoapp/dayline-todo",
+            "https://github.com/someone/dayline-todo",
             "https://GitHub.com/Olli0103/dayline-todo",
             "https://gist.github.com/Olli0103/abc",
             "https://user@github.com/Olli0103/dayline-todo",
             "https://github.com:443/Olli0103/dayline-todo",
-            "https://github.com.example.org/Olli0103/dayline-feedback/../x",
+            "https://github.com.example.org/OpenTodoApp/dayline-todo/../x",
         )
         for url in refused:
             with self.subTest(url=url):
@@ -275,7 +275,7 @@ class RealPageTests(unittest.TestCase):
                 self.assertIn('href="/support#feedback"', footer)
         support = (WEBSITE / "support.html").read_text(encoding="utf-8")
         self.assertIn('id="feedback"', support)
-        for target in ("/issues/new?template=bug.yml", "/issues/new?template=feature.yml", "/issues?q="):
+        for target in ("/issues/new?template=bug_report.yml", "/issues/new?template=feature_request.yml", "/issues?q="):
             self.assertIn(f'href="{roadmap.FEEDBACK}{target}', support)
         self.assertIn("<loc>https://dayline-todo.app/roadmap</loc>", (WEBSITE / "sitemap.xml").read_text(encoding="utf-8"))
 

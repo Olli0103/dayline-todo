@@ -56,6 +56,36 @@ final class QuickAddTests: XCTestCase {
         draftCleanup.draftWasDiscarded()
     }
 
+    /// Todoist's short forms and a `#name` that matches no project (issue #427): `tom` sets
+    /// the date at 09:00, and the hint says why the project was not applied.
+    @MainActor
+    func testRecognisesShortFormsAndExplainsUnknownProject() {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = launch(defaults: ["OpenTodoFixtureScenario": "offline", "OpenTodoResetSettings": "YES"])
+        let title = openQuickAdd(in: app)
+        app.typeText("parser test tom at 09:00 p1 #nosuchproject")
+        waitForValue("parser test tom at 09:00 p1 #nosuchproject", of: title)
+
+        let date = element("quick-add-date", in: app)
+        let priority = element("quick-add-priority", in: app)
+        waitUntil("the device reads `tom at 09:00` and `p1`", in: app) {
+            date.exists && date.label.contains("Tomorrow")
+                && (date.label.contains("09:00") || date.label.contains("9:00"))
+                && priority.exists && priority.label == "Priority 1"
+        }
+        let hint = element("quick-add-project-hint", in: app)
+        waitUntil("the hint names the words that matched no project", in: app) {
+            hint.exists && hint.label.contains("#nosuchproject")
+        }
+
+        app.buttons["quick-add-cancel"].tap()
+        let discard = app.buttons["Discard"].firstMatch
+        waitUntil("the discard button appears", in: app) { discard.isHittable }
+        discard.tap()
+        waitUntil("Quick Add closes", in: app) { !title.exists }
+        draftCleanup.draftWasDiscarded()
+    }
+
     @MainActor
     func testBuyMilkLandsInInboxInOneStep() {
         let app = launch()

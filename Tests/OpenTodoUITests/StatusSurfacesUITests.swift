@@ -16,13 +16,15 @@ final class StatusSurfacesUITests: XCTestCase {
         for tab in ["Today", "Inbox"] {
             selectTab(tab, in: app)
             let add = app.buttons["empty-state-add-task"].firstMatch
-            XCTAssertTrue(add.waitForExistence(timeout: 10), "Empty \(tab) offers Add task")
+            waitUntil("Empty \(tab) offers Add task", in: app) { add.exists && add.isHittable }
             add.tap()
 
             let title = element("quick-add-title", in: app)
             XCTAssertTrue(title.waitForExistence(timeout: 5), "Add task in empty \(tab) opens Quick Add")
             app.buttons["quick-add-cancel"].firstMatch.tap()
-            XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+            waitUntil("Quick Add closes before switching tabs", in: app) {
+                !element("quick-add-title", in: app).exists
+            }
         }
     }
 

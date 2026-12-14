@@ -1,6 +1,6 @@
 # Contributing to Dayline
 
-Start a branch from `main` and open a pull request against `main`. Fork the repository first if you do not have write access. Keep code, comments and pull requests in English and update both English and German interface strings. For proposed features and bug reports, see the [feedback tracker](https://github.com/Olli0103/dayline-feedback/issues).
+Start a branch from `main` and open a pull request against `main`. Fork the repository first if you do not have write access. Keep code, comments and pull requests in English and update both English and German interface strings. For proposed features and bug reports, see the [feedback tracker](https://github.com/OpenTodoApp/dayline-todo/issues).
 
 Use invented data and placeholder addresses in tests and screenshots. Keep credentials, signing files and local configuration out of Git. Report vulnerabilities through [the private channel](SECURITY.md).
 

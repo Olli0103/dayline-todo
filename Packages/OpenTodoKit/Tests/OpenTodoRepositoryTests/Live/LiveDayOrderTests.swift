@@ -162,6 +162,57 @@ struct LiveDayOrderTests {
         #expect(try await stored(h).order == ["c", "a", "later"])
     }
 
+    @Test("A first move in Upcoming writes the shared list and Upcoming's own sort, and survives a sync round trip",
+        arguments: StoreKind.allCases)
+    func upcoming(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.write("user_prefs", "me", "today_sort_by", .string("title"), ts: 5)
+        await h.repository.refresh()
+        let id = try await h.repository.perform(
+            StructureCommand(.placeInDayOrder("c", .before("a"), shown: ["a", "b", "c"], page: .upcoming)))
+        #expect(
+            try await outbox(h) == [
+                #"user_prefs me today_manual_order = ["c","a","b"]"#,
+                #"user_prefs me upcoming_sort_by = "position""#,
+                #"user_prefs me upcoming_sort_dir = "asc""#,
+            ])
+        let moved = DayOrderSettings(
+            sortBy: "title", order: ["c", "a", "b"], upcomingSortBy: "position", upcomingSortDirection: "asc")
+        #expect(try await stored(h) == moved, "Today keeps its own sort")
+        #expect(try await stored(h).page(.upcoming).isManual)
+
+        await h.repository.flush()
+        await h.repository.refresh()
+        #expect(try await stored(h) == moved, "The pull does not overwrite it")
+        #expect(h.server.register("user_prefs", "me", "upcoming_sort_by")?.value == .string("position"))
+        #expect(h.server.register("user_prefs", "me", "upcoming_sort_dir")?.value == .string("asc"))
+        #expect(h.server.register("user_prefs", "me", "today_sort_by")?.value == .string("title"))
+
+        // In the day order the next move in Upcoming writes only the list.
+        try await h.repository.perform(
+            StructureCommand(.placeInDayOrder("b", .before("a"), shown: ["c", "a", "b"], page: .upcoming)))
+        #expect(try await outbox(h) == [#"user_prefs me today_manual_order = ["c","b","a"]"#])
+        await h.repository.flush()
+
+        try await h.repository.undo(id)
+        await h.repository.flush()
+        await h.repository.refresh()
+        #expect(h.server.register("user_prefs", "me", "upcoming_sort_by")?.value == .string(""))
+        #expect(h.server.register("user_prefs", "me", "today_manual_order")?.value == order([]))
+    }
+
+    @Test("Upcoming's sort chosen in the web app is read", arguments: StoreKind.allCases)
+    func upcomingSortFromServer(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.write("user_prefs", "me", "upcoming_sort_by", .string("priority"), ts: 5)
+        h.server.write("user_prefs", "me", "upcoming_sort_dir", .string("desc"), ts: 5)
+        h.server.write("user_prefs", "me", "today_manual_order", order(["b", "a"]), ts: 5)
+        await h.repository.refresh()
+        let upcoming = try await stored(h).page(.upcoming)
+        #expect(upcoming.sort == .priority && upcoming.isDescending && upcoming.order == ["b", "a"])
+        #expect(try await stored(h).sort == .due, "Today's own sort is not Upcoming's")
+    }
+
     @Test("A move that changes nothing is refused and writes nothing", arguments: StoreKind.allCases)
     func nothingToMove(kind: StoreKind) async throws {
         let h = try await harness(kind)

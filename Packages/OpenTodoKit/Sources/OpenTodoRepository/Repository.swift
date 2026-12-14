@@ -187,10 +187,12 @@ public protocol Repository: Sendable {
     /// The account's day order (issue #390): the synced `user_prefs.today_sort_by`,
     /// `today_sort_dir` and `today_manual_order`, which Today and Upcoming share upstream
     /// ("Today and Upcoming share one **Manual order**", upstream
-    /// docs/arrange-built-in-views.md v1.15.0). While ``DayOrderSettings/isManual``, Today
-    /// lists the day's tasks in that order (``DayOrder/arranged(_:order:)``; Overdue keeps
-    /// its own). Yields the current value right away and again whenever it changes,
-    /// without repeats; a move made here (``StructureIntent/placeInDayOrder(_:_:shown:)``)
+    /// docs/arrange-built-in-views.md v1.15.0), with Upcoming's own `upcoming_sort_by` and
+    /// `upcoming_sort_dir` (``DayOrderSettings/page(_:)``). While
+    /// ``DayOrderSettings/isManual``, Today lists the day's tasks in that order
+    /// (``DayOrder/arranged(_:order:)``; Overdue keeps its own), and Upcoming each of its
+    /// days while its own sort says so. Yields the current value right away and again whenever it changes,
+    /// without repeats; a move made here (``StructureIntent/placeInDayOrder(_:_:shown:page:pins:)``)
     /// counts at once, offline too. The default implementation yields
     /// ``DayOrderSettings/none`` once.
     func dayOrder() -> AsyncStream<DayOrderSettings>

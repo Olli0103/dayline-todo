@@ -25,6 +25,7 @@ struct MacInspector: View {
                         Text("\(selectedCount) Tasks Selected", tableName: "Selection")
                     } icon: {
                         Image(systemName: "checklist")
+                            .accessibilityHidden(true)
                     }
                 } description: {
                     Text(
@@ -43,6 +44,7 @@ struct MacInspector: View {
                         Text("No Task Selected", tableName: "Mac")
                     } icon: {
                         Image(systemName: "sidebar.trailing")
+                            .accessibilityHidden(true)
                     }
                 } description: {
                     Text("Select a task to see its details.", tableName: "Mac")
@@ -116,6 +118,7 @@ struct MacTaskDetail: View {
                         Text("Task not available", tableName: "Mac")
                     } icon: {
                         Image(systemName: "questionmark.circle")
+                            .accessibilityHidden(true)
                     }
                 } description: {
                     // Its own key: the project list's text with the same English words is
@@ -412,6 +415,8 @@ private struct MacTaskSubtasks: View {
                 .accessibilityHint(Text(verbatim: presentation.actionName))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { onToggle(subtask) }
+                // The same under its name in VoiceOver's actions; the hint alone named it.
+                .accessibilityAction(named: Text(verbatim: presentation.actionName)) { onToggle(subtask) }
                 .accessibilityIdentifier("task-detail-subtask-\(subtask.id.rawValue)")
             }
             if canAdd {

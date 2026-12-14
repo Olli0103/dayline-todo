@@ -44,7 +44,7 @@ package enum LocalStructure {
             snapshot.taskRecords = try subtree.map {
                 try record(EntityRef(kind: .task, id: $0), pending: pending, in: tx)
             }
-        case let .placeInDayOrder(_, _, shown):
+        case let .placeInDayOrder(_, _, shown, _, _):
             snapshot.dayOrder = try UserPreferences.dayOrder(in: tx)
             let onPage = Set(shown.map(\.rawValue))
             for id in snapshot.dayOrder.order where !onPage.contains(id) {

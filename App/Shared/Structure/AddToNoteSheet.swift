@@ -96,12 +96,12 @@ struct NoteAppendsView: View {
             ForEach(appends) { append in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: append.text)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.secondaryText)
                         .fixedSize(horizontal: false, vertical: true)
                     if append.isPending {
                         Text("Not synced yet", tableName: "Structure")
                             .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.secondaryText)
                     }
                 }
                 .accessibilityElement(children: .combine)

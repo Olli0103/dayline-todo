@@ -9,7 +9,7 @@ body:
 
         **This issue is public. Never include your access token, password, Cloudflare Access cookies or tokens, your server's address or hostname, or your real tasks.** Use made-up examples and `example.com`. Blur or crop screenshots that show any of these.
 
-        A security problem? Don't open an issue: report it privately as described in [SECURITY.md](https://github.com/Olli0103/dayline-todo/blob/main/SECURITY.md).
+        A security problem? Don't open an issue: report it privately as described in [SECURITY.md](https://github.com/OpenTodoApp/dayline-todo/blob/main/SECURITY.md).
   - type: textarea
     id: what
     attributes:

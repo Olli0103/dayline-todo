@@ -18,14 +18,25 @@ import SwiftUI
 /// with the projects, one with the labels, one with the archived projects (issue #418),
 /// then Completed and Trash; the workspace
 /// switcher is the sidebar's header. Its rows are the system's: a symbol, a name and a
-/// count.
+/// count. The sidebar-only rows carry `.tabPlacement(.sidebarOnly)`, but on an iPhone the
+/// system's tab bar shows them all the same (iOS 27.0, snapshot "Regular width: Today with
+/// the sidebar hidden": a tab per project and "More" instead of Search). So while the
+/// sidebar is hidden they are left out of the tab view (``leavesOut(_:)``), and the tab
+/// bar has the five tabs of the iPhone. Whether the sidebar is on screen is what its
+/// bottom bar reports (``SidebarPresence``): the bottom bar stays in place while the
+/// sidebar's rows scroll. The header, which reported it before, scrolls away with the
+/// rows, and every row of a project or label then left the sidebar while it scrolled
+/// (owner video of 2026-12-13).
 ///
 /// No content under the sidebar (issue #382, owner decision of 2026-12-12). Each tab's
 /// list is a navigation stack in the tab's content area, which the system insets by the
 /// sidebar's width; no list here ignores the safe area or sets insets of its own, so rows,
 /// headings, the large title and its subtitle, the bar buttons and the Add Task bar stay
-/// beside the sidebar. A row that is swiped would still move under the glass, so the
-/// column is also clipped at the sidebar's edge (``BesideSidebar``).
+/// beside the sidebar, with the system's margin before them. The column is not clipped
+/// or wrapped at the sidebar's edge: a wrapper took the sidebar's inset away from the
+/// list, and on the iPhone Duo (iOS 27.2) its rows then stood flush against the sidebar
+/// (owner video of 2026-12-13). As Apple's guidance has it, the list's background
+/// extends under the floating sidebar; only a row being swiped passes under its glass.
 ///
 /// Both layouts read and write the same ``NavigationState``, so changing the width
 /// (folding and unfolding, resizing the window) keeps the list, the open task, the
@@ -45,12 +56,10 @@ struct WideSidebarLayout: View {
     /// The projects and labels of the sidebar.
     @State private var model: ProjectsOverviewModel
 
-    /// Whether the sidebar is on screen, as its header reports it (`tabViewSidebarHeader`:
+    /// Whether the sidebar is on screen, as its bottom bar reports it (``SidebarPresence``;
     /// the tab content's `tabBarPlacement` read `.bottomBar` with the sidebar open too).
     /// The tabs that are only for the sidebar (Assigned to me, the projects, labels and
-    /// archived projects, Completed and Trash) are left out of the tab bar: the system
-    /// still put them there despite their default visibility. The tab bar keeps the five
-    /// tabs of the iPhone, from which the projects are a row away.
+    /// archived projects, Completed and Trash) are left out of the tab bar.
     @State private var showsSidebarRows: Bool
 
     /// - Parameter overview: A model that already observes, for a snapshot whose first
@@ -93,10 +102,9 @@ struct WideSidebarLayout: View {
                 default: break
                 }
             }
-            // The header is on screen exactly while the sidebar is: its own tabs are left out
-            // of the tab bar the rest of the time (``showsSidebarRows``).
-            .onAppear { showsSidebarRows = true }
-            .onDisappear { showsSidebarRows = false }
+        }
+        .tabViewSidebarBottomBar {
+            SidebarPresence(isShown: $showsSidebarRows)
         }
         .task { await model.run() }
         // The bar offers Add Task on every list of the column (``CaptureEmptyState``).
@@ -168,7 +176,7 @@ struct WideSidebarLayout: View {
         }
         .badge(lists.assigned.tasks.count)
         .hidden(!lists.team.offersAssignedToMe || leavesOut(.assigned))
-        .defaultVisibility(.hidden, for: .tabBar)
+        .tabPlacement(.sidebarOnly)
         .accessibilityIdentifier("wide-sidebar-assigned")
         .customizationID("dayline.assigned")
 
@@ -210,9 +218,8 @@ struct WideSidebarLayout: View {
                     Label {
                         Text(verbatim: row.item.project.name)
                     } icon: {
-                        // The project's colour where the sidebar draws a symbol's own.
-                        Image(systemName: "circle.fill")
-                            .foregroundStyle(UserColorStyle(row.item.project.color))
+                        // The project's progress ring in its colour, as in the Projects list.
+                        SidebarProjectIcon(color: row.item.project.color, progress: row.item.progress)
                     }
                 }
                 .badge(row.item.openCount)
@@ -230,14 +237,12 @@ struct WideSidebarLayout: View {
                 .accessibilityIdentifier("wide-sidebar-project-\(row.id.rawValue)")
                 .customizationID("dayline.project.\(row.id.rawValue)")
                 .hidden(leavesOut(.project(row.id)))
-                // Sidebar only (see ``leavesOut(_:)`` for the tab bar).
-                .defaultVisibility(.hidden, for: .tabBar)
+                .tabPlacement(.sidebarOnly)
             }
         } header: {
             Text("Projects", tableName: "Projects")
         }
         .hidden(model.items.isEmpty)
-        .defaultVisibility(.hidden, for: .tabBar)
     }
 
     @TabContentBuilder<WideSidebarItem>
@@ -250,21 +255,20 @@ struct WideSidebarLayout: View {
                     Label {
                         Text(verbatim: label.name)
                     } icon: {
-                        Image(systemName: "tag.fill")
-                            .foregroundStyle(UserColorStyle(label.color))
+                        // In the label's colour, not the sidebar's tint.
+                        SidebarLabelIcon(color: label.color)
                     }
                 }
                 .badge(model.labelCount(for: label.id) ?? 0)
                 .accessibilityIdentifier("wide-sidebar-label-\(label.id.rawValue)")
                 .customizationID("dayline.label.\(label.id.rawValue)")
                 .hidden(leavesOut(.label(label.id)))
-                .defaultVisibility(.hidden, for: .tabBar)
+                .tabPlacement(.sidebarOnly)
             }
         } header: {
             Text("Labels", tableName: "Projects")
         }
         .hidden(model.labels.isEmpty)
-        .defaultVisibility(.hidden, for: .tabBar)
     }
 
     /// Archived projects (issue #418): a section of its own below the projects and labels.
@@ -280,8 +284,7 @@ struct WideSidebarLayout: View {
                     Label {
                         Text(verbatim: item.project.name)
                     } icon: {
-                        Image(systemName: "circle.fill")
-                            .foregroundStyle(UserColorStyle(item.project.color))
+                        SidebarProjectIcon(color: item.project.color, progress: item.progress)
                     }
                 }
                 .badge(item.openCount)
@@ -290,13 +293,12 @@ struct WideSidebarLayout: View {
                 .accessibilityIdentifier("wide-sidebar-project-\(item.id.rawValue)")
                 .customizationID("dayline.archived.\(item.id.rawValue)")
                 .hidden(leavesOut(.project(item.id)))
-                .defaultVisibility(.hidden, for: .tabBar)
+                .tabPlacement(.sidebarOnly)
             }
         } header: {
             Text("Archived", tableName: "Projects")
         }
         .hidden(model.archivedItems.isEmpty)
-        .defaultVisibility(.hidden, for: .tabBar)
     }
 
     /// Completed and Trash; no counts, like Upcoming: the lists have no end.
@@ -315,7 +317,7 @@ struct WideSidebarLayout: View {
             .accessibilityIdentifier("wide-sidebar-completed")
             .customizationID("dayline.completed")
             .hidden(leavesOut(.completed))
-            .defaultVisibility(.hidden, for: .tabBar)
+            .tabPlacement(.sidebarOnly)
 
             Tab(value: WideSidebarItem.trash) {
                 column(.trash)
@@ -329,9 +331,8 @@ struct WideSidebarLayout: View {
             .accessibilityIdentifier("wide-sidebar-trash")
             .customizationID("dayline.trash")
             .hidden(leavesOut(.trash))
-            .defaultVisibility(.hidden, for: .tabBar)
+            .tabPlacement(.sidebarOnly)
         }
-        .defaultVisibility(.hidden, for: .tabBar)
     }
 
     /// A project of the sidebar; `parentName` for a sub-project.
@@ -366,10 +367,10 @@ struct WideSidebarLayout: View {
                 .phoneListRoutes(lists: lists, anchor: anchor, captureBar: bar)
         }
         .taskRowActionsHost(lists: lists)
-        // Rows that scroll under the title are covered, not only softened: they stayed
-        // readable behind "Today" and its date (issue #382).
-        .scrollEdgeEffectStyle(.hard, for: .top)
-        .modifier(BesideSidebar())
+        // Rows that scroll under the title or the Add Task bar are covered, not only
+        // softened: they stayed readable behind "Today" and its date (issue #382) and
+        // through the bar (owner, 2026-12-13).
+        .scrollEdgeEffectStyle(.hard, for: [.top, .bottom])
     }
 
     /// The list of a tab.
@@ -403,8 +404,8 @@ struct WideSidebarLayout: View {
     private var shownItem: WideSidebarItem { navigation.wideSidebarItem ?? .projects }
 
     /// Whether the sidebar-only tab `item` is left out of the tab view: only while the tab
-    /// bar is shown at the bottom, and never the chosen tab, which the tab view must keep
-    /// (selecting a tab it no longer has stops the app).
+    /// bar is shown instead of the sidebar, and never the chosen tab, which the tab view
+    /// must keep (selecting a tab it no longer has stops the app).
     private func leavesOut(_ item: WideSidebarItem) -> Bool {
         !showsSidebarRows && item != shownItem
     }
@@ -466,18 +467,114 @@ private struct SidebarPlacement: ViewModifier {
     }
 }
 
-/// Keeps a list column beside the sidebar (issue #382): what the column draws before its
-/// leading safe area edge, where the system's sidebar floats, is clipped. The system
-/// already insets the rows, titles and bars by the sidebar's width; without the clip a
-/// swiped row, and the list's own background, would still show through the sidebar's
-/// glass. The top, the bottom and the trailing edge are not clipped, so the bars keep
-/// their place and the list scrolls under them as everywhere.
-private struct BesideSidebar: ViewModifier {
-    func body(content: Content) -> some View {
+/// Reports whether the sidebar is on screen (``WideSidebarLayout/showsSidebarRows``). It
+/// is the sidebar's bottom bar, which the system keeps in place below the rows however far
+/// they are scrolled, so it appears and disappears with the sidebar and with nothing
+/// else. It draws nothing and has no height.
+private struct SidebarPresence: View {
+    @Binding var isShown: Bool
+
+    var body: some View {
         Color.clear
-            .ignoresSafeArea(.all, edges: [.top, .bottom, .trailing])
-            .overlay { content }
-            .clipped()
+            .frame(height: 0)
+            .accessibilityHidden(true)
+            .onAppear { isShown = true }
+            .onDisappear { isShown = false }
+    }
+}
+
+/// A project's icon in the sidebar: its progress ring in the project's colour
+/// (``ProjectProgressRing``), as in the Projects list (owner, 2026-12-13). The sidebar
+/// draws a row's symbol in the tint, so a symbol coloured by `foregroundStyle` came out
+/// in the accent for every project; the ring is drawn into an image kept in its own
+/// colours (`renderingMode(.original)`). VoiceOver reads the progress as the row's value.
+///
+/// The image is as wide as the place the sidebar keeps for a symbol
+/// (``SidebarIconImages/slotWidth``), the ring in its middle: the sidebar gives an image
+/// that is no symbol its own width, and a narrower one moved the project's name to the
+/// left of "Inbox" and "Today". Like the sidebar's symbols, it keeps its size at the
+/// accessibility text sizes. Images are drawn once per colour, progress and appearance
+/// (``SidebarIconImages``), not on every update of the sidebar.
+private struct SidebarProjectIcon: View {
+    let color: String?
+    let progress: Double?
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        if let image = SidebarIconImages.ring(
+            color: color, progress: progress, colorScheme: colorScheme, contrast: contrast, scale: displayScale)
+        {
+            Image(uiImage: image)
+                .renderingMode(.original)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "circle.dotted")
+        }
+    }
+}
+
+/// A label's icon in the sidebar: the tag symbol in the label's colour. The symbol is
+/// coloured as an image (`alwaysOriginal`), which the sidebar shows as it is instead of
+/// in its tint; it stays a symbol, so the sidebar sizes and places it like every other
+/// row's. A label without a colour of its own has the secondary label colour.
+private struct SidebarLabelIcon: View {
+    let color: String?
+
+    var body: some View {
+        if let symbol = UIImage(systemName: "tag.fill") {
+            Image(uiImage: symbol.withTintColor(tint, renderingMode: .alwaysOriginal))
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "tag.fill")
+        }
+    }
+
+    private var tint: UIColor {
+        guard let parsed = UserColor.parse(color) else { return .secondaryLabel }
+        return UIColor(red: parsed.red, green: parsed.green, blue: parsed.blue, alpha: 1)
+    }
+}
+
+/// The images of the sidebar's project icons, kept by what they show.
+@MainActor
+private enum SidebarIconImages {
+    /// The width the sidebar keeps for a row's symbol at the standard text size, measured
+    /// on the snapshot "Regular width: Today with its overdue tasks, the sidebar shown"
+    /// (iOS 27.0): symbols are centred 14 pt after the row's leading edge and the names
+    /// start 10.5 pt after that place's end.
+    static let slotWidth: CGFloat = 28
+    /// The image's height: the ring (16 pt) with room for its round line caps.
+    static let slotHeight: CGFloat = 22
+
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 256
+        return cache
+    }()
+
+    /// The progress ring of a project, `progress` to the nearest percent.
+    static func ring(
+        color: String?, progress: Double?, colorScheme: ColorScheme, contrast: ColorSchemeContrast, scale: CGFloat
+    ) -> UIImage? {
+        let percent = progress.map { Int(($0 * 100).rounded()) }
+        let appearance = "\(colorScheme == .dark ? "dark" : "light")|\(contrast == .increased ? "high" : "standard")"
+        let key = "\(color ?? "-")|\(percent.map(String.init) ?? "-")|\(appearance)|\(scale)" as NSString
+        if let image = cache.object(forKey: key) { return image }
+        let renderer = ImageRenderer(
+            content: ProjectProgressRing(color: color, progress: percent.map { Double($0) / 100 })
+                .frame(width: slotWidth, height: slotHeight)
+                // The renderer starts from the default environment: what the ring reads
+                // is passed on, and its size stays the standard one, like the symbols'.
+                .environment(\.colorScheme, colorScheme)
+                .environment(\._colorSchemeContrast, contrast)
+                .environment(\.dynamicTypeSize, .large))
+        renderer.scale = scale
+        guard let image = renderer.uiImage else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
     }
 }
 
@@ -503,7 +600,8 @@ extension View {
                 if let accessory = bar.accessory {
                     accessory
                         .frame(maxWidth: 520, minHeight: 48)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        // Opaque with Reduce Transparency, outlined with Increase Contrast (#413).
+                        .controlSurface(in: .capsule, isInteractive: true)
                         .padding(.horizontal, Spacing.l)
                         .padding(.vertical, Spacing.s)
                 }

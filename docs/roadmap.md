@@ -17,12 +17,12 @@ Writing for the public page
 - Now, Next, Later. Short lines a user understands. No dates except "v1: early 2027".
 - No issue numbers, work package names, pull requests or github.com links outside comments
   (the generator refuses them). The one exception is the public feedback tracker,
-  https://github.com/Olli0103/dayline-feedback: links to it, its issue list and its two forms
+  https://github.com/OpenTodoApp/dayline-todo: links to it, its issue list and its two forms
   are allowed.
 - An item that came from a request in the tracker links it at its end, with the word
   "requested" as the link text, before the item's comment if it has one:
 
-      - Saved filters. ([requested](https://github.com/Olli0103/dayline-feedback/issues/12))
+      - Saved filters. ([requested](https://github.com/OpenTodoApp/dayline-todo/issues/12))
 
   Only "- " items may link an issue, only issues of that repository, and the text must be
   "requested". Several requests: one link each. Label the issue on-roadmap there.
@@ -43,7 +43,7 @@ Keep v1 items here until the release. Track release evidence in the linked issue
 
 See what we’re working on for Dayline and what may come next. Plans can change. Find released features in the [changelog](/changelog).
 
-Missing something? Suggest a feature, or vote for one with a 👍, in the [public feedback tracker](https://github.com/Olli0103/dayline-feedback/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc).
+Missing something? Suggest a feature, or vote for one with a 👍, in the [public feedback tracker](https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc).
 
 Dayline connects to your own OpenTodo server. We compared features with OpenTodo 1.20.0. Dayline requires 1.6.0 or later and has been tested with 1.15.0. We’re checking compatibility with 1.20.0.
 
@@ -57,7 +57,7 @@ Dayline connects to your own OpenTodo server. We compared features with OpenTodo
 - Explain when the server declines a change to a project, section or label and help you recover your edit.
 - Show a clear way to try again if your saved tasks cannot be opened.
 - Keep the sidebar and task list usable when you open or fold an iPhone Duo.
-- Recognise German times like 8Uhr, keep the cursor where you type and show project sections on Mac.
+- Recognise German times like 8Uhr, keep the cursor where you type and show project sections on Mac. ([requested](https://github.com/OpenTodoApp/dayline-todo/issues/23))
 - Check that larger text fits and that VoiceOver reads controls clearly in English and German.
 
 ### What’s in scope for version 1

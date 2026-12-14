@@ -435,6 +435,8 @@ struct ProjectListRow: View {
                     "\(ProjectsText.nameAndCount(item.project.name, count: item.openCount)), \(TeamText.sharedProject)",
                     tableName: "Projects")
                 : ProjectsText.nameAndCount(item.project.name, count: item.openCount))
+        // Voice Control: the name as shown, without the count the label adds (issue #413).
+        .accessibilityInputLabels([Text(verbatim: item.project.name)])
         .accessibilityValue(
             progressValue
         )
@@ -485,6 +487,8 @@ struct ArchivedProjectsToggle: View {
                 ? Text("Hide Archived Projects", tableName: "Projects")
                 : Text("Show Archived Projects", tableName: "Projects"))
         .accessibilityValue(Text(count, format: .number))
+        // Voice Control: "Archived", as shown (issue #413).
+        .accessibilityInputLabels([Text("Archived", tableName: "Projects")])
         .accessibilityIdentifier("projects-archived-toggle")
     }
 }
@@ -516,6 +520,7 @@ private struct LabelListRow: View {
         }
         .accessibilityLabel(
             count.map { ProjectsText.nameAndCount(label.name, count: $0) } ?? Text(verbatim: label.name))
+        .accessibilityInputLabels([Text(verbatim: label.name)])
         .accessibilityIdentifier("label-row-\(label.id.rawValue)")
         .id(label.id.rawValue)
         .onAppear { tracker?.appeared(label.id.rawValue) }
@@ -600,6 +605,7 @@ private struct AssignedListRow: View {
             }
         }
         .accessibilityLabel(ProjectsText.nameAndCount(name, count: count))
+        .accessibilityInputLabels([TeamText.assignedToMe])
         .accessibilityIdentifier("projects-assigned-row")
     }
 }

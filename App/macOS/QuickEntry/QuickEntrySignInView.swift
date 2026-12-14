@@ -22,7 +22,7 @@ struct QuickEntrySignInView: View {
             }
 
             Text("Quick Entry adds tasks to your OpenTodo account.", tableName: "QuickEntry")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
@@ -49,7 +49,7 @@ struct QuickEntrySignInView: View {
         }
         .padding(20)
         .frame(width: QuickEntryView.width, alignment: .leading)
-        .glassEffect(.regular, in: .rect(cornerRadius: Radius.large))
+        .controlSurface(in: .rect(cornerRadius: Radius.large))
         // The panel's title bar is hidden and transparent; the glass fills it too.
         .ignoresSafeArea()
         .accessibilityElement(children: .contain)

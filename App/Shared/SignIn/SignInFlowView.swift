@@ -332,33 +332,56 @@ struct BrowserLoginReloadHint: View {
     /// login step; not the "Sign in again" banner).
     var mentionsEmailCode = false
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 4) {
-                #if os(macOS)
-                Text(
-                    "Is the browser page stuck? Reload it with ⇧⌘R, and once more after you approve the sign-in.",
-                    tableName: "SignIn")
-                #else
-                Text(
-                    "Is the browser page stuck? Pull down to reload it or tap the reload button, and once more after you approve the sign-in.",
-                    tableName: "SignIn")
-                #endif
-                if mentionsEmailCode {
-                    Text(
-                        "You can also cancel and choose “Sign In with Email Code” to sign in inside the app.",
-                        tableName: "SignIn")
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                // The symbol above the words, which get the row's whole width. In a
+                // form's `Label` the title flows around the symbol at these sizes, and
+                // each paragraph started indented by the symbol's width (issue #428).
+                VStack(alignment: .leading, spacing: 4) {
+                    symbol
+                        .accessibilityHidden(true)
+                    paragraphs
+                }
+            } else {
+                Label {
+                    paragraphs
+                } icon: {
+                    symbol
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "arrow.clockwise")
         }
         .font(.callout)
         .foregroundStyle(.secondaryText)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("browserLogin.reloadHint")
+    }
+
+    private var symbol: some View {
+        Image(systemName: "arrow.clockwise")
+    }
+
+    private var paragraphs: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            #if os(macOS)
+            Text(
+                "Is the browser page stuck? Reload it with ⇧⌘R, and once more after you approve the sign-in.",
+                tableName: "SignIn")
+            #else
+            Text(
+                "Is the browser page stuck? Pull down to reload it or tap the reload button, and once more after you approve the sign-in.",
+                tableName: "SignIn")
+            #endif
+            if mentionsEmailCode {
+                Text(
+                    "You can also cancel and choose “Sign In with Email Code” to sign in inside the app.",
+                    tableName: "SignIn")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -558,6 +581,7 @@ struct SignInPrimaryButton<Label: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+                .contentShape(.rect)
                 .onAccentLabel()
             }
             .buttonStyle(.borderedProminent)

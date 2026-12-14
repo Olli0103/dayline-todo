@@ -42,7 +42,8 @@ struct LocalQuickAddParserTests {
             ("übermorgen", 2027, 1, 2),
             ("Mon", 2027, 1, 4), ("Monday", 2027, 1, 4), ("Mo", 2027, 1, 4), ("Montag", 2027, 1, 4),
             ("Thursday", 2027, 1, 7), ("Donnerstag", 2027, 1, 7),
-            ("next Friday", 2027, 1, 1), ("nächsten Freitag", 2027, 1, 1),
+            // "next" is the weekday of next week, as in Todoist (issue #427).
+            ("next Friday", 2027, 1, 8), ("nächsten Freitag", 2027, 1, 8),
             ("in 3 days", 2027, 1, 3), ("in 3 Tagen", 2027, 1, 3),
             ("in 2 weeks", 2027, 1, 14), ("in 2 Wochen", 2027, 1, 14),
         ])
@@ -208,11 +209,11 @@ struct LocalQuickAddParserTests {
         let repository = makeRepository(empty: true)
         let (lists, run) = makeLists(repository)
         defer { run.cancel() }
-        let parser = FallbackQuickAddParser(
-            primary: ServerQuickAddParser(calendar: Self.berlin, now: { Self.yearEnd }) { _, _, _ in
+        let parser = LocalFirstQuickAddParser(
+            local: self.parser,
+            server: ServerQuickAddParser(calendar: Self.berlin, now: { Self.yearEnd }) { _, _, _ in
                 throw AppError.offline
-            },
-            fallback: self.parser)
+            })
         let model = QuickAddModel(
             repository: repository, projects: lists.projects, store: InMemoryQuickAddDraftStore(), parsing: parser,
             calendar: Self.berlin, now: { Self.yearEnd })
@@ -233,8 +234,8 @@ struct LocalQuickAddParserTests {
         arguments: [
             "", "  ", "Sketch 3 parts", "Montagearbeiten und Morgenrot", "tomorrowland and amonday",
             "heutearbeit übermorgenplan pmorgens", "p10 p0 p5 pump1 p2_item",
-            "#missing", "#lab", "#LAB tomorrow", "#prototypes", "#Studio/Missing", "#enc", "#morgen", "@tomorrow",
-            "3/4", "3/4 p1", "31.2.", "12/32", "24.12.202", "24.12.2027.2", "14pm", "24:00", "15:75", "10:5pm",
+            "#missing", "#lab", "#prototypes", "#Studio/Missing", "#enc", "#morgen", "@tomorrow",
+            "3/4", "31.2.", "12/32", "24.12.202", "24.12.2027.2", "14pm", "24:00", "15:75", "10:5pm",
             "today or tomorrow", "morgen Freitag", "15 Uhr oder 16 Uhr", "3pm or noon", "Dec 12 am",
             "p1 p2", "#Studio #PaperWork", "every Monday and", "every Friday, Monday and",
             "every 2 Monday", "every Monday until 2026-99-99", "every Monday until 2026-12-01",
@@ -243,7 +244,30 @@ struct LocalQuickAddParserTests {
             "Sketch name@tomorrow.invalid", "Sketch morning plan",
         ])
     func noMatch(line: String) async throws {
-        #expect(try await parser.parse(line) == nil)
+        // A `#name` that is not applied comes back as a hint (issue #427), never as a token.
+        // Nothing else gives a result: not a `#` inside a link, and no line without a `#name`.
+        let result = try await parser.parse(line)
+        #expect(result?.tokens ?? [] == [])
+        #expect((result != nil) == line.hasPrefix("#"), "\(line): \(String(describing: result))")
+        for hint in result?.hints ?? [] {
+            #expect(hint.text.hasPrefix("#") && line.contains(hint.text), "\(line): \(hint)")
+        }
+        #expect(result?.hints.isEmpty != true, "a result without tokens has a hint")
+    }
+
+    @Test("One conflict leaves the other words recognised (issue #427)")
+    func conflictKeepsTheRest() async throws {
+        #expect(try await parser.parse("3/4 p1")?.tokens.map(\.text) == ["p1"])
+        #expect(try await parser.parse("#LAB tomorrow")?.tokens.map(\.text) == ["tomorrow"])
+        #expect(try await parser.parse("today or tomorrow p2 #studio")?.tokens.map(\.text) == ["p2", "#studio"])
+        #expect(try await parser.parse("Sketch p1 p2 tomorrow")?.tokens.map(\.text) == ["tomorrow"])
+        // "and" before an ordinary word is a word of the title: the rule and `p3` are read.
+        #expect(try await parser.parse("Sketch every Monday and p3")?.tokens.map(\.text) == ["every Monday", "p3"])
+        // "and" before a number could still continue the rule: unfinished, the rule is not read.
+        #expect(try await parser.parse("Sketch every Monday and 3")?.tokens ?? [] == [])
+        #expect(try await parser.parse("p3 Sketch every Monday and")?.tokens.map(\.text) == ["p3"])
+        #expect(
+            try await parser.parse("Sketch every Monday until 2026-12-01 p1")?.tokens.map(\.text) == ["p1"])
     }
 
     @Test("Token ranges use Character offsets, preserve case and whitespace, and rebuild the title")

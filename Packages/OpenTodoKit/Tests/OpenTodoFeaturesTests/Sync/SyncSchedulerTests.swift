@@ -12,9 +12,15 @@ final class ManualSleeper: Sendable {
     }
 
     private let state = Mutex(State())
+    private let time = Mutex(Date(timeIntervalSince1970: 1_800_000_000))
+
+    /// Moves the clock's time on; no sleep ends by it.
+    func advance(by seconds: TimeInterval) {
+        time.withLock { $0 += seconds }
+    }
 
     var clock: SyncSchedulerClock {
-        SyncSchedulerClock { [self] duration in
+        var clock = SyncSchedulerClock { [self] duration in
             let id = UUID()
             try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
@@ -33,6 +39,8 @@ final class ManualSleeper: Sendable {
                 continuation?.resume(throwing: CancellationError())
             }
         }
+        clock.now = { [self] in time.withLock { $0 } }
+        return clock
     }
 
     /// The durations of the sleeps waiting now.

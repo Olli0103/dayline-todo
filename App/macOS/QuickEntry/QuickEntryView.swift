@@ -16,7 +16,8 @@ struct QuickEntryView: View {
     var body: some View {
         QuickAddView(model: model, style: .popover)
             .frame(width: Self.width)
-            .glassEffect(.regular, in: .rect(cornerRadius: Radius.large))
+            // Glass; opaque with Reduce Transparency, outlined with Increase Contrast (#413).
+            .controlSurface(in: .rect(cornerRadius: Radius.large))
             // The panel's title bar is hidden and transparent; the glass fills it too.
             .ignoresSafeArea()
             .onChange(of: model.isPresented) { _, isPresented in

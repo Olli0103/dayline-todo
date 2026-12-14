@@ -172,6 +172,7 @@ struct MacTaskListColumn: View {
                     Text("Nothing planned for the next days", tableName: "Mac")
                 } icon: {
                     Image(systemName: "calendar")
+                        .accessibilityHidden(true)
                 }
             } description: {
                 Text(
@@ -281,6 +282,7 @@ struct MacTaskListColumn: View {
                     TeamText.assignedToMe
                 } icon: {
                     Image(systemName: "person.crop.circle")
+                        .accessibilityHidden(true)
                 }
             } description: {
                 TeamText.nothingAssigned
@@ -306,6 +308,7 @@ struct MacTaskListColumn: View {
                         }
                     } icon: {
                         Image(systemName: deletedHere ? "trash" : "folder.badge.questionmark")
+                            .accessibilityHidden(true)
                     }
                 } description: {
                     if deletedHere {
@@ -321,6 +324,7 @@ struct MacTaskListColumn: View {
                             Text("No open tasks", tableName: "Mac")
                         } icon: {
                             Image(systemName: "checklist")
+                                .accessibilityHidden(true)
                         }
                     } description: {
                         Text("Open tasks in this project show up here.", tableName: "Mac")
@@ -426,6 +430,7 @@ struct MacTaskListColumn: View {
                         CompletedText.emptyTitle
                     } icon: {
                         Image(systemName: "checkmark.circle")
+                            .accessibilityHidden(true)
                     }
                 } description: {
                     CompletedText.emptyMessage
@@ -476,7 +481,8 @@ struct MacTaskListColumn: View {
                 isCompletionEnabled: !isReadOnly(task),
                 onToggleCompletion: { actions.toggleCompletion(task) },
                 onRetrySync: actions.retrySync,
-                commands: isReadOnly(task) ? nil : actions.selectionCommands([task])
+                commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
+                onOpen: { actions.editTitle(task.id) }
             )
             if let refusal {
                 CompletedText.refusal(refusal)
@@ -510,6 +516,7 @@ struct MacTaskListColumn: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         } icon: {
                             Image(systemName: "wifi.slash")
+                                .accessibilityHidden(true)
                         }
                         .foregroundStyle(.secondaryText)
                         .selectionDisabled()
@@ -592,7 +599,7 @@ struct MacTaskListColumn: View {
             }
             rows()
         }
-        // A completed row, kept for 0.7 s with its circle filled (TaskRow), animates out;
+        // A completed row, kept for 0.35 s with its circle filled and its title struck through (TaskRow), animates out;
         // with Reduce Motion it has faded out by itself and the list doesn't animate
         // (owner decision of 2026-12-10).
         .animation(reduceMotion ? nil : .default, value: visibleRows.map(\.id))
@@ -766,16 +773,18 @@ struct MacTaskListColumn: View {
                 isCompletionEnabled: !isReadOnly(task),
                 onToggleCompletion: { actions.toggleCompletion(task) },
                 onRetrySync: actions.retrySync,
-                commands: isReadOnly(task) ? nil : actions.selectionCommands([task])
+                commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
+                onOpen: { actions.editTitle(task.id) }
             )
             .tag(task.id)
-            .macOrdering(task, lists: lists, isDayOrder: drops.isDayOrder,
+            .macOrdering(task, lists: lists, dayOrder: drops.dayOrder,
                 list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops))
         }
     }
 
     /// Move Up and Move Down of `task` for its context menu: in the Inbox, in its heading
-    /// of a project, and in Today's day order; none in a search and in the other lists.
+    /// of a project, and in the day order of Today and of Upcoming's days; none in a
+    /// search and in the other lists.
     private func reorderActions(for task: TaskItem) -> TaskReorderActions? {
         guard !isSearching, !task.isCompleted else { return nil }
         switch item {
@@ -786,7 +795,9 @@ struct MacTaskListColumn: View {
         case .project:
             guard let rows = project?.tasks else { return nil }
             return .list(task, in: TaskLists.headingRows(of: task, in: rows), lists: lists)
-        case .upcoming, .assigned, .completed, .trash, nil:
+        case .upcoming:
+            return .day(task, lists: lists, page: .upcoming)
+        case .assigned, .completed, .trash, nil:
             return nil
         }
     }
@@ -801,14 +812,19 @@ struct MacTaskListColumn: View {
         case inbox
         /// A project's open tasks, its headings mixed (no section headers on the Mac).
         case project(ProjectID)
-        /// A day of Upcoming: the task moves to it.
+        /// A day of Upcoming: the task takes its place in the day order and, from another
+        /// day, moves to it (issue #390).
         case day(CalendarDay)
         /// Today's day's tasks or This Evening: the account's day order (issue #390).
         case dayOrder
 
-        var isDayOrder: Bool {
-            if case .dayOrder = self { return true }
-            return false
+        /// The page whose day order the rows are in: Today, a day of Upcoming, or none.
+        var dayOrder: DayOrderPage? {
+            switch self {
+            case .dayOrder: .today
+            case .day: .upcoming
+            case .keepsOrder, .inbox, .project: nil
+            }
         }
     }
 
@@ -817,7 +833,7 @@ struct MacTaskListColumn: View {
         case .keepsOrder: break
         case .inbox: _ = await lists.drop(task, at: index, in: tasks, heading: .inbox)
         case let .project(id): _ = await lists.drop(task, at: index, inProjectRows: tasks, of: id)
-        case let .day(day): _ = await lists.drop(task, onDay: day)
+        case let .day(day): _ = await lists.dropInUpcoming(task, at: index, in: tasks, day: day)
         case .dayOrder: _ = await lists.dropInDay(task, at: index, in: tasks)
         }
     }

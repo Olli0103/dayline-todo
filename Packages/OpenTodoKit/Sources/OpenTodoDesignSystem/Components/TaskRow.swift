@@ -13,8 +13,9 @@ import SwiftUI
 ///   2; opening details is the list's job (`NavigationLink` on iPhone, selection on
 ///   the Mac).
 /// - Completing from the row (the circle or VoiceOver's "Complete") fills the circle
-///   at once, with the checkmark's success haptic, and keeps the row in place for
-///   ``completionLinger`` (0.7 s) before it calls `onToggleCompletion`; the list then
+///   and strikes the title through at once, with the checkmark's success haptic, and
+///   keeps the row in place for ``completionLinger`` (0.35 s) before it calls
+///   `onToggleCompletion`; the list then
 ///   animates the row out. With Reduce Motion the circle cross-fades and the row
 ///   fades out instead (owner decision of 2026-12-10). Reopening is immediate.
 /// - The metadata line leaves out what the list already says (``TaskRowContext``):
@@ -79,10 +80,14 @@ public struct TaskRow: View {
     @State private var isCompleting = false
     /// Reduce Motion: the row fades out before the list takes it out.
     @State private var isFadingOut = false
+    /// The completion was handed to the list (``completionLinger`` after the tap): from
+    /// then on the row shows the task's own state as soon as the task changes.
+    @State private var hasSentCompletion = false
 
-    /// How long a row stays in its list, its circle filled, before it is completed and
-    /// leaves (owner decision of 2026-12-10).
-    public static let completionLinger = Duration.milliseconds(700)
+    /// How long a row stays in its list, its circle filled and its title struck through,
+    /// before it is completed and leaves: long enough to see what was done, short enough
+    /// not to look stuck (owner, 2026-12-13: 0.7 s looked delayed).
+    public static let completionLinger = Duration.milliseconds(350)
     /// Reduce Motion: how long the row takes to fade out after ``completionLinger``.
     static let fadeOutDuration = 0.2
 
@@ -171,11 +176,13 @@ public struct TaskRow: View {
             }
 
             VStack(alignment: .leading, spacing: 4) {
+                // Done from the tap on (``isCompleting``), not only once the list has it.
+                let showsDone = task.isCompleted || isCompleting
                 Text(taskTitle: task.title, locale: locale)
                     .font(.body)
-                    .foregroundStyle(task.isCompleted ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
+                    .foregroundStyle(showsDone ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
                     // A skipped occurrence was not done: muted, but not struck through.
-                    .strikethrough(task.isCompleted && !task.isSkippedOccurrence)
+                    .strikethrough(showsDone && !task.isSkippedOccurrence)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let notes = presentation.notesPreview {
@@ -205,6 +212,13 @@ public struct TaskRow: View {
         .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .opacity(isFadingOut ? 0 : 1)
+        // The list answered the completion but kept the row: a repeating task moved on to
+        // its next date, or a list that shows done tasks has it completed now. The row
+        // shows that at once instead of staying struck through (or, with Reduce Motion,
+        // invisible) until the timer of ``toggleCompletion()`` runs out.
+        .onChange(of: task) {
+            if hasSentCompletion { showTaskState() }
+        }
         .accessibilityActions {
             if selectionMark == nil, isCompletionEnabled {
                 Button(presentation.completion.actionName, action: toggleCompletion)
@@ -219,23 +233,47 @@ public struct TaskRow: View {
     /// (and, with Reduce Motion, after the row has faded out).
     private func toggleCompletion() {
         guard !task.isCompleted else {
+            // A row that was completed a moment ago and stayed (a list with done tasks)
+            // shows the reopened task, and takes the next tap.
+            showTaskState()
             onToggleCompletion()
             return
         }
         guard !isCompleting else { return }
-        isCompleting = true
+        hasSentCompletion = false
+        if reduceMotion {
+            isCompleting = true
+        } else {
+            withAnimation(.easeOut(duration: 0.15)) { isCompleting = true }
+        }
         Task { @MainActor in
             try? await Task.sleep(for: Self.completionLinger)
             if reduceMotion {
                 withAnimation(.easeOut(duration: Self.fadeOutDuration)) { isFadingOut = true }
                 try? await Task.sleep(for: .seconds(Self.fadeOutDuration))
             }
+            hasSentCompletion = true
             onToggleCompletion()
-            // The list normally takes the row out now. Should the task stay (a failed
-            // write, a list that keeps done tasks), the row shows its real state again.
+            // The list normally takes the row out now, or changes its task (``body``).
+            // Should neither happen (a failed write), the row shows its real state again.
             try? await Task.sleep(for: .seconds(1))
+            if hasSentCompletion { showTaskState() }
+        }
+    }
+
+    /// Ends the row's own "done" look: the circle, the title and the opacity follow the
+    /// task again.
+    private func showTaskState() {
+        hasSentCompletion = false
+        guard isCompleting || isFadingOut else { return }
+        if reduceMotion {
             isCompleting = false
             isFadingOut = false
+        } else {
+            withAnimation(.easeOut(duration: 0.15)) {
+                isCompleting = false
+                isFadingOut = false
+            }
         }
     }
 

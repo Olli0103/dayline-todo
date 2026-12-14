@@ -83,7 +83,7 @@ public struct TaskDetailRows: Hashable, Sendable {
         // When
         "No Date", "Someday", "This Evening", "Starts %@", "Opens the When picker",
         // The suggestion for a date typed into the title (issue #350)
-        "Set When: %@?", "Dismiss suggestion", "Uses the date in the title. The title stays as it is.",
+        "Set When: %@?", "%@ Set When: %@?", "Dismiss suggestion", "Uses the date in the title. The title stays as it is.",
         // Deadline
         "Today", "Tomorrow", "Yesterday", "Next Week", "No Deadline", "Date", "Cancel",
         "Opens the deadline picker",

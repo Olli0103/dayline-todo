@@ -261,8 +261,8 @@ public actor FixtureRepository: Repository {
         notify()
     }
 
-    /// Sets the account's day order (`user_prefs.today_sort_by`, `today_sort_dir` and
-    /// `today_manual_order`), as if it had been changed in the web app and synced (issue
+    /// Sets the account's day order (`user_prefs.today_sort_by`, `today_sort_dir`,
+    /// `today_manual_order`, `upcoming_sort_by` and `upcoming_sort_dir`), as if it had been changed in the web app and synced (issue
     /// #390). Nothing stored by default.
     public func setDayOrder(_ settings: DayOrderSettings) {
         accountDayOrder = settings
@@ -517,6 +517,8 @@ public actor FixtureRepository: Repository {
         case let ("today_manual_order", .strings(order)): accountDayOrder.order = order
         case let ("today_sort_by", .string(sortBy)): accountDayOrder.sortBy = sortBy
         case let ("today_sort_dir", .string(direction)): accountDayOrder.sortDirection = direction
+        case let ("upcoming_sort_by", .string(sortBy)): accountDayOrder.upcomingSortBy = sortBy
+        case let ("upcoming_sort_dir", .string(direction)): accountDayOrder.upcomingSortDirection = direction
         default: break
         }
     }

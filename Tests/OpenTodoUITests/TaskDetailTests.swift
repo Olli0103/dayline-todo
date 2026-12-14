@@ -153,7 +153,9 @@ final class TaskDetailTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         XCTAssertTrue(element("task-title-field", in: app).waitForExistence(timeout: 5))
-        XCTAssertTrue(wait(for: element("task-detail-project", in: app), valueContaining: "Inbox"))
+        let breadcrumb = element("task-detail-project", in: app)
+        XCTAssertTrue(breadcrumb.waitForExistence(timeout: 5), "The Inbox breadcrumb is above the title")
+        XCTAssertTrue(wait(for: breadcrumb, valueContaining: "Inbox"), "The breadcrumb names the Inbox")
 
         // Add subtask: Return adds it to the checklist and keeps the field for the next one.
         let addSubtask = element("task-detail-add-subtask", in: app)

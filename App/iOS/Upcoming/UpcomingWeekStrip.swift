@@ -127,7 +127,7 @@ private struct WeekStripDayLabel: View {
             }
             Text(date, format: .dateTime.weekday(.narrow))
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Text(date, format: .dateTime.day())
                 .font(.body.weight(isSelected ? .bold : .regular))
                 .fontDesign(.rounded)
