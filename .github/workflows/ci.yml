@@ -1,11 +1,12 @@
 name: CI
+run-name: Quick CI · ${{ github.head_ref || github.ref_name }}
 on:
   push:
     branches-ignore: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-  workflow_dispatch:
+  workflow_call:
     inputs:
       benchmark_cache:
         description: Benchmark SwiftPM dependency caching on Linux
@@ -15,15 +16,13 @@ on:
         description: Repeat both snapshot languages against the same references
         type: boolean
         default: false
-  schedule:
-    - cron: '37 1 * * *'
 
 permissions:
   contents: read
 
 concurrency:
-  group: public-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: public-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 defaults:
   run:
@@ -60,7 +59,7 @@ jobs:
             TestFlight/known-limits.*.txt
           sparse-checkout-cone-mode: false
       - name: Let an open pull request handle its own pushes
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -70,6 +69,7 @@ jobs:
       - name: Check both sides of renames and all changed paths
         id: classify
         env:
+          MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -108,6 +108,7 @@ jobs:
       - name: Check CI selection, result verification and runner retries
         working-directory: .
         run: |
+          bash -n scripts/ci/failure-report.sh
           bash -n scripts/ci/pr-apple.sh
           bash -n scripts/ci/run-apple-tests.sh
           bash -n scripts/ci/run-snapshots.sh
@@ -181,6 +182,18 @@ jobs:
           python3 scripts/ci/check-package-locks.py
           git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
             OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ matrix.platform == 'iPhone' }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: focused-${{ matrix.platform }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
 
   apple:
     needs: scope
@@ -329,6 +342,18 @@ jobs:
           RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
           REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
         run: scripts/ci/mac-ui-tests.sh report || rm -rf "$RESULT_BUNDLE"
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ false }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: watch-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
 
   visuals:
     needs: scope
@@ -427,6 +452,18 @@ jobs:
           python3 scripts/ci/check-package-locks.py
           git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
             OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ false }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: visuals-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
 
   iphone:
     needs: scope
@@ -519,6 +556,18 @@ jobs:
           python3 scripts/ci/check-package-locks.py
           git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
             OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ true }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: iphone-${{ matrix.group }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
 
   # Always publish both protected results on ready PRs, even for metadata.
   # Branch runs, drafts and manual checks must not satisfy these requirements.
@@ -567,6 +616,23 @@ jobs:
             false/false/skipped/skipped/skipped/skipped/) echo "Documentation, site, TestFlight text or funding only" ;;
             *) echo "::error::Unexpected Apple result $CODE/$FULL/$APPLE/$VISUALS/$IPHONE/$FOCUSED/$FOCUS"; exit 1 ;;
           esac
+
+  full_result:
+    needs: [scope, linux, apple, visuals, iphone]
+    if: always() && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every full-suite job
+        env:
+          FULL: ${{ needs.scope.outputs.full }}
+          SCOPE: ${{ needs.scope.result }}
+          LINUX: ${{ needs.linux.result }}
+          MAC: ${{ needs.apple.result }}
+          VISUALS: ${{ needs.visuals.result }}
+          IPHONE: ${{ needs.iphone.result }}
+        run: |
+          test "$FULL" = true
+          test "$SCOPE/$LINUX/$MAC/$VISUALS/$IPHONE" = success/success/success/success/success
 
   timings:
     needs: [scope, linux, apple, visuals, iphone, focused]

@@ -161,6 +161,11 @@ else
         || fail "$out already exists: pick another build number (build numbers never repeat), or upload its archives with --upload-only"
     work="$out"
 fi
+revision=$(python3 scripts/release/release_gate.py --revision)
+if [[ $upload_only -eq 1 ]]; then
+    [[ -f "$out/revision" && "$(cat "$out/revision")" == "$revision" ]] \
+        || fail "Archive revision missing or different from HEAD. Rebuild before uploading."
+fi
 derived_data="build/release/DerivedData"
 project=(-project OpenTodo.xcodeproj -scheme OpenTodo)
 
@@ -304,6 +309,16 @@ for p in "${platforms[@]}"; do
     python3 scripts/release/verify_archive.py "${verify_args[@]}" | tee "$work/$p-checks.txt" \
         || fail "[$p] the archive failed its checks; nothing was uploaded"
 done
+
+# Record provenance only after all archives pass. A local rehearsal can run offline.
+[[ "$(python3 scripts/release/release_gate.py --revision)" == "$revision" ]] \
+    || fail "Checkout changed during archiving"
+if [[ $upload_only -eq 0 ]]; then
+    printf '%s\n' "$revision" > "$out/revision"
+fi
+if [[ $upload -eq 1 ]]; then
+    python3 scripts/release/release_gate.py || fail "Release CI must pass before upload"
+fi
 
 declare -a results=()
 for p in "${platforms[@]}"; do

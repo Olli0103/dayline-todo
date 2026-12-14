@@ -23,7 +23,7 @@ def classify(paths: list[bytes]) -> tuple[bool, bool]:
 
 
 def bounded_focus(paths, stats):
-    """Only existing files in one previously approved feature, up to 100 changed lines."""
+    """Only approved existing files, up to three suites and 100 changed lines."""
     if not 1 <= len(paths) <= 3:
         return ""
     rows = [row.split(b"\t", 2) for row in stats.split(b"\0") if row]
@@ -41,17 +41,19 @@ def bounded_focus(paths, stats):
         "SettingsTests": ["Settings/FeedbackLinks"],
         "RowActionsTests": ["RowActions/TaskRowActions"],
     }
+    by_path = {}
     for suite, stems in groups.items():
         allowed = {f"Packages/OpenTodoKit/{root}/{stem}{suffix}.swift".encode()
                    for stem in stems for root, suffix in (("Sources/OpenTodoFeatures", ""),
                                                         ("Tests/OpenTodoFeaturesTests", "Tests"))}
-        if all(path in allowed for path in paths):
-            return suite
-    return ""
+        by_path.update(dict.fromkeys(allowed, suite))
+    if not all(path in by_path for path in paths):
+        return ""
+    return " ".join(sorted({by_path[path] for path in paths}))
 
 
 def plan(event, paths, stats=b"", draft=False, covered=False):
-    if event in ("schedule", "workflow_dispatch"):
+    if event in ("schedule", "workflow_dispatch", "main_push"):
         return "Full", False, "", ""
     if event == "push" and covered:
         return "Covered by PR", False, "", ""
@@ -86,7 +88,7 @@ def main():
     from apple_plan import focused_suites
 
     env = os.environ
-    event = env["GITHUB_EVENT_NAME"]
+    event = "main_push" if env.get("MAIN_PUSH") == "true" else env["GITHUB_EVENT_NAME"]
     covered = event == "push" and env.get("PR_HANDLES_PUSH") == "yes"
     paths, stats = [], b""
     if event in ("pull_request", "push") and not covered:

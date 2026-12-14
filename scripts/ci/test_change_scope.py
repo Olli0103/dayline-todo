@@ -43,13 +43,24 @@ class PlanTests(unittest.TestCase):
         for extra in (b"App/iOS/Search/Search.swift", b"docs/old.swift", b"Tests/__Snapshots__/a.png"):
             self.assertEqual(plan("pull_request", names + [extra], stats)[0], "Full")
 
+    def test_combines_approved_suites_but_never_skips_sensitive_changes(self):
+        root = b"Packages/OpenTodoKit/Sources/"
+        paths = [self.path, root + b"OpenTodoFeatures/Repeat/RepeatChoices.swift"]
+        def route(names):
+            stats = b"".join(b"1\t1\t" + path + b"\0" for path in names)
+            return plan("pull_request", names, stats)
+        self.assertEqual(route(paths), ("Focused", False, "", "RepeatingTaskTests SearchTests"))
+        for critical in (b"OpenTodoSync/SyncEngine.swift", b"OpenTodoPersistence/Store.swift",
+                         b"OpenTodoFeatures/SignIn/AccountSession.swift", b"OpenTodoAPI/Auth.swift"):
+            self.assertEqual(route(paths + [root + critical])[0], "Full")
+
     def test_broader_mapping_is_report_only(self):
         name = b"App/iOS/Search/Search.swift"
         self.assertEqual(plan("pull_request", [name], b"1\t1\t" + name + b"\0")[0], "Full")
         self.assertEqual(plan("pull_request", [])[0], "Full")
 
     def test_events(self):
-        for event in ("schedule", "workflow_dispatch"):
+        for event in ("schedule", "workflow_dispatch", "main_push"):
             self.assertEqual(plan(event, [b"docs/a.md"])[0], "Full")
         self.assertEqual(plan("push", [self.path], covered=True)[0], "Covered by PR")
         self.assertEqual(plan("push", [self.path]), ("Quick", False, "OpenTodoFeaturesTests", ""))

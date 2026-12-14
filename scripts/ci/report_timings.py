@@ -82,4 +82,12 @@ if __name__ == "__main__":
     if sys.argv[1] == "jobs":
         print("\n".join(job_table(json.load(sys.stdin)["jobs"])))
     else:
-        results(Path(os.environ["RESULTS"]))
+        import contextlib
+        import io
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            results(Path(os.environ["RESULTS"]))
+        print(output.getvalue(), end="")
+        # Keep the summary before the Mac UI cleanup deletes the recording.
+        if os.environ.get("RUNNER_TEMP") and output.getvalue():
+            Path(os.environ["RUNNER_TEMP"], "dayline-summary.md").write_text(output.getvalue())

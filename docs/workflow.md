@@ -25,11 +25,15 @@ Start each agent with the public repository, base commit, acceptance criteria, a
 
 ## CI
 
+Quick CI handles branches and PRs. The workflow retains its internal name `CI` for the runner retry workflow. The two existing protected results include every applicable test. Small approved changes combine their selected suites. Wider or sensitive changes require Full before merge.
+
+Apple failures keep a test summary and available fixture PNGs from failed iPhone tests and snapshot comparisons for five days. Desktop recordings, raw result bundles and signing logs stay out of artifacts. The retry workflow covers unassigned same-repository PR jobs once. Test failures require investigation.
+
 | Change | Expected GitHub checks |
 | --- | --- |
 | Only `docs/`, `README.md`, `.github/FUNDING.yml`, `website/`, `wrangler.jsonc` or the two roadmap scripts (`scripts/release/roadmap.py` and `scripts/release/test_roadmap.py`) | Scope, roadmap and changelog checks. The Linux and Apple result jobs confirm that no app build was needed. |
 | Topic branch or draft with code | Early Linux feedback. An open PR handles new pushes to its branch. |
-| Review-ready changes to one approved feature in up to three existing files and 100 lines added and deleted combined | Full Linux tests and lint, Mac feature tests, app unit tests on both platforms and targeted UI tests on two Apple runners. |
+| Review-ready changes to approved features in up to three existing files and 100 lines added and deleted combined | Full Linux tests and lint, Mac feature tests, app unit tests on both platforms and targeted UI tests on two Apple runners. |
 | Other review-ready code, including sign-in, sync, storage, workflows and reference images | Full Linux and Apple matrix. |
 
 The [CI workflow](../.github/workflows/ci.yml) decides from the diff, including both sides of renames. GitHub-hosted runners handle public contributions. Maintainers review external changes before authorising a run. Keep credentials and signing jobs out of PR workflows.
@@ -90,6 +94,6 @@ No budgets are set yet. They follow the first measurements on real hardware. A r
 
 ## Release decisions
 
-The nightly full run is scheduled for 01:37 UTC. Before a TestFlight build, verify a successful full matrix for the exact release commit on `main`. Dispatch the full CI workflow on that revision if needed. Record the commit, run, outstanding device checks and known limits in the release checklist.
+[Full CI](../.github/workflows/full-ci.yml) runs after pushes to `main`, nightly at 01:37 UTC and on request. [Release CI](../.github/workflows/release-ci.yml) runs manually on `main`. It requires the complete matrix and verifies unsigned Release archives before the separate signing process. Record the commit, run, outstanding device checks and known limits in the release checklist.
 
 Only a maintainer-approved revision goes to the separate signing process. Keep signing configuration, keys, signed packages and diagnostic logs private. Check the processed iPhone and Mac builds in App Store Connect. Decide separately on internal distribution, an external beta, App Review submission and public release. See the [release notes guide](release.md) and [release checklist](https://github.com/OpenTodoApp/dayline-todo/issues/33).
