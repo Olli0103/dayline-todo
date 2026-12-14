@@ -170,9 +170,12 @@ final class ManualOrderTests: XCTestCase {
         let x = second.midX - frame.minX
         let start = origin.withOffset(CGVector(dx: x, dy: second.midY - frame.minY))
         let end = origin.withOffset(CGVector(dx: x, dy: first.minY + first.height * 0.2 - frame.minY))
-        // On a fresh simulator the first lift can finish after a short drag has
-        // already reached its destination. Allow time for lift and insertion.
-        start.press(forDuration: 1.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.5)
+        // XCTest's slow preset crosses these adjacent rows in about 0.3 s.
+        // Give the list a full second of movement to track the insertion point.
+        let distance = second.midY - (first.minY + first.height * 0.2)
+        start.press(
+            forDuration: 0.6, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: distance),
+            thenHoldForDuration: 1.0)
 
         let screen = XCTAttachment(screenshot: app.screenshot())
         screen.name = "Inbox after the drag"
