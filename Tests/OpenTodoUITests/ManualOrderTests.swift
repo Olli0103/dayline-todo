@@ -140,58 +140,57 @@ final class ManualOrderTests: XCTestCase {
     func testDragReordersInboxWithoutSwipeAction() {
         let app = launch()
         tab("Inbox", in: app).tap()
-        let milk = element("task-row-fixture-en-buy-milk", in: app)
-        let ideas = element("task-row-fixture-en-weekend-ideas", in: app)
-        waitUntil("Both Inbox rows can receive the drag", in: app) {
-            milk.exists && ideas.exists && milk.isHittable && ideas.isHittable
-        }
-        // Wait for the tab transition to finish before resolving the coordinates.
-        var previous: [CGRect] = []
-        waitForScreen("The two Inbox rows have settled in their initial order", in: app) { screen in
-            guard let first = screen["task-row-fixture-en-buy-milk"]?.frame,
-                let second = screen["task-row-fixture-en-weekend-ideas"]?.frame,
-                !first.isEmpty, !second.isEmpty, first.minY < second.minY
-            else {
-                previous = []
-                return false
-            }
-            let frames = [first, second]
-            defer { previous = frames }
-            return previous == frames
+        let milk = "task-row-fixture-en-buy-milk"
+        let ideas = "task-row-fixture-en-weekend-ideas"
+        let photos = "task-row-fixture-en-print-photos"
+        let initial = [milk, ideas, photos]
+        let moved = [ideas, photos, milk]
+        waitUntil("Both ends of the drag are hittable", in: app) {
+            self.element(milk, in: app).isHittable && self.element(photos, in: app).isHittable
         }
 
-        // Anchor both points to the app. Row-relative coordinates make XCTest
-        // resolve the moving rows again while it synthesizes the gesture.
-        guard previous.count == 2 else { return XCTFail("Missing Inbox row frames") }
-        let first = previous[0]
-        let second = previous[1]
+        // Read all three rows together. A lifted row can briefly float above
+        // another one, so require two settled, non-overlapping layouts.
+        func settled(_ order: [String], _ description: String) -> [CGRect] {
+            var previous: [CGRect] = []
+            waitForScreen(description, in: app) { screen in
+                let frames = order.compactMap { screen[$0]?.frame }
+                guard frames.count == order.count, frames.allSatisfy({ !$0.isEmpty }),
+                    zip(frames, frames.dropFirst()).allSatisfy({ $0.maxY <= $1.minY })
+                else {
+                    previous = []
+                    return false
+                }
+                defer { previous = frames }
+                return previous == frames
+            }
+            return previous
+        }
+
+        let frames = settled(initial, "The Inbox starts with milk, ideas and photos")
+        guard let first = frames.first, let last = frames.last else { return }
+        // Cross a complete intervening row and drop below the last midpoint.
+        // Keep both coordinates fixed to the app while the list moves.
         let frame = app.frame
         let origin = app.coordinate(withNormalizedOffset: .zero)
-        let x = second.midX - frame.minX
-        let start = origin.withOffset(CGVector(dx: x, dy: second.midY - frame.minY))
-        let end = origin.withOffset(CGVector(dx: x, dy: first.minY + first.height * 0.2 - frame.minY))
-        // XCTest's slow preset crosses these adjacent rows in about 0.3 s.
-        // Give the list a full second of movement to track the insertion point.
-        let distance = second.midY - (first.minY + first.height * 0.2)
-        start.press(
-            forDuration: 0.6, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: distance),
-            thenHoldForDuration: 1.0)
+        let x = first.midX - frame.minX
+        let start = origin.withOffset(CGVector(dx: x, dy: first.midY - frame.minY))
+        let end = origin.withOffset(CGVector(dx: x, dy: last.maxY - last.height * 0.2 - frame.minY))
+        start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
 
         let screen = XCTAttachment(screenshot: app.screenshot())
         screen.name = "Inbox after the drag"
         screen.lifetime = .keepAlways
         add(screen)
 
-        waitForScreen("The drag reordered the Inbox", in: app) { screen in
-            guard let first = screen["task-row-fixture-en-weekend-ideas"]?.frame,
-                let second = screen["task-row-fixture-en-buy-milk"]?.frame
-            else { return false }
-            return !first.isEmpty && !second.isEmpty && first.minY < second.minY
+        let undo = app.buttons["undo-button"].firstMatch
+        checkTransientUI(undo, "The drag offers Undo") {
+            _ = settled(moved, "All three tasks remain, with milk moved below photos")
         }
-        XCTAssertTrue(app.buttons["undo-button"].firstMatch.waitForExistence(timeout: 5), "The move can be undone")
-        XCTAssertTrue(milk.exists && ideas.exists, "No task was completed by the drag")
         XCTAssertFalse(app.buttons["row-action-complete"].exists, "The drag opened no swipe action")
         XCTAssertFalse(app.buttons["row-action-schedule"].exists, "The drag opened no swipe action")
+        undo.tap()
+        _ = settled(initial, "Undo restores all three Inbox positions")
     }
 
     @MainActor
