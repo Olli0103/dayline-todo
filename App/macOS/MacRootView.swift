@@ -14,9 +14,10 @@ import SwiftUI
 /// the keyboard only. Each window has its own selection, search and undo history.
 struct MacRootView: View {
     @Environment(\.repository) private var repository
+    @Environment(\.routeOwner) private var owner
 
     var body: some View {
-        MacShell(repository: repository)
+        MacShell(repository: repository, owner: owner)
     }
 }
 
@@ -89,8 +90,9 @@ struct MacShell: View {
     @Environment(\.fixedNow) private var fixedNow
     @Environment(\.locale) private var locale
 
-    init(repository: any Repository) {
-        let lists = TaskLists(repository: repository, toastDuration: TransientUIDuration.undoForLaunch)
+    init(repository: any Repository, owner: RouteOwner = .fixtures) {
+        let lists = TaskLists(
+            repository: repository, owner: owner, toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _counts = State(initialValue: ProjectCountsModel(repository: repository))
         _undoRegistrar = State(initialValue: MacUndoRegistrar(coordinator: lists.undo))
@@ -407,7 +409,7 @@ struct MacShell: View {
         sidebarSelection = item
         selection = []
         lists.search.query = ""
-        if let item { storedSidebar = item.rawValue }
+        if let item { storedSidebar = item.stored(for: lists.owner) }
     }
 
     private func restore() {
@@ -420,7 +422,11 @@ struct MacShell: View {
             showsInspector = true
             storedSidebar = SidebarItem.today.rawValue
         }
-        sidebarSelection = SidebarItem(rawValue: storedSidebar) ?? .today
+        // A project is only restored for the owner that stored it (issue #54): another
+        // account's project with the same ID is never opened in its place.
+        let restored = SidebarItem.restoring(storedSidebar, for: lists.owner)
+        sidebarSelection = restored.item
+        if restored.outcome != .restored { storedSidebar = restored.item.stored(for: lists.owner) }
     }
 
     private func observeProject() async {
@@ -454,14 +460,11 @@ struct MacShell: View {
         case .inbox:
             select(.inbox)
         case let .task(id):
-            let (repository, calendar) = (lists.repository, calendar)
+            // The request was taken for this window's owner (issue #54), and the task is
+            // read from this window's own repository.
+            let (lists, calendar) = (lists, calendar)
             Task {
-                var found: TaskItem?
-                for await task in repository.task(id) {
-                    found = task
-                    break
-                }
-                guard let task = found else { return }
+                guard let task = await lists.storedTask(id) else { return }
                 select(.home(of: task, now: Date(), calendar: calendar))
                 reveal(id, focusing: .list)
             }

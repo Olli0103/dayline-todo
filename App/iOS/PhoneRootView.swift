@@ -19,9 +19,10 @@ import SwiftUI
 /// (``WideSidebarLayout``), on the same navigation state.
 struct PhoneRootView: View {
     @Environment(\.repository) private var repository
+    @Environment(\.routeOwner) private var owner
 
     var body: some View {
-        PhoneShell(repository: repository)
+        PhoneShell(repository: repository, owner: owner)
     }
 }
 
@@ -50,8 +51,9 @@ struct PhoneShell: View {
     @Environment(SignInGateModel.self) private var gate: SignInGateModel?
     @Environment(OnboardingModel.self) private var onboarding: OnboardingModel?
 
-    init(repository: any Repository) {
-        let lists = TaskLists(repository: repository, toastDuration: TransientUIDuration.undoForLaunch)
+    init(repository: any Repository, owner: RouteOwner = .fixtures) {
+        let lists = TaskLists(
+            repository: repository, owner: owner, toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _quickAdd = State(initialValue: .forApp(lists: lists))
     }
@@ -98,7 +100,7 @@ struct PhoneShell: View {
                 isEnabled: showsAccessory && !isShowingSettings)
         }
         .onChange(of: navigation) { old, state in
-            storedNavigation = state.encoded() ?? Data()
+            storedNavigation = state.encoded(for: lists.owner) ?? Data()
             // Back from a task's detail: VoiceOver continues on its row, or on the next
             // one when the task was completed or deleted there (issue #411). An open
             // detail has the focus itself.
@@ -296,7 +298,9 @@ struct PhoneShell: View {
 
     private func restore() {
         if !resetsNavigation {
-            navigation = NavigationState.decoded(from: storedNavigation)
+            // Projects, tasks and labels come back only for the owner that stored them
+            // (issue #54): another account's object with the same ID is never opened.
+            navigation = NavigationState.decoded(from: storedNavigation, for: lists.owner)
         }
         lists.search.query = navigation.searchQuery
         hasRestored = true

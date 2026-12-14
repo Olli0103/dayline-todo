@@ -162,7 +162,9 @@ struct IntentStringsTests {
         #expect(accounts.contains("AppIntentBridge.shared.follow(mode.indexesSpotlight ? session?.repository : nil)"))
         #expect(accounts.components(separatedBy: "AppIntentBridge.shared.follow(").count == 2)
         let spotlight = Self.code(Self.source("App/Shared/Intents/TaskSpotlight.swift"))
-        #expect(spotlight.contains("AppIntentBridge.shared.request(.task(TaskID(id)))"))
+        // For the owner the window shows (issue #54), and taken only by a window of it.
+        #expect(spotlight.contains("AppIntentBridge.shared.request(.task(TaskID(id)), owner: owner)"))
+        #expect(spotlight.contains("AppIntentBridge.shared.takeOpenRequest(for: owner)"))
         #expect(!spotlight.contains("CompleteTask"))
         #expect(!spotlight.contains("perform("))
     }

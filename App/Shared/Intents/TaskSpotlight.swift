@@ -39,12 +39,7 @@ extension View {
     /// Shows a task picked in Spotlight: the window that gets the activity asks
     /// ``AppIntentBridge`` to open it, like Open Today does.
     func opensSpotlightResults() -> some View {
-        onContinueUserActivity(CSSearchableItemActionType) { activity in
-            guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String, !id.isEmpty else {
-                return
-            }
-            AppIntentBridge.shared.request(.task(TaskID(id)))
-        }
+        modifier(OpensSpotlightResults())
     }
 
     /// Shows what Open Today, Open Inbox and Spotlight ask for: `open` is called with each
@@ -54,11 +49,28 @@ extension View {
     }
 }
 
+/// Implements `View.opensSpotlightResults()`. The index holds the tasks of the owner the
+/// window shows (it is cleared before another account's tasks go in), so the request is
+/// made for that owner; a window of another owner does not open it (issue #54).
+private struct OpensSpotlightResults: ViewModifier {
+    @Environment(\.routeOwner) private var owner
+
+    func body(content: Content) -> some View {
+        content.onContinueUserActivity(CSSearchableItemActionType) { activity in
+            guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String, !id.isEmpty else {
+                return
+            }
+            AppIntentBridge.shared.request(.task(TaskID(id)), owner: owner)
+        }
+    }
+}
+
 /// Implements `View.takesOpenRequests(_:)`.
 private struct OpenRequestHost: ViewModifier {
     let open: @MainActor (OpenRequest) -> Void
 
     @State private var bridge = AppIntentBridge.shared
+    @Environment(\.routeOwner) private var owner
 
     func body(content: Content) -> some View {
         content
@@ -67,7 +79,7 @@ private struct OpenRequestHost: ViewModifier {
     }
 
     private func take() {
-        guard let request = AppIntentBridge.shared.takeOpenRequest() else { return }
+        guard let request = AppIntentBridge.shared.takeOpenRequest(for: owner) else { return }
         open(request)
     }
 }
