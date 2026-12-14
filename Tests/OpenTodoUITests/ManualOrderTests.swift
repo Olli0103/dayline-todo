@@ -151,10 +151,19 @@ final class ManualOrderTests: XCTestCase {
 
         // Read all three rows together. A lifted row can briefly float above
         // another one, so require two settled, non-overlapping layouts.
-        func settled(_ order: [String], _ description: String) -> [CGRect] {
+        func settled(_ order: [String], _ description: String, requiresUndo: Bool = false) -> [CGRect] {
             var previous: [CGRect] = []
+            var lastState = ""
             waitForScreen(description, in: app) { screen in
                 let frames = order.compactMap { screen[$0]?.frame }
+                let undo = screen["undo-button"] != nil
+                let actions = screen.keys.filter { $0.hasPrefix("row-action-") }.sorted()
+                let positions = initial.map { screen[$0]?.frame.minY.description ?? "missing" }
+                let state = "Inbox y (milk, ideas, photos) \(positions), undo \(undo), actions \(actions)"
+                if state != lastState {
+                    XCTContext.runActivity(named: state) { _ in }
+                    lastState = state
+                }
                 guard frames.count == order.count, frames.allSatisfy({ !$0.isEmpty }),
                     zip(frames, frames.dropFirst()).allSatisfy({ $0.maxY <= $1.minY })
                 else {
@@ -162,7 +171,7 @@ final class ManualOrderTests: XCTestCase {
                     return false
                 }
                 defer { previous = frames }
-                return previous == frames
+                return previous == frames && (!requiresUndo || undo)
             }
             return previous
         }
@@ -183,10 +192,8 @@ final class ManualOrderTests: XCTestCase {
         screen.lifetime = .keepAlways
         add(screen)
 
+        _ = settled(moved, "Milk moves below photos and Undo appears", requiresUndo: true)
         let undo = app.buttons["undo-button"].firstMatch
-        checkTransientUI(undo, "The drag offers Undo") {
-            _ = settled(moved, "All three tasks remain, with milk moved below photos")
-        }
         XCTAssertFalse(app.buttons["row-action-complete"].exists, "The drag opened no swipe action")
         XCTAssertFalse(app.buttons["row-action-schedule"].exists, "The drag opened no swipe action")
         undo.tap()
