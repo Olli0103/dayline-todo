@@ -4,7 +4,9 @@ Start a branch from main and open a pull request. Read [Contributing](../CONTRIB
 
 ## CI
 
-GitHub-hosted Linux checks the Swift package, release tools, dependency pins and lint. Changes limited to website/, docs/ or README.md use only the scope, changelog and roadmap checks. Mixed changes run the complete suite. The GitHub-hosted Mac uses Xcode 27.2 for the Mac, iPhone and Watch builds, unit and UI tests and snapshot comparisons. The roadmap and changelog checks also run on every pull request. Maintainers approve workflow runs for outside contributors and review changes before merging.
+GitHub checks change scope, the changelog and the roadmap on every pull request. Changes confined to `website/`, `docs/`, `README.md` and `.github/FUNDING.yml` do not build the app. Branches and drafts get early Linux feedback. Mark the PR ready for review to run all Linux checks plus focused Mac and iPhone tests for a small edit in a listed feature, or the full Apple matrix for all other code. See [Contributing](../CONTRIBUTING.md#fast-feedback-and-full-checks) for the exact limits.
+
+GitHub-hosted runners use Xcode 27.2 for the Mac, iPhone and Watch builds. The full matrix includes unit, UI and image comparisons. It runs nightly on main and must pass on the release revision before TestFlight. Maintainers approve workflow runs for outside contributors and review changes before merging.
 
 ## Performance
 

@@ -48,7 +48,7 @@ final class PhoneShellUITests: XCTestCase {
 
         // Nothing typed: Cancel closes without asking.
         app.buttons["quick-add-cancel"].tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 10), "Quick Add closes")
+        waitUntil("Quick Add closes", in: app) { !element("quick-add-title", in: app).exists }
         draftCleanup.draftWasDiscarded()
     }
 
