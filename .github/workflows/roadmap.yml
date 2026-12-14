@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
           sparse-checkout: |
             docs/roadmap.md
             website
@@ -27,4 +28,13 @@ jobs:
             scripts/release/test_roadmap.py
           sparse-checkout-cone-mode: false
       - name: The page matches docs/roadmap.md and every page links it
-        run: python3 -m unittest discover -s scripts/release -p 'test_roadmap.py'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # Keep the protected check present without testing docs-only PRs.
+          if git diff --quiet --no-renames "$BASE...$HEAD" -- . ':(exclude)docs/**'; then
+            echo "Documentation only"
+            exit 0
+          fi
+          python3 -m unittest discover -s scripts/release -p 'test_roadmap.py'
