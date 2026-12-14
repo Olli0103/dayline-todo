@@ -160,24 +160,32 @@ final class ManualOrderTests: XCTestCase {
             return previous == frames
         }
 
-        // Begin moving before a stationary long press opens the context menu.
-        // Hold inside the first row so the list can show its insertion position.
-        let start = ideas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let end = milk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-        start.press(forDuration: 0.5, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
+        // Anchor both points to the app. Row-relative coordinates make XCTest
+        // resolve the moving rows again while it synthesizes the gesture.
+        guard previous.count == 2 else { return XCTFail("Missing Inbox row frames") }
+        let first = previous[0]
+        let second = previous[1]
+        let frame = app.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let x = second.midX - frame.minX
+        let start = origin.withOffset(CGVector(dx: x, dy: second.midY - frame.minY))
+        let end = origin.withOffset(CGVector(dx: x, dy: first.minY + first.height * 0.2 - frame.minY))
+        // On a fresh simulator the first lift can finish after a short drag has
+        // already reached its destination. Allow time for lift and insertion.
+        start.press(forDuration: 1.2, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.5)
 
         let screen = XCTAttachment(screenshot: app.screenshot())
         screen.name = "Inbox after the drag"
         screen.lifetime = .keepAlways
         add(screen)
 
-        waitForScreen("The drag reordered the Inbox and offered Undo", in: app) { screen in
+        waitForScreen("The drag reordered the Inbox", in: app) { screen in
             guard let first = screen["task-row-fixture-en-weekend-ideas"]?.frame,
                 let second = screen["task-row-fixture-en-buy-milk"]?.frame
             else { return false }
             return !first.isEmpty && !second.isEmpty && first.minY < second.minY
-                && screen["undo-button"]?.elementType == .button
         }
+        XCTAssertTrue(app.buttons["undo-button"].firstMatch.waitForExistence(timeout: 5), "The move can be undone")
         XCTAssertTrue(milk.exists && ideas.exists, "No task was completed by the drag")
         XCTAssertFalse(app.buttons["row-action-complete"].exists, "The drag opened no swipe action")
         XCTAssertFalse(app.buttons["row-action-schedule"].exists, "The drag opened no swipe action")
