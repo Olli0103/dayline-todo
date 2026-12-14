@@ -118,19 +118,23 @@ final class WideSidebarUITests: XCTestCase {
         let sidebarRow = element("wide-sidebar-today", in: app)
         let row = element("task-row-fixture-en-electricity-bill", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        // A sidebar cell ends inside the floating sidebar. The list's first
-        // control marks the start of usable content, including the landscape inset.
+        // Measure the list between its first control and the trailing toolbar item.
+        // Window edges include the landscape safe area beyond the trailing control.
         let circle = row.buttons.matching(identifier: "completion-button").firstMatch
         XCTAssertTrue(circle.waitForExistence(timeout: 5))
         let contentStart = circle.frame.minX
         XCTAssertGreaterThan(contentStart, sidebarRow.frame.maxX)
-        let column = app.frame.maxX - contentStart
+        let account = app.buttons["account-button"].firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 5))
+        let trailing = account.frame
+        let column = trailing.maxX - contentStart
+        XCTAssertGreaterThan(column, app.frame.width / 2, "The list has the wider column")
         row.staticTexts["Pay the electricity bill"].firstMatch.tap()
 
         let title = element("task-title-field", in: app)
         waitUntil("The detail opens", in: app) { title.exists }
         attach(
-            "window \(app.frame), sidebar row \(sidebarRow.frame), content start \(contentStart), title \(title.frame)",
+            "window \(app.frame), sidebar \(sidebarRow.frame), start \(contentStart), end \(trailing), title \(title.frame)",
             named: "Detail frames beside the sidebar")
         XCTAssertTrue(sidebarRow.exists, "The sidebar stays beside the detail")
         XCTAssertGreaterThan(
@@ -143,6 +147,9 @@ final class WideSidebarUITests: XCTestCase {
             title.frame.width, min(column, 672) - 160,
             "The title (\(title.frame)) uses the space beside the sidebar (\(Int(column)) pt)")
 
+        if column <= 672 {
+            XCTAssertGreaterThanOrEqual(title.frame.maxX, trailing.minX, "The title reaches the trailing toolbar item")
+        }
         goBack(in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Back returns to Today")
     }
