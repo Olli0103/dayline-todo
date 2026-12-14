@@ -32,8 +32,9 @@ final class AppIntentBridge {
 
     /// The live account's repository, or `nil` while signed out or on fixture data: Spotlight
     /// follows it.
-    func follow(_ repository: (any Repository)?) {
-        spotlight.follow(repository)
+    func follow(_ repository: (any Repository)?, owner: RouteOwner) {
+        guard case .account = owner else { return spotlight.follow(nil) }
+        spotlight.follow(repository, owner: owner)
     }
 
     /// Asks a window to show `request`. A task names the `owner` whose data it is in

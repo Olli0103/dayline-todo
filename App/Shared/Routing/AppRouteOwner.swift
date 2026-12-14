@@ -7,7 +7,7 @@ extension RouteOwner {
     /// cases as the key the chosen workspace is kept under (`AppAccounts`).
     @MainActor
     init(_ accounts: AppAccounts) {
-        if let account = accounts.session?.account {
+        if accounts.session?.repository != nil, let account = accounts.session?.account {
             self = .account(account.id)
         } else if accounts.mode == .live {
             self = .demo
@@ -18,6 +18,8 @@ extension RouteOwner {
 }
 
 extension EnvironmentValues {
+    @Entry var repositoryUndoScope: RepositoryUndoScope?
+
     /// Whose data `repository` holds, set at the app root next to it. Previews and
     /// snapshots, which set neither, are on the fixtures.
     @Entry var routeOwner: RouteOwner = .fixtures

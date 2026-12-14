@@ -20,9 +20,10 @@ import SwiftUI
 struct PhoneRootView: View {
     @Environment(\.repository) private var repository
     @Environment(\.routeOwner) private var owner
+    @Environment(\.repositoryUndoScope) private var undoScope
 
     var body: some View {
-        PhoneShell(repository: repository, owner: owner)
+        PhoneShell(repository: repository, owner: owner, undoScope: undoScope)
     }
 }
 
@@ -36,7 +37,7 @@ struct PhoneShell: View {
     @State private var navigation = NavigationState()
     @State private var hasRestored = false
     @State private var isShowingSettings = false
-    @State private var nativeUndo = NativeUndoRegistrar()
+    @State private var nativeUndo: NativeUndoRegistrar
     /// Gives the focus back to a list's row when a task's detail closes (issue #411).
     @State private var rowFocus = RowFocusModel()
     @State private var hiddenQuickAddConfirmation: CommandID?
@@ -51,10 +52,11 @@ struct PhoneShell: View {
     @Environment(SignInGateModel.self) private var gate: SignInGateModel?
     @Environment(OnboardingModel.self) private var onboarding: OnboardingModel?
 
-    init(repository: any Repository, owner: RouteOwner = .fixtures) {
+    init(repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil) {
         let lists = TaskLists(
             repository: repository, owner: owner, toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
+        _nativeUndo = State(initialValue: NativeUndoRegistrar(scope: undoScope ?? RepositoryUndoScope()))
         _quickAdd = State(initialValue: .forApp(lists: lists))
     }
 

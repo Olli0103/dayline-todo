@@ -49,18 +49,16 @@ extension View {
     }
 }
 
-/// Implements `View.opensSpotlightResults()`. The index holds the tasks of the owner the
-/// window shows (it is cleared before another account's tasks go in), so the request is
-/// made for that owner; a window of another owner does not open it (issue #54).
+/// A stale Spotlight result retains the account that indexed it.
 private struct OpensSpotlightResults: ViewModifier {
-    @Environment(\.routeOwner) private var owner
-
     func body(content: Content) -> some View {
         content.onContinueUserActivity(CSSearchableItemActionType) { activity in
-            guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String, !id.isEmpty else {
+            guard let id = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
+                let ref = TaskRef(spotlightIdentifier: id)
+            else {
                 return
             }
-            AppIntentBridge.shared.request(.task(TaskID(id)), owner: owner)
+            AppIntentBridge.shared.request(.task(ref.value), owner: ref.owner)
         }
     }
 }

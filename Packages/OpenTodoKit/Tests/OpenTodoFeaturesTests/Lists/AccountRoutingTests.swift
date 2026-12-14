@@ -154,11 +154,11 @@ struct AccountRoutingTests {
         #expect(NavigationState.decoded(from: state.encoded(for: .demo), for: .demo) == state)
     }
 
-    @Test("Another owner's navigation keeps the tab and the search text, but no project, task or label")
+    @Test("Another owner's navigation keeps the tab but clears search text, projects, tasks and labels")
     func navigationOfAnotherOwner() {
         let restored = NavigationState.decoded(from: navigation.encoded(for: ownerA), for: ownerB)
         #expect(restored.selection == .projects)
-        #expect(restored.searchQuery == "milk")
+        #expect(restored.searchQuery.isEmpty)
         #expect(restored.path(for: .projects).isEmpty)
         #expect(restored.path(for: .inbox).isEmpty)
         #expect(restored.path(for: .search) == [.completed])

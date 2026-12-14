@@ -159,11 +159,11 @@ struct IntentStringsTests {
     @Test("Fixture data is never given to the Spotlight index, and a Spotlight result only opens (#400)")
     func spotlightOnlyOpensLiveTasks() {
         let accounts = Self.code(Self.source("App/Shared/SignIn/AppAccounts.swift"))
-        #expect(accounts.contains("AppIntentBridge.shared.follow(mode.indexesSpotlight ? session?.repository : nil)"))
+        #expect(accounts.contains("AppIntentBridge.shared.follow(mode.indexesSpotlight ? session?.repository : nil, owner: RouteOwner(self))"))
         #expect(accounts.components(separatedBy: "AppIntentBridge.shared.follow(").count == 2)
         let spotlight = Self.code(Self.source("App/Shared/Intents/TaskSpotlight.swift"))
-        // For the owner the window shows (issue #54), and taken only by a window of it.
-        #expect(spotlight.contains("AppIntentBridge.shared.request(.task(TaskID(id)), owner: owner)"))
+        // For the owner the index recorded (issue #54), and taken only by a window of it.
+        #expect(spotlight.contains("AppIntentBridge.shared.request(.task(ref.value), owner: ref.owner)"))
         #expect(spotlight.contains("AppIntentBridge.shared.takeOpenRequest(for: owner)"))
         #expect(!spotlight.contains("CompleteTask"))
         #expect(!spotlight.contains("perform("))

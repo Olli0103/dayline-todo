@@ -171,9 +171,9 @@ extension ListRoute {
 extension NavigationState {
     /// The state without anything that names an object of one owner: each path ends before
     /// its first project, task or label, and no scroll position is kept (they are task and
-    /// project IDs). The selected tab and the search text stay.
+    /// project IDs). Keep the tab, but clear the previous account’s search text.
     public var withoutObjectRoutes: NavigationState {
-        var state = NavigationState(selection: selection, searchQuery: searchQuery)
+        var state = NavigationState(selection: selection)
         for (destination, path) in paths {
             state.setPath(Array(path.prefix { !$0.namesObject }), for: destination)
         }
@@ -189,7 +189,7 @@ extension NavigationState {
     ///
     /// State of this owner comes back whole. State of another owner, and state an earlier
     /// build stored without an owner (``encoded()``), comes back as ``withoutObjectRoutes``:
-    /// the tab and the search text, but no project, task or label, so none is looked up in
+    /// the tab, but no search text, project, task or label, so none is looked up in
     /// another owner's data. Missing or damaged data gives the default state.
     public static func decoded(from data: Data?, for owner: RouteOwner) -> NavigationState {
         guard let data else { return NavigationState() }
