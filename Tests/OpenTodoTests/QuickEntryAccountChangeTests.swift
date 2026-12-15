@@ -101,7 +101,7 @@ struct QuickEntryAccountChangeTests {
         let model = try await presentForm()
         model.title = "Just in time"
         let save = Task { await model.save() }
-        while !model.isSaving { await Task.yield() }
+        try #require(await eventually { model.isSaving })
         open(second)
         _ = await save.value
         #expect(controller.undoHandoff.pendingCount == 0)

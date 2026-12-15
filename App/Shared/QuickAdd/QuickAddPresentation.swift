@@ -183,6 +183,7 @@ private struct QuickAddHostModifier: ViewModifier {
     @Environment(\.repository) private var repository
     #if os(macOS)
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.repositoryUndoScope) private var repositoryUndoScope
     @Environment(\.appearsActive) private var appearsActive
     private let quickEntrySaves = QuickEntryController.shared.undoHandoff
     #endif
@@ -241,7 +242,9 @@ private struct QuickAddHostModifier: ViewModifier {
     private func registerUndo(_ old: QuickAddSavedTask?, _ saved: QuickAddSavedTask?) {
         #if os(macOS)
         guard let saved, let undoManager else { return }
-        QuickAddUndoTarget(undo: { [model] in await model.undo($0) }, undoManager: undoManager).register(saved.id)
+        QuickAddUndoTarget(
+            undo: { [model] in await model.undo($0) }, undoManager: undoManager, scope: repositoryUndoScope
+        ).register(saved.id)
         #endif
     }
 
@@ -347,7 +350,7 @@ final class QuickAddUndoTarget {
 
     init(
         undo: @escaping @MainActor @Sendable (CommandID) async -> CommandID?, undoManager: UndoManager,
-        scope: RepositoryUndoScope? = nil
+        scope: RepositoryUndoScope?
     ) {
         self.undo = undo
         self.undoManager = undoManager

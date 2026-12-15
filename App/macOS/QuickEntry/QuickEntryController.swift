@@ -130,9 +130,10 @@ final class QuickEntryController {
     func present(from source: Source) async {
         // Without a repository (signed out, or no window yet) the panel says so and
         // offers to open the app, rather than saving into a placeholder.
-        let repository = await currentRepository()
+        await waitForRepository()
         let content: Content
-        if let repository {
+        // Read after the suspension so an intervening account switch wins.
+        if let repository = bridge.repository {
             let session = session ?? makeSession(on: repository)
             session.model.present(in: .inbox)
             content = .form
@@ -305,14 +306,12 @@ final class QuickEntryController {
 
     // MARK: - Repository and session
 
-    /// The account's repository, as the app set it in ``QuickAddIntentBridge``. Waits a
-    /// moment for it, since the App Shortcut can launch the app; `nil` while signed out.
-    private func currentRepository() async -> (any Repository)? {
+    /// An App Shortcut can launch the app before the repository is ready.
+    private func waitForRepository() async {
         for _ in 0..<repositoryAttempts {
-            if let repository = bridge.repository { return repository }
+            if bridge.repository != nil { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return bridge.repository
     }
 
     /// One session per repository: ``repositoryDidChange()`` ends it before another one can
