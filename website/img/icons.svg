@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="replayicon" viewBox="0 0 24 24"><path d="M4 10a8.3 8.3 0 1 1 1 7M4 4v6h6" /></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7" /></symbol>
+  <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
+  <symbol id="play" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="10" />
+    <path d="m10 8 6 4-6 4Z" fill="currentColor" stroke-width="1" />
+  </symbol>
+  <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a8 8 0 0 0 10 10Z" /></symbol>
+  <symbol id="sun" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 1v3m8-1-2.5 2.5M23 12h-3m0 8-2.5-2.5M12 23v-3m-8 0 2.5-2.5M1 12h3M4 4l2.5 2.5" />
+  </symbol>
+  <symbol id="cloud" viewBox="0 0 24 24">
+    <path d="M6 18a5 5 0 1 1 .2-10A7 7 0 0 1 19 10a4 4 0 0 1 0 8M9 16l2.5 2.5L16 13" />
+  </symbol>
+  <symbol id="lock" viewBox="0 0 24 24">
+    <rect x="4" y="10" width="16" height="12" rx="4" />
+    <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
+  </symbol>
+  <symbol id="code" viewBox="0 0 24 24"><path d="m6 7-5 5 5 5m12-10 5 5-5 5M14 4l-4 16" /></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="m4 12 5 5 11-11" /></symbol>
+  <symbol id="bars" viewBox="0 0 24 24"><path d="M3 8h18M3 16h18" /></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="M5 5l14 14m0-14L5 19" /></symbol>
+  <symbol id="up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7" /></symbol>
+  <symbol id="host" viewBox="0 0 24 24">
+    <rect x="2" y="3" width="20" height="8" rx="3" />
+    <rect x="2" y="13" width="20" height="8" rx="3" />
+    <path d="M6 7h1m-1 10h1" />
+  </symbol>
+</svg>

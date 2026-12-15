@@ -60,12 +60,20 @@ class _Links(HTMLParser):
         super().__init__()
         self.tags: list[str] = []
         self.links: list[str] = []
+        self.ids: list[str] = []
+        self.assets: list[str] = []
         self.inline_style = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.tags.append(tag)
         values = dict(attrs)
         self.inline_style = self.inline_style or "style" in values or any(name.startswith("on") for name in values)
+        if values.get("id"):
+            self.ids.append(values["id"])
+        if tag in ("script", "img") and values.get("type") != "application/ld+json":
+            self.assets.append(values.get("src") or "")
+        if tag in ("use", "link") and values.get("rel") != "canonical":
+            self.assets.append(values.get("href") or "")
         if tag == "a":
             self.links.append(values.get("href") or "")
 
@@ -211,6 +219,8 @@ class RenderTests(unittest.TestCase):
         page = roadmap.render_page("# T\n\n## Now\n\n- a\n\n## Now\n\n- b\n")
         self.assertIn('<section class="release roadmap" id="now" aria-labelledby="now-title">', page)
         self.assertIn('id="now-2"', page)
+        self.assertIn('<a href="#now">Now</a>', page)
+        self.assertIn('<a href="#now-2">Now</a>', page)
 
     def test_page_frame(self) -> None:
         page = roadmap.render_page(SAMPLE)
@@ -221,7 +231,8 @@ class RenderTests(unittest.TestCase):
         self.assertIn('<link rel="canonical" href="https://dayline-todo.app/roadmap">', page)
         self.assertIn('<a href="/roadmap" aria-current="page">Roadmap</a>', page)
         # The site's Content-Security-Policy allows no inline script or style.
-        self.assertNotIn("script", reader.tags)
+        self.assertEqual(reader.tags.count("script"), 1)
+        self.assertIn('<script src="/main.js" defer></script>', page)
         self.assertNotIn("style", reader.tags)
         self.assertFalse(reader.inline_style)
 
@@ -278,6 +289,28 @@ class RealPageTests(unittest.TestCase):
         for target in ("/issues/new?template=bug_report.yml", "/issues/new?template=feature_request.yml", "/issues?q="):
             self.assertIn(f'href="{roadmap.FEEDBACK}{target}', support)
         self.assertIn("<loc>https://dayline-todo.app/roadmap</loc>", (WEBSITE / "sitemap.xml").read_text(encoding="utf-8"))
+
+    def test_site_links_and_assets(self) -> None:
+        pages = {}
+        for path in WEBSITE.glob("*.html"):
+            reader = _Links()
+            reader.feed(path.read_text(encoding="utf-8"))
+            pages["/" if path.stem == "index" else "/" + path.stem] = reader
+            self.assertEqual(len(reader.ids), len(set(reader.ids)), path.name)
+            self.assertFalse(reader.inline_style, path.name)
+        for url, page in pages.items():
+            for link in page.links + page.assets:
+                if link.startswith(("https://", "mailto:")):
+                    continue
+                with self.subTest(page=url, link=link):
+                    self.assertTrue(link.startswith(("/", "#")))
+                    target, _, fragment = link.partition("#")
+                    target = target or url
+                    if target in pages:
+                        if fragment:
+                            self.assertIn(fragment, pages[target].ids)
+                    else:
+                        self.assertTrue((WEBSITE / target.lstrip("/")).is_file())
 
 
 class CommandTests(unittest.TestCase):

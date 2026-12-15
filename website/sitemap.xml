@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://dayline-todo.app/</loc></url>
+  <url><loc>https://dayline-todo.app/start</loc></url>
   <url><loc>https://dayline-todo.app/support</loc></url>
   <url><loc>https://dayline-todo.app/privacy</loc></url>
   <url><loc>https://dayline-todo.app/changelog</loc></url>
