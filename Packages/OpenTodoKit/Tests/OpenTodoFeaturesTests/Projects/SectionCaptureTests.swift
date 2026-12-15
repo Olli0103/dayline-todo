@@ -41,6 +41,28 @@ struct SectionCaptureTests {
         #expect(add.showsModal && add.draft.section == nil)
     }
 
+    @Test("Losing write access during capture keeps the text and prevents new inline edits")
+    func viewerAccess() async {
+        let repository = makeRepositoryWithSections()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        let add = QuickAddModel(repository: repository, projects: lists.projects, store: InMemoryQuickAddDraftStore())
+        add.team = lists.team
+        add.presentInline(in: project, section: section)
+        add.title = "Do not send"
+        let viewer = ProjectMembership(projectID: project, role: .viewer)
+        await repository.setTeam(Team(me: "viewer", memberships: [viewer]))
+        #expect(await eventually { lists.team.isReadOnly(project) })
+        #expect(await add.save() == false)
+        #expect(add.failure == .sectionUnavailable)
+        #expect(add.title == "Do not send")
+        add.leaveInlineEditor(in: project)
+        add.presentInline(in: project, section: section)
+        #expect(!add.isPresented)
+        #expect(add.presentRestoredDraft())
+        #expect(add.showsModal && add.title == "Do not send")
+    }
+
     @Test("A missing section keeps the draft until the user picks a valid destination")
     func staleSection() async {
         let repository = makeRepository()

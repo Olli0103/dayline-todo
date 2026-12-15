@@ -293,9 +293,12 @@ run_tests() {
     if [[ "$status" -ne 0 ]]; then
         diagnose "$log"
     else
-        # A successful Xcode exit alone also allows an empty selection.
+        # The full selection also contains opt-in performance tests. Require the
+        # bundle flows explicitly without turning their unrelated skips into failures.
+        local required=(OpenTodoUITests/MacProjectSectionCaptureUITests OpenTodoUITests/MacLabSidebarUITests)
+        if [[ -n "${ONLY_TESTING:-}" ]]; then required=("${only[@]}"); fi
         xcrun xcresulttool get test-results tests --path "$RESULT_BUNDLE" |
-            python3 scripts/ci/apple_plan.py /dev/stdin "${only[@]}" || status=$?
+            python3 scripts/ci/apple_plan.py /dev/stdin "${required[@]}" || status=$?
     fi
     return "$status"
 }
