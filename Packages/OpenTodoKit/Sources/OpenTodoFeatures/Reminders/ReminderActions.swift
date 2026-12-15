@@ -365,18 +365,17 @@ public final class ReminderResponseHandler {
         await followUps.post(followUp)
     }
 
-    /// A tap on a location notification (iPhone, WP-46): opens its task through ``router``,
-    /// as a tap on a time reminder does. Its Done and Dismiss are
-    /// ``LocationReminderCoordinator``'s. A location notification names no account, but
-    /// that coordinator removes them all on sign-out, so one that is tapped is the open
-    /// account's; while signed out nothing opens.
+    /// Open only for the account named by the location notification.
     @discardableResult
-    public func openLocationNotification(identifier: String, taskID: TaskID?) async -> ReminderResponseOutcome {
+    public func openLocationNotification(
+        identifier: String, taskID: TaskID?, accountID: AccountID?
+    ) async -> ReminderResponseOutcome {
         guard LocationNotificationRequest.isLocationIdentifier(identifier), let taskID else {
             return .ignored(.notReminder)
         }
         await accountIsKnown()
-        guard account != nil, repository != nil else { return .ignored(.signedOut) }
+        guard let account, repository != nil else { return .ignored(.signedOut) }
+        guard account == accountID else { return .ignored(.otherAccount) }
         router.open(taskID)
         return .opened(taskID)
     }

@@ -107,7 +107,7 @@ Things the OpenTodo web app can do and Dayline can’t yet. Until then, they kee
 Ideas we’re exploring. Nothing here is decided.
 
 - Ramble: say what’s on your mind and get proposed tasks to check before they’re saved.
-- **Time blocking in Today.** Drag tasks without a set time into gaps on a daily timeline. Move or resize blocks as plans change. Filter by project or switch workspaces to keep work and home separate.
+- **Time blocking in Today.** Drag tasks without a set time into gaps on a daily timeline. Move or resize blocks as plans change. Filter by project or switch workspaces to keep work and home separate. ([requested](https://github.com/OpenTodoApp/dayline-todo/issues/68))
 - Near-live updates in shared projects.
 
 ### From the OpenTodo web app

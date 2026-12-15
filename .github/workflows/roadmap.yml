@@ -32,8 +32,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
-          # Keep the protected check present without testing docs-only PRs.
-          if git diff --quiet --no-renames "$BASE...$HEAD" -- . ':(exclude)docs/**'; then
+          # docs/roadmap.md is the input to the generated page.
+          if git diff --quiet --no-renames "$BASE...$HEAD" -- docs/roadmap.md &&
+             git diff --quiet --no-renames "$BASE...$HEAD" -- . ':(exclude)docs/**'; then
             echo "Documentation only"
             exit 0
           fi

@@ -28,10 +28,18 @@ final class QuickAddIntentBridge {
         target.repository
     }
 
+    /// The repository with the owner whose data it holds (issue #60); `nil` while signed
+    /// out. A task or project an intent hands to the system names that owner, and an intent
+    /// acts on one only while its owner is this target's (``IntentRouting``).
+    var intentTarget: IntentTarget? {
+        target.target
+    }
+
     /// Makes `repository` the one intents use, replacing the previous one: the account's
-    /// repository, or `nil` while signed out. Called by the app.
-    func follow(_ repository: (any Repository)?) {
-        target.follow(repository)
+    /// repository, or `nil` while signed out. `owner` is whose data it holds. Called by the
+    /// app.
+    func follow(_ repository: (any Repository)?, owner: RouteOwner = .fixtures) {
+        target.follow(repository, owner: owner)
         repositoryGeneration += 1
     }
 

@@ -2,6 +2,11 @@
 
 import re
 
+# The separate Roadmap page check covers the generator and its tests.
+STATIC_FILES = {
+    b"README.md", b".github/FUNDING.yml", b"wrangler.jsonc",
+    b"scripts/release/roadmap.py", b"scripts/release/test_roadmap.py",
+}
 TESTER_TEXT = re.compile(rb"TestFlight/(?:WhatToTest|known-limits)\.[a-zA-Z0-9-]+\.txt")
 
 
@@ -12,6 +17,115 @@ def classify(paths: list[bytes]) -> tuple[bool, bool]:
     for path in paths:
         if path in (b"website/changelog.html", b"website/changelog.xml") or TESTER_TEXT.fullmatch(path):
             release_text = True
-        elif path not in (b"README.md", b".github/FUNDING.yml") and not path.startswith((b"website/", b"docs/")):
+        elif path not in STATIC_FILES and not path.startswith((b"website/", b"docs/")):
             build = True
     return build, release_text
+
+
+def bounded_focus(paths, stats):
+    """Only approved existing files, up to three suites and 100 changed lines."""
+    if not 1 <= len(paths) <= 3:
+        return ""
+    rows = [row.split(b"\t", 2) for row in stats.split(b"\0") if row]
+    if [row[2] for row in rows] != paths or not all(a.isdigit() and d.isdigit() for a, d, _ in rows):
+        return ""
+    if sum(int(a) + int(d) for a, d, _ in rows) > 100:
+        return ""
+    groups = {
+        "SearchTests": ["Search/SearchResults", "Lists/SearchModel"],
+        "ProjectsTests": ["Projects/ProjectOutline", "Projects/ProjectSections"],
+        "QuickAddTests": ["QuickAdd/QuickAddRecognition", "QuickAdd/QuickAddEditor", "QuickAdd/FallbackQuickAddParser"],
+        "RepeatingTaskTests": ["Repeat/RepeatChoices"],
+        "TaskDetailTests": ["TaskDetail/TaskDetailChips", "TaskDetail/TaskDetailRows", "TaskDetail/TitleWhenSuggestion"],
+        "WhenPickerTests": ["When/WhenPlanner", "When/WhenChoice"],
+        "SettingsTests": ["Settings/FeedbackLinks"],
+        "RowActionsTests": ["RowActions/TaskRowActions"],
+    }
+    # Only existing suite files with explicit iPhone and Mac selections.
+    # Shared helpers and unknown test targets still need the full matrix.
+    from apple_plan import UI_SUITES
+    by_path = {f"Tests/OpenTodoUITests/{suite}.swift".encode(): suite for suite in UI_SUITES}
+    for suite, stems in groups.items():
+        allowed = {f"Packages/OpenTodoKit/{root}/{stem}{suffix}.swift".encode()
+                   for stem in stems for root, suffix in (("Sources/OpenTodoFeatures", ""),
+                                                        ("Tests/OpenTodoFeaturesTests", "Tests"))}
+        by_path.update(dict.fromkeys(allowed, suite))
+    if not all(path in by_path for path in paths):
+        return ""
+    return " ".join(sorted({by_path[path] for path in paths}))
+
+
+def plan(event, paths, stats=b"", draft=False, covered=False):
+    if event in ("schedule", "workflow_dispatch", "main_push"):
+        return "Full", False, "", ""
+    if event == "push" and covered:
+        return "Covered by PR", False, "", ""
+    code, text = classify(paths)
+    if not code:
+        return "Content", text, "", ""
+    if event == "push" or draft:
+        for target in ("OpenTodoFeatures", "OpenTodoDesignSystem", "OpenTodoWatchBridge", "OpenTodoExtensionBridge"):
+            roots = (f"Packages/OpenTodoKit/Sources/{target}/".encode(),
+                     f"Packages/OpenTodoKit/Tests/{target}Tests/".encode())
+            if paths and all(p.startswith(roots) for p in paths):
+                return "Quick", text, target + "Tests", ""
+        return "Quick", text, "", ""
+    focus = bounded_focus(paths, stats)
+    return "Focused" if focus else "Full", text, "", focus
+
+
+def check_site_config(source):
+    """Check the static site's JSON with whole-line comments, without deploying it."""
+    import datetime
+    import json
+    config = json.loads("\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//")))
+    datetime.date.fromisoformat(config["compatibility_date"])
+    if config["assets"]["directory"] != "./website" or not config["name"]:
+        raise ValueError("Expected a named static site serving ./website")
+
+
+def main():
+    import os
+    import subprocess
+    from pathlib import Path
+    from apple_plan import focused_suites
+
+    env = os.environ
+    event = "main_push" if env.get("MAIN_PUSH") == "true" else env["GITHUB_EVENT_NAME"]
+    covered = event == "push" and env.get("PR_HANDLES_PUSH") == "yes"
+    paths, stats = [], b""
+    if event in ("pull_request", "push") and not covered:
+        base = env["BASE"]
+        sep = "..." if event == "pull_request" else ".."
+        if event == "push" and (not base.strip("0") or subprocess.call(
+            ["git", "cat-file", "-e", base + "^{commit}"], stderr=subprocess.DEVNULL
+        )):
+            base, sep = "origin/main", "..."
+        revision = base + sep + env["HEAD"]
+        diff = ["git", "diff", "--no-renames", "-z"]
+        names = subprocess.check_output(diff + ["--name-only", revision, "--"])
+        paths = names.rstrip(b"\0").split(b"\0") if names else []
+        if event == "pull_request" and 1 <= len(paths) <= 3:
+            stats = subprocess.check_output(diff + ["--diff-filter=M", "--numstat", revision, "--"])
+        if b"wrangler.jsonc" in paths:
+            check_site_config(Path("wrangler.jsonc").read_text(encoding="utf-8"))
+
+    route, text, suites, focus = plan(event, paths, stats, env.get("DRAFT") == "true", covered)
+    summary = f"### Test selection\n\n{route} {focus or suites}".rstrip()
+    if event == "pull_request" and route == "Full":
+        candidate = focused_suites(paths)
+        if candidate:
+            summary += f"\n\nCandidate suites for comparison only: {candidate}. Full coverage retained."
+    print(summary)
+    with open(env["GITHUB_STEP_SUMMARY"], "a") as out:
+        print(summary, file=out)
+    with open(env["GITHUB_OUTPUT"], "a") as out:
+        print("release_text=" + str(text).lower(), file=out)
+        print("code=" + str(route in ("Full", "Quick", "Focused")).lower(), file=out)
+        print("full=" + str(route == "Full").lower(), file=out)
+        print("suites=" + suites, file=out)
+        print("focus=" + focus, file=out)
+
+
+if __name__ == "__main__":
+    main()

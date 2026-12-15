@@ -20,6 +20,44 @@ public enum AccountStorageError: Error, Hashable, Sendable {
     }
 }
 
+/// What a finished sign-in is to the accounts already stored (``AccountManager/enrolment(of:)``,
+/// issue #53): which of ``AccountManager/add(_:)`` and ``AccountManager/renew(_:with:)`` it
+/// is for.
+public enum AccountEnrolment: Hashable, Sendable {
+    /// Nobody stored: ``AccountManager/add(_:)`` gives it an ID and an empty data folder of
+    /// its own.
+    case new
+    /// The stored account with this ID, by the same server and the same confirmed OpenTodo
+    /// user ID: ``AccountManager/renew(_:with:)`` keeps its ID, local data and unsent
+    /// changes. Adding it again is refused.
+    case renewal(AccountID)
+    /// Nothing says whether it is a stored account of the same server: the sign-in or that
+    /// account has no OpenTodo user ID (security review S18). It is neither added, which
+    /// could enrol the same user twice, nor renewed, which could hand one user's unsent
+    /// changes to another.
+    case unconfirmed
+}
+
+/// Why ``AccountManager`` refused to add, renew or select an account (issue #53). Nothing
+/// was changed.
+public enum AccountChangeError: Error, Hashable, Sendable {
+    /// ``AccountManager/add(_:)`` without ``AccountManager/allowsMultipleAccounts``.
+    case multipleAccountsDisabled
+    /// The sign-in is the stored account with this ID: renew it instead.
+    case alreadyEnrolled(AccountID)
+    /// The sign-in's identity, or that of a stored account on its server, is not
+    /// confirmed (``AccountEnrolment/unconfirmed``).
+    case unconfirmedIdentity
+    /// No account with that ID is stored.
+    case unknownAccount
+    /// The sign-in is not the account it was meant to renew: another server or another
+    /// OpenTodo user.
+    case differentAccount
+    /// The account list cannot be read (``AccountManager/isStoreAvailable``), so nothing
+    /// says who is stored already.
+    case storeUnavailable
+}
+
 /// Stores accounts and their credentials, and runs what changes them: sign-in, the
 /// Cloudflare Access re-login after an expired session, "needs sign-in" from sync, and
 /// sign-out (docs/architecture.md, "Authentication and access"; issue #16).
@@ -30,10 +68,22 @@ public enum AccountStorageError: Error, Hashable, Sendable {
 /// - Each account's local data lives in its ``AccountDataFolder``, `<dataDirectory>/<account
 ///   ID>/`: the SQLite store, the Quick Add draft and the iPhone's ledger of Watch commands.
 ///   Sign-out deletes that folder (issue #123).
-/// - **One account per device** (owner decision D7, issue #154): a sign-in as another
+/// - **One account per device by default** (owner decision D7, issue #154): a sign-in as another
 ///   OpenTodo user (``isAnotherAccount(_:)``, only possible through the token flow of "Sign
 ///   in again") replaces the stored account after the app's warning, and sign-out leaves no
 ///   account. A second account left by an earlier build is forgotten at launch.
+/// - **More than one account only when enabled** (``allowsMultipleAccounts``, issue #53,
+///   off by default): ``add(_:)`` enrols a further account, ``renew(_:with:)`` stores new
+///   credentials for a stored one, ``select(_:)`` changes which one the UI shows and
+///   ``remove(_:)`` deletes exactly one. None of them touches another account's
+///   credentials, data folder or unsent changes, and ``store(_:)`` and ``beginSignOut(_:)``
+///   stop signing other accounts out. Accounts an earlier build left behind in a
+///   single-account list are still discarded, never adopted.
+/// - **Older builds cannot prune enrolled accounts** (``AccountListFormat``): while more
+///   than one account is stored, the list is written in a format that builds from before
+///   issue #53 cannot read, so their launch finds the store unavailable and deletes
+///   nothing. A build with multi-account storage disabled treats that format the same
+///   way. With one account or none the list is written as before.
 /// - **The same account only with a confirmed identity** (security review S18): a new
 ///   sign-in keeps the stored account's ID, and with it the local data and unsent changes,
 ///   only when both sides name the same non-empty OpenTodo user ID on the same server. An
@@ -103,6 +153,10 @@ public final class AccountManager: Sendable {
     /// memory only.
     public var isStoreAvailable: Bool { state.withLock { $0.isAvailable } }
 
+    /// Whether more than one account may be stored (issue #53). Off by default: one
+    /// account per device (owner decision D7), exactly as before.
+    public let allowsMultipleAccounts: Bool
+
     private let registry: any AccountRegistry
     private let credentials: any CredentialStore
     private let presenter: (any AccessLoginPresenter)?
@@ -112,6 +166,10 @@ public final class AccountManager: Sendable {
     private let dataDirectory: URL?
     private let removeFolder: RemoveFolder
     private let excludeFromBackup: ExcludeFromBackup
+    // A profile change spans several state accesses and Keychain operations. Serialize
+    // the whole check-and-write without holding the state mutex across those calls.
+    // Always acquire this lock before the state mutex, never across an await.
+    private let profileChange = NSLock()
     private let state: Mutex<State>
 
     /// Loads the account list and checks the current account's credentials: a missing
@@ -140,6 +198,8 @@ public final class AccountManager: Sendable {
     ///     `nil` keeps no files (tests).
     ///   - removeFolder: deletes a data folder (tests: a deletion that fails).
     ///   - excludeFromBackup: keeps the data directory out of backups (tests: a recorder).
+    ///   - allowsMultipleAccounts: stores more than one account (issue #53). Until the app
+    ///     enables it, every launch keeps one account per device.
     public init(
         registry: any AccountRegistry,
         credentials: any CredentialStore,
@@ -149,7 +209,8 @@ public final class AccountManager: Sendable {
         environment: ClientEnvironment = .live,
         dataDirectory: URL? = nil,
         removeFolder: @escaping RemoveFolder = AccountManager.removeFolderFromDisk,
-        excludeFromBackup: @escaping ExcludeFromBackup = AccountManager.excludeFromBackupOnDisk
+        excludeFromBackup: @escaping ExcludeFromBackup = AccountManager.excludeFromBackupOnDisk,
+        allowsMultipleAccounts: Bool = false
     ) {
         self.registry = registry
         self.credentials = credentials
@@ -160,7 +221,8 @@ public final class AccountManager: Sendable {
         self.dataDirectory = dataDirectory
         self.removeFolder = removeFolder
         self.excludeFromBackup = excludeFromBackup
-        let loaded = try? registry.load()
+        self.allowsMultipleAccounts = allowsMultipleAccounts
+        let loaded = Self.loadList(from: registry, allowingMultipleAccounts: allowsMultipleAccounts)
         state = Mutex(State(list: Self.withoutSignedOut(loaded ?? AccountList()), isAvailable: loaded != nil))
         // Existing installs too: the folder an earlier build created is marked at every launch.
         keepDataOutOfBackups(creating: false)
@@ -179,10 +241,23 @@ public final class AccountManager: Sendable {
         return list
     }
 
-    /// What a launch does with a list that was read: one account, unfinished sign-outs
-    /// finished, nothing left over.
+    /// The stored list, or `nil` when the store is unavailable: the registry cannot read
+    /// it, or it holds several enrolled accounts (``AccountListFormat/multiple``) while
+    /// this launch keeps one account per device. Such a list is left exactly as it is
+    /// rather than trimmed: its accounts were enrolled on purpose, and their unsent changes
+    /// are not this launch's to delete.
+    private static func loadList(
+        from registry: any AccountRegistry, allowingMultipleAccounts: Bool
+    ) -> AccountList? {
+        guard let loaded = try? registry.load() else { return nil }
+        if loaded.format == .multiple, !allowingMultipleAccounts { return nil }
+        return loaded
+    }
+
+    /// What a launch does with a list that was read: the accounts an earlier build left
+    /// behind discarded, unfinished sign-outs finished, nothing left over.
     private func finishLaunch() {
-        keepOnlyCurrentAccount()
+        discardLegacyAccounts()
         retryPendingSignOuts(sparing: nil)
         removeOrphanedCredentials()
         removeOrphanedDataFolders()
@@ -196,7 +271,9 @@ public final class AccountManager: Sendable {
     @discardableResult
     public func reloadStore() -> Bool {
         if isStoreAvailable { return true }
-        guard let loaded = try? registry.load() else { return false }
+        guard let loaded = Self.loadList(from: registry, allowingMultipleAccounts: allowsMultipleAccounts) else {
+            return false
+        }
         let adopted = state.withLock { state -> Bool in
             guard !state.isAvailable, state.list.accounts.isEmpty else { return state.isAvailable }
             state.list = Self.withoutSignedOut(loaded)
@@ -290,7 +367,12 @@ public final class AccountManager: Sendable {
 
     /// The API client of `account` over `transport` (the app passes its pausable one).
     public func client(for account: StoredAccount, transport: any HTTPTransport) -> OpenTodoClient? {
-        guard let server = ServerConfiguration(baseURL: account.account.server.url) else { return nil }
+        profileChange.lock()
+        defer { profileChange.unlock() }
+        guard let stored = state.withLock({ $0.list[account.id] }),
+            stored.account.server == account.account.server,
+            let server = ServerConfiguration(baseURL: stored.account.server.url)
+        else { return nil }
         return OpenTodoClient(
             server: server, transport: transport, auth: authProvider(for: account.id), environment: environment)
     }
@@ -352,15 +434,33 @@ public final class AccountManager: Sendable {
     /// The account is usable even when storing fails (a refusing Keychain): it is then kept
     /// in memory for this launch, and `problem` says what could not be written. With an
     /// unavailable store (``isStoreAvailable``) nothing is written at all.
+    ///
+    /// With several accounts allowed (``allowsMultipleAccounts``) nobody is signed out: a
+    /// stored account's sign-in is renewed, anything else is stored next to the others
+    /// under a new ID. ``add(_:)`` and ``renew(_:with:)`` are the entry points that also
+    /// refuse a duplicate or an unconfirmed identity.
     @discardableResult
     public func store(_ result: SignInResult) -> (account: StoredAccount, problem: AccountStorageError?) {
-        let now = environment.now()
+        profileChange.lock()
+        defer { profileChange.unlock() }
         let existing = state.withLock { state -> StoredAccount? in
             let existing = state.list.accounts.first { Self.isSameAccount($0.account, result.account) }
-            let replaced = state.list.accounts.filter { $0.id != existing?.id }
-            Self.signOut(replaced, in: &state)
+            // With several accounts allowed, nobody is signed out for a sign-in.
+            if !allowsMultipleAccounts {
+                Self.signOut(state.list.accounts.filter { $0.id != existing?.id }, in: &state)
+            }
             return existing
         }
+        return write(result, as: existing, selecting: true)
+    }
+
+    /// Stores `result`'s credentials and profile: under `existing`'s ID, or under the ID of
+    /// the same user's sign-in that could not be stored, or under a new one. `selecting`
+    /// makes it the current account.
+    private func write(
+        _ result: SignInResult, as existing: StoredAccount?, selecting: Bool
+    ) -> (account: StoredAccount, problem: AccountStorageError?) {
+        let now = environment.now()
         // The replaced account and whatever an earlier sign-out left go before the new
         // credentials are stored. The new account's own server keeps its login web data.
         if hasPendingSignOut {
@@ -381,11 +481,19 @@ public final class AccountManager: Sendable {
         let token = StoredCredential(value: result.credentials.apiToken.revealedValue, acceptedAt: now)
         let access = result.credentials.access.flatMap { Self.storedAccess($0, acceptedAt: now) }
         authProvider(for: stored.id).update(token: token, access: access)
-        guard isStoreAvailable else {
-            state.withLock { state in
-                state.list.accounts = [stored]
-                state.list.currentID = stored.id
+        let multiple = allowsMultipleAccounts
+        let place: (inout AccountList) -> Void = { list in
+            if multiple {
+                list[stored.id] = stored
+                // From the second account on, in the format older builds cannot prune.
+                if list.accounts.count > 1 { list.format = .multiple }
+            } else {
+                list.accounts = [stored]
             }
+            if selecting { list.currentID = stored.id }
+        }
+        guard isStoreAvailable else {
+            state.withLock { place(&$0.list) }
             // In memory only. Its folder is marked, so the launch that can read the list
             // again does not delete it, with its unsent changes, as left over.
             markUnsavedSignIn(stored)
@@ -404,17 +512,152 @@ public final class AccountManager: Sendable {
             problem = .credentials(error)
         }
         do {
-            try update { list in
-                list.accounts = [stored]
-                list.currentID = stored.id
+            try update(place)
+            if multiple {
+                // On the list now: no longer an unsaved sign-in. Other users' stay.
+                if let folder = dataFolder(for: stored.id) {
+                    try? FileManager.default.removeItem(at: folder.unsavedSignIn)
+                }
+            } else {
+                // On the list now: no longer an unsaved sign-in, and nobody else's is kept.
+                removeUnsavedSignIns(sparing: nil)
             }
-            // On the list now: no longer an unsaved sign-in, and nobody else's is kept.
-            removeUnsavedSignIns(sparing: nil)
         } catch {
             problem = problem ?? error
             markUnsavedSignIn(stored)
         }
         return (stored, problem)
+    }
+
+    // MARK: - Several accounts (issue #53)
+
+    /// What `result` is to the stored accounts: new, a stored one's renewal, or unconfirmed
+    /// (``AccountEnrolment``). Unlike ``isAnotherAccount(_:)`` it looks at every stored
+    /// account, not only the current one.
+    public func enrolment(of result: SignInResult) -> AccountEnrolment {
+        let accounts = self.accounts
+        if let match = accounts.first(where: { Self.isSameAccount($0.account, result.account) }) {
+            return .renewal(match.id)
+        }
+        let onServer = accounts.filter { $0.account.server == result.account.server }
+        guard !onServer.isEmpty else { return .new }
+        let unconfirmed =
+            Self.confirmedUserID(result.account) == nil
+            || onServer.contains { Self.confirmedUserID($0.account) == nil }
+        return unconfirmed ? .unconfirmed : .new
+    }
+
+    /// Enrols `result` as a further account and selects it. Needs
+    /// ``allowsMultipleAccounts``.
+    ///
+    /// The account gets a new ID and with it an empty data folder: it never takes over a
+    /// stored account's ID, database or unsent changes. (Only the folder of the same
+    /// confirmed user's own sign-in that could not be stored is handed back, as in
+    /// ``store(_:)``.) No other account's entry, credentials or data are touched.
+    ///
+    /// Refused, with nothing changed, when the sign-in is a stored account
+    /// (``AccountChangeError/alreadyEnrolled(_:)``: renew it), when nothing confirms that
+    /// it is not (``AccountChangeError/unconfirmedIdentity``), and when the account list
+    /// cannot be read while this launch already has an account
+    /// (``AccountChangeError/storeUnavailable``).
+    ///
+    /// From the second account on the list is written in the format older builds cannot
+    /// prune (``AccountListFormat/multiple``). When that write fails, the account works
+    /// from memory for this launch and `problem` says so, as in ``store(_:)``.
+    @discardableResult
+    public func add(
+        _ result: SignInResult
+    ) throws(AccountChangeError) -> (account: StoredAccount, problem: AccountStorageError?) {
+        profileChange.lock()
+        defer { profileChange.unlock() }
+        guard allowsMultipleAccounts else { throw .multipleAccountsDisabled }
+        reloadStore()
+        switch enrolment(of: result) {
+        case let .renewal(id): throw .alreadyEnrolled(id)
+        case .unconfirmed: throw .unconfirmedIdentity
+        case .new: break
+        }
+        guard isStoreAvailable || accounts.isEmpty else { throw .storeUnavailable }
+        return write(result, as: nil, selecting: true)
+    }
+
+    /// Stores a new sign-in of the stored `account`: its credentials and profile, under the
+    /// same ID, so its local data and unsent changes stay. Does not change which account
+    /// is selected, and touches no other account.
+    ///
+    /// Only for the same server and the same confirmed OpenTodo user ID (security review
+    /// S18). Anything else is refused with nothing changed:
+    /// ``AccountChangeError/unconfirmedIdentity`` when one side has no user ID,
+    /// ``AccountChangeError/differentAccount`` otherwise.
+    @discardableResult
+    public func renew(
+        _ account: AccountID, with result: SignInResult
+    ) throws(AccountChangeError) -> (account: StoredAccount, problem: AccountStorageError?) {
+        profileChange.lock()
+        defer { profileChange.unlock() }
+        guard let stored = state.withLock({ $0.list[account] }) else { throw .unknownAccount }
+        guard Self.isSameAccount(stored.account, result.account) else {
+            let unconfirmed =
+                stored.account.server == result.account.server
+                && (Self.confirmedUserID(stored.account) == nil || Self.confirmedUserID(result.account) == nil)
+            throw unconfirmed ? .unconfirmedIdentity : .differentAccount
+        }
+        return write(result, as: stored, selecting: false)
+    }
+
+    /// Makes the stored `account` the one the UI shows, and checks its credentials as a
+    /// launch does for the current account. Deletes nothing and changes no other account.
+    /// - Returns: the account, and `.registry` when the selection could not be written; it
+    ///   then holds for this launch only.
+    @discardableResult
+    public func select(
+        _ account: AccountID
+    ) throws(AccountChangeError) -> (account: StoredAccount, problem: AccountStorageError?) {
+        profileChange.lock()
+        defer { profileChange.unlock() }
+        let selected = state.withLock { state -> StoredAccount? in
+            guard let stored = state.list[account] else { return nil }
+            state.list.currentID = account
+            return stored
+        }
+        guard let selected else { throw .unknownAccount }
+        let written = persist()
+        checkCurrentAccount()
+        return (state.withLock { $0.list[account] } ?? selected, written ? nil : .registry)
+    }
+
+    /// Removes `account` and nothing else: ``beginRemoval(_:)``, then
+    /// ``finishPendingSignOuts()``. The caller has shown the account's unsent changes
+    /// (``UnsentChanges``) and closed its repository.
+    /// - Returns: whether everything of `account` was deleted; `false` leaves it on record
+    ///   (``PendingSignOut``) for the next launch. Every other account is intact either way.
+    @discardableResult
+    public func remove(_ account: AccountID) async -> Bool {
+        beginRemoval(account)
+        await finishPendingSignOuts()
+        return state.withLock { !$0.list.pendingSignOuts.contains { $0.id == account } }
+    }
+
+    /// The first half of removing one account, done at once: `account` is taken off the
+    /// list and recorded as signed out (``PendingSignOut``), and that is written before
+    /// this returns, so an interrupted deletion is finished at the next launch and the
+    /// account is never opened again (security review S02).
+    ///
+    /// Every other account keeps its entry, credentials and data. When `account` was the
+    /// current one, none is current afterwards: another is shown only by ``select(_:)``.
+    /// - Returns: whether the record was written (see ``beginSignOut(_:)``).
+    @discardableResult
+    public func beginRemoval(_ account: AccountID) -> Bool {
+        profileChange.lock()
+        defer { profileChange.unlock() }
+        let known = state.withLock { state in
+            guard let stored = state.list[account] else {
+                return state.list.pendingSignOuts.contains { $0.id == account }
+            }
+            Self.signOut([stored], in: &state)
+            return true
+        }
+        return known && persist()
     }
 
     // MARK: - Sign-ins that could not be stored
@@ -439,12 +682,16 @@ public final class AccountManager: Sendable {
     /// The marked data folders (``markUnsavedSignIn(_:)``) and who each belongs to.
     private func unsavedSignIns() -> [(id: AccountID, folder: AccountDataFolder, owner: UnsavedSignIn?)] {
         guard let dataDirectory,
-            let folders = try? FileManager.default.contentsOfDirectory(at: dataDirectory, includingPropertiesForKeys: nil)
+            let folders = try? FileManager.default.contentsOfDirectory(
+                at: dataDirectory, includingPropertiesForKeys: nil)
         else { return [] }
         return folders.compactMap { url in
             let folder = AccountDataFolder(url: url)
             guard let data = try? Data(contentsOf: folder.unsavedSignIn) else { return nil }
-            return (AccountID(rawValue: url.lastPathComponent), folder, try? JSONDecoder().decode(UnsavedSignIn.self, from: data))
+            return (
+                AccountID(rawValue: url.lastPathComponent), folder,
+                try? JSONDecoder().decode(UnsavedSignIn.self, from: data)
+            )
         }
     }
 
@@ -458,13 +705,13 @@ public final class AccountManager: Sendable {
         }?.id
     }
 
-    /// Takes the mark off the current account's folder and deletes every other marked
-    /// folder: after a sign-in was stored (one account per device), and at sign-out, which
-    /// leaves nothing of anyone on the device. `sparing` keeps one folder as it is.
+    /// Takes the mark off the folders of the accounts on the list and deletes every other
+    /// marked folder: after a sign-in was stored (one account per device), and at sign-out,
+    /// which leaves nothing of anyone on the device. `sparing` keeps one folder as it is.
     private func removeUnsavedSignIns(sparing: AccountID?) {
-        let current = currentAccount?.id
+        let listed = Set(accounts.map(\.id))
         for entry in unsavedSignIns() where entry.id != sparing {
-            if entry.id == current {
+            if listed.contains(entry.id) {
                 try? FileManager.default.removeItem(at: entry.folder.unsavedSignIn)
             } else {
                 try? removeFolder(entry.folder.url)
@@ -474,7 +721,11 @@ public final class AccountManager: Sendable {
 
     /// Sign-out leaves no sign-in that could not be stored either: their marked folders
     /// are deleted. The account that is signed in now, if any, keeps its folder.
+    ///
+    /// With several accounts allowed, removing one account is not signing the device out:
+    /// nothing is deleted while another account is stored.
     public func removeUnsavedSignIns() {
+        if allowsMultipleAccounts, !accounts.isEmpty { return }
         removeUnsavedSignIns(sparing: currentAccount?.id)
     }
 
@@ -576,7 +827,8 @@ public final class AccountManager: Sendable {
     public func reauthenticateAccess(_ account: AccountID, freshSession: Bool = false) async throws(AppError) -> Bool {
         guard let stored = state.withLock({ $0.list[account] }),
             !stored.account.server.usesHTTP,
-            let presenter = stored.account.accessLoginRoute == .systemBrowser ? browserPresenter ?? presenter : presenter,
+            let presenter = stored.account.accessLoginRoute == .systemBrowser
+                ? browserPresenter ?? presenter : presenter,
             let server = ServerConfiguration(baseURL: stored.account.server.url)
         else { throw .contract() }
         let auth = authProvider(for: account)
@@ -623,14 +875,18 @@ public final class AccountManager: Sendable {
             }
             let now = environment.now()
             guard let access = Self.storedAccess(.loginToken(value), acceptedAt: now) else { throw .contract() }
-            do {
-                try credentials.setCredential(access, .accessToken, for: account)
-            } catch {
-                // Keep going for this session; the next launch asks again.
+            // The account may have been removed while the browser or server was open.
+            let applied = profileChange.withLock {
+                guard state.withLock({ $0.list[account] != nil && $0.auths[account] === auth }),
+                    auth.currentToken?.value == nil || auth.currentToken?.value == token.value
+                else { return false }
+                // A failed Keychain write still leaves the new credential usable in memory.
+                try? credentials.setCredential(access, .accessToken, for: account)
+                auth.updateAccess(access, adopting: token)
+                setStatus(.active, of: account, because: .signedIn)
+                return true
             }
-            auth.updateAccess(access, adopting: token)
-            setStatus(.active, of: account, because: .signedIn)
-            return true
+            return applied
         }
     }
 
@@ -670,12 +926,17 @@ public final class AccountManager: Sendable {
     /// of opening the account again (security review S02).
     ///
     /// Sign-out leaves no account (issue #154): it never makes another stored account
-    /// current. Should another one still be stored, it is signed out too.
+    /// current. Should another one still be stored, it is signed out too. With several
+    /// accounts allowed (``allowsMultipleAccounts``) only `account` is signed out:
+    /// ``beginRemoval(_:)``.
     /// - Returns: whether the record was written. When it was not (the list cannot be
     ///   written), the deletion still runs; only a launch before it ends would find the
     ///   account again.
     @discardableResult
     public func beginSignOut(_ account: AccountID) -> Bool {
+        if allowsMultipleAccounts { return beginRemoval(account) }
+        profileChange.lock()
+        defer { profileChange.unlock() }
         state.withLock { state in
             Self.signOut(state.list.accounts, in: &state)
             if !state.list.pendingSignOuts.contains(where: { $0.id == account }) {
@@ -727,7 +988,7 @@ public final class AccountManager: Sendable {
     private static func signOut(_ accounts: [StoredAccount], in state: inout State) {
         for account in accounts {
             state.list[account.id] = nil
-            state.auths[account.id] = nil
+            state.auths.removeValue(forKey: account.id)?.revoke()
             if !state.list.pendingSignOuts.contains(where: { $0.id == account.id }) {
                 state.list.pendingSignOuts.append(PendingSignOut(id: account.id, server: account.account.server))
             }
@@ -770,12 +1031,12 @@ public final class AccountManager: Sendable {
         return deleted
     }
 
-    /// The servers whose Access login web data goes with `pending`: never the current
+    /// The servers whose Access login web data goes with `pending`: never a stored
     /// account's, nor `sparing` (the server of the account that is being stored).
     private func serversToDiscard(_ pending: [PendingSignOut], sparing: ServerAddress?) -> Set<ServerAddress> {
         var servers = Set(pending.compactMap(\.server))
         if let sparing { servers.remove(sparing) }
-        if let current = currentAccount?.account.server { servers.remove(current) }
+        for account in accounts { servers.remove(account.account.server) }
         return servers
     }
 
@@ -858,6 +1119,10 @@ public final class AccountManager: Sendable {
         // Under the lock, so two writers can't store their lists in the wrong order.
         state.withLock { state in
             guard state.isAvailable else { return false }
+            // One account or none is always written as older builds read it. The other
+            // format is only ever set by an enrolment (``write(_:as:selecting:)``), so a
+            // list an earlier build left with more accounts is never written as enrolled.
+            if state.list.accounts.count <= 1 { state.list.format = .single }
             return (try? registry.save(state.list)) != nil
         }
     }
@@ -883,14 +1148,25 @@ public final class AccountManager: Sendable {
         }
     }
 
-    /// Takes every account but the current one off the list (issue #154) and puts the
-    /// others on record as signed out; the launch then deletes their credentials and data
-    /// folders, and the Access login web data of a server that the kept account doesn't
-    /// use. A list without a valid current ID (this app never writes one) keeps its first
-    /// account, the one earlier builds showed.
-    private func keepOnlyCurrentAccount() {
+    /// Takes every account but the current one off a single-account list (issue #154) and
+    /// puts the others on record as signed out; the launch then deletes their credentials
+    /// and data folders, and the Access login web data of a server that the kept account
+    /// doesn't use. A list without a valid current ID (this app never writes one for one
+    /// account per device) keeps its first account, the one earlier builds showed.
+    ///
+    /// The accounts of a ``AccountListFormat/multiple`` list were enrolled (issue #53) and
+    /// all stay; only a current ID that names none of them is cleared. With several
+    /// accounts allowed, a single stored account without a current ID stays unselected
+    /// too: that is what removing the current one of two leaves.
+    private func discardLegacyAccounts() {
         let changed = state.withLock { state -> Bool in
             let list = state.list
+            let hasCurrent = list.accounts.contains { $0.id == list.currentID }
+            if list.format == .multiple || (allowsMultipleAccounts && list.accounts.count <= 1) {
+                guard list.currentID != nil, !hasCurrent else { return false }
+                state.list.currentID = nil
+                return true
+            }
             guard let kept = list.accounts.first(where: { $0.id == list.currentID }) ?? list.accounts.first else {
                 return false
             }

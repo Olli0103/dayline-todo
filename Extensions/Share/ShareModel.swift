@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 /// The Share extension's state ("Save as task", WP-51): reads what the share sheet hands
 /// over, offers it as an Inbox task to confirm, and queues it in the App Group folder for the
-/// app (``SharedContainer/queueSharedTask(_:at:taskID:commandID:)``). The app stores it in the
+/// app (``SharedContainer/queueSharedTask(_:at:shownFor:taskID:commandID:)``). The app stores it in the
 /// account's Inbox and sends it, like a widget completion; the extension holds no
 /// credentials, uses no network and opens no database.
 ///
@@ -33,6 +33,8 @@ final class ShareModel {
 
     private let context: NSExtensionContext?
     private let container: SharedContainer?
+    /// The account the sheet opened for (``load()``); the task is queued only for it.
+    @ObservationIgnored private var destination: SharedAccount?
 
     init(context: NSExtensionContext?, container: SharedContainer? = AppGroup.container) {
         self.context = context
@@ -59,8 +61,10 @@ final class ShareModel {
         case .openAppFirst:
             phase = .openAppFirst
             return
-        case .inbox:
-            break
+        case let .inbox(account):
+            // The sheet is for this account: a save after another one signed in queues
+            // nothing (issue #60).
+            destination = account
         }
         let items = await Self.read(context?.inputItems ?? [])
         guard let draft = SharedTaskDraft(items: items) else {
@@ -77,13 +81,13 @@ final class ShareModel {
         guard canSave, let container else { return }
         saveFailed = false
         do {
-            switch try container.queueSharedTask(draft, at: Date()) {
+            switch try container.queueSharedTask(draft, at: Date(), shownFor: destination) {
             case .queued:
                 AppGroup.notifyApp()
                 context?.completeRequest(returningItems: nil, completionHandler: nil)
             case .notSignedIn:
                 phase = .signedOut
-            case .openAppFirst:
+            case .openAppFirst, .accountChanged:
                 phase = .openAppFirst
             case .titleMissing:
                 break

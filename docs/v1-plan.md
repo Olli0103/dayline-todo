@@ -31,6 +31,12 @@ The earlier roadmap compared features through 1.18.0. Upstream folded the unrele
 | Protected content | Keep unsupported values intact and make editing limits clear. Assess [#32](https://github.com/OpenTodoApp/dayline-todo/issues/32) before a release candidate. | Full editing of encrypted content needs a separate design. |
 | Mobile screens and extensions | Test narrow and wide layouts, handoff and recovery on supported devices. Keep a real fold and unfold in [#2](https://github.com/OpenTodoApp/dayline-todo/issues/2). | iPad, additional Watch lists and richer complications are follow-ups. |
 
+## Account isolation before 1.0
+
+Keep the shipping interface on one server. Prepare storage [#53](https://github.com/OpenTodoApp/dayline-todo/issues/53), routing [#54](https://github.com/OpenTodoApp/dayline-todo/issues/54) and independent sync sessions [#55](https://github.com/OpenTodoApp/dayline-todo/issues/55) before adding more account-dependent features. New work that outlives a view must retain its owning account or an account-bound repository. Test with identical object IDs on two servers and change the foreground selection before completion.
+
+Keep additional sign-ins disabled until upgrades, interrupted removal, downgrades and legacy extension commands preserve account boundaries. Follow [#51](https://github.com/OpenTodoApp/dayline-todo/issues/51) for the later picker, sidebar and combined views.
+
 ## Parallel work
 
 Start independent work from the same reviewed base. Use [the queue](https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+label%3Aready) and assign one owner per overlapping change. The rows below describe ownership boundaries. They do not require four simultaneous builds.

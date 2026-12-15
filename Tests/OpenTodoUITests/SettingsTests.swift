@@ -18,23 +18,37 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(app.buttons["settings-sign-out"].exists, "Sign Out is on Account & Server, not here")
 
         open(page: "appearance", in: app)
-        let iris = app.buttons["settings-accent-iris"].firstMatch
+        waitForAccent("iris", in: app)
         let ocean = app.buttons["settings-accent-ocean"].firstMatch
-        XCTAssertTrue(iris.waitForExistence(timeout: 5))
-        XCTAssertTrue(iris.isSelected, "Iris is the default accent")
-        XCTAssertFalse(ocean.isSelected)
-
+        waitUntil("Ocean can be tapped", in: app) { ocean.isHittable && ocean.isEnabled }
         ocean.tap()
-        XCTAssertTrue(wait(forSelected: ocean), "Ocean is chosen")
-        XCTAssertFalse(iris.isSelected, "One accent at a time")
+        waitForAccent("ocean", in: app)
 
-        // The choice stays after a relaunch.
+        // Follow the normal app-switcher lifecycle before killing the process.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(
+            app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended,
+            "The app went to the background")
         app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         let relaunched = launch(resettingSettings: false)
         openSettings(in: relaunched)
         open(page: "appearance", in: relaunched)
-        XCTAssertTrue(
-            wait(forSelected: relaunched.buttons["settings-accent-ocean"].firstMatch), "Ocean is still chosen")
+        waitForAccent("ocean", in: relaunched)
+    }
+
+    /// The page can still be navigating after the tap. Both buttons and their
+    /// selection traits must come from the same accessibility tree.
+    @MainActor
+    private func waitForAccent(
+        _ choice: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        waitForScreen("Only \(choice) is selected in Appearance", in: app, file: file, line: line) { screen in
+            guard let iris = screen["settings-accent-iris"], let ocean = screen["settings-accent-ocean"] else {
+                return false
+            }
+            return iris.isSelected == (choice == "iris") && ocean.isSelected == (choice == "ocean")
+        }
     }
 
     @MainActor
@@ -42,22 +56,27 @@ final class SettingsTests: XCTestCase {
         let app = launch(resettingSettings: true)
         openSettings(in: app)
         open(page: "quickAdd", in: app)
-        let row = element("settings-quick-add-recognition", in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertTrue(row.isEnabled)
-        XCTAssertEqual(row.value as? String, "1")
+        let identifier = "settings-quick-add-recognition"
+        let row = element(identifier, in: app)
+        waitForScreen("Quick Add recognition starts enabled", in: app) { screen in
+            screen[identifier]?.value as? String == "1"
+        }
         let control = row.switches.firstMatch
-        (control.exists ? control : row).tap()
-        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: row)
-        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed)
+        waitUntil("The recognition switch is ready to tap", in: app) {
+            control.exists && control.isEnabled && control.isHittable
+        }
+        control.tap()
+        waitForScreen("Quick Add recognition turns off", in: app) { screen in
+            screen[identifier]?.value as? String == "0"
+        }
 
         app.terminate()
         let relaunched = launch(resettingSettings: false)
         openSettings(in: relaunched)
         open(page: "quickAdd", in: relaunched)
-        let restored = element("settings-quick-add-recognition", in: relaunched)
-        XCTAssertTrue(restored.waitForExistence(timeout: 5))
-        XCTAssertEqual(restored.value as? String, "0")
+        waitForScreen("Quick Add recognition stays off after relaunch", in: relaunched) { screen in
+            screen[identifier]?.value as? String == "0"
+        }
     }
 
     @MainActor
@@ -130,13 +149,12 @@ final class SettingsTests: XCTestCase {
         if !row.isHittable { row.swipeUp() }
         XCTAssertEqual(row.value as? String, "1", "Subtasks are completed with their parent by default")
         let control = row.switches.firstMatch
-        XCTAssertTrue(control.exists, "The row holds the switch itself")
-        waitUntil("The subtasks switch is ready to tap", in: app) {
-            control.isEnabled && control.isHittable
+        waitUntil("The row holds a tappable subtasks switch", in: app) {
+            control.exists && control.isEnabled && control.isHittable
         }
         control.tap()
-        waitUntil("The switch turns off", in: app) {
-            row.value as? String == "0"
+        waitForScreen("The subtasks switch turns off", in: app) { screen in
+            screen["settings-complete-subtasks"]?.value as? String == "0"
         }
     }
 
@@ -222,6 +240,21 @@ final class SettingsTests: XCTestCase {
     private func open(page: String, in app: XCUIApplication) {
         let row = app.buttons["settings-page-\(page)"].firstMatch
         XCTAssertTrue(scrollTo(row, in: app), "Settings lists \(page)")
+        // A sheet can expose its rows before the presentation has finished moving them.
+        var previous: CGRect?
+        guard
+            waitUntil(
+                "Settings row \(page) is stable and tappable", in: app,
+                {
+                    guard row.exists, row.isHittable, row.isEnabled else {
+                        previous = nil
+                        return false
+                    }
+                    let frame = row.frame
+                    defer { previous = frame }
+                    return !frame.isEmpty && frame == previous
+                })
+        else { return }
         row.tap()
     }
 
@@ -351,9 +384,11 @@ final class MacSettingsTests: XCTestCase {
 
     @MainActor
     private func openSettings(in app: XCUIApplication) {
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
+        // The launch waited for the main window.
         app.pressKey(",", modifierFlags: .command)
         XCTAssertTrue(app.toolbars.buttons["Account & Server"].waitForExistence(timeout: 5), "⌘, opens Settings")
+        moveClearOfSystemAlert(
+            app.windows.containing(.button, identifier: "Account & Server").firstMatch, in: app)
     }
 
     @MainActor

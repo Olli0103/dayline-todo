@@ -2,6 +2,23 @@ import Foundation
 import OpenTodoModel
 import OpenTodoRepository
 
+extension Routed where Value == TaskID {
+    /// Capture the owner at indexing time. A delayed result can arrive after sign-out.
+    public var spotlightIdentifier: String {
+        "task.v1." + Data(owner.storageValue.utf8).base64EncodedString() + "." + value.rawValue
+    }
+
+    public init?(spotlightIdentifier id: String) {
+        let parts = id.split(separator: ".", maxSplits: 3, omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[0] == "task", parts[1] == "v1", !parts[3].isEmpty,
+            let data = Data(base64Encoded: String(parts[2])),
+            let text = String(data: data, encoding: .utf8), let owner = RouteOwner(storageValue: text),
+            case .account = owner
+        else { return nil }
+        self.init(TaskID(String(parts[3])), owner: owner)
+    }
+}
+
 /// The system's search index as the indexer uses it: Core Spotlight in the app
 /// (`CoreSpotlightTaskIndex`), an in-memory fake in tests. Every item belongs to the
 /// app's one domain, so ``removeAll()`` takes away exactly what the app indexed.
@@ -82,6 +99,7 @@ public final class SpotlightTaskIndexer {
     private let index: any SpotlightTaskIndex
     private var current: Task<Void, Never>?
     private var followed: ObjectIdentifier??
+    private var followedOwner: RouteOwner?
 
     public init(index: any SpotlightTaskIndex) {
         self.index = index
@@ -89,9 +107,10 @@ public final class SpotlightTaskIndexer {
 
     /// Indexes `repository`'s open tasks from now on, replacing what was indexed; `nil`
     /// clears the index. Repeating the current repository changes nothing.
-    public func follow(_ repository: (any Repository)?) {
+    public func follow(_ repository: (any Repository)?, owner: RouteOwner? = nil) {
         let identity = repository.map { ObjectIdentifier($0 as AnyObject) }
-        if let followed, followed == identity { return }
+        if let followed, followed == identity, followedOwner == owner { return }
+        followedOwner = owner
         followed = .some(identity)
         let previous = current
         previous?.cancel()
@@ -105,7 +124,7 @@ public final class SpotlightTaskIndexer {
             guard let repository else { return }
             for await items in OpenTaskCatalog.items(of: repository) {
                 guard !Task.isCancelled, let self else { return }
-                await self.apply(items)
+                await self.apply(items, owner: owner)
             }
         }
     }
@@ -129,13 +148,18 @@ public final class SpotlightTaskIndexer {
         return false
     }
 
-    private func apply(_ items: [TaskSummary]) async {
+    private func apply(_ items: [TaskSummary], owner: RouteOwner?) async {
+        // Keep repository IDs unchanged in the catalog and qualify only the system index.
+        func indexID(_ id: TaskID) -> TaskID {
+            guard let owner else { return id }
+            return TaskID(TaskRef(id, owner: owner).spotlightIdentifier)
+        }
         let changes = SpotlightIndexChanges.from(indexed, to: items)
         guard !changes.isEmpty else { return }
         defer { onChange?() }
         if !changes.removals.isEmpty {
             do {
-                try await index.remove(changes.removals)
+                try await index.remove(changes.removals.map(indexID))
                 guard !Task.isCancelled else { return }
                 for id in changes.removals { indexed[id] = nil }
             } catch {
@@ -144,7 +168,12 @@ public final class SpotlightTaskIndexer {
         }
         if !changes.upserts.isEmpty {
             do {
-                try await index.index(changes.upserts)
+                let entries = changes.upserts.map { item in
+                    var entry = item
+                    entry.id = indexID(item.id)
+                    return entry
+                }
+                try await index.index(entries)
                 guard !Task.isCancelled else { return }
                 for item in changes.upserts { indexed[item.id] = item }
             } catch {

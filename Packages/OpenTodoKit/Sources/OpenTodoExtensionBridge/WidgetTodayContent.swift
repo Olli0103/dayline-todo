@@ -53,6 +53,10 @@ public struct WidgetTodayContent: Hashable, Sendable {
     }
 
     public var status: Status
+    /// The account whose tasks ``rows`` are; `nil` unless ``status`` is ready. Every row's
+    /// link and completion button carries it (issue #60), so a row drawn for one account is
+    /// never opened or completed in another that is signed in when it is tapped.
+    public var account: SharedAccount?
     /// Overdue first, then Today, then This Evening (the app's order within each group).
     public var rows: [Row]
     /// Open Today tasks, the ones that did not fit into the app's snapshot included, minus
@@ -61,8 +65,11 @@ public struct WidgetTodayContent: Hashable, Sendable {
     /// When the app built the state ("Updated 14:02"); `nil` unless ``status`` is ready.
     public var updatedAt: Date?
 
-    public init(status: Status, rows: [Row] = [], openCount: Int = 0, updatedAt: Date? = nil) {
+    public init(
+        status: Status, account: SharedAccount? = nil, rows: [Row] = [], openCount: Int = 0, updatedAt: Date? = nil
+    ) {
         self.status = status
+        self.account = status == .ready ? account : nil
         self.rows = rows
         self.openCount = openCount
         self.updatedAt = updatedAt
@@ -97,7 +104,14 @@ public struct WidgetTodayContent: Hashable, Sendable {
         }
         let hidden = max(0, state.today.totalCount - state.today.openItemCount)
         let openCount = rows.count { !$0.isCompleted } + hidden
-        return WidgetTodayContent(status: .ready, rows: rows, openCount: openCount, updatedAt: state.today.generatedAt)
+        return WidgetTodayContent(
+            status: .ready, account: account, rows: rows, openCount: openCount, updatedAt: state.today.generatedAt)
+    }
+
+    /// Where tapping `row` takes the user: its task in this content's account.
+    public func link(to row: Row) -> ExtensionLink {
+        guard let account, SharedAccount.isUsableID(account.id) else { return .today }
+        return .task(row.id, account: account.id)
     }
 
     /// When the widget should look again without new data: the next start of the
@@ -107,5 +121,45 @@ public struct WidgetTodayContent: Hashable, Sendable {
         guard let state, state.account != nil else { return nil }
         let today = state.today.accountDay(now, in: calendar)
         return state.today.start(of: today.adding(days: 1), in: calendar)
+    }
+}
+
+/// A completion made in the Today widget (issue #60).
+///
+/// The widget's button carries the account whose row it was drawn for. The system runs the
+/// button's intent later, when the app may have another account open: the timeline entry on
+/// screen is then stale, and the task ID it names can be another task there. So the
+/// completion is only queued while the app's state still names that very account; anything
+/// else queues nothing, and the widget reloads with the state as it is now.
+public enum WidgetCompletion {
+    public enum Refusal: Error, Hashable, Sendable {
+        /// No readable state, or nobody is signed in.
+        case notReady
+        /// The button names no account (a timeline entry of a build before issue #60).
+        case unowned
+        /// Another account is signed in now than the one the row was drawn for.
+        case otherAccount
+        /// Not a task ID.
+        case malformedTask
+        /// A task the widget may not complete (a repeating series).
+        case notCompletable
+    }
+
+    /// The command to queue for a tap on the completion button of `taskID`, drawn for
+    /// `account`, with the app's state as it is now.
+    public static func command(
+        taskID: String, drawnFor account: String?, state: SharedTodayState?, at date: Date,
+        id: CommandID = .generate()
+    ) -> Result<ExtensionCommand, Refusal> {
+        guard let state, state.version == ExtensionSchema.version, let current = state.account else {
+            return .failure(.notReady)
+        }
+        guard let account, SharedAccount.isUsableID(account) else { return .failure(.unowned) }
+        guard current.id == account else { return .failure(.otherAccount) }
+        let task = TaskID(taskID)
+        guard task.isWellFormed else { return .failure(.malformedTask) }
+        guard !state.notCompletableTaskIDs.contains(task) else { return .failure(.notCompletable) }
+        return .success(
+            ExtensionCommand(id: id, accountID: current.id, action: .complete(task), issuedAt: date, source: .widget))
     }
 }
