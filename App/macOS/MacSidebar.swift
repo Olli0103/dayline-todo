@@ -15,8 +15,8 @@ import SwiftUI
 ///
 /// A project's context menu edits it, adds a sub-project, opens its Sections, moves it
 /// among its siblings, archives it and deletes it, as far as the user's role allows (issue #320);
-/// File › New Project… adds a top-level one. Labels are not listed here: File › Labels…
-/// manages them (the iPhone lists them in the Projects tab).
+/// File › New Project… adds a top-level one. Filters & Labels opens the workspace’s filters
+/// and label management.
 ///
 /// With a shared project (issue #159): Assigned to me under Upcoming (owner decision Q3)
 /// and the people symbol after a shared project's name (Q5). Today's count leaves out
@@ -83,6 +83,11 @@ struct MacSidebar: View {
                         Image(systemName: "calendar")
                             .foregroundStyle(.red)
                             .accessibilityHidden(true)
+                    }
+                }
+                row(.filters, count: 0) {
+                    Label { FiltersText.title } icon: {
+                        Image(systemName: "square.grid.2x2").accessibilityHidden(true)
                     }
                 }
                 if lists.team.offersAssignedToMe {

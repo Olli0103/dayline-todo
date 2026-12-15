@@ -4,6 +4,10 @@
 
 Erinnerungen brauchen die Erlaubnis des Systems und eine aktuelle Synchronisierung. Geh diese Liste von oben nach unten durch.
 
+## Verpasste Meldungen ansehen
+
+Öffne die Glocke und wähle **Ungelesen**. Mit **Alle als gelesen markieren** entfernst du den Hinweis für den aktuellen Arbeitsbereich auf diesem Gerät. Die Einträge bleiben unter **Alle** sichtbar. Die Liste zeigt fällige Zeiterinnerungen offener Aufgaben und aktivierte Teammeldungen der letzten 30 Tage. Ortserinnerungen erscheinen hier nicht.
+
 ## Gar keine Erinnerungen
 
 1. Öffne **Einstellungen** › **Mitteilungen** und prüfe, ob **Erinnerungen** an ist.

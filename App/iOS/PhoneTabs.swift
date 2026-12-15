@@ -121,7 +121,7 @@ struct PhoneTabs: View {
                 }
                 // "Complete the parent too?" on every list, never on a task detail (#148).
                 .parentCompletionOffer(lists.parentOffer)
-                .phoneListRoutes(lists: lists, anchor: anchor)
+                .phoneListRoutes(lists: lists, onOpenTask: onOpenTask, anchor: anchor)
         }
         // Row actions and the When sheet for every list of the tab (WP-35).
         .taskRowActionsHost(lists: lists)
@@ -160,7 +160,7 @@ extension View {
     /// - Parameter captureBar: The wide layout's Add Task and Undo bar, which every pushed
     ///   list carries below its rows (``WideCaptureBar``); `nil` in a tab's stack.
     func phoneListRoutes(
-        lists: TaskLists, anchor: @escaping (ListKey) -> Binding<String?>, captureBar: WideCaptureBar? = nil
+        lists: TaskLists, onOpenTask: @escaping (TaskID) -> Void, anchor: @escaping (ListKey) -> Binding<String?>, captureBar: WideCaptureBar? = nil
     ) -> some View {
         navigationDestination(for: ListRoute.self) { route in
             switch route {
@@ -180,6 +180,9 @@ extension View {
                     .wideCaptureBar(captureBar)
             case .trash:
                 TrashScreen(lists: lists)
+            case .filters:
+                FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
+                    .wideCaptureBar(captureBar)
             case .projectOverview:
                 ProjectOverviewDestination(lists: lists)
                     .wideCaptureBar(captureBar)

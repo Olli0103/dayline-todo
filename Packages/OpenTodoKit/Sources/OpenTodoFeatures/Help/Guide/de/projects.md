@@ -31,6 +31,8 @@ Die Prozentzahl zeigt den Anteil der erledigten Aufgaben im Projekt. Ein Strich 
 
 ## Archivierte Projekte
 
-Archivierte Projekte stehen unter **Archiviert**. Du kannst sie lesen, aber nicht ändern. Archivieren und zurückholen kannst du Projekte in der OpenTodo-Web-App.
+Öffne das Projektmenü und wähle **Archivieren …**. Bestätige die Auswahl. Aktive Unterprojekte, die du archivieren darfst, wandern mit ins Archiv. Aufgaben und Abschnitte bleiben erhalten.
+
+Öffne in der Projektübersicht die archivierten Projekte und wähle im Menü des Projekts **Wiederherstellen**. Hole Unterprojekte einzeln zurück. Wenn du gerade erst archiviert hast, bringt Rückgängig die zusammen archivierten Projekte auf einmal zurück.
 
 Ein langes Projekt unterteilst du am besten in [Abschnitte](sections.md).

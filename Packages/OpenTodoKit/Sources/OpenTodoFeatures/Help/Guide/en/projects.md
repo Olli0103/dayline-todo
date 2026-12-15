@@ -31,6 +31,8 @@ The percentage shows how many tasks in the project are complete. A dash means th
 
 ## Archived projects
 
-Archived projects are listed under **Archived**. You can read them but not change them. To archive a project or bring it back, use the OpenTodo web app.
+Open the project menu and choose **Archive…**. Confirm to archive the project and any active sub-projects you can manage. Tasks and sections stay intact.
+
+In the project overview, show archived projects and choose **Restore** from the project's menu. Restore sub-projects separately. If you just archived a project, Undo brings back all the projects archived in that step.
 
 Next, divide a long project into [sections](sections.md).

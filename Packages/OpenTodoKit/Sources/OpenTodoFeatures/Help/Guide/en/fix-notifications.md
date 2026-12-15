@@ -4,6 +4,10 @@
 
 Reminders need permission from the system and a recent sync. Work through this list from top to bottom.
 
+## Review missed notifications
+
+Open the bell and choose **Unread**. Choose **Mark All as Read** to clear the indicator for this workspace on this device. The entries remain under **All**. The list includes past time reminders for open tasks and enabled team updates from the last 30 days. Location reminders do not appear here.
+
 ## No reminders at all
 
 1. Open **Settings** › **Notifications** and check that **Reminders** is on.

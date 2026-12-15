@@ -204,7 +204,9 @@ struct ProjectOverviewScreen: View {
 
     private func row(_ item: ProjectListItem) -> some View {
         let rights = lists.structure.rights(of: item.id)
-        let isManaged = rights.canEditProject || rights.canEditSections || rights.canDeleteProject
+        let isManaged = archivedOnly
+            ? lists.structure.canRestore(item.id)
+            : rights.canEditProject || rights.canEditSections || rights.canDeleteProject || lists.structure.canArchive(item.id)
         return HStack(spacing: 8) {
             link(item)
             Menu {
@@ -237,14 +239,19 @@ struct ProjectOverviewScreen: View {
     private static let menuSize: CGFloat = 24
     #endif
 
+    @ViewBuilder
     private func menu(_ project: Project, _ rights: ProjectRights) -> some View {
-        StructureProjectMenu(
-            project: project, rights: rights, editor: $editor, deletion: $deletion,
-            onSections: { sectionsProject = project },
-            onMove: { step in
-                Task { failure = await lists.structure.moveProject(project, step) }
-            }
-        )
+        if archivedOnly {
+            StructureArchivedProjectMenu(project: project, structure: lists.structure, failure: $failure)
+        } else {
+            StructureProjectMenu(
+                project: project, rights: rights, editor: $editor, deletion: $deletion,
+                onSections: { sectionsProject = project },
+                onMove: { step in
+                    Task { failure = await lists.structure.moveProject(project, step) }
+                }
+            )
+        }
     }
 
     /// The row's content as a link to the project.

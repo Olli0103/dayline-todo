@@ -32,6 +32,7 @@ struct MacListActions {
 struct MacTaskListColumn: View {
     let lists: TaskLists
     let item: SidebarItem?
+    let onOpenTask: (TaskID) -> Void
     @Environment(\.quickAdd) private var quickAdd
     let project: ProjectSectionsModel?
     /// The open project's completed tasks, while its View › Show Completed is on (#168).
@@ -84,6 +85,7 @@ struct MacTaskListColumn: View {
                 case .inbox: inbox
                 case .upcoming: upcoming
                 case .assigned: assignedList
+                case .filters: FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
                 case .projects: projectOverview
                 case .project:
                     projectList
@@ -840,7 +842,7 @@ struct MacTaskListColumn: View {
             return .list(task, in: TaskLists.headingRows(of: task, in: rows), lists: lists)
         case .upcoming:
             return .day(task, lists: lists, page: .upcoming)
-        case .assigned, .projects, .completed, .trash, nil:
+        case .assigned, .filters, .projects, .completed, .trash, nil:
             return nil
         }
     }
@@ -912,7 +914,7 @@ struct MacTaskListColumn: View {
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (projectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .projects, .trash, nil: return []
+        case .filters, .projects, .trash, nil: return []
         }
     }
 

@@ -16,6 +16,7 @@ public enum WideSidebarItem: Hashable, Sendable {
     /// Assigned to me, under Upcoming while the account shares a project, as on the Mac
     /// (issue #334); on the iPhone it is a row of the Projects tab.
     case assigned
+    case filters
     case search
     /// The Projects tab's own list (no project open).
     case projects
@@ -30,6 +31,7 @@ public enum WideSidebarItem: Hashable, Sendable {
         case let .project(id): .project(id)
         case let .label(id): .label(id)
         case .completed: .completed
+        case .filters: .filters
         case .assigned: .assigned
         case .trash: .trash
         case .inbox, .today, .upcoming, .search, .projects: nil
@@ -43,6 +45,7 @@ public enum WideSidebarItem: Hashable, Sendable {
         case let .project(id): self = .project(id)
         case let .label(id): self = .label(id)
         case .completed: self = .completed
+        case .filters: self = .filters
         case .assigned: self = .assigned
         case .trash: self = .trash
         case .task, .projectOverview: return nil
@@ -83,7 +86,7 @@ extension NavigationState {
             if state.path(for: .projects).first.flatMap(WideSidebarItem.init(projectsRoute:)) != nil {
                 state.setPath([], for: .projects)
             }
-        case .project, .label, .completed, .assigned, .trash:
+        case .project, .label, .completed, .assigned, .filters, .trash:
             state.selection = .projects
             if let route = item.projectsRoute, state.path(for: .projects).first != route {
                 state.setPath([route], for: .projects)

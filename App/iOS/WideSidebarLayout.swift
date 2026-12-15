@@ -178,6 +178,16 @@ struct WideSidebarLayout: View {
         .customizationID("dayline.upcoming")
         .customizationBehavior(.disabled, for: .sidebar, .tabBar)
 
+        Tab(value: WideSidebarItem.filters) {
+            column(.filters)
+        } label: {
+            Label { FiltersText.title } icon: { Image(systemName: "square.grid.2x2") }
+        }
+        .hidden(leavesOut(.filters))
+        .tabPlacement(.sidebarOnly)
+        .accessibilityIdentifier("wide-sidebar-filters")
+        .customizationID("dayline.filters")
+
         // With a shared project, as on the Mac (issue #334). In the sidebar only: in the
         // tab bar it is a row of the Projects tab, as on the iPhone.
         Tab(value: WideSidebarItem.assigned) {
@@ -383,7 +393,7 @@ struct WideSidebarLayout: View {
                 }
                 .parentCompletionOffer(lists.parentOffer)
                 .wideCaptureBar(bar)
-                .phoneListRoutes(lists: lists, anchor: anchor, captureBar: bar)
+                .phoneListRoutes(lists: lists, onOpenTask: onOpenTask, anchor: anchor, captureBar: bar)
         }
         .environment(\.taskListLeadingMargin, showsSidebarRows ? 20 : nil)
         .taskRowActionsHost(lists: lists)
@@ -403,6 +413,8 @@ struct WideSidebarLayout: View {
             TodayScreen(lists: lists, scrollAnchor: anchor(.today))
         case .upcoming:
             UpcomingScreen(lists: lists, scrollAnchor: anchor(.upcoming))
+        case .filters:
+            FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
         case .assigned:
             AssignedScreen(lists: lists, scrollAnchor: anchor(.assigned))
         case .search:

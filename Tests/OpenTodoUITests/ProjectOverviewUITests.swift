@@ -17,20 +17,72 @@ private func checkProjectOverview(_ app: XCUIApplication) {
     XCTAssertTrue(element("section-heading-no-section").waitForExistence(timeout: 10))
 }
 
+@MainActor
+private func pressOverviewItem(_ id: String, in app: XCUIApplication) {
+    let item = app.descendants(matching: .any).matching(identifier: id).firstMatch
+    guard item.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
+        return XCTFail("Could not reach \(id)")
+    }
+    #if os(macOS)
+    item.click()
+    #else
+    item.tap()
+    #endif
+}
+
+@MainActor
+private func checkArchive(_ app: XCUIApplication) {
+    let menu = "project-overview-menu-fixture-en-project-work"
+    let row = app.descendants(matching: .any)["project-overview-row-fixture-en-project-work"].firstMatch
+    pressOverviewItem(menu, in: app)
+    pressOverviewItem("structure-archive-project", in: app)
+    pressOverviewItem("structure-archive-confirm", in: app)
+    XCTAssertTrue(row.waitForNonExistence(timeout: 10))
+    pressOverviewItem("project-overview-archived", in: app)
+    pressOverviewItem(menu, in: app)
+    pressOverviewItem("structure-restore-project", in: app)
+    XCTAssertTrue(row.waitForNonExistence(timeout: 10))
+    pressOverviewItem("project-overview-archived", in: app)
+    checkProjectOverview(app)
+    let task = app.descendants(matching: .any)["task-row-fixture-en-prepare-slides"].firstMatch
+    XCTAssertTrue(task.waitForExistence(timeout: 10))
+}
+
+@MainActor
+private func checkFilters(_ app: XCUIApplication) {
+    pressOverviewItem("filters-filter-due-today", in: app)
+    pressOverviewItem("filters-back", in: app)
+    let overdue = app.descendants(matching: .any)["filters-filter-overdue"].firstMatch
+    XCTAssertTrue(overdue.waitForExistence(timeout: 10))
+}
+
 #if os(iOS)
 final class ProjectOverviewUITests: XCTestCase {
     @MainActor
-    func testOpenWorkFromOverview() {
+    private func open(_ id: String) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication.launchWithFixtures()
         let tab = app.tabBars.buttons["Projects"].firstMatch
         let button = app.buttons["Projects"].firstMatch
         waitUntil("Projects is reachable", in: app) { tab.exists || button.exists }
         (tab.exists ? tab : button).tap()
-        let overview = app.descendants(matching: .any)["projects-open-overview"].firstMatch
-        XCTAssertTrue(overview.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        overview.tap()
-        checkProjectOverview(app)
+        pressOverviewItem(id, in: app)
+        return app
+    }
+
+    @MainActor
+    func testOpenWorkFromOverview() {
+        checkProjectOverview(open("projects-open-overview"))
+    }
+
+    @MainActor
+    func testArchiveAndRestoreWork() {
+        checkArchive(open("projects-open-overview"))
+    }
+
+    @MainActor
+    func testFiltersAndBack() {
+        checkFilters(open("projects-filters"))
     }
 }
 #endif
@@ -38,13 +90,26 @@ final class ProjectOverviewUITests: XCTestCase {
 #if os(macOS)
 final class MacProjectOverviewUITests: XCTestCase {
     @MainActor
-    func testOpenWorkFromOverview() {
+    private func open(_ id: String) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication.launchMac()
-        let projects = app.descendants(matching: .any)["sidebar-projects"].firstMatch
-        XCTAssertTrue(projects.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        projects.click()
-        checkProjectOverview(app)
+        pressOverviewItem(id, in: app)
+        return app
+    }
+
+    @MainActor
+    func testOpenWorkFromOverview() {
+        checkProjectOverview(open("sidebar-projects"))
+    }
+
+    @MainActor
+    func testArchiveAndRestoreWork() {
+        checkArchive(open("sidebar-projects"))
+    }
+
+    @MainActor
+    func testFiltersAndBack() {
+        checkFilters(open("sidebar-filters"))
     }
 }
 #endif

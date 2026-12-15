@@ -465,6 +465,21 @@ struct ProjectScreen: View {
                     }
                 }
             }
+            if rights.canArchiveProject {
+                Divider()
+                Button {
+                    deletion = .archive(project)
+                } label: {
+                    Label {
+                        Text("Archive…", tableName: "Structure")
+                    } icon: {
+                        Image(systemName: "archivebox")
+                    }
+                }
+                .accessibilityIdentifier("structure-archive-project")
+            } else if lists.structure.canRestore(project.id) {
+                StructureArchivedProjectMenu(project: project, structure: lists.structure, failure: $failure)
+            }
             if rights.canDeleteProject {
                 Button(role: .destructive) {
                     deletion = .project(project)

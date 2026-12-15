@@ -6,6 +6,16 @@ import OpenTodoModel
 /// one navigation state: unfolding and folding keep the list and the open task.
 @Suite("Wide sidebar")
 struct WideSidebarTests {
+    @Test("Filters keep the selected task across size changes and drop it for another account")
+    func filters() {
+        var state = NavigationState(selection: .today).selectingWideSidebarItem(.filters)
+        state.setWideColumnPath([.task("t1")])
+        #expect(state.path(for: .projects) == [.filters, .task("t1")])
+        #expect(state.wideSidebarItem == .filters)
+        #expect(state.withoutObjectRoutes.path(for: .projects) == [.filters])
+        #expect(SidebarItem(rawValue: SidebarItem.filters.rawValue) == .filters)
+    }
+
     @Test("Each tab is its own row; the Projects tab is the project, label or Completed it opened")
     func items() {
         #expect(NavigationState(selection: .inbox).wideSidebarItem == .inbox)

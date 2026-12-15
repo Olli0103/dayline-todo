@@ -49,6 +49,13 @@ struct ProjectsScreen: View {
         _model = State(initialValue: model ?? lists.projectsOverviewModel())
     }
 
+    private var filtersLink: some View {
+        NavigationLink(value: ListRoute.filters) {
+            Label { FiltersText.title } icon: { Image(systemName: "square.grid.2x2") }
+        }
+        .accessibilityIdentifier("projects-filters")
+    }
+
     var body: some View {
         TaskListScaffold(
             phase: model.phase,
@@ -73,6 +80,7 @@ struct ProjectsScreen: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("projects-empty-new-project")
+                filtersLink
                 // Completed tasks need no project (issue #168): the list stays reachable.
                 CompletedListRow()
                     .buttonStyle(.bordered)
@@ -86,6 +94,7 @@ struct ProjectsScreen: View {
                 }
             }
         } rows: {
+            filtersLink
             // The workspace switcher (issue #196), only with two or more workspaces. Every
             // tab shows the chosen workspace; this tab is the root of its stack, so no
             // project of the previous workspace stays open here.
