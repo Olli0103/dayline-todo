@@ -86,7 +86,7 @@ private let sample: [TaskItem] = [
     task("client-overdue-p2", due: -1, priority: 2, labels: ["invoice"], project: "client"),
 ]
 
-private func makeRepository(workspaces: [Workspace] = [], team: Team = team) -> FixtureRepository {
+private func makeFiltersRepository(workspaces: [Workspace] = [], team: Team = team) -> FixtureRepository {
     FixtureRepository(
         projects: projects, tasks: sample, labels: labels, calendar: Fixtures.referenceCalendar, now: { now },
         workspaces: workspaces, team: team)
@@ -119,7 +119,7 @@ private func ids(_ model: FiltersAndLabelsModel, _ filter: TaskFilter) -> [TaskI
 struct FiltersAndLabelsModelTests {
     @Test("Overdue and Due today follow Today, without tasks that have only started")
     func dayFilters() async {
-        let (_, model, run) = makeScreen(makeRepository())
+        let (_, model, run) = makeScreen(makeFiltersRepository())
         defer { run.cancel() }
         // The client project counts too: one workspace shows everything.
         #expect(
@@ -132,7 +132,7 @@ struct FiltersAndLabelsModelTests {
 
     @Test("High priority is levels 1 and 2 from every list, each task once, by level and due date")
     func highPriority() async {
-        let (_, model, run) = makeScreen(makeRepository())
+        let (_, model, run) = makeScreen(makeFiltersRepository())
         defer { run.cancel() }
         #expect(
             await eventually {
@@ -146,7 +146,7 @@ struct FiltersAndLabelsModelTests {
 
     @Test("Archived projects are in no filter and no label count, and leave when they are archived")
     func archived() async {
-        let repository = makeRepository()
+        let repository = makeFiltersRepository()
         let (_, model, run) = makeScreen(repository)
         defer { run.cancel() }
         #expect(await eventually { model.count(of: .unassigned) == 2 && model.count(of: .highPriority) == 6 })
@@ -167,14 +167,14 @@ struct FiltersAndLabelsModelTests {
 
     @Test("Unassigned lists open tasks of shared projects only, and needs one that is not archived")
     func unassigned() async {
-        let (_, model, run) = makeScreen(makeRepository())
+        let (_, model, run) = makeScreen(makeFiltersRepository())
         defer { run.cancel() }
         #expect(await eventually { ids(model, .unassigned) == ["viewed-open", "shared-open"] })
         #expect(model.filters == TaskFilter.allCases)
 
         let archivedOnly = Team(me: me, memberships: team.memberships.filter { $0.projectID == "old-shared" })
         for other in [Team.none, archivedOnly] {
-            let (_, alone, aloneRun) = makeScreen(makeRepository(team: other))
+            let (_, alone, aloneRun) = makeScreen(makeFiltersRepository(team: other))
             defer { aloneRun.cancel() }
             #expect(await eventually { alone.count(of: .highPriority) != nil })
             #expect(alone.filters == [.overdue, .dueToday, .highPriority])
@@ -184,7 +184,7 @@ struct FiltersAndLabelsModelTests {
 
     @Test("Tasks assigned to others follow the switch Today has; a label lists them either way")
     func othersTasks() async {
-        let (lists, model, run) = makeScreen(makeRepository())
+        let (lists, model, run) = makeScreen(makeFiltersRepository())
         defer { run.cancel() }
         #expect(await eventually { model.count(of: .highPriority) == 6 && lists.team.offersOthersTasksSwitch })
         #expect(!ids(model, .dueToday).contains("shared-alex-today-p1"))
@@ -201,7 +201,7 @@ struct FiltersAndLabelsModelTests {
     @Test("Filters, labels and counts are the chosen workspace's, and change with it")
     func workspaceBoundary() async {
         let scoped = WorkspaceScopedRepository(
-            base: makeRepository(workspaces: [personal, work]),
+            base: makeFiltersRepository(workspaces: [personal, work]),
             selection: WorkspaceSelection(account: "a", store: InMemoryWorkspaceChoiceStore()))
         let (lists, model, run) = makeScreen(scoped)
         defer { run.cancel() }
@@ -229,7 +229,7 @@ struct FiltersAndLabelsModelTests {
             tasks: [task("theirs", priority: 1, labels: ["errand"], project: "home")],
             labels: [TaskLabel(id: "errand", name: "Other errand")], calendar: Fixtures.referenceCalendar,
             now: { now })
-        let (_, mine, mineRun) = makeScreen(makeRepository())
+        let (_, mine, mineRun) = makeScreen(makeFiltersRepository())
         let (_, theirs, theirRun) = makeScreen(other)
         defer {
             mineRun.cancel()
@@ -242,7 +242,7 @@ struct FiltersAndLabelsModelTests {
 
     @Test("Completing takes a task out of its filter and label; a viewer's task stays")
     func completing() async throws {
-        let repository = makeRepository()
+        let repository = makeFiltersRepository()
         let (lists, model, run) = makeScreen(repository)
         defer { run.cancel() }
         #expect(await eventually { model.count(of: .unassigned) == 2 && model.count(of: "errand") == 3 })
@@ -260,7 +260,7 @@ struct FiltersAndLabelsModelTests {
 
     @Test("Offline keeps the local content; a filter without tasks is empty, the overview never is")
     func offlineAndEmpty() async {
-        let repository = makeRepository()
+        let repository = makeFiltersRepository()
         await repository.setOffline(true)
         let (lists, model, run) = makeScreen(repository)
         defer { run.cancel() }
@@ -277,7 +277,7 @@ struct FiltersAndLabelsModelTests {
 
     @Test("The model stops with its screen and starts again with current data")
     func restarts() async {
-        let repository = makeRepository()
+        let repository = makeFiltersRepository()
         let lists = TaskLists(repository: repository, now: { now }, calendar: Fixtures.referenceCalendar)
         let model = lists.filtersAndLabelsModel(calendar: Fixtures.referenceCalendar)
         let window = Task { await lists.run() }
