@@ -65,6 +65,9 @@ final class FakeSyncServer: SyncTransport {
         case crashAfterServer
         /// The whole request is refused.
         case refusal(OpenTodoRefusal)
+        /// Nothing reaches the server: the transport classifies the answer as this failure
+        /// (a challenge, an HTML or proxy page, Access).
+        case failure(AppError)
     }
 
     struct State {
@@ -191,6 +194,7 @@ final class FakeSyncServer: SyncTransport {
         case .offline?: throw AppError.offline
         case .crashBeforeServer?: throw CancellationError()
         case let .refusal(refusal)?: throw refusal
+        case let .failure(error)?: throw error
         default: break
         }
         let body = state.withLock { Self.answer(request, state: &$0) }

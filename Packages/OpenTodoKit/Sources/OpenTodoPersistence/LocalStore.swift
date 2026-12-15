@@ -172,6 +172,8 @@ public protocol LocalStore: Sendable {
     func observeReminders(of taskID: TaskID) -> AsyncStream<[Reminder]>
     /// ``commentsSnapshot(of:)`` after every change.
     func observeComments(of taskID: TaskID) -> AsyncStream<[TaskComment]>
+    /// All visible subtask rows in list order, across all levels.
+    func observeSubtaskRows() -> AsyncStream<[TaskItem]>
     /// ``subtasksSnapshot(of:)`` after every change.
     func observeSubtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]>
     /// ``visibleTaskSnapshot(_:)`` after every change that may affect it.

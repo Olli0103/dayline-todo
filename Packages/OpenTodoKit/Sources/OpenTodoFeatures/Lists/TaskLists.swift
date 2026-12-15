@@ -13,6 +13,7 @@ public final class TaskLists {
     public let owner: RouteOwner
     public let status: StatusModel
     public let undo: UndoCoordinator
+    public let tree = TaskTree()
     public let projects: ProjectsModel
     /// The label names the task rows show.
     public let labels: LabelsModel
@@ -86,6 +87,7 @@ public final class TaskLists {
     /// cancelled. Pushed screens observe on their own while they are visible.
     public func run() async {
         await withDiscardingTaskGroup { group in
+            group.addTask { await self.observeSubtasks() }
             group.addTask { await self.status.run() }
             group.addTask { await self.projects.run() }
             group.addTask { await self.labels.run() }
@@ -98,6 +100,12 @@ public final class TaskLists {
             group.addTask { await self.workspaces.run() }
             group.addTask { await self.team.run() }
             group.addTask { await self.assigned.run() }
+        }
+    }
+
+    private func observeSubtasks() async {
+        for await rows in repository.subtaskRows() {
+            tree.update(rows)
         }
     }
 

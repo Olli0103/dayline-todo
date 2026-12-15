@@ -25,6 +25,17 @@ import OpenTodoPersistence
 /// (``SyncEngineConfiguration/retry``); `offline` waits for
 /// ``SyncTrigger/networkAvailable``.
 ///
+/// **A blocked request** (issues #31 and #14): a failure that is neither transient nor a
+/// verdict of OpenTodo on the ops (a Cloudflare challenge, an HTML or proxy answer, a server
+/// below the supported version, Access, a rejected token) marks the sent ops failed and
+/// holds them. Later ops of the same entities wait behind them, other entities are sent.
+/// The first exchange that succeeds afterwards, in this run or after a restart, makes the
+/// held ops sendable again in outbox order; when they are blocked again the next attempt
+/// waits (``SyncEngineConfiguration/heldRetryDelay``). Ops the server refused (413,
+/// `invalid_op`, another refused request, `unknown_field`, a `rejected` reason) are never
+/// sent again by the engine. The table and the limits for ops failed by earlier versions
+/// are in `HeldOps`.
+///
 /// **What the app must call:** ``trigger(_:)`` with `.launch` once the repository is
 /// open, `.foreground` when a scene becomes active, `.networkAvailable` when the network
 /// path becomes satisfied, `.pushHint(cursor:)` for a live-channel or push wake-up, and
@@ -43,6 +54,10 @@ public actor SyncEngine {
     private var debounce: (id: UUID, task: Task<Void, Never>, firstRequest: Date)?
     private var retryTask: Task<Void, Never>?
     private var consecutiveFailures = 0
+    /// Held ops that were sent again and blocked again, in a row; and the earliest time of
+    /// the next release (`HeldOps`).
+    private var blockedReleases = 0
+    private var releaseNotBefore: Date?
     private var recentDiagnostics: [SyncDiagnostic] = []
     /// Called at the end of every run that pulled ops of other devices (``afterPull``).
     private let afterPull: (@Sendable (SyncRunReport) async -> Void)?
@@ -127,6 +142,8 @@ public actor SyncEngine {
     /// Clears the last error and the backoff (the "Retry" action, before ``sync()``).
     public func resetFailures() {
         consecutiveFailures = 0
+        blockedReleases = 0
+        releaseNotBefore = nil
         retryTask?.cancel()
         retryTask = nil
         broadcast.update { activity in
@@ -294,6 +311,9 @@ public actor SyncEngine {
         var report = SyncRunReport()
         var opLimit = configuration.opsPerRequest
         var restampRounds = 0
+        // Held ops are released once per run, so a block that is still there stops it.
+        var mayRelease = releaseNotBefore.map { clock.now() >= $0 } ?? true
+        var released = false
         for _ in 0..<configuration.maximumExchangesPerRun {
             if Task.isCancelled {
                 report.outcome = .cancelled
@@ -319,7 +339,8 @@ public actor SyncEngine {
             do {
                 response = try await transport.exchange(plan.request)
             } catch let error as AppError {
-                if !error.isTransient, !(await markFailed(plan.sent, error: error)) {
+                // Not a verdict on the ops: kept as failed and held until an exchange succeeds.
+                if HeldOps.holds(error), !(await hold(plan.sent, error: error)) {
                     report.outcome = .localStoreFailure
                     return (report, nil)
                 }
@@ -335,7 +356,12 @@ public actor SyncEngine {
                     continue
                 }
                 let error = Self.appError(for: refusal)
-                guard await markFailed(plan.sent, error: error) else {
+                // A rejected token says nothing about the ops: held until the sign-in works.
+                // Every other refusal is the server's answer to this request: failed for good.
+                let kept =
+                    error.requiresSignIn
+                    ? await hold(plan.sent, error: error) : await markFailed(plan.sent, error: error)
+                guard kept else {
                     report.outcome = .localStoreFailure
                     return (report, nil)
                 }
@@ -358,11 +384,16 @@ public actor SyncEngine {
             report.exchanges += 1
 
             let result: ExchangeResult
+            var releasedNow = 0
             do {
                 let sent = plan.sent
                 let receivedAt = clock.now()
-                result = try await store.write { tx in
-                    try ExchangeApplier.apply(response, sent: sent, receivedAt: receivedAt, in: tx)
+                let release = mayRelease
+                (result, releasedNow) = try await store.write { tx in
+                    let result = try ExchangeApplier.apply(response, sent: sent, receivedAt: receivedAt, in: tx)
+                    // The server answered: what blocked the held ops is gone.
+                    let released = release && result.temporary == nil ? try HeldOps.release(in: tx) : 0
+                    return (result, released)
                 }
             } catch {
                 report.outcome = .localStoreFailure
@@ -379,6 +410,8 @@ public actor SyncEngine {
                 report.outcome = .stopped(temporary)
                 return (report, nil)
             }
+            mayRelease = false
+            if releasedNow > 0 { released = true }
             if result.restamped > 0 {
                 restampRounds += 1
                 if restampRounds > 3 {
@@ -400,8 +433,15 @@ public actor SyncEngine {
                 }
                 continue
             }
+            if releasedNow > 0 { continue }
             do {
-                if try await store.pendingOps(.sendable, limit: 1).isEmpty {
+                // Ops that wait behind a held op are not sent, so they do not keep the run going.
+                let more = try await store.write { tx in try ExchangePlan.hasOpsToSend(in: tx) }
+                if !more {
+                    if released {
+                        blockedReleases = 0
+                        releaseNotBefore = nil
+                    }
                     report.outcome = .completed
                     return (report, nil)
                 }
@@ -413,6 +453,23 @@ public actor SyncEngine {
         // Still more to do: the next trigger continues from the stored cursor.
         report.outcome = .completed
         return (report, nil)
+    }
+
+    /// Marks the ops of a blocked request failed and holds them (`HeldOps`). Each time ops
+    /// were sent and blocked, the next release waits longer.
+    private func hold(_ ops: [PendingOp], error: AppError) async -> Bool {
+        guard !ops.isEmpty else { return true }
+        do {
+            try await store.write { tx in try HeldOps.hold(ops, error: error, in: tx) }
+        } catch {
+            return false
+        }
+        blockedReleases += 1
+        let delay = min(
+            configuration.heldRetryMaximumDelay,
+            configuration.heldRetryDelay * pow(2, Double(min(blockedReleases - 1, 20))))
+        releaseNotBefore = clock.now().addingTimeInterval(delay)
+        return true
     }
 
     private func markFailed(_ ops: [PendingOp], error: AppError) async -> Bool {

@@ -59,7 +59,7 @@ public struct DueLabel: View {
             } icon: {
                 Image(systemName: presentation.symbolName)
             }
-            .font(.subheadline)
+            .taskRowFont(.subheadline)
             .foregroundStyle(presentation.isOverdue ? AnyShapeStyle(RowTint(.overdue)) : AnyShapeStyle(.secondaryText))
             .typesettingLanguage(locale.language)
             .accessibilityElement(children: .ignore)

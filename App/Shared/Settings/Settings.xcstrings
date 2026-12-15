@@ -1158,6 +1158,22 @@
         }
       }
     },
+    "Pick up groceries" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lebensmittel einkaufen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pick up groceries"
+          }
+        }
+      }
+    },
     "Press the shortcut in any app to open Quick Entry. While recording, Esc stops and Delete removes the shortcut." : {
       "localizations" : {
         "de" : {
@@ -1651,6 +1667,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Teal"
+          }
+        }
+      }
+    },
+    "Task text size" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Textgröße für Aufgaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task text size"
           }
         }
       }
