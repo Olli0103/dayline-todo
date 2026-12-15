@@ -708,22 +708,33 @@ struct MacShell: View {
 
     /// Moves one task, or several as one undo step (issue #194), to a project or out of
     /// every project. When they leave the list (the Inbox, or their project), the
-    /// selection moves to the row below them and the keyboard stays in the list, as after
+    /// selection moves to the next surviving row and the keyboard stays in the list, as after
     /// Delete (issue #411).
     private func move(_ tasks: [TaskItem], toProject projectID: ProjectID?) {
-        let ids = Set(tasks.map(\.id))
         let leavesList = !isSearching && sidebarSelection?.losesTask(movedTo: projectID) == true
-        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
+            let removed = leavesList ? await lists.tasksRemoved(byMoving: tasks) : []
             let moved: Bool
             if tasks.count == 1, let task = tasks.first {
                 moved = await lists.move(task, toProject: projectID)
             } else {
                 moved = await lists.moveAll(tasks, toProject: projectID).succeeded
             }
-            if moved, leavesList, selection == ids {
-                selectNext(neighbour)
-            }
+            if moved { handOverSelection(from: removed, in: rows) }
+        }
+    }
+
+    /// `removed` left the list, which showed `rows` before: a selection that went with them
+    /// moves to the next surviving row (``TaskSelection/afterRemoval(of:from:in:)``). Any
+    /// other selection, and the keyboard focus with it, stays.
+    private func handOverSelection(from removed: Set<TaskID>, in rows: [TaskID]) {
+        let next = TaskSelection.afterRemoval(of: removed, from: selection, in: rows)
+        guard next != selection else { return }
+        if next.isDisjoint(with: selection) {
+            selectNext(next.first)
+        } else {
+            selection = next
         }
     }
 
@@ -760,15 +771,12 @@ struct MacShell: View {
     }
 
     /// Deletes several selected tasks, each with its subtree, as one undo step (issue
-    /// #194). The selection moves to the row below them, as after one.
+    /// #194). The selection moves to the next surviving row, as after one.
     private func delete(_ selected: BulkSelection) {
-        let ids = Set(selected.tasks.map(\.id))
-        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
-            let outcome = await lists.deleteAll(selected.tasks)
-            if outcome.succeeded, selection == ids {
-                selectNext(neighbour)
-            }
+            let removed = await lists.tasksRemoved(byDeleting: selected.tasks)
+            if await lists.deleteAll(selected.tasks).succeeded { handOverSelection(from: removed, in: rows) }
         }
     }
 
@@ -793,14 +801,13 @@ struct MacShell: View {
     }
 
     /// Deletes a task with its subtree (issue #148): no confirmation, Edit › Undo Delete
-    /// restores it. The selection moves to the neighbour, as after completing.
+    /// restores it. The selection moves to the next surviving row, not to a subtask that is
+    /// deleted with it.
     private func delete(_ task: TaskItem) {
-        let neighbour = TaskSelection.neighbour(of: task.id, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
-            let stored = await lists.delete(task)
-            if stored, selection == [task.id] {
-                selectNext(neighbour)
-            }
+            let removed = await lists.tasksRemoved(byDeleting: [task])
+            if await lists.delete(task) { handOverSelection(from: removed, in: rows) }
         }
     }
 
