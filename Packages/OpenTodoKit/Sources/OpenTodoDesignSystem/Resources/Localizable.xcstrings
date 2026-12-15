@@ -4333,6 +4333,57 @@
           }
         }
       }
+    },
+    "Also not archived: %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ebenfalls nicht archiviert: %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also not archived: %@."
+          }
+        }
+      }
+    },
+    "The server didn't archive this project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat dieses Projekt nicht archiviert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server didn't archive this project."
+          }
+        }
+      }
+    },
+    "The server didn't restore this project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat dieses Projekt nicht wiederhergestellt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server didn't restore this project."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -422,6 +422,11 @@ enum DesignString: String, CaseIterable, Sendable {
     case refusedStructureNotAllowed =
         "Your role in this project doesn't allow this change, so it can't be entered again here."
     case refusedStructureDiscard = "Discard My Change"
+    /// A refused archive or restore of the project the notice names (issue #418).
+    case refusedArchive = "The server didn't archive this project."
+    case refusedRestore = "The server didn't restore this project."
+    /// The argument is the names of the sub-projects refused in the same archive.
+    case refusedArchiveOthers = "Also not archived: %@."
 
     /// The English text: the key itself, except for semantic keys.
     var defaultValue: String {

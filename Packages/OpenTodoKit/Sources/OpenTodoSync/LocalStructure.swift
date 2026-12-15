@@ -139,8 +139,8 @@ package enum LocalStructure {
     ) throws -> [FieldWrite] {
         let refused = try RefusedStructureChanges.refusedEntities(of: command, in: tx)
         if !refused.isEmpty { return writes.filter { !refused.contains(entity($0)) } }
-        // A notice can be dismissed, superseded or evicted. Never infer acceptance
-        // from its absence, including when the outcome history has expired too.
+        // The refused items are kept apart from the notice, but not forever. Never infer
+        // acceptance from their absence, including when the outcome history has expired too.
         switch try tx.commandRecord(command).syncState {
         case .rejected, .unknown, .cancelled: return []
         case .pending, .sent, .confirmed, .failed: return writes
