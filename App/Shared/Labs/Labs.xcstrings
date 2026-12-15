@@ -223,7 +223,7 @@
       }
     },
     "Favorites" : {
-      "comment" : "Labs sidebar, header of the section with pinned projects of all servers; also the pin icon's accessibility label.",
+      "comment" : "Labs sidebar, header of the section with the favorite projects of all servers.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -274,7 +274,7 @@
       }
     },
     "Add to Favorites" : {
-      "comment" : "Labs sidebar, project row action: pin the project to the top.",
+      "comment" : "Labs sidebar, project row action: also show the project in Favorites at the top.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -291,7 +291,7 @@
       }
     },
     "Remove from Favorites" : {
-      "comment" : "Labs sidebar, project row action: remove the pin.",
+      "comment" : "Labs sidebar, project row action: take the project out of Favorites.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -303,6 +303,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aus Favoriten entfernen"
+          }
+        }
+      }
+    },
+    "Workspaces in Project List" : {
+      "comment" : "Labs sidebar, accessibility label of a server's workspace filter menu; its value is the server's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspaces in Project List"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arbeitsbereiche in der Projektliste"
+          }
+        }
+      }
+    },
+    "Sub-projects of %@" : {
+      "comment" : "Labs sidebar, accessibility label of the triangle that folds a project; its value says expanded or collapsed.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-projects of %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterprojekte von %@"
           }
         }
       }

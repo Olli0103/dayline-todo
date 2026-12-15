@@ -23,6 +23,8 @@ enum LabSidebarText {
     static var showHidden: Text { Text("Show Hidden Projects", tableName: "Labs") }
     static var pin: Text { Text("Add to Favorites", tableName: "Labs") }
     static var unpin: Text { Text("Remove from Favorites", tableName: "Labs") }
+    static var treeWorkspaces: Text { Text("Workspaces in Project List", tableName: "Labs") }
+    static func subprojects(of name: String) -> Text { Text("Sub-projects of \(name)", tableName: "Labs") }
     static var hide: Text { Text("Hide", tableName: "Labs") }
     static var show: Text { Text("Show", tableName: "Labs") }
     static var moveUp: Text { Text("Move Up", tableName: "Labs") }

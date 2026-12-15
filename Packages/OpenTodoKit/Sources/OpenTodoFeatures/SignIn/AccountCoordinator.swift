@@ -304,6 +304,7 @@ extension AccountCoordinator {
             let name = account.account.accountName ?? ""
             let projects = [
                 Project(id: "shared", name: "Launch"),
+                Project(id: "checklist", name: "Checklist", position: 1, parentID: "shared"),
                 Project(id: "planning", name: "Plan", workspaceID: "team"),
             ]
             let due = Due(date: CalendarDay(Date(), in: .current))

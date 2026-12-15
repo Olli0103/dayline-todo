@@ -4,20 +4,30 @@ import OpenTodoModel
 import SwiftUI
 
 /// The Labs sidebar across several servers: `Section`s to place inside a `List` (it has
-/// none of its own). A Views section (filter field, saved views), the pinned projects of
-/// all servers, one section per source, and the hidden projects on request.
+/// none of its own). The favorites of all servers, one collapsible project tree per server
+/// with its own choice of workspaces, a Views section (filter field, saved views), and the
+/// hidden projects on request. A favorite also stays in its server's tree.
 ///
-/// Pins, order, hidden projects and views are kept on this device (``LabSidebarStore``)
+/// Favorites, order, folding, hidden projects and views are kept on this device (``LabSidebarStore``)
 /// as references; only projects of `sources` are shown (``LabSidebarLayout/content(for:filter:)``).
 struct LabSidebar: View {
     private let sources: [LabProjectSource]
     private let onOpen: (ProjectRef) -> Void
     private let model: LabSidebarModel
 
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var filter = ""
     @State private var showsHidden = false
     @State private var naming: Naming?
     @State private var name = ""
+
+    #if os(iOS)
+    /// The smallest side of a control in a row.
+    private static let controlSize: CGFloat = 44
+    #else
+    private static let controlSize: CGFloat = 24
+    #endif
+    private static let rowInset: CGFloat = 2
 
     private enum Naming: Equatable {
         case new
@@ -40,7 +50,7 @@ struct LabSidebar: View {
             }
             Section {
                 ForEach(content.pinned) { row in
-                    projectRow(row, shown: shown, move: move, favorite: true)
+                    projectRow(row, in: .favorites, rows: content.pinned, move: move)
                 }
                 .onMove(perform: move)
             } header: {
@@ -97,7 +107,7 @@ struct LabSidebar: View {
             LabSidebarText.views
         }
 
-        if content.isEmpty && sources.isEmpty {
+        if sources.isEmpty {
             Section {
                 LabSidebarText.noProjects
                     .foregroundStyle(.secondary)
@@ -107,7 +117,7 @@ struct LabSidebar: View {
         if showsHidden, !content.hidden.isEmpty {
             Section {
                 ForEach(content.hidden) { row in
-                    projectRow(row, shown: [], move: nil)
+                    projectRow(row, in: .hidden)
                 }
             } header: {
                 LabSidebarText.hidden
@@ -115,53 +125,92 @@ struct LabSidebar: View {
         }
     }
 
+    // MARK: Servers
+
     private func serverSection(_ source: LabProjectSource, rows: [LabSidebarContent.Row]) -> some View {
-        let expanded = model.layout.isExpanded(source.owner)
+        let expanded = model.layout.showsProjects(of: source.owner, filter: filter)
         let shown = rows.map(\.ref)
         let move: (IndexSet, Int) -> Void = { from, to in
             model.update { $0.moveProjects(of: source, shown: shown, fromOffsets: from, toOffset: to) }
         }
         return Section {
-            HStack {
+            HStack(spacing: 8) {
                 Button {
                     model.update { $0.toggleServer(source.owner) }
                 } label: {
-                    HStack {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.forward")
-                            .font(.caption.bold()).frame(width: 14)
+                    HStack(spacing: 8) {
+                        chevron(expanded: expanded)
                         Text(verbatim: source.name).font(.headline)
-                        Spacer()
+                        Spacer(minLength: 0)
                     }
+                    .frame(minHeight: Self.controlSize)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
-                .accessibilityValue(expanded ? Text("Expanded", tableName: "QuickAdd") : Text("Collapsed", tableName: "QuickAdd"))
+                // A search shows what is folded, so folding would change nothing.
+                .disabled(expanded && !model.layout.isExpanded(source.owner))
+                .accessibilityValue(foldingValue(expanded))
                 .accessibilityIdentifier("lab-server-\(source.owner.storageValue)")
-                if !source.workspaces.isEmpty {
-                    Menu {
-                        ForEach(source.workspaces) { space in
-                            Toggle(isOn: Binding(
-                                get: { model.layout.includes(space.id, on: source.owner) },
-                                set: { value in model.update { $0.setIncluded(space.id, on: source.owner, value) } }
-                            )) { WorkspaceText.name(of: space) }
-                        }
-                    } label: {
-                        Label { WorkspaceText.title } icon: { Image(systemName: "line.3.horizontal.decrease.circle") }
-                    }
-                    .labelStyle(.iconOnly)
-                    .menuStyle(.borderlessButton)
-                    .accessibilityValue(Text(verbatim: source.name))
-                }
+                if source.workspaces.count > 1 { workspaceMenu(source) }
             }
+            .listRowInsets(.vertical, Self.rowInset)
             if expanded {
                 ForEach(rows) { row in
-                    projectRow(row, shown: shown, move: move)
-                        .padding(.leading, CGFloat(min(row.depth, 6)) * 16)
+                    projectRow(row, in: .tree, rows: rows, move: move)
                 }
                 .onMove(perform: move)
                 if rows.isEmpty { LabSidebarText.noProjects.foregroundStyle(.secondary) }
             }
         }
+    }
+
+    /// The workspaces the server's tree shows, any number of them. The workspace of Today
+    /// and the Inbox is chosen elsewhere and stays as it is.
+    private func workspaceMenu(_ source: LabProjectSource) -> some View {
+        let showsAll = source.workspaces.allSatisfy { model.layout.includes($0.id, on: source.owner) }
+        return Menu {
+            ForEach(source.workspaces) { space in
+                Toggle(
+                    isOn: Binding(
+                        get: { model.layout.includes(space.id, on: source.owner) },
+                        set: { value in model.update { $0.setIncluded(space.id, on: source.owner, value) } }
+                    )
+                ) {
+                    WorkspaceText.name(of: space)
+                }
+            }
+        } label: {
+            Label {
+                LabSidebarText.treeWorkspaces
+            } icon: {
+                Image(
+                    systemName: showsAll
+                        ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            }
+            .frame(minWidth: Self.controlSize, minHeight: Self.controlSize)
+            .contentShape(.rect)
+        }
+        #if os(iOS)
+        // Several workspaces can be switched in one go. The Mac has no such menu.
+        .menuActionDismissBehavior(.disabled)
+        #endif
+        .labelStyle(.iconOnly)
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .accessibilityValue(Text(verbatim: source.name))
+        .accessibilityIdentifier("lab-workspaces-\(source.owner.storageValue)")
+    }
+
+    private func chevron(expanded: Bool) -> some View {
+        Image(systemName: "chevron.forward")
+            .font(.caption.bold())
+            .foregroundStyle(.secondary)
+            .rotationEffect(.degrees(expanded ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
+            .frame(minWidth: 14)
+    }
+
+    private func foldingValue(_ expanded: Bool) -> Text {
+        expanded ? Text("Expanded", tableName: "QuickAdd") : Text("Collapsed", tableName: "QuickAdd")
     }
 
     // MARK: Saved views
@@ -240,34 +289,57 @@ struct LabSidebar: View {
 
     // MARK: Project rows
 
-    /// A project's row. `shown` and `move` are its section's rows and reordering; `nil`
+    /// The sections a project can be in at the same time.
+    private enum Place: String {
+        case favorites = "favorite"
+        case tree = "project"
+        case hidden
+    }
+
+    /// A project's row. `rows` and `move` are its section's rows and reordering; `nil`
     /// for a section without an order (the hidden projects).
     private func projectRow(
-        _ row: LabSidebarContent.Row, shown: [ProjectRef], move: ((IndexSet, Int) -> Void)?, favorite: Bool = false
+        _ row: LabSidebarContent.Row, in place: Place, rows: [LabSidebarContent.Row] = [],
+        move: ((IndexSet, Int) -> Void)? = nil
     ) -> some View {
-        Button {
-            onOpen(row.ref)
-        } label: {
-            HStack(spacing: 8) {
-                ProjectColorDot(row.color)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: row.name)
-                    if favorite || row.isHidden {
-                        Text(verbatim: row.ownerName).font(.caption).foregroundStyle(.secondary)
+        let key = "\(row.ref.owner.storageValue)-\(row.ref.value.rawValue)"
+        return HStack(spacing: 8) {
+            if place == .tree { disclosure(row, key: key) }
+            Button {
+                onOpen(row.ref)
+            } label: {
+                HStack(spacing: 8) {
+                    ProjectColorDot(row.color)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: row.name)
+                        if place != .tree {
+                            Text(verbatim: row.ownerName).font(.caption).foregroundStyle(.secondary)
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
-                if row.isPinned, !row.isHidden {
-                    Image(systemName: "star.fill")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel(LabSidebarText.pinned)
-                }
+                .frame(minHeight: Self.controlSize)
+                .contentShape(.rect)
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("lab-\(place.rawValue)-\(key)")
+            if !row.isHidden {
+                Button {
+                    togglePin(row)
+                } label: {
+                    Image(systemName: row.isPinned ? "star.fill" : "star")
+                        .foregroundStyle(row.isPinned ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                        .frame(minWidth: Self.controlSize, minHeight: Self.controlSize)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(row.isPinned ? LabSidebarText.unpin : LabSidebarText.pin)
+                .accessibilityValue(Text(verbatim: row.name))
+                .accessibilityIdentifier("lab-\(place.rawValue)-star-\(key)")
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("lab-\(favorite ? "favorite" : "project")-\(row.ref.owner.storageValue)-\(row.ref.value.rawValue)")
+        .padding(.leading, CGFloat(min(row.depth, 6)) * 16)
+        .listRowInsets(.vertical, Self.rowInset)
         .swipeActions(edge: .leading) {
             if !row.isHidden { pinButton(row) }
         }
@@ -277,10 +349,12 @@ struct LabSidebar: View {
         .contextMenu {
             if !row.isHidden { pinButton(row) }
             hideButton(row)
-            if let move, let index = shown.firstIndex(of: row.ref) {
+            if let move, let index = rows.firstIndex(where: { $0.ref == row.ref }) {
+                let up = LabSidebarContent.offset(movingRowAt: index, up: true, in: rows)
+                let down = LabSidebarContent.offset(movingRowAt: index, up: false, in: rows)
                 Divider()
                 Button {
-                    move([index], index - 1)
+                    if let up { move([index], up) }
                 } label: {
                     Label {
                         LabSidebarText.moveUp
@@ -288,9 +362,9 @@ struct LabSidebar: View {
                         Image(systemName: "arrow.up")
                     }
                 }
-                .disabled(index == 0)
+                .disabled(up == nil)
                 Button {
-                    move([index], index + 2)
+                    if let down { move([index], down) }
                 } label: {
                     Label {
                         LabSidebarText.moveDown
@@ -298,7 +372,7 @@ struct LabSidebar: View {
                         Image(systemName: "arrow.down")
                     }
                 }
-                .disabled(index == shown.count - 1)
+                .disabled(down == nil)
             }
             if !model.layout.views.isEmpty {
                 Divider()
@@ -326,9 +400,39 @@ struct LabSidebar: View {
         }
     }
 
+    /// Shows or hides a project's sub-projects. A project without any keeps the space, so
+    /// the names of siblings line up.
+    @ViewBuilder
+    private func disclosure(_ row: LabSidebarContent.Row, key: String) -> some View {
+        if let expanded = row.isExpanded {
+            // The hit area reaches into the leading margin, as in the Projects list.
+            let reach = max(0, Self.controlSize - 14)
+            Button {
+                model.update { $0.toggleProject(row.ref) }
+            } label: {
+                chevron(expanded: expanded)
+                    .frame(minHeight: Self.controlSize)
+                    .padding(.leading, reach)
+                    .contentShape(.rect)
+                    .padding(.leading, -reach)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(LabSidebarText.subprojects(of: row.name))
+            .accessibilityValue(foldingValue(expanded))
+            .accessibilityIdentifier("lab-disclosure-\(key)")
+        } else {
+            chevron(expanded: false)
+                .hidden()
+        }
+    }
+
+    private func togglePin(_ row: LabSidebarContent.Row) {
+        model.update { $0.setPinned(row.ref, !row.isPinned) }
+    }
+
     private func pinButton(_ row: LabSidebarContent.Row) -> some View {
         Button {
-            model.update { $0.setPinned(row.ref, !row.isPinned) }
+            togglePin(row)
         } label: {
             Label {
                 row.isPinned ? LabSidebarText.unpin : LabSidebarText.pin

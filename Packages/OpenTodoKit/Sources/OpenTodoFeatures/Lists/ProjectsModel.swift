@@ -105,6 +105,7 @@ public final class ProjectsModel {
         hierarchy(inOrder: projects.sortedForList())
     }
 
+    /// ``hierarchy(of:)`` with siblings in the order of `ordered`, for a custom order.
     nonisolated static func hierarchy(inOrder ordered: [Project]) -> [ProjectRow] {
         let ids = Set(ordered.map(\.id))
         var children: [ProjectID: [Project]] = [:]

@@ -1,0 +1,271 @@
+import XCTest
+
+/// The Labs project trees (docs/multi-server-labs.md) on the two sample servers, which
+/// share every project ID: Launch with the sub-project Checklist in Personal, Plan in Team.
+/// The rules themselves are in `LabSidebarModelTests`; these tests check that the controls
+/// are there, reach the right server and survive a relaunch.
+private enum LabSamples {
+    static let alpha = "account:labs-sample-Alpha"
+    static let beta = "account:labs-sample-Beta"
+
+    static func server(_ owner: String) -> String { "lab-server-\(owner)" }
+    static func workspaces(_ owner: String) -> String { "lab-workspaces-\(owner)" }
+    static func project(_ id: String, _ owner: String) -> String { "lab-project-\(owner)-\(id)" }
+    static func star(_ id: String, _ owner: String) -> String { "lab-project-star-\(owner)-\(id)" }
+    static func disclosure(_ id: String, _ owner: String) -> String { "lab-disclosure-\(owner)-\(id)" }
+    static func favorite(_ id: String, _ owner: String) -> String { "lab-favorite-\(owner)-\(id)" }
+
+    /// Labs switched on. With `resetsSidebar`, what an earlier run stored for the sample
+    /// sidebar is covered for this launch: an argument wins over the stored value, and text
+    /// in place of data reads as nothing stored. The app still writes to its own defaults,
+    /// so a relaunch without it finds what this launch saved.
+    static func defaults(resetsSidebar: Bool) -> KeyValuePairs<String, String> {
+        resetsSidebar
+            ? [
+                "LabsAccess.revealed": "YES", "LabsAccess.multiServerEnabled": "YES",
+                "OpenTodoSampleLabSidebar": "reset",
+            ]
+            : ["LabsAccess.revealed": "YES", "LabsAccess.multiServerEnabled": "YES"]
+    }
+}
+
+#if os(iOS)
+final class LabSidebarUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testFavoritesAndFoldingSurviveRelaunch() {
+        let launch = LabSamples.project("shared", LabSamples.alpha)
+        let checklist = LabSamples.project("checklist", LabSamples.alpha)
+        let plan = LabSamples.project("planning", LabSamples.alpha)
+        let favorite = LabSamples.favorite("shared", LabSamples.alpha)
+        let disclosure = LabSamples.disclosure("shared", LabSamples.alpha)
+        let alpha = LabSamples.server(LabSamples.alpha)
+
+        let app = openSamples(resetsSidebar: true)
+        waitForScreen("Alpha's tree is unfolded, without favorites", in: app) { screen in
+            screen[launch] != nil && screen[checklist] != nil && screen[plan] != nil && screen[favorite] == nil
+        }
+
+        tap(LabSamples.star("shared", LabSamples.alpha), in: app)
+        waitForScreen("The favorite is above the servers and still in Alpha's tree", in: app) { screen in
+            guard let shortcut = screen[favorite], let server = screen[alpha], let row = screen[launch] else {
+                return false
+            }
+            return shortcut.frame.maxY <= server.frame.minY && server.frame.minY < row.frame.minY
+                && screen[LabSamples.favorite("shared", LabSamples.beta)] == nil
+        }
+
+        tap(disclosure, in: app)
+        waitForScreen("Folding Launch hides its sub-project only", in: app) { screen in
+            screen[launch] != nil && screen[plan] != nil && screen[checklist] == nil
+        }
+        tap(alpha, in: app)
+        waitForScreen("Folding Alpha keeps its favorite and leaves Beta unfolded", in: app) { screen in
+            screen[alpha]?.value as? String == "Collapsed" && screen[favorite] != nil
+                && screen[launch] == nil && screen[plan] == nil
+                && screen[LabSamples.project("checklist", LabSamples.beta)] != nil
+        }
+
+        app.terminate()
+        let relaunched = openSamples(resetsSidebar: false)
+        waitForScreen("The favorite and the folded server are still there", in: relaunched) { screen in
+            screen[alpha]?.value as? String == "Collapsed" && screen[favorite] != nil && screen[launch] == nil
+        }
+        tap(alpha, in: relaunched)
+        waitForScreen("Launch is still folded", in: relaunched) { screen in
+            screen[launch] != nil && screen[disclosure]?.value as? String == "Collapsed" && screen[checklist] == nil
+        }
+        tap(favorite, in: relaunched)
+        waitUntil("The favorite opens Alpha's Launch, not Beta's", in: relaunched) {
+            relaunched.staticTexts["Alpha · Launch"].firstMatch.exists
+                && !relaunched.staticTexts["Beta · Launch"].firstMatch.exists
+        }
+    }
+
+    @MainActor
+    func testWorkspaceFilterLeavesTodayAndInboxAlone() {
+        let launch = LabSamples.project("shared", LabSamples.alpha)
+        let checklist = LabSamples.project("checklist", LabSamples.alpha)
+        let plan = LabSamples.project("planning", LabSamples.alpha)
+        let filter = LabSamples.workspaces(LabSamples.alpha)
+
+        let app = openSamples(resetsSidebar: true)
+        waitForScreen("Both of Alpha's workspaces show", in: app) { screen in
+            screen[filter] != nil && screen[launch] != nil && screen[checklist] != nil && screen[plan] != nil
+        }
+        switchWorkspace("Personal", filter: filter, in: app)
+        waitForScreen("Only Alpha's Team is left, Beta keeps both", in: app) { screen in
+            screen[plan] != nil && screen[launch] == nil && screen[checklist] == nil
+                && screen[LabSamples.project("shared", LabSamples.beta)] != nil
+        }
+
+        tap("labs-today", in: app)
+        waitUntil("Today still shows Alpha's Personal, and not its Team", in: app) {
+            app.staticTexts["Alpha · Launch"].firstMatch.exists && app.staticTexts["Beta · Launch"].firstMatch.exists
+                && !app.staticTexts["Alpha · Plan"].firstMatch.exists
+        }
+        goBack(in: app)
+        tap("labs-inbox", in: app)
+        waitUntil("The Inbox still shows both servers", in: app) {
+            app.staticTexts["Alpha · Inbox"].firstMatch.exists && app.staticTexts["Beta · Inbox"].firstMatch.exists
+        }
+        goBack(in: app)
+
+        switchWorkspace("Personal", filter: filter, in: app)
+        waitForScreen("Alpha shows both workspaces again", in: app) { screen in
+            screen[launch] != nil && screen[checklist] != nil && screen[plan] != nil
+        }
+    }
+
+    /// Opens Settings › About › Multi-Server Lab on the sample servers.
+    @MainActor
+    private func openSamples(resetsSidebar: Bool) -> XCUIApplication {
+        let app = XCUIApplication.launchWithFixtures(defaults: LabSamples.defaults(resetsSidebar: resetsSidebar))
+        tap("account-button", in: app)
+        let sync = app.buttons["settings-page-sync"].firstMatch
+        waitUntil("Settings opens", in: app) { sync.exists }
+        let about = app.buttons["settings-page-about"].firstMatch
+        for _ in 0..<3 where !about.exists { sync.swipeUp() }
+        tap("settings-page-about", in: app)
+        tap("labs-multi-server-open", in: app)
+        tap("Try two sample servers", in: app)
+        return app
+    }
+
+    /// Taps a button once it is there; XCUITest scrolls to it first.
+    @MainActor
+    private func tap(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons[name].firstMatch
+        guard waitUntil("\(name) is there", in: app, file: file, line: line, { button.exists && button.isEnabled })
+        else { return }
+        button.tap()
+    }
+
+    /// Switches a workspace in a server's filter menu and closes the menu, which stays open
+    /// for more choices.
+    @MainActor
+    private func switchWorkspace(
+        _ name: String, filter: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        tap(filter, in: app, file: file, line: line)
+        let named = app.buttons.matching(NSPredicate(format: "label == %@", name))
+        var item: XCUIElement?
+        waitUntil("The menu offers \(name)", in: app, file: file, line: line) {
+            item = named.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+            return item != nil
+        }
+        item?.tap()
+        app.navigationBars["Multi-server test"].firstMatch
+            .coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        waitUntil("The menu closes", in: app, file: file, line: line) {
+            !named.allElementsBoundByIndex.contains { $0.exists && $0.isHittable }
+        }
+    }
+}
+#endif
+
+#if os(macOS)
+final class MacLabSidebarUITests: XCTestCase {
+    override func setUp() {
+        continueAfterFailure = false
+    }
+
+    @MainActor
+    func testFavoritesAndFoldingSurviveRelaunch() {
+        let app = openSamples(resetsSidebar: true)
+        let launch = LabSamples.project("shared", LabSamples.alpha)
+        let checklist = LabSamples.project("checklist", LabSamples.alpha)
+        let favorite = LabSamples.favorite("shared", LabSamples.alpha)
+        let alpha = LabSamples.server(LabSamples.alpha)
+        waitUntil("Alpha's tree is unfolded, without favorites", in: app) {
+            shows(checklist, in: app) && !shows(favorite, in: app)
+        }
+
+        click(LabSamples.star("shared", LabSamples.alpha), in: app)
+        waitUntil("The favorite is above the servers and still in Alpha's tree", in: app) {
+            shows(favorite, in: app) && shows(launch, in: app)
+                && app.buttons[favorite].firstMatch.frame.maxY <= app.buttons[alpha].firstMatch.frame.minY
+        }
+        XCTAssertFalse(shows(LabSamples.favorite("shared", LabSamples.beta), in: app), "Beta shares the ID only")
+
+        click(LabSamples.disclosure("shared", LabSamples.alpha), in: app)
+        waitUntil("Folding Launch hides its sub-project only", in: app) {
+            shows(launch, in: app) && !shows(checklist, in: app)
+        }
+        click(alpha, in: app)
+        waitUntil("Folding Alpha keeps its favorite and leaves Beta unfolded", in: app) {
+            shows(favorite, in: app) && !shows(launch, in: app)
+                && shows(LabSamples.project("checklist", LabSamples.beta), in: app)
+        }
+
+        app.terminate()
+        let relaunched = openSamples(resetsSidebar: false)
+        waitUntil("The favorite and the folded server are still there", in: relaunched) {
+            shows(favorite, in: relaunched) && shows(alpha, in: relaunched) && !shows(launch, in: relaunched)
+        }
+        click(alpha, in: relaunched)
+        waitUntil("Launch is still folded", in: relaunched) {
+            shows(launch, in: relaunched) && !shows(checklist, in: relaunched)
+        }
+    }
+
+    @MainActor
+    func testWorkspaceFilterLeavesTodayAlone() {
+        let app = openSamples(resetsSidebar: true)
+        let launch = LabSamples.project("shared", LabSamples.alpha)
+        let plan = LabSamples.project("planning", LabSamples.alpha)
+        waitUntil("Both of Alpha's workspaces show", in: app) { shows(launch, in: app) && shows(plan, in: app) }
+
+        let filter = app.descendants(matching: .any)[LabSamples.workspaces(LabSamples.alpha)].firstMatch
+        waitUntil("Alpha's workspace filter can be clicked", in: app) { filter.exists && filter.isHittable }
+        filter.click()
+        let named = app.menuItems.matching(NSPredicate(format: "title == %@ OR label == %@", "Personal", "Personal"))
+        var item: XCUIElement?
+        waitUntil("The menu offers Personal", in: app) {
+            item = named.allElementsBoundByIndex.first { $0.exists && $0.isHittable }
+            return item != nil
+        }
+        item?.click()
+        waitUntil("Only Alpha's Team is left, Beta keeps both", in: app) {
+            shows(plan, in: app) && !shows(launch, in: app)
+                && shows(LabSamples.project("shared", LabSamples.beta), in: app)
+        }
+
+        click("labs-today", in: app)
+        waitUntil("Today still shows Alpha's Personal, and not its Team", in: app) {
+            app.staticTexts["Alpha · Launch"].firstMatch.exists && app.staticTexts["Beta · Launch"].firstMatch.exists
+                && !app.staticTexts["Alpha · Plan"].firstMatch.exists
+        }
+    }
+
+    /// Opens Settings › About › Multi-Server Lab on the sample servers.
+    @MainActor
+    private func openSamples(resetsSidebar: Bool) -> XCUIApplication {
+        let app = XCUIApplication.launchMac(defaults: LabSamples.defaults(resetsSidebar: resetsSidebar))
+        app.pressKey(",", modifierFlags: .command)
+        let about = app.toolbars.buttons["About"].firstMatch
+        waitUntil("⌘, opens Settings", in: app) { about.exists }
+        moveClearOfSystemAlert(app.windows.containing(.button, identifier: "About").firstMatch, in: app)
+        about.click()
+        click("labs-multi-server-open", in: app)
+        click("Try two sample servers", in: app)
+        return app
+    }
+
+    @MainActor
+    private func shows(_ identifier: String, in app: XCUIApplication) -> Bool {
+        app.buttons[identifier].firstMatch.exists
+    }
+
+    /// Clicks a button once it is there; XCUITest scrolls to it first.
+    @MainActor
+    private func click(_ name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons[name].firstMatch
+        guard waitUntil("\(name) is there", in: app, file: file, line: line, { button.exists }) else { return }
+        button.click()
+    }
+}
+#endif

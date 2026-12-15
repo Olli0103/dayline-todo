@@ -53,7 +53,8 @@ struct MultiServerLabView: View {
                         }
                         LabSidebar(
                             sources: coordinator.servers.map {
-                                LabProjectSource(owner: $0.id, name: $0.name, projects: $0.projects, workspaces: $0.workspaces)
+                                LabProjectSource(
+                                    owner: $0.id, name: $0.name, projects: $0.projects, workspaces: $0.workspaces)
                             },
                             model: sidebar,
                             onOpen: { ref in destination = .project(ref) })
@@ -229,7 +230,8 @@ struct MultiServerLabView: View {
                         }
                     }
                     .labelStyle(.iconOnly)
-                    .accessibilityLabel(Text(verbatim: server.name) + Text(" ") + lab("Server and workspace"))
+                    .accessibilityValue(Text(verbatim: server.name))
+                    .accessibilityIdentifier("labs-server-menu-\(server.id.storageValue)")
                     .menuStyle(.borderlessButton)
                 }
             }
