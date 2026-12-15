@@ -60,6 +60,7 @@ public actor FixtureRepository: Repository {
         case places(AsyncStream<[Place]>.Continuation)
         case reminders(TaskID, AsyncStream<[Reminder]>.Continuation)
         case comments(TaskID, AsyncStream<[TaskComment]>.Continuation)
+        case subtaskRows(AsyncStream<[TaskItem]>.Continuation)
         case subtasks(TaskID, AsyncStream<[TaskItem]>.Continuation)
         case search(String, AsyncStream<[TaskItem]>.Continuation)
         case status(AsyncStream<RepositoryStatus>.Continuation)
@@ -929,6 +930,10 @@ public actor FixtureRepository: Repository {
         observe { .reminders(taskID, $0) }
     }
 
+    public nonisolated func subtaskRows() -> AsyncStream<[TaskItem]> {
+        observe { .subtaskRows($0) }
+    }
+
     public nonisolated func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
         observe { .subtasks(taskID, $0) }
     }
@@ -1427,6 +1432,12 @@ public actor FixtureRepository: Repository {
         case let .places(c): result = c.yield(placesSnapshot()).isLive
         case let .reminders(id, c): result = c.yield(remindersSnapshot(of: id)).isLive
         case let .comments(id, c): result = c.yield(commentsSnapshot(of: id)).isLive
+        case let .subtaskRows(c):
+            let children = listedTasks.filter { child in
+                guard let id = child.parentID, let parent = tasks[id] else { return false }
+                return !child.isDeleted && !parent.isDeleted && child.id != id && child.projectID == parent.projectID
+            }
+            result = c.yield(children.sortedForList()).isLive
         case let .subtasks(id, c): result = c.yield(subtasksSnapshot(of: id)).isLive
         case let .search(text, c): result = c.yield(searchSnapshot(text)).isLive
         case let .status(c): result = c.yield(statusSnapshot()).isLive

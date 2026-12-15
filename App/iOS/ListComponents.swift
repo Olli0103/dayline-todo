@@ -227,13 +227,12 @@ extension EnvironmentValues {
 
 extension View {
     /// The list style for `kind`: plain for tasks, inset-grouped for navigation. A task
-    /// list's one-line rows are 48 pt high (design review L-2).
+    /// list's one-line rows default to 48 pt high (design review L-2).
     @ViewBuilder
     func listKind(_ kind: ListKind) -> some View {
         switch kind {
         case .tasks:
-            plainTaskList()
-                .environment(\.defaultMinListRowHeight, TaskListMetrics.minimumRowHeight)
+            plainTaskList().modifier(TaskListHeight())
         case .navigation: listStyle(.insetGrouped)
         }
     }
@@ -242,11 +241,20 @@ extension View {
         modifier(PlainTaskListStyle())
     }
 
-    /// The insets of a task row (design review L-2): 8 pt above and below, the list's own
+    /// The insets of a task row (design review L-2): 8 pt above and below by default, the list's own
     /// margins at the sides, so the completion circle's leading edge sits on the margin
     /// where the headings and the large title start.
     func taskListRowInsets() -> some View {
-        listRowInsets(.vertical, TaskListMetrics.rowVerticalInset)
+        modifier(TaskRowSizing())
+    }
+}
+
+/// Keep a full 44 pt tap target even at the smallest task size.
+private struct TaskListHeight: ViewModifier {
+    @AppStorage(TextSizePreference.key) private var value: Int?
+
+    func body(content: Content) -> some View {
+        content.environment(\.defaultMinListRowHeight, TextSizePreference.scale(value) < 1 ? 44 : 48)
     }
 }
 
@@ -270,13 +278,5 @@ private struct PlainTaskListStyle: ViewModifier {
                 hasLeadingInset = $0
             }
     }
-}
-
-/// The rhythm of a task list (design review L-2, docs/design.md "Task row").
-enum TaskListMetrics {
-    /// A one-line row: the 24 pt circle with 12 pt above and below.
-    static let minimumRowHeight: CGFloat = 48
-    /// Above and below a row's content.
-    static let rowVerticalInset: CGFloat = 8
 }
 #endif

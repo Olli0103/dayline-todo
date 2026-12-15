@@ -40,11 +40,25 @@ package enum OutboxBatchPlanner {
         min(serverMaximumOps, max(1, opLimit))
     }
 
-    static func nextBatch(in tx: any LocalStoreTransaction, limit opLimit: Int, byteLimit: Int) throws -> [PendingOp] {
+    /// The next batch of the store's outbox. Entities in `held` are left out: an earlier
+    /// op of theirs waits for a release (``HeldOps``), and the order within an entity is kept.
+    static func nextBatch(
+        in tx: any LocalStoreTransaction, limit opLimit: Int, byteLimit: Int, excluding held: Set<EntityRef> = []
+    ) throws -> [PendingOp] {
         guard let paging = tx as? any SendableOutboxPaging else {
-            return nextBatch(try tx.pendingOps(.sendable, limit: nil), limit: opLimit, byteLimit: byteLimit)
+            let ops = try tx.pendingOps(.sendable, limit: nil).filter { !held.contains($0.entity) }
+            return nextBatch(ops, limit: opLimit, byteLimit: byteLimit)
         }
-        let entities = try paging.sendableEntities(prefixLimit: prefixLimit(opLimit))
+        // The prefix is counted in ops, so it grows by the ops left out.
+        var waiting = 0
+        for entity in held {
+            try paging.visitSendableOps(of: entity) { _ in
+                waiting += 1
+                return true
+            }
+        }
+        let entities = try paging.sendableEntities(prefixLimit: prefixLimit(opLimit) + waiting)
+            .filter { !held.contains($0) }
         return try nextBatch(entities, limit: opLimit, byteLimit: byteLimit, visitOps: paging.visitSendableOps)
     }
 

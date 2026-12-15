@@ -10,6 +10,25 @@ final class TaskTreesTests: XCTestCase {
     }
 
     @MainActor
+    func testTodayOpensUndatedSubtask() {
+        let app = launch()
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        let child = element("task-row-fixture-en-label-boxes", in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertFalse(child.exists)
+        toggle.tap()
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(child.waitForNonExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        child.tap()
+        let title = element("task-title-field", in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.value as? String, "Label the boxes")
+    }
+
+    @MainActor
     func testLastSubtaskOffersParentAndCompleteCompletesIt() {
         let app = launch()
         let (subtask, parent) = openHome(in: app)
@@ -162,6 +181,9 @@ final class TaskTreesTests: XCTestCase {
         let home = element("project-row-fixture-en-project-home", in: app)
         XCTAssertTrue(home.waitForExistence(timeout: 10))
         home.tap()
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
         let subtask = element("task-row-fixture-en-label-boxes", in: app)
         let parent = element("task-row-fixture-en-long-title", in: app)
         waitForHomeTree("Home shows the task and its subtask before editing", in: app)

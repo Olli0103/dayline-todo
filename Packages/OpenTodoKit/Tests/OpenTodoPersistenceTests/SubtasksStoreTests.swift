@@ -45,6 +45,12 @@ struct SubtasksStoreTests {
         let store = try kind.make()
         try await seed(store, treeData(now: now))
 
+        var rows = store.observeSubtaskRows().makeAsyncIterator()
+        let all = try #require(await rows.next())
+        #expect(all.filter { $0.parentID == T.longTitle.en }.map(\.id) == ["done", T.labelBoxes.en, "someday", "deferred"])
+        #expect(all.contains { $0.id == "grandchild" })
+        #expect(!all.contains { ["orphan-in-work", "self-parent", "deleted"].contains($0.id.rawValue) })
+
         // Same position as `someday`: the ID breaks the tie.
         #expect(
             try await store.subtasksSnapshot(of: T.longTitle.en).map(\.id)

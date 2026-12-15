@@ -46,13 +46,14 @@ struct UpcomingScreen: View {
 
     var body: some View {
         let sections = sections
-        let selectable = sections.flatMap(\.tasks) + model.planned.flatMap { group in
-            UpcomingPlannedSections.visibleTasks(of: group, showsWaiting: showsWaiting.contains(group.group))
+        let selectable = sections.flatMap { lists.dayRows($0.tasks, among: model.listedIDs).map(\.task) } + model.planned.flatMap { group in
+            let tasks = UpcomingPlannedSections.visibleTasks(of: group, showsWaiting: showsWaiting.contains(group.group))
+            return lists.dayRows(tasks, among: model.listedIDs).map(\.task)
         }
         TaskListScaffold(
             phase: phase,
             status: lists.status,
-            rowIDs: model.tasks.map(\.id.rawValue),
+            rowIDs: selectable.map(\.id.rawValue),
             scrollAnchor: $scrollAnchor,
             scrollRequest: $scrollRequest
         ) {
@@ -119,31 +120,35 @@ struct UpcomingScreen: View {
                         .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onDay: section.day) }
                 }
             } else {
-                ForEach(section.tasks) { task in
-                    // The heading names the day: the row leaves the date out (a timed
-                    // task keeps its time) and a deadline on it only says "Deadline".
-                    TaskListRow(
-                        task: task,
-                        projectName: model.projectName(for: task),
-                        projectColor: task.projectID.flatMap { lists.projects.project($0) }?.color,
-                        labelNames: lists.labels.names(for: task),
-                        context: .upcoming(section.day),
-                        onToggleCompletion: { await model.toggleCompletion(of: task) },
-                        onRetrySync: { await lists.status.retryFailedChanges() }
-                    )
-                    // Drag within the day or to another day, Move Up and Move Down in the
-                    // day order Upcoming shares with Today (issue #390), or Move to… a day
-                    // of the week strip (issue #336).
-                    .taskOrdering(
-                        task, lists: lists, list: nil, targets: dayTargets(except: section.day), dayOrder: .upcoming)
+                let outline = lists.dayRows(section.tasks, among: model.listedIDs)
+                ForEach(outline) { entry in
+                    let task = entry.task
+                    TaskOutlineRow(entry: entry, tree: lists.tree) {
+                        // The heading names the day: the row leaves the date out (a timed
+                        // task keeps its time) and a deadline on it only says "Deadline".
+                        TaskListRow(
+                            task: task,
+                            projectName: model.projectName(for: task),
+                            projectColor: task.projectID.flatMap { lists.projects.project($0) }?.color,
+                            labelNames: lists.labels.names(for: task),
+                            context: entry.depth == 0 ? .upcoming(section.day) : .standard,
+                            onToggleCompletion: { await model.toggleCompletion(of: task) },
+                            onRetrySync: { await lists.status.retryFailedChanges() }
+                        )
+                        // Drag within the day or to another day, Move Up and Move Down in the
+                        // day order Upcoming shares with Today (issue #390), or Move to… a day
+                        // of the week strip (issue #336).
+                        .taskOrdering(
+                            task, lists: lists, list: nil, targets: dayTargets(except: section.day), dayOrder: .upcoming)
+                    }
                 }
                 // A drop among a day's rows places the task there in the day order; from
                 // another day it also moves to this day, as one undo step.
                 .taskInsertDestination(lists: lists) { task, index in
-                    _ = await lists.dropInUpcoming(task, at: index, in: section.tasks, day: section.day)
+                    _ = await lists.dropInUpcoming(task, at: outline.insertionIndex(index, in: section.tasks), in: section.tasks, day: section.day)
                 }
-                .taskMove(section.tasks) { task, index in
-                    _ = await lists.dropInUpcoming(task, at: index, in: section.tasks, day: section.day)
+                .taskMove(outline.map(\.task)) { task, index in
+                    _ = await lists.dropInUpcoming(task, at: outline.insertionIndex(index, in: section.tasks), in: section.tasks, day: section.day)
                 }
             }
             if let quickAdd {

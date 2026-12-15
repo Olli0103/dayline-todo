@@ -253,6 +253,15 @@ enum SQLiteQueries {
 
     /// Direct children in the parent's project, open and completed, not deleted
     /// (``LocalStore/subtasksSnapshot(of:)``). `IS` compares two NULL projects as equal.
+    static func subtaskRows(_ db: Database) throws -> [TaskItem] {
+        try tasks(db, where: """
+            t.parent_id IS NOT NULL AND t.id <> t.parent_id AND t.deleted_at IS NULL AND \(projectVisible)
+                AND EXISTS (
+                    SELECT 1 FROM tasks parent
+                    WHERE parent.id = t.parent_id AND parent.deleted_at IS NULL AND parent.project_id IS t.project_id)
+            """, includeDetails: false).sortedForList()
+    }
+
     static func subtasks(_ db: Database, parentID: TaskID) throws -> [TaskItem] {
         try tasks(db, where: """
             t.parent_id = ?1 AND t.id <> ?1 AND t.deleted_at IS NULL AND \(projectVisible)

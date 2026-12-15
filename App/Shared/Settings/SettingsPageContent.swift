@@ -537,6 +537,7 @@ private struct AppearanceSettings: View {
     @AppStorage(AccentPreference.key) private var accent = AccentColorChoice.default
 
     var body: some View {
+        TextSizeSettings()
         Section {
             #if os(macOS)
             LabeledContent {
