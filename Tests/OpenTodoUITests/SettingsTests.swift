@@ -384,9 +384,11 @@ final class MacSettingsTests: XCTestCase {
 
     @MainActor
     private func openSettings(in app: XCUIApplication) {
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
+        // The launch waited for the main window.
         app.pressKey(",", modifierFlags: .command)
         XCTAssertTrue(app.toolbars.buttons["Account & Server"].waitForExistence(timeout: 5), "⌘, opens Settings")
+        moveClearOfSystemAlert(
+            app.windows.containing(.button, identifier: "Account & Server").firstMatch, in: app)
     }
 
     @MainActor

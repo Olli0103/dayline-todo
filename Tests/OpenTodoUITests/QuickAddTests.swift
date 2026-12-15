@@ -217,9 +217,15 @@ final class QuickAddTests: XCTestCase {
         let draftCleanup = addQuickAddDraftCleanup()
         let app = launch(defaults: ["UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
         let sheet = openSheet(in: app)
+        let keyboardTopBeforeTyping = sheet.keyboard.frame.minY
         let long = "Sort through the boxes in the basement and take the broken lamp to the recycling centre"
         app.typeText(long)
         waitForValue(long, of: sheet.title)
+        // XCUITest types on a virtual hardware keyboard, so iOS puts the keyboard on screen
+        // away and brings it back about a second after the last letter. Until then the sheet
+        // has the whole screen, and nothing below would measure the room above the keyboard.
+        waitUntilSettled(
+            sheet, keyboardTop: keyboardTopBeforeTyping, "The keyboard is back and the sheet settles above it", in: app)
 
         let keyboardTop = sheet.keyboard.frame.minY
         for (name, control) in [("Target", sheet.target), ("Cancel", sheet.cancel), ("Add", sheet.add)] {
@@ -369,19 +375,34 @@ final class QuickAddTests: XCTestCase {
             cancel: element("quick-add-cancel", in: app),
             add: element("quick-add-save", in: app),
             keyboard: app.keyboards.firstMatch)
-        XCTAssertTrue(sheet.keyboard.waitForExistence(timeout: 10), "The keyboard is up")
-        for (name, control) in sheet.controls {
-            XCTAssertTrue(control.waitForExistence(timeout: 5), "\(name) exists")
+        // Checked together: `waitForExistence` takes a second even for what is there already.
+        var missing: [String] = []
+        waitUntil("The keyboard and every control are there (missing: \(missing))", in: app) {
+            missing = (sheet.controls + [("Keyboard", sheet.keyboard)]).filter { !$0.1.exists }.map(\.0)
+            return missing.isEmpty
         }
-        // The sheet moves with the keyboard and settles on its content height.
-        var last = CGRect.null
-        XCTAssertTrue(
-            wait(timeout: 10) {
-                let frame = sheet.add.frame
-                defer { last = frame }
-                return frame == last && frame.maxY <= sheet.keyboard.frame.minY + 0.5
-            }, "The sheet settles above the keyboard")
+        waitUntilSettled(sheet, "The sheet settles above the keyboard", in: app)
         return sheet
+    }
+
+    /// The sheet moves with the keyboard and settles on its content height: waits until Add
+    /// stands still above the keyboard, and the keyboard reaches at least up to
+    /// `keyboardTop` where one is given.
+    @MainActor
+    private func waitUntilSettled(
+        _ sheet: Sheet, keyboardTop: CGFloat? = nil, _ what: String, in app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        var add = CGRect.null
+        var keyboard = CGRect.null
+        waitUntil("\(what) (Add at \(add), keyboard at \(keyboard))", in: app, file: file, line: line) {
+            guard sheet.keyboard.exists else { return false }
+            let last = add
+            add = sheet.add.frame
+            keyboard = sheet.keyboard.frame
+            if let keyboardTop, keyboard.minY > keyboardTop + 0.5 { return false }
+            return add == last && add.maxY <= keyboard.minY + 0.5
+        }
     }
 
     /// Taps Add task and returns the title field, checking that it has the keyboard focus.
@@ -417,16 +438,6 @@ final class QuickAddTests: XCTestCase {
         } else {
             app.buttons[name].firstMatch.tap()
         }
-    }
-
-    @MainActor
-    private func wait(timeout: TimeInterval = 5, _ condition: () -> Bool) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        }
-        return condition()
     }
 
     @MainActor
