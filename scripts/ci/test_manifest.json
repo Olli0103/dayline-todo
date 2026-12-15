@@ -2,10 +2,10 @@
   "navigation": [
     "AccessibilityAuditTests", "CompletedTests", "FocusRestorationTests", "LaunchTests",
     "ManualOrderTests", "OnboardingTests", "PerformanceTests", "RowActionsTests",
-    "SettingsTests", "StatusSurfacesUITests"
+    "SettingsTests", "HelpUITests", "StatusSurfacesUITests"
   ],
   "editing": [
-    "PhoneShellUITests", "ProjectsTests", "ProjectSectionCaptureUITests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
+    "PhoneShellUITests", "ProjectsTests", "ProjectOverviewUITests", "ProjectSectionCaptureUITests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
   ],
   "wide": ["WideSidebarUITests"],
   "remaining": ["LabsAccessUITests", "LabSidebarUITests", "NotificationBellUITests", "SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",

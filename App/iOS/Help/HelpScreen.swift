@@ -36,6 +36,25 @@ struct HelpScreen: View {
     }
 }
 
+struct SidebarHelpSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var path: [HelpRoute] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            HelpScreen(route: .library) { path.append($0) }
+                .navigationDestination(for: HelpRoute.self) { route in
+                    HelpScreen(route: route) { path.append($0) }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(role: .close) { dismiss() }
+                    }
+                }
+        }
+    }
+}
+
 private struct HelpLibraryList: View {
     let library: HelpLibrary
 

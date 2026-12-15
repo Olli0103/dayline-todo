@@ -28,6 +28,7 @@ import SwiftUI
 /// each names the list, and the Accessibility Inspector otherwise reports an image
 /// without a description, or reads the symbol's name ("tray") before the title (#413).
 struct MacSidebar: View {
+    @Environment(\.openWindow) private var openWindow
     let lists: TaskLists
     let counts: ProjectCountsModel
     @Binding var selection: SidebarItem?
@@ -162,6 +163,22 @@ struct MacSidebar: View {
         }
         .listStyle(.sidebar)
         .accessibilityIdentifier("sidebar")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button {
+                openWindow(id: MacHelpScene.id)
+            } label: {
+                Label {
+                    Text("Help", tableName: "Help")
+                } icon: {
+                    Image(systemName: "questionmark.circle")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .padding()
+            .accessibilityIdentifier("sidebar-help")
+        }
     }
 
     @ViewBuilder

@@ -23,6 +23,12 @@ Type `#` and the project's name in Quick Add, drag a task onto the project, or c
 
 The ring beside a project fills as its tasks are completed. The number counts the open tasks in the project itself, without its sub-projects.
 
+## See progress across projects
+
+On the Mac, select **Projects** in the sidebar. On iPhone, open **Projects** and tap the bar chart at the top. Filter by name to find a nested project. Its parent appears below its name in the results.
+
+The percentage shows how many tasks in the project are complete. A dash means there are no tasks or the counts are still loading. Open a row to see its tasks, or use the three dots to manage a project you can edit.
+
 ## Archived projects
 
 Archived projects are listed under **Archived**. You can read them but not change them. To archive a project or bring it back, use the OpenTodo web app.

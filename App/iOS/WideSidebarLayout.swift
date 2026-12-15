@@ -59,6 +59,7 @@ struct WideSidebarLayout: View {
     /// The tabs that are only for the sidebar (Assigned to me, the projects, labels and
     /// archived projects, Completed and Trash) are left out of the tab bar.
     @State private var showsSidebarRows: Bool
+    @State private var showsHelp = false
 
     /// - Parameter overview: A model that already observes, for a snapshot whose first
     ///   layout has every row; the layout makes its own otherwise.
@@ -104,7 +105,22 @@ struct WideSidebarLayout: View {
             }
         }
         .tabViewSidebarBottomBar {
-            SidebarPresence(isShown: $showsSidebarRows)
+            Button {
+                showsHelp = true
+            } label: {
+                Label {
+                    Text("Help", tableName: "Help")
+                } icon: {
+                    Image(systemName: "questionmark.circle")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+            .accessibilityIdentifier("sidebar-help")
+            .background { SidebarPresence(isShown: $showsSidebarRows) }
+        }
+        .sheet(isPresented: $showsHelp) {
+            SidebarHelpSheet()
         }
         .task { await model.run() }
         // The bar offers Add Task on every list of the column (``CaptureEmptyState``).

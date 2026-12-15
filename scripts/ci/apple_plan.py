@@ -77,6 +77,10 @@ def selectors(platform, suites):
         raise ValueError(platform)
     if {"ProjectsTests", "QuickAddTests"}.intersection(suites):
         chosen.add("MacProjectSectionCaptureUITests" if platform == "Mac" else "ProjectSectionCaptureUITests")
+    if "ProjectsTests" in suites:
+        chosen.add("MacProjectOverviewUITests" if platform == "Mac" else "ProjectOverviewUITests")
+    if "SettingsTests" in suites:
+        chosen.add("MacHelpUITests" if platform == "Mac" else "HelpUITests")
     return ["OpenTodoTests"] + ["OpenTodoUITests/" + name for name in sorted(chosen)]
 
 

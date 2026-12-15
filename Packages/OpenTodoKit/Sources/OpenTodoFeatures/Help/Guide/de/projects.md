@@ -23,6 +23,12 @@ Schreibe in der Schnelleingabe `#` und den Namen des Projekts, ziehe eine Aufgab
 
 Der Ring neben einem Projekt füllt sich, je mehr seiner Aufgaben erledigt sind. Die Zahl nennt die offenen Aufgaben im Projekt selbst, ohne Unterprojekte.
 
+## Fortschritt vergleichen
+
+Wähle am Mac **Projekte** in der Seitenleiste. Öffne auf dem iPhone **Projekte** und tippe oben auf das Balkendiagramm. Mit dem Namensfilter findest du auch Unterprojekte. Im Suchergebnis steht das übergeordnete Projekt unter dem Namen.
+
+Die Prozentzahl zeigt den Anteil der erledigten Aufgaben im Projekt. Ein Strich bedeutet, dass es keine Aufgaben gibt oder die Zahlen noch geladen werden. Öffne eine Zeile, um die Aufgaben zu sehen. Wenn du das Projekt bearbeiten darfst, findest du seine Optionen unter den drei Punkten.
+
 ## Archivierte Projekte
 
 Archivierte Projekte stehen unter **Archiviert**. Du kannst sie lesen, aber nicht ändern. Archivieren und zurückholen kannst du Projekte in der OpenTodo-Web-App.

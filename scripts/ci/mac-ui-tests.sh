@@ -295,7 +295,8 @@ run_tests() {
     else
         # The full selection also contains opt-in performance tests. Require the
         # bundle flows explicitly without turning their unrelated skips into failures.
-        local required=(OpenTodoUITests/MacProjectSectionCaptureUITests OpenTodoUITests/MacLabSidebarUITests OpenTodoUITests/MacNotificationBellUITests)
+        local required=(OpenTodoUITests/MacProjectSectionCaptureUITests OpenTodoUITests/MacLabSidebarUITests OpenTodoUITests/MacNotificationBellUITests
+                        OpenTodoUITests/MacProjectOverviewUITests OpenTodoUITests/MacHelpUITests)
         if [[ -n "${ONLY_TESTING:-}" ]]; then required=("${only[@]}"); fi
         xcrun xcresulttool get test-results tests --path "$RESULT_BUNDLE" |
             python3 scripts/ci/apple_plan.py /dev/stdin "${required[@]}" || status=$?

@@ -29,6 +29,15 @@ class PartitionTests(unittest.TestCase):
                 self.assertEqual(locations, ["remaining"])
         self.assertIn("OpenTodoTests", partition("remaining")[1])
 
+    def test_project_overview_and_help_run_in_full_and_focused_plans(self):
+        for suite, area, group in (
+            ("ProjectOverviewUITests", "ProjectsTests", "editing"),
+            ("HelpUITests", "SettingsTests", "navigation"),
+        ):
+            self.assertIn("OpenTodoUITests/" + suite, partition(group)[1])
+            self.assertIn("OpenTodoUITests/" + suite, selectors("iPhone", [area]))
+            self.assertIn("OpenTodoUITests/Mac" + suite, selectors("Mac", [area]))
+
     def test_project_capture_is_required_in_full_and_focused_runs(self):
         phone = "OpenTodoUITests/ProjectSectionCaptureUITests"
         self.assertIn(phone, partition("editing")[1])
