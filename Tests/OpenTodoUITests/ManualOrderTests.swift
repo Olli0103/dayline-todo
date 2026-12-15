@@ -185,7 +185,9 @@ final class ManualOrderTests: XCTestCase {
         let x = first.midX - frame.minX
         let start = origin.withOffset(CGVector(dx: x, dy: first.midY - frame.minY))
         let end = origin.withOffset(CGVector(dx: x, dy: last.maxY - last.height * 0.2 - frame.minY))
-        start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
+        // Start moving before the context menu takes the long press. On a
+        // loaded simulator a later start can lift the row but leave it in place.
+        start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
 
         let screen = XCTAttachment(screenshot: app.screenshot())
         screen.name = "Inbox after the drag"
