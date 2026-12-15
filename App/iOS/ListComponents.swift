@@ -252,6 +252,7 @@ extension View {
 
 private struct PlainTaskListStyle: ViewModifier {
     @Environment(\.taskListLeadingMargin) private var margin
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @State private var hasLeadingInset = false
 
     func body(content: Content) -> some View {
@@ -260,9 +261,14 @@ private struct PlainTaskListStyle: ViewModifier {
             // An overlay sidebar (e.g. portrait iPad) takes no space from the list.
             // There the system already supplies the full margin.
             .contentMargins(.leading, hasLeadingInset ? margin : nil, for: .scrollContent)
+            // The compact-height sidebar leaves just 8 pt of visible list inset.
+            // Reserve the remaining space for the heading and completion circle together.
+            .safeAreaPadding(.leading, verticalSizeClass == .compact && margin != nil ? 12 : 0)
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.safeAreaInsets.leading > 0
-            } action: { hasLeadingInset = $0 }
+            } action: {
+                hasLeadingInset = $0
+            }
     }
 }
 

@@ -59,7 +59,8 @@ final class CompletedTests: XCTestCase {
 
     @MainActor
     func testProjectShowsCompletedBelowOpenTasks() {
-        let app = launch()
+        let app = XCUIApplication.launchWithFixtures(
+            defaults: ["OpenTodoFixtureScenario": "sample", "OpenTodoResetHomeCompleted": "YES"])
         selectTab("Projects", in: app)
         let home = element("project-row-fixture-en-project-home", in: app)
         XCTAssertTrue(home.waitForExistence(timeout: 10))
@@ -78,7 +79,10 @@ final class CompletedTests: XCTestCase {
 
         // Switch it off again, so other tests see the default.
         setShowCompleted(in: app)
-        XCTAssertTrue(heading.waitForNonExistence(timeout: 5))
+        waitForScreen("Home hides the completed section and its tasks", in: app) { screen in
+            screen["project-more-menu"] != nil && screen["task-row-fixture-en-renew-passport"] != nil
+                && screen["project-completed-heading"] == nil && screen["task-row-fixture-en-clean-gutters"] == nil
+        }
     }
 
     @MainActor
@@ -114,14 +118,16 @@ final class CompletedTests: XCTestCase {
     @MainActor
     private func setShowCompleted(in app: XCUIApplication) {
         let more = app.buttons["project-more-menu"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        waitUntil("The project menu is ready", in: app) { more.exists && more.isHittable }
         more.tap()
         let toggle = element("project-show-completed", in: app)
-        if toggle.waitForExistence(timeout: 2) {
-            toggle.tap()
-        } else {
-            app.buttons["Show Completed"].firstMatch.tap()
+        let fallback = app.buttons["Show Completed"].firstMatch
+        var action: XCUIElement?
+        waitUntil("Show Completed is ready for one tap", in: app) {
+            action = [toggle, fallback].first { $0.exists && $0.isHittable }
+            return action != nil
         }
+        action?.tap()
     }
 
     @MainActor

@@ -1,0 +1,13 @@
+{
+  "navigation": [
+    "AccessibilityAuditTests", "CompletedTests", "FocusRestorationTests", "LaunchTests",
+    "ManualOrderTests", "OnboardingTests", "PerformanceTests", "RowActionsTests",
+    "SettingsTests", "StatusSurfacesUITests"
+  ],
+  "editing": [
+    "PhoneShellUITests", "ProjectsTests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
+  ],
+  "wide": ["WideSidebarUITests"],
+  "remaining": ["SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",
+                "TaskTreesTests", "UpcomingTests", "WhenPickerTests"]
+}

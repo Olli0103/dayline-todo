@@ -105,9 +105,10 @@ struct AccountScopeTests {
         #expect(target.repository == nil)
 
         try await Self.signIn(session.gate.signIn, as: "user-2", fixture)
-        let second = try #require(opened.repositories.last)
-        // The change is reported once the new repository has opened: wait for it.
-        #expect(await eventually { reported.count == 2 })
+        // finish() may return before the new repository opens. Capture it only after publication.
+        try #require(await eventually { reported.count == 2 })
+        try #require(opened.repositories.count == 2)
+        let second = opened.repositories[1]
         #expect(reported == [nil, ObjectIdentifier(second)])
         #expect(Self.identity(target.repository) == ObjectIdentifier(second))
 

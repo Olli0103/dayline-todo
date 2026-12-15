@@ -171,6 +171,9 @@ class ArchiveScriptTests(unittest.TestCase):
         release.mkdir(parents=True)
         for name in ("archive.sh", "verify_archive.py", "ExportOptions.plist"):
             shutil.copy2(RELEASE / name, release / name)
+        (release / "release_gate.py").write_text(
+            "import os, sys\nif '--revision' in sys.argv: print('a' * 40)\n"
+            "elif os.getenv('FAKE_BLOCK'): sys.exit(1)\n")
         (self.repo / "Config").mkdir()
         shutil.copy2(RELEASE.parents[1] / "Config/OpenTodo-Info.plist", self.repo / "Config")
         (self.repo / "Config" / "Local.xcconfig").write_text("// stand-in\n")
@@ -314,6 +317,16 @@ class ArchiveScriptTests(unittest.TestCase):
         self.assertEqual(self.xcodebuild_calls("-exportArchive"), [])
 
     # Upload only
+
+    def test_upload_gate_blocks_unapproved_or_mismatched_archives(self):
+        result = self.run_script("--build-number", BUILD, "--platform", "ios", FAKE_BLOCK="yes")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Release CI", result.stderr)
+        (self.out() / "revision").write_text("b" * 40)
+        result = self.run_script("--upload-only", "--build-number", BUILD, "--platform", "ios")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("revision", result.stderr)
+        self.assertEqual(self.xcodebuild_calls("-exportArchive"), [])
 
     def test_upload_only_checks_and_uploads_existing_archives_without_archiving(self) -> None:
         result = self.run_script("--build-number", BUILD, "--no-upload")

@@ -100,6 +100,21 @@ extension XCTestCase {
         }
     }
 
+    /// Types a keyboard shortcut once the app's key commands are known to the system.
+    ///
+    /// XCUITest plugs in a virtual hardware keyboard for each `typeKey` and unplugs it
+    /// afterwards. An app tells the system its key commands only when a keyboard appears,
+    /// and XCUITest sends the key about 3 ms later. Whoever registered ⌘Z by then gets it:
+    /// in a passing run the app registered 1 ms before the key, in a failed one 7 ms after
+    /// it, and SpringBoard, which has a ⌘Z of its own, took the key. Shift alone does
+    /// nothing in the app, but plugs the keyboard in; the registration outlasts it. The
+    /// shortcut itself is typed exactly once.
+    @MainActor
+    func typeShortcut(_ key: String, modifierFlags: XCUIElement.KeyModifierFlags, in app: XCUIApplication) {
+        app.typeKey(.shift, modifierFlags: [])
+        app.typeKey(key, modifierFlags: modifierFlags)
+    }
+
     /// Taps Add task in the bottom accessory once it can be tapped, and returns Quick Add's
     /// title field once the sheet shows it (issue #302). Each step waits for its condition
     /// (``waitUntil(_:in:timeout:file:line:_:)``); a failure says whether Add task never

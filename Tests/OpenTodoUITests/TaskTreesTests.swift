@@ -95,21 +95,24 @@ final class TaskTreesTests: XCTestCase {
         delete.tap()
 
         let undo = app.buttons["undo-button"].firstMatch
+        var statusEnd = Date.distantFuture
         checkTransientUI(undo, "Back on the list, the accessory offers Undo") {
+            // The status lasts six seconds and started before Undo could be seen.
+            statusEnd = Date().addingTimeInterval(7)
             XCTAssertTrue(parent.waitForNonExistence(timeout: 5), "The task left Home")
             XCTAssertFalse(
                 element("task-row-fixture-en-label-boxes", in: app).exists, "Its subtask was deleted with it")
         }
-        // The tab bar may be minimised after scrolling the detail to Delete. Its
-        // inline accessory has no visible status to wait on.
-        try await Task.sleep(for: .seconds(7))
+        // The tab bar may be minimised after scrolling the detail to Delete. Its inline
+        // accessory never shows the status, so its absence alone doesn't say that the time
+        // is up: wait for what is left of it, counted from the first sight of Undo.
+        try await Task.sleep(for: .seconds(max(0, statusEnd.timeIntervalSinceNow)))
+        waitForScreen("The status is gone and Undo stays", in: app) { screen in
+            screen["undo-button"] != nil && screen["undo-status-message"] == nil
+        }
         XCTAssertTrue(undo.isHittable, "Undo is still available to assistive navigation")
-        app.typeKey("z", modifierFlags: .command)
-        // Resolve the new row after reinsertion instead of querying the deleted element.
-        let restored = app.buttons.matching(identifier: "task-row-fixture-en-long-title").firstMatch
-        XCTAssertTrue(restored.waitForExistence(timeout: 12), "Keyboard Undo brings the task back")
-        XCTAssertTrue(
-            element("task-row-fixture-en-label-boxes", in: app).waitForExistence(timeout: 5), "With its subtask")
+        typeShortcut("z", modifierFlags: .command, in: app)
+        waitForHomeTree("Keyboard Undo brings the task back with its subtask", in: app)
     }
 
     @MainActor
