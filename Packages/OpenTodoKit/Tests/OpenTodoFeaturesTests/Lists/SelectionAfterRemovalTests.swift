@@ -17,7 +17,7 @@ struct SelectionAfterRemovalTests {
 
     /// Runs the real action on an expanded outline: what it removed is what
     /// `tasksRemoved` said, and the selection is the next surviving row.
-    @Test("Delete and Move hand over to the next surviving row", arguments: RemovalAction.allCases, OutlineCase.all)
+    @Test("Delete, Move and Complete hand over to the next surviving row", arguments: RemovalAction.allCases, OutlineCase.all)
     @MainActor
     func expandedOutline(_ action: RemovalAction, _ example: OutlineCase) async throws {
         let repository = FixtureRepository(
@@ -43,6 +43,16 @@ struct SelectionAfterRemovalTests {
             } else {
                 #expect(await lists.deleteAll(selected).succeeded)
             }
+        case .complete:
+            var completed: Set<TaskID> = []
+            if selected.count == 1 {
+                let stored = await lists.undo.toggleCompletion(of: selected[0], playsFeedback: false) { completed = $0 }
+                #expect(stored)
+            } else {
+                let result = await lists.completeAll(selected) { completed = $0 }
+                #expect(result.succeeded)
+            }
+            removed = completed
         case .move:
             removed = await lists.tasksRemoved(byMoving: selected)
             if selected.count == 1 {
@@ -55,7 +65,7 @@ struct SelectionAfterRemovalTests {
         var gone: Set<TaskID> = []
         for row in rows {
             let stored = try #require(await repository.task(row.id))
-            if stored.isDeleted || stored.projectID == destination { gone.insert(row.id) }
+            if stored.isDeleted || stored.isCompleted || stored.projectID == destination { gone.insert(row.id) }
         }
         #expect(removed == gone)
         let next = TaskSelection.afterRemoval(of: removed, from: example.selection, in: rows.map(\.id))
@@ -130,7 +140,7 @@ struct RuleCase: Sendable, CustomTestStringConvertible {
     ]
 }
 
-enum RemovalAction: CaseIterable, Sendable { case delete, move }
+enum RemovalAction: CaseIterable, Sendable { case delete, move, complete }
 
 struct OutlineCase: Sendable, CustomTestStringConvertible {
     let testDescription: String

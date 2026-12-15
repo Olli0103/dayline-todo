@@ -138,7 +138,7 @@ final class MacFocusTests: XCTestCase {
     /// still shows it.
     @MainActor
     func testArchivedProjectsCompletedTaskStaysCompleted() {
-        let app = XCUIApplication.launchMac()
+        let app = XCUIApplication.launchMac(defaults: ["OpenTodoResetWorkCompleted": "YES"])
         for id in [
             "sidebar-projects", "project-overview-menu-fixture-en-project-work", "structure-archive-project",
             "structure-archive-confirm",
@@ -151,13 +151,24 @@ final class MacFocusTests: XCTestCase {
         XCTAssertTrue(archived.waitForNonExistence(timeout: 10), "Work is archived")
 
         let flights = element("task-row-fixture-en-book-flights", in: app)
-        app.pressKey("4", modifierFlags: .command)  // View › Completed
-        waitUntil("Completed lists the archived project's task", in: app) { flights.exists }
+        showArchivedProjects(true, in: app)
+        checkProjectOverview(app)
+        app.pressKey("h", modifierFlags: [.command, .shift])
+        waitUntil("Work lists its archived history", in: app) { flights.exists }
         flights.click()
         XCTAssertTrue(
             wait(for: element("task-title-field", in: app), value: "Book conference flights"), "Its detail opens")
         app.pressKey(.space, modifierFlags: [])
         XCTAssertFalse(flights.waitForNonExistence(timeout: 2), "Space reopens nothing")
+    }
+
+    @MainActor
+    func testCompletingAnExpandedParentSelectsTheNextSurvivingRow() {
+        let app = XCUIApplication.launchMac()
+        let (parent, child) = openExpandedHome(in: app)
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("Space completes the parent and its subtask", in: app) { !parent.exists && !child.exists }
+        XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Renew passport"))
     }
 
     /// ⌘⌫ on an expanded parent deletes its subtask with it: the selection goes past the
@@ -216,7 +227,7 @@ final class MacFocusTests: XCTestCase {
         XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Write stand-up notes"))
         app.pressKey(.downArrow, modifierFlags: .shift)
         XCTAssertTrue(
-            element("inspector-multiple", in: app).waitForExistence(timeout: 5), "Shift-↓ adds the parent to the selection")
+            app.staticTexts["2 Tasks Selected"].firstMatch.waitForExistence(timeout: 5), "Shift-↓ adds the parent to the selection")
 
         app.pressKey(.delete, modifierFlags: .command)
         waitUntil("⌘⌫ deletes both tasks and the subtask", in: app) { !notes.exists && !parent.exists && !child.exists }

@@ -209,7 +209,9 @@ extension TaskLists {
     /// (``WriteFailure/completesRepeatingTask(among:)``). Completed tasks are left alone.
     /// No "Complete the parent too?" offer follows a bulk completion.
     @discardableResult
-    public func completeAll(_ tasks: [TaskItem]) async -> BulkOutcome {
+    public func completeAll(
+        _ tasks: [TaskItem], onCompleted: ((Set<TaskID>) -> Void)? = nil
+    ) async -> BulkOutcome {
         let date = now()
         var cascades: [TaskID: [Command]] = [:]
         var targets: [TaskItem] = []
@@ -231,9 +233,11 @@ extension TaskLists {
         let cascaded = Set(targets.flatMap { (cascades[$0.id] ?? []).dropFirst().map(\.taskID) })
         let ordered = targets.filter { !cascaded.contains($0.id) } + targets.filter { cascaded.contains($0.id) }
         let units = BulkPlan.units(for: ordered) { cascades[$0.id] ?? [] }
-        return await perform(units, of: targets.count, outcome: outcome) { tasks in
+        let result = await perform(units, of: targets.count, outcome: outcome) { tasks in
             tasks.count == 1 ? .completed(title: tasks[0].title) : .completedTasks(count: tasks.count)
         }
+        if result.succeeded { onCompleted?(Set(units.flatMap { $0.commands.map(\.taskID) })) }
+        return result
     }
 
     /// Marks the completed tasks of a multi-selection as not done (issue #194), one undo

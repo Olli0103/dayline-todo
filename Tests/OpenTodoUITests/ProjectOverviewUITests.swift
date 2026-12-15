@@ -2,7 +2,7 @@ import XCTest
 
 /// Opening Work via the overview must reach the same project and sections as the sidebar.
 @MainActor
-private func checkProjectOverview(_ app: XCUIApplication) {
+func checkProjectOverview(_ app: XCUIApplication) {
     func element(_ id: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
@@ -31,7 +31,7 @@ private func pressOverviewItem(_ id: String, in app: XCUIApplication) {
 }
 
 @MainActor
-private func showArchivedProjects(_ archived: Bool, in app: XCUIApplication) {
+func showArchivedProjects(_ archived: Bool, in app: XCUIApplication) {
     #if os(iOS)
     // The accessible switch spans the row. Its centre is the label, outside the thumb.
     let toggle = app.switches["project-overview-archived"].firstMatch

@@ -621,7 +621,15 @@ struct MacTaskListColumn: View {
     }
 
     private func selectableList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
-        List(selection: $selection) {
+        // A disclosure button can still own the keyboard after a row click.
+        // Transfer focus on list input only, leaving inspector-driven changes alone.
+        let rowSelection = Binding(
+            get: { selection },
+            set: { ids in
+                selection = ids
+                if !ids.isEmpty { focus.wrappedValue = .list }
+            })
+        return List(selection: rowSelection) {
             if hasBanners {
                 Section {
                     banners

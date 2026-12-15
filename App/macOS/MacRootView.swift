@@ -791,11 +791,14 @@ struct MacShell: View {
         let keepsBoth = shownProjectCompleted != nil && !isSearching
         let leavesList = reopening ? inCompleted || keepsBoth : !keepsBoth && !inCompleted && !isSearching
         let ids = Set(selected.tasks.map(\.id))
-        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
-            let outcome = reopening ? await lists.reopenAll(selected.tasks) : await lists.completeAll(selected.tasks)
+            var removed = ids
+            let outcome = reopening
+                ? await lists.reopenAll(selected.tasks)
+                : await lists.completeAll(selected.tasks) { removed = $0 }
             if outcome.succeeded, outcome.changed > 0, leavesList, selection == ids {
-                selectNext(neighbour)
+                handOverSelection(from: removed, in: rows)
             }
         }
     }
@@ -825,11 +828,12 @@ struct MacShell: View {
         // row is selected, also when the heading the task went back to is folded. Every
         // other list drops a completed one, except Search and a project that shows it below.
         let leavesList = reopening ? inCompleted || keepsBoth : !keepsBoth && !inCompleted && !isSearching
-        let neighbour = TaskSelection.neighbour(of: task.id, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
-            let stored = await lists.undo.toggleCompletion(of: task, playsFeedback: false)
+            var removed: Set<TaskID> = [task.id]
+            let stored = await lists.undo.toggleCompletion(of: task, playsFeedback: false) { removed = $0 }
             if stored, leavesList, selection == [task.id] {
-                selectNext(neighbour)
+                handOverSelection(from: removed, in: rows)
             }
         }
     }

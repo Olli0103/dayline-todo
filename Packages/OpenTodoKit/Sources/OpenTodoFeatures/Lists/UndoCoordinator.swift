@@ -620,12 +620,14 @@ public final class UndoCoordinator {
     ///   (``completionFeedbackCount``). Detail screens keep the checkmark on screen,
     ///   which plays its own.
     @discardableResult
-    public func toggleCompletion(of task: TaskItem, playsFeedback: Bool) async -> Bool {
+    public func toggleCompletion(
+        of task: TaskItem, playsFeedback: Bool, onCompleted: ((Set<TaskID>) -> Void)? = nil
+    ) async -> Bool {
         if task.isCompleted {
             guard let command = Command.uncomplete(task) else { return false }
             return await perform(command, action: .reopened(title: task.title))
         }
-        let stored = await complete(task, at: now(), playsFeedback: playsFeedback)
+        let stored = await complete(task, at: now(), playsFeedback: playsFeedback, onCompleted: onCompleted)
         if stored { await onCompletedFromList?(task) }
         return stored
     }
@@ -638,15 +640,19 @@ public final class UndoCoordinator {
     /// row share one toast (see the type's notes).
     /// - Returns: `true` when every completion was stored.
     @discardableResult
-    public func complete(_ task: TaskItem, at date: Date, playsFeedback: Bool = false) async -> Bool {
+    public func complete(
+        _ task: TaskItem, at date: Date, playsFeedback: Bool = false, onCompleted: ((Set<TaskID>) -> Void)? = nil
+    ) async -> Bool {
         guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
         else { return false }
         if let occurrence = task.currentOccurrence, let first = commands.first {
             occurrences[first.id] = CompletedOccurrence(seriesID: task.id, date: occurrence)
         }
-        return await perform(
+        let stored = await perform(
             commands, action: .completed(title: task.title), playsCompletionFeedback: playsFeedback,
             dependsOnFirst: true)
+        if stored { onCompleted?(Set(commands.map(\.taskID))) }
+        return stored
     }
 
     /// Skips the current occurrence of a repeating task through the server (issue #221,
