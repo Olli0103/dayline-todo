@@ -11,7 +11,7 @@ The [roadmap](roadmap.md) defines public scope. Use [the release checklist](http
 
 ### Next bundle · Project navigation and capture
 
-Ship the capture work above together with all three project changes and help in one PR, separate from #64.
+Ship the capture work above together with project navigation, help and the list performance work in one PR, separate from #64.
 
 - [ ] Mac and iOS show project sections in server order including empty sections (#23). Fold each independently. Add inline below the tasks, keep the target through draft recovery, respect read-only access and test undo.
 - [ ] In Multi-Server Labs, show cross-server favorites above collapsible server trees, allow multiple workspace selections per server, preserve project nesting and keep favorites reachable when folded.
@@ -36,6 +36,7 @@ Each row names the owner of the change and the checks required before it can shi
 | 6 | Reporting. Integration connects the destination and checks incoming events. | Check day boundaries with a fixed clock, person, project and period filters, duplicate events, offline and permission errors. Show a personal result without a team. Never use an assignee as evidence of who performed an action. |
 | 7 | Notifications. Integration places the bell by the sidebar toggle. | Deliver two events in A and one in B. Mark one read, then mark all read in A. Expect badge zero, Unread empty, both entries still in All and B unchanged. Relaunch, repeat the action, deliver another event and check its link. Verify a removed project cannot reveal content. |
 | 8 | Help. Integrate after navigation labels and permissions are settled. | Keep one source for Git and offline app content. Check German and English parity, broken links, lookup and zero matches. Verify the fixed sidebar footer, compact entry and Mac Help menu. Confirm instructions against actual shipped actions. |
+| 9 | Today and Upcoming performance (#5). Build the reorder index once per list state. | Compare step and drop results with the original list traversal, including subtasks, permissions, changed rows, day parts, time zones and team visibility. Measure the first lookup separately from subsequent lookups. Keep device scrolling measurements open. |
 
 **CI evidence.** Run the real Swift package tests on Linux and macOS. Run the iOS section suite in editing and the Labs suites in remaining. Check the Mac UI class list and test results. Exercise new flows twice on independent fixture state, with no sleeps or retries hiding failures. Review affected English and German snapshots on the pinned simulator, including wide and folded layouts. Run Watch and extension regressions for shared model changes. Keep real-device and VoiceOver checks separate. Capture the commit, test selectors, pass counts, skips and any unresolved failures.
 
@@ -43,7 +44,6 @@ Each row names the owner of the change and the checks required before it can shi
 
 - [ ] Completion and Undo PR (#36, #37, #7). Confirm success only after local persistence. Test partial child writes, intentional open children, replay and Undo across lists, widgets and Shortcuts. Verify explicit times in Shortcuts and Siri (#43).
 - [ ] Accessibility and interface PR (#2, #3, #6, #38, #40). Start with Today widget counts at the largest text sizes. Verify VoiceOver, onboarding and demo persistence, regular width, and project sections against the web client. Recheck existing fixes before adding code.
-- [ ] Performance PR (#5). Measure Today and Upcoming reorder checks before and after the change on identical data. Keep day boundaries, permissions, subtasks and actual move behavior intact. Record device measurements separately.
 - [ ] Recheck restoration and snapshot failures (#41). Preserve meaningful assertions. Record unresolved defects before freezing features.
 
 ## 3. Freeze features and qualify one release candidate
