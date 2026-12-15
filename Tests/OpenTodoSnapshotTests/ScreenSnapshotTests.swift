@@ -1310,11 +1310,15 @@ struct ScreenSnapshotTests {
         // Data that changes what the screen lays out is there before its first layout,
         // so that layout is the one drawn: rows arriving later can collapse a large title
         // in one run and not in the next.
-        let deadline = ContinuousClock.now + ScreenWindow.settleTime
+        // A busy simulator can take longer to deliver the initial repository
+        // observations than the UI needs to settle. Never compare a loading list.
+        let deadline = ContinuousClock.now + .seconds(30)
         while !ready(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        #expect(ready(), "The screen's data loaded")
+        try #require(
+            ready(),
+            "Fixture timeout (30s): \(testName) \(display) \(variant) \(fixture.language.rawValue)")
         let image = try await ScreenWindow.draw(
             content.screenContext(fixture, variant), staticLayout: staticLayout, variant: variant, display: display,
             expectedPictures: expectedPictures, redrawsUntilStable: redrawsUntilStable)
