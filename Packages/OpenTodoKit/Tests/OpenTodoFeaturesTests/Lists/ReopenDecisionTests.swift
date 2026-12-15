@@ -253,7 +253,9 @@ struct ReopenDecisionTests {
         let model = lists.completedModel()
         let observe = Task { await model.run() }
         defer { observe.cancel() }
-        #expect(await eventually { model.tasks.count == tasks.count })
+        // Archived tasks appear in their own project history only.
+        let visible = tasks.filter { $0.projectID != old }.map(\.id)
+        try #require(await eventually { model.tasks.map(\.id) == visible })
         var open = NavigationState(selection: .projects)
         open.setPath([.completed, .task("second")], for: .projects)
         var closed = open
@@ -266,7 +268,7 @@ struct ReopenDecisionTests {
 
         // Reopened in the detail: the list hears of it a moment after Back.
         #expect(await lists.undo.toggleCompletion(of: task("second"), playsFeedback: false))
-        #expect(await eventually { model.tasks.count == tasks.count - 1 })
+        try #require(await eventually { model.tasks.map(\.id) == visible.filter { $0 != "second" } })
         history.rowsChanged(from: before, to: rows(model))
         #expect(focus.row(history: history, rows: rows(model)) == "third")
     }
