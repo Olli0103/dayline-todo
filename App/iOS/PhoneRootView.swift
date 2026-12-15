@@ -36,6 +36,8 @@ struct PhoneShell: View {
     @State private var quickAdd: QuickAddModel
     @State private var navigation = NavigationState()
     @State private var hasRestored = false
+    /// The task a notification or Spotlight opened before the workspace was known.
+    @State private var requestedTask: TaskID?
     @State private var isShowingSettings = false
     @State private var nativeUndo: NativeUndoRegistrar
     /// Gives the focus back to a list's row when a task's detail closes (issue #411).
@@ -108,10 +110,13 @@ struct PhoneShell: View {
             // detail has the focus itself.
             if let closed = state.closedTask(since: old) {
                 rowFocus.restore(closed)
-            } else if state.openTask != nil {
+            } else if state.openTask != nil || state.workspace != old.workspace {
                 rowFocus.cancel()
             }
         }
+        // Every way the workspace changes: the switcher of either layout, another window,
+        // a workspace that is gone, and the first one known after restoring.
+        .onChange(of: lists.workspaces.scopeID) { enterWorkspace() }
         .onChange(of: voiceOverEnabled, initial: true) { _, enabled in
             // VoiceOver users need Undo to stay until they reach it.
             lists.undo.autoDismissesToast = !enabled
@@ -198,6 +203,7 @@ struct PhoneShell: View {
         // restored, so the stored navigation never overwrites the request.
         .takesOpenRequests { request in
             isShowingSettings = false
+            if case let .task(id) = request { noteRequest(id) }
             navigation = navigation.opening(request)
         }
     }
@@ -293,9 +299,21 @@ struct PhoneShell: View {
     /// A tapped reminder notification (issue #156): the task's detail on top of the open
     /// tab, unless it is already there.
     private func openTask(_ id: TaskID) {
-        let path = navigation.path(for: navigation.selection)
-        guard path.last != .task(id) else { return }
-        navigation.setPath(path + [.task(id)], for: navigation.selection)
+        noteRequest(id)
+        navigation = navigation.opening(.task(id))
+    }
+
+    /// Until the workspace is known, the next ``enterWorkspace()`` can drop what was
+    /// restored; the task just asked for has to outlast that.
+    private func noteRequest(_ id: TaskID) {
+        if lists.workspaces.scopeID == nil { requestedTask = id }
+    }
+
+    /// Closes what another workspace's lists left open, in every tab.
+    private func enterWorkspace() {
+        guard let workspace = lists.workspaces.scopeID else { return }
+        navigation = navigation.entering(workspace, keeping: requestedTask)
+        requestedTask = nil
     }
 
     private func restore() {
@@ -304,6 +322,7 @@ struct PhoneShell: View {
             // (issue #54): another account's object with the same ID is never opened.
             navigation = NavigationState.decoded(from: storedNavigation, for: lists.owner)
         }
+        enterWorkspace()
         lists.search.query = navigation.searchQuery
         hasRestored = true
     }

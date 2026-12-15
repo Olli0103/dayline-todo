@@ -120,9 +120,10 @@ public final class RowFocusModel {
 extension NavigationState {
     /// The task whose detail was closed between `old` and this state: the selected tab's
     /// path lost the task it ended with and nothing else changed there. `nil` for every
-    /// other change, such as another tab, a task opened on top, or a project left.
+    /// other change, such as another tab, a task opened on top, a project left, or another
+    /// workspace, whose lists don't have the task.
     public func closedTask(since old: NavigationState) -> TaskID? {
-        guard selection == old.selection else { return nil }
+        guard selection == old.selection, workspace == old.workspace else { return nil }
         let before = old.path(for: selection)
         guard case let .task(id)? = before.last, path(for: selection) == Array(before.dropLast()) else { return nil }
         return id

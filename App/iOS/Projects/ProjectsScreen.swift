@@ -105,8 +105,8 @@ struct ProjectsScreen: View {
             filtersLink
             reportingLink
             // The workspace switcher (issue #196), only with two or more workspaces. Every
-            // tab shows the chosen workspace; this tab is the root of its stack, so no
-            // project of the previous workspace stays open here.
+            // tab shows the chosen workspace; the shell closes what the tabs still have open
+            // from the previous one (PhoneShell).
             if lists.workspaces.isVisible {
                 Section {
                     WorkspaceSwitcher(model: lists.workspaces)

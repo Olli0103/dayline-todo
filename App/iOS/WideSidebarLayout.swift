@@ -79,13 +79,9 @@ struct WideSidebarLayout: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if lists.workspaces.isVisible {
-                        WorkspaceSwitcher(model: lists.workspaces) {
-                            switch navigation.wideSidebarItem {
-                            case .project?, .label?: navigation = navigation.selectingWideSidebarItem(.inbox)
-                            default: break
-                            }
-                        }
-                        .padding(12)
+                        // The shell closes what belongs to the previous workspace (PhoneShell).
+                        WorkspaceSwitcher(model: lists.workspaces)
+                            .padding(12)
                     }
                     destinations(short: short)
                     groups

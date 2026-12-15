@@ -85,6 +85,10 @@ public struct NavigationState: Hashable, Sendable, Codable {
     public var searchQuery: String
     /// The first visible row of each list, by ``ListKey/rawValue``: a task or project ID.
     public var scrollAnchors: [String: String]
+    /// The workspace the projects, tasks and labels in ``paths`` were opened in; `nil`
+    /// before it is known and on a server without workspaces. ``entering(_:keeping:)``
+    /// sets it. Optional, so state stored without it still decodes.
+    public internal(set) var workspace: WorkspaceID?
 
     public init(
         selection: Destination = .today,
