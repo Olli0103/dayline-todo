@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A finished draft couldn't be removed. It may appear again after a restart." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein erledigter Entwurf konnte nicht entfernt werden. Nach einem Neustart erscheint er vielleicht wieder."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A finished draft couldn't be removed. It may appear again after a restart."
+          }
+        }
+      }
+    },
     "A task can be in one project only." : {
       "localizations" : {
         "de" : {
@@ -209,6 +225,22 @@
         }
       }
     },
+    "An earlier draft can't be read. It's kept until you discard it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein früherer Entwurf ist nicht lesbar. Er bleibt erhalten, bis du ihn verwirfst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An earlier draft can't be read. It's kept until you discard it."
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "de" : {
@@ -317,6 +349,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Discard"
+          }
+        }
+      }
+    },
+    "Discard Earlier Draft" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Früheren Entwurf verwerfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard Earlier Draft"
+          }
+        }
+      }
+    },
+    "Discard the earlier draft?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Früheren Entwurf verwerfen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the earlier draft?"
           }
         }
       }
@@ -657,6 +721,22 @@
         }
       }
     },
+    "Retry" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retry"
+          }
+        }
+      }
+    },
     "Speak several tasks at once and review them before they're saved. This placeholder only shows where Ramble will start." : {
       "localizations" : {
         "de" : {
@@ -737,6 +817,22 @@
         }
       }
     },
+    "This draft couldn't be stored on the device. Your text stays here while Dayline is open." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Entwurf konnte nicht auf dem Gerät gesichert werden. Dein Text bleibt hier, solange Dayline geöffnet ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This draft couldn't be stored on the device. Your text stays here while Dayline is open."
+          }
+        }
+      }
+    },
     "Title" : {
       "localizations" : {
         "de" : {
@@ -797,6 +893,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "You can only view “%@”, not add tasks to it."
+          }
+        }
+      }
+    },
+    "Your earlier draft can be read again. It opens after this task." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein früherer Entwurf ist wieder lesbar. Er öffnet sich nach dieser Aufgabe."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your earlier draft can be read again. It opens after this task."
           }
         }
       }

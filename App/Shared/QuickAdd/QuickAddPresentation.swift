@@ -95,7 +95,10 @@ extension FileQuickAddDraftStore {
     static let fixtures: FileQuickAddDraftStore = {
         let store = FileQuickAddDraftStore(
             url: AppQuickAddDraft.applicationSupport.appendingPathComponent("OpenTodo/Fixtures/QuickAdd/draft.json"))
-        if QuickAddLaunchOptions.resetsDraft { store.save(nil) }
+        if QuickAddLaunchOptions.resetsDraft {
+            store.save(nil)
+            store.discardEarlier()
+        }
         return store
     }()
 
@@ -105,7 +108,10 @@ extension FileQuickAddDraftStore {
         let store = FileQuickAddDraftStore(
             url: AppQuickAddDraft.applicationSupport.appendingPathComponent(
                 "OpenTodo/Fixtures/QuickAdd/quick-entry-draft.json"))
-        if QuickAddLaunchOptions.resetsDraft { store.save(nil) }
+        if QuickAddLaunchOptions.resetsDraft {
+            store.save(nil)
+            store.discardEarlier()
+        }
         return store
     }()
 }

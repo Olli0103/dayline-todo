@@ -46,6 +46,8 @@ struct QuickAddView: View {
     @State private var isPickingDate = false
     /// The Repeat chip's Custom… editor (issue #312).
     @State private var isEditingCustomRepeat = false
+    /// "Discard the earlier draft?" (issue #39).
+    @State private var isConfirmingEarlierDiscard = false
     /// The editor's text: ``QuickAddModel/title`` with the recognised words highlighted.
     @State private var text = AttributedString()
     /// The editor's insertion point or selection, kept when ``restyle()`` replaces the
@@ -80,7 +82,8 @@ struct QuickAddView: View {
                     guard !Task.isCancelled else { return }
                     let retries = titleFocus.shouldRetry(
                         isFocused: isTitleFocused,
-                        isShowingOtherUI: model.isConfirmingDiscard || isPickingDate || isEditingCustomRepeat)
+                        isShowingOtherUI: model.isConfirmingDiscard || isPickingDate || isEditingCustomRepeat
+                            || isConfirmingEarlierDiscard)
                     if titleFocus.isSettled { return }
                     if retries { isTitleFocused = true }
                 }
@@ -98,6 +101,13 @@ struct QuickAddView: View {
             .onChange(of: model.failure) { _, failure in
                 guard let failure else { return }
                 AccessibilityNotification.Announcement(failureText(failure)).post()
+            }
+            .onChange(of: model.draftProblem, initial: true) { _, problem in
+                guard let problem else { return }
+                // After whatever is being read: the notice never interrupts typing.
+                var announcement = AttributedString(draftProblemText(problem))
+                announcement.accessibilitySpeechAnnouncementPriority = .low
+                AccessibilityNotification.Announcement(announcement).post()
             }
             .sensoryFeedback(.selection, trigger: model.due)
             .sensoryFeedback(.selection, trigger: model.priority)
@@ -169,6 +179,9 @@ struct QuickAddView: View {
             titleEditor
             if let failure = model.failure {
                 failureMessage(failure)
+            }
+            if let problem = model.draftProblem {
+                draftProblemMessage(problem)
             }
             if let hint = model.projectHint {
                 projectHintMessage(hint)
@@ -532,6 +545,95 @@ struct QuickAddView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("quick-add-error")
+    }
+
+    // MARK: - The stored draft
+
+    /// What is wrong with the draft kept on the device (issue #39): a quiet line below the
+    /// title with Retry and, for a draft that can't be read, Discard. Typing and Add
+    /// keep working.
+    private func draftProblemMessage(_ problem: QuickAddDraftProblem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label {
+                Text(verbatim: draftProblemText(problem))
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondaryText)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("quick-add-draft-problem")
+            // Side by side, or below each other when the text is large.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) { draftProblemActions(problem) }
+                VStack(alignment: .leading, spacing: 0) { draftProblemActions(problem) }
+            }
+            .font(.footnote.weight(.semibold))
+            .buttonStyle(.borderless)
+        }
+        .confirmationDialog(
+            Text("Discard the earlier draft?", tableName: "QuickAdd"),
+            isPresented: $isConfirmingEarlierDiscard,
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) {
+                model.discardEarlierDraft()
+            } label: {
+                Text("Discard", tableName: "QuickAdd")
+            }
+            Button(role: .cancel) {
+            } label: {
+                Text("Cancel", tableName: "QuickAdd")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func draftProblemActions(_ problem: QuickAddDraftProblem) -> some View {
+        // A draft that only waits for its turn needs no retry.
+        if problem != .earlierWaiting {
+            Button {
+                model.retryDraft()
+            } label: {
+                Text("Retry", tableName: "QuickAdd")
+                    .frame(minHeight: ControlMetrics.height)
+                    .contentShape(.rect)
+            }
+            .accessibilityIdentifier("quick-add-draft-retry")
+        }
+        if problem == .unreadable || problem == .earlierWaiting {
+            Button(role: .destructive) {
+                isConfirmingEarlierDiscard = true
+            } label: {
+                Text("Discard Earlier Draft", tableName: "QuickAdd")
+                    .frame(minHeight: ControlMetrics.height)
+                    .contentShape(.rect)
+            }
+            .accessibilityIdentifier("quick-add-draft-discard")
+        }
+    }
+
+    private func draftProblemText(_ problem: QuickAddDraftProblem) -> String {
+        switch problem {
+        case .unreadable:
+            String(
+                localized: "An earlier draft can't be read. It's kept until you discard it.", table: "QuickAdd",
+                locale: locale)
+        case .earlierWaiting:
+            String(
+                localized: "Your earlier draft can be read again. It opens after this task.", table: "QuickAdd",
+                locale: locale)
+        case .notStored:
+            String(
+                localized: "This draft couldn't be stored on the device. Your text stays here while Dayline is open.",
+                table: "QuickAdd", locale: locale)
+        case .notRemoved:
+            String(
+                localized: "A finished draft couldn't be removed. It may appear again after a restart.",
+                table: "QuickAdd", locale: locale)
+        }
     }
 
     // MARK: - Project hint

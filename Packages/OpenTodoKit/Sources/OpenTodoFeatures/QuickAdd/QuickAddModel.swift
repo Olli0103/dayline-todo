@@ -21,7 +21,9 @@ import OpenTodoRepository
 /// - **Drafts survive termination:** every change of an edited draft is written to the
 ///   ``QuickAddDraftStore``; a new model starts from the stored draft. The app's store
 ///   puts the file write off by up to half a second (``CoalescingQuickAddDraftStore``),
-///   so typing never waits for the disk.
+///   so typing never waits for the disk. A draft that could not be written, read or
+///   removed is reported in ``draftProblem`` (issue #39) with ``retryDraft()`` and
+///   ``discardEarlierDraft()``; typing and saving go on.
 /// - **Recognised words:** with a ``QuickAddParsing``, the line is parsed while the user types; recognised words set their
 ///   option, are highlighted (``tokens``) and are left out of the saved title. Choosing
 ///   an option by hand, or ``clear(_:)``, keeps the words as text.
@@ -382,6 +384,7 @@ public final class QuickAddModel {
     /// Opens capture in `context` (see ``adopt(_:)``).
     /// - Parameter sourceID: The control that opened it, for the sheet's transition.
     public func present(in context: QuickAddContext, from sourceID: String? = nil) {
+        if draftProblem != nil { retryDraft() }
         adopt(context)
         self.sourceID = sourceID
         isConfirmingDiscard = false
@@ -416,6 +419,27 @@ public final class QuickAddModel {
         sourceID = nil
         isPresented = true
         return true
+    }
+
+    // MARK: - The stored draft
+
+    /// What is wrong with the draft kept on the device; `nil` when nothing is (issue #39).
+    public var draftProblem: QuickAddDraftProblem? { store.problem }
+
+    /// Tries again to store the current draft and to read an earlier one. The earlier draft
+    /// opens when nothing has been typed; typed text is never replaced.
+    public func retryDraft() {
+        guard !isSaving else { return }
+        if draft.isEdited { store.save(draft) }
+        store.retry()
+        guard !draft.isEdited, let earlier = store.load() else { return }
+        draft = earlier
+        scheduleParse()
+    }
+
+    /// Deletes the earlier draft that can't be read. What is being typed stays.
+    public func discardEarlierDraft() {
+        store.discardEarlier()
     }
 
     // MARK: - Recognising
@@ -747,7 +771,8 @@ public final class QuickAddModel {
         store.save(draft.isEdited ? draft : nil)
     }
 
-    /// A fresh draft in the same context, with new IDs.
+    /// A fresh draft in the same context, with new IDs; or the earlier draft that waited for
+    /// this one to be finished (``QuickAddDraftProblem/earlierWaiting``).
     private func reset() {
         parseTask?.cancel()
         hints = []
@@ -756,6 +781,7 @@ public final class QuickAddModel {
         draft = .new(for: draft.context, today: today)
         phase = .editing
         store.save(nil)
+        if let earlier = store.load() { draft = earlier }
     }
 
     private static func failure(for error: any Error) -> Failure {
