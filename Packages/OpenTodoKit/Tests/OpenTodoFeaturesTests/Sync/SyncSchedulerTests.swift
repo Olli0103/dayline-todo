@@ -183,6 +183,7 @@ struct SyncSchedulerTests {
         scheduler.attach(log.target)
         scheduler.setSceneActive(true)
         try await waitUntil { !sleeper.pending.isEmpty }
+        await scheduler.waitUntilTriggersSent()
         let detached = try #require(scheduler.detach())
         #expect(!scheduler.isAttached)
         #expect(scheduler.detach() == nil)

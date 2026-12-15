@@ -11,7 +11,7 @@ final class SearchTests: XCTestCase {
     }
 
     @MainActor
-    func testGroupsAndAddAsTaskPrefillsQuickAdd() {
+    func testGroupsAndAddAsTaskPrefillsQuickAdd() throws {
         let draftCleanup = addQuickAddDraftCleanup()
         let app = launch()
         openSearchTab(in: app)
@@ -27,26 +27,31 @@ final class SearchTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5), "The Search tab shows its search field")
         XCTAssertTrue(field.isHittable, "The search field is visible without pulling the list down")
         if !hasKeyboardFocus(field) { field.tap() }
+        // Key delivery and rendering the groups are separate. On a busy runner
+        // the first accessibility query after typing took over 20 seconds.
         app.typeText("garden")
+        waitForValue("garden", of: field, timeout: 30, "The search field received the complete query")
 
-        // Tasks, then projects.
-        let tasks = element("search-group-tasks", in: app)
-        let projects = element("search-group-projects", in: app)
-        waitUntil("Matching tasks and projects have groups", in: app) {
-            tasks.exists && projects.exists
+        // A single accessibility query took 27 s on CI. Read each result state
+        // once so labels and positions come from the same layout.
+        var results: [String: any XCUIElementSnapshot] = [:]
+        waitForScreen("The matching task, project and Add as Task row appear together", in: app, timeout: 30) { screen in
+            results = screen
+            return results["search-group-tasks"] != nil && results["search-group-projects"] != nil
+                && results["task-row-fixture-en-paint-shed"] != nil
+                && results["search-project-fixture-en-project-garden"] != nil
+                && results["search-add-task"] != nil
         }
+        let tasks = try XCTUnwrap(results["search-group-tasks"])
+        let projects = try XCTUnwrap(results["search-group-projects"])
+        let add = try XCTUnwrap(results["search-add-task"])
         XCTAssertEqual(tasks.label, "Tasks", "VoiceOver reads the group's name")
         XCTAssertEqual(projects.label, "Projects")
         XCTAssertLessThan(tasks.frame.minY, projects.frame.minY, "Tasks come before projects")
-        XCTAssertTrue(element("task-row-fixture-en-paint-shed", in: app).exists)
-        XCTAssertTrue(element("search-project-fixture-en-project-garden", in: app).exists)
-
-        // The last row adds the query as a task.
-        let add = app.buttons["search-add-task"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertEqual(add.elementType, .button)
         XCTAssertEqual(add.label, "Add “garden” as Task")
         XCTAssertLessThan(projects.frame.minY, add.frame.minY, "Add as task is the last row")
-        add.tap()
+        app.buttons["search-add-task"].firstMatch.tap()
 
         let title = element("quick-add-title", in: app)
         XCTAssertTrue(title.waitForExistence(timeout: 5), "Quick Add opens")

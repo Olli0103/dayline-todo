@@ -787,6 +787,8 @@ private struct AboutSettings: View {
             } label: {
                 Text("Version", tableName: "Settings")
             }
+            // Five taps reveal Labs (docs/labs-access.md).
+            .revealsLabsAccess()
             LabeledContent {
                 if let version = account?.serverVersion {
                     Text(verbatim: "OpenTodo \(version)")
@@ -797,6 +799,8 @@ private struct AboutSettings: View {
                 Text("Server version", tableName: "Settings")
             }
         }
+        // Hidden until the version row is tapped five times.
+        LabsAccessSection()
         // The onboarding again (issue #193).
         if let onboarding {
             ShowWelcomeSection(actions: onboarding)

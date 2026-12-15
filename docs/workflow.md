@@ -25,16 +25,38 @@ Start each agent with the public repository, base commit, acceptance criteria, a
 
 ## CI
 
+Quick CI handles branches and PRs. The workflow retains its internal name `CI` for the runner retry workflow. The two existing protected results include every applicable test. Small approved changes combine their selected suites. Wider or sensitive changes require Full before merge.
+
+Apple failures keep a test summary and available fixture PNGs from failed iPhone tests and snapshot comparisons for five days. Desktop recordings, raw result bundles and signing logs stay out of artifacts. The retry workflow covers unassigned same-repository PR jobs once. Test failures require investigation.
+
 | Change | Expected GitHub checks |
 | --- | --- |
-| Only `docs/`, `website/`, `README.md` or `.github/FUNDING.yml` | Scope, roadmap and changelog checks. The Linux and Apple result jobs confirm that no app build was needed. |
+| Only `docs/`, `README.md`, `.github/FUNDING.yml`, `website/`, `wrangler.jsonc` or the two roadmap scripts (`scripts/release/roadmap.py` and `scripts/release/test_roadmap.py`) | Scope, roadmap and changelog checks. The Linux and Apple result jobs confirm that no app build was needed. |
 | Topic branch or draft with code | Early Linux feedback. An open PR handles new pushes to its branch. |
-| Review-ready change to a listed feature | Full Linux tests and lint plus focused Mac and iPhone checks for eligible edits to at most three existing files and 100 lines added and deleted combined. |
+| Review-ready changes to approved features or mapped UI test suites in up to three existing files and 100 lines added and deleted combined | Full Linux tests and lint, Mac feature tests, app unit tests on both platforms and targeted UI tests on two Apple runners. |
 | Other review-ready code, including sign-in, sync, storage, workflows and reference images | Full Linux and Apple matrix. |
 
 The [CI workflow](../.github/workflows/ci.yml) decides from the diff, including both sides of renames. GitHub-hosted runners handle public contributions. Maintainers review external changes before authorising a run. Keep credentials and signing jobs out of PR workflows.
 
-When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count, especially when compact screens skip wide-layout tests.
+The [scope planner](../scripts/ci/change_scope.py) chooses Content, Quick, Focused or Full. For a full PR run, the **Change scope** summary also reports [candidate suites](../scripts/ci/apple_plan.py) for broader routing when available. They do not reduce coverage. A change to `docs/roadmap.md` still checks the generated page. Other docs-only changes skip that comparison. Static hosting changes validate the website directory, site name and compatibility date. The [PR test script](../scripts/ci/pr-apple.sh) checks the selected targets, suites and smoke tests against the Xcode result tree. A missing or entirely skipped selection fails the job. The [full matrix](ci/benchmark.md) runs Mac and Watch, iOS visuals and four iPhone partitions. Both plans reuse an ad-hoc signed Mac build for the app unit and UI tests.
+
+When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count. The full matrix runs Inbox drag and accent persistence as separate Xcode invocations in the same compact job. The navigation job uses a second simulator for wide sidebar tests and requires a passing case. The compact test run excludes that suite.
+
+### Internal Apple matrix
+
+Public CI is the default. For a reviewed PR authored and pushed by Olli0103 from this repository, include the current main and add the Git trailer `Dayline-CI: private` to the head commit. After pushing, explicitly start the private Apple matrix for that exact revision from the owner’s local controller. The trailer alone never starts a Mac. Use a normal commit without this trailer for public execution. Forks, other authors, bots, branch builds, main, scheduled and release runs cannot select private execution.
+
+Linux, scope, roadmap and changelog checks stay public. The internal route replaces both focused and full public Apple jobs with the complete six-job matrix. The protected macOS result waits up to 292 minutes for the owner-published matrix status and checks the live PR and base revision. Missing, stale, failed and incomplete results block merging. Single tests and snapshot-only runs cannot satisfy this route. On timeout, resume the private report and rerun only the protected macOS result once the exact head has a complete pass.
+
+### Private confirmation of an isolated failure
+
+For a reviewed same-repository PR by Olli0103, the owner can dispatch a private single-method run against the full PR head SHA with the public PR number. This publishes a separate Dayline Private status. Leave the PR number blank for private-only results. Public PRs never dispatch work on the Mac.
+
+If the sole failing step is Require isolated drag or Require isolated accent, use the corresponding selector from `scripts/ci/partition.py` without the OpenTodoUITests/ prefix. After the private status appears, rerun only the macOS (Xcode 27) aggregate job. It verifies the current PR head includes the unchanged base, every other iPhone group passed, and the newest matching status was published by the owner after the failure. The original failed job stays visible. Changes to the head or base, incomplete builds, multiple failures and missing evidence block acceptance. Full and Release runs always require the original jobs to pass.
+
+For same-repository pull requests, [Retry unassigned Apple jobs](../.github/workflows/retry-apple-runner.yml) checks the first failed CI attempt. It requires GitHub’s hosted-runner acquisition error, no assigned runner and no executed steps. It can retry one affected job or a batch when every failed suite qualifies. Mixed failures with multiple unassigned jobs need manual review. Check the attempt number before a manual retry. A failed assertion, simulator timeout or manual cancellation alone never triggers a retry.
+
+For iPhone UI checks that compare several rows, use `waitForScreen` to read one accessibility snapshot per attempt. When checking that an element disappeared, require a marker for the expected screen in the same snapshot. Failed reads do not count as absence. The shared wait reports elapsed time and attempt count alongside the screenshot and element tree.
 
 ## Updating the roadmap
 
@@ -84,6 +106,6 @@ No budgets are set yet. They follow the first measurements on real hardware. A r
 
 ## Release decisions
 
-The nightly full run is scheduled for 01:37 UTC. Before a TestFlight build, verify a successful full matrix for the exact release commit on `main`. Dispatch the full CI workflow on that revision if needed. Record the commit, run, outstanding device checks and known limits in the release checklist.
+[Full CI](../.github/workflows/full-ci.yml) runs after pushes to `main`, nightly at 01:37 UTC and on request. [Release CI](../.github/workflows/release-ci.yml) runs manually on `main`. It requires the complete matrix and verifies unsigned Release archives before the separate signing process. Record the commit, run, outstanding device checks and known limits in the release checklist.
 
 Only a maintainer-approved revision goes to the separate signing process. Keep signing configuration, keys, signed packages and diagnostic logs private. Check the processed iPhone and Mac builds in App Store Connect. Decide separately on internal distribution, an external beta, App Review submission and public release. See the [release notes guide](release.md) and [release checklist](https://github.com/OpenTodoApp/dayline-todo/issues/33).

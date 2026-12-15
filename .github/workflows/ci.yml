@@ -1,20 +1,28 @@
 name: CI
+run-name: Quick CI · ${{ github.head_ref || github.ref_name }}
 on:
   push:
     branches-ignore: [main]
   pull_request:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-  workflow_dispatch:
-  schedule:
-    - cron: '37 1 * * *'
+  workflow_call:
+    inputs:
+      benchmark_cache:
+        description: Benchmark SwiftPM dependency caching on Linux
+        type: boolean
+        default: false
+      repeat_snapshots:
+        description: Repeat both snapshot languages against the same references
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: public-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: public-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 defaults:
   run:
@@ -30,20 +38,32 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      private: ${{ steps.route.outputs.private }}
       code: ${{ steps.classify.outputs.code }}
       full: ${{ steps.classify.outputs.full }}
       suites: ${{ steps.classify.outputs.suites }}
       focus: ${{ steps.classify.outputs.focus }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request' || github.event_name == 'push'
         with:
           persist-credentials: false
           fetch-depth: 0
-          sparse-checkout: .github/workflows/ci.yml
+          sparse-checkout: |
+            .github/workflows/ci.yml
+            scripts/release/changelog.py
+            scripts/ci/change_scope.py
+            scripts/ci/apple_plan.py
+            scripts/ci/internal_apple.py
+            scripts/ci/private_result.py
+            scripts/ci/partition.py
+            wrangler.jsonc
+            website/changelog.html
+            website/changelog.xml
+            TestFlight/WhatToTest.*.txt
+            TestFlight/known-limits.*.txt
           sparse-checkout-cone-mode: false
       - name: Let an open pull request handle its own pushes
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -53,78 +73,31 @@ jobs:
       - name: Check both sides of renames and all changed paths
         id: classify
         env:
+          MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/ci/change_scope.py
+      - name: Select a manually approved internal Apple run
+        id: route
+        if: >-
+          github.event_name == 'pull_request' && github.actor_id == '51629451' &&
+          github.event.pull_request.user.id == 51629451 &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (steps.classify.outputs.full == 'true' || steps.classify.outputs.focus != '')
+        run: python3 scripts/ci/internal_apple.py select
+      - name: Check the changelog feed and TestFlight text
+        if: steps.classify.outputs.release_text == 'true'
         run: |
+          python3 scripts/release/changelog.py feed
+          git ls-files --error-unmatch website/changelog.xml
+          git diff --exit-code -- website/changelog.xml
           python3 - <<'PY'
-          import os, subprocess
-          e = os.environ
-          event = e["GITHUB_EVENT_NAME"]
-          paths = []
-          code = True
-          focus = ""
-          ready = event == "pull_request" and e.get("DRAFT") == "false"
-          if event == "push" and e.get("PR_HANDLES_PUSH") == "yes":
-              code = False
-              print("Covered by the open PR")
-          elif event in ("pull_request", "push"):
-              base = e["BASE"]
-              sep = "..." if event == "pull_request" else ".."
-              if event == "push" and (not base.strip("0") or subprocess.call(
-                  ["git", "cat-file", "-e", base + "^{commit}"], stderr=subprocess.DEVNULL
-              )):
-                  base, sep = "origin/main", "..."
-              diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z",
-                                              base + sep + e["HEAD"], "--"])
-              paths = diff.rstrip(b"\0").split(b"\0") if diff else []
-              code = not paths or not all(
-                  p in (b"README.md", b".github/FUNDING.yml") or p.startswith((b"website/", b"docs/"))
-                  for p in paths
-              )
-              # Keep this list narrow. Only modifications of existing files in
-              # one feature are eligible. Count additions AND deletions.
-              if ready and code and 1 <= len(paths) <= 3:
-                  groups = {
-                      "SearchTests": ["Search/SearchResults", "Lists/SearchModel"],
-                      "ProjectsTests": ["Projects/ProjectOutline", "Projects/ProjectSections"],
-                      "QuickAddTests": ["QuickAdd/QuickAddRecognition", "QuickAdd/QuickAddEditor",
-                                        "QuickAdd/FallbackQuickAddParser"],
-                      "RepeatingTaskTests": ["Repeat/RepeatChoices"],
-                      "TaskDetailTests": ["TaskDetail/TaskDetailChips", "TaskDetail/TaskDetailRows",
-                                          "TaskDetail/TitleWhenSuggestion"],
-                      "WhenPickerTests": ["When/WhenPlanner", "When/WhenChoice"],
-                      "SettingsTests": ["Settings/FeedbackLinks"],
-                      "RowActionsTests": ["RowActions/TaskRowActions"],
-                  }
-                  stats = subprocess.check_output(["git", "diff", "--no-renames", "--diff-filter=M",
-                                                   "--numstat", "-z", base + sep + e["HEAD"], "--"])
-                  rows = [r.split(b"\t", 2) for r in stats.split(b"\0") if r]
-                  if (len(rows) == len(paths) and all(a.isdigit() and d.isdigit() for a,d,_ in rows)
-                          and sum(int(a) + int(d) for a,d,_ in rows) <= 100):
-                      for suite, stems in groups.items():
-                          allowed = {f"Packages/OpenTodoKit/{root}/{stem}{suffix}.swift".encode()
-                                     for stem in stems for root,suffix in (
-                                         ("Sources/OpenTodoFeatures", ""),
-                                         ("Tests/OpenTodoFeaturesTests", "Tests"))}
-                          if all(p in allowed for p in paths):
-                              focus = suite
-          full = code and not focus and (event in ("workflow_dispatch", "schedule") or
-                                         (event == "pull_request" and e.get("DRAFT") != "true"))
-          # Narrow a quick run only for isolated edits to these known package targets.
-          # App, model, infrastructure and mixed edits run the entire Linux suite.
-          suites = ""
-          for target in ("OpenTodoFeatures", "OpenTodoDesignSystem", "OpenTodoWatchBridge", "OpenTodoExtensionBridge"):
-              roots = (f"Packages/OpenTodoKit/Sources/{target}/".encode(),
-                       f"Packages/OpenTodoKit/Tests/{target}Tests/".encode())
-              if not full and not ready and paths and all(p.startswith(roots) for p in paths):
-                  suites = target + "Tests"
-          print("Focused Apple tests: " + focus if focus else "Full CI" if full else "Quick Linux build and tests" if code else "No build needed")
-          with open(e["GITHUB_OUTPUT"], "a") as out:
-              print("code=" + str(code).lower(), file=out)
-              print("full=" + str(full).lower(), file=out)
-              print("suites=" + suites, file=out)
-              print("focus=" + focus, file=out)
+          from pathlib import Path
+          for pattern in ("WhatToTest.*.txt", "known-limits.*.txt"):
+              for path in Path("TestFlight").glob(pattern):
+                  if path.is_symlink() or not path.read_text(encoding="utf-8").strip():
+                      raise SystemExit(f"Expected a non-empty UTF-8 text file: {path}")
           PY
 
   linux:
@@ -144,9 +117,28 @@ jobs:
       - run: swift --version
       - name: Install SQLite headers, Python and openssl
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends libsqlite3-dev python3 openssl
+      - name: Check CI selection, result verification and runner retries
+        working-directory: .
+        run: |
+          bash -n scripts/ci/failure-report.sh
+          bash -n scripts/ci/pr-apple.sh
+          bash -n scripts/ci/run-apple-tests.sh
+          bash -n scripts/ci/run-snapshots.sh
+          python3 scripts/ci/test_partition.py
+          python3 scripts/ci/test_private_result.py
+          python3 scripts/ci/test_internal_apple.py
+          python3 scripts/ci/test_reporting.py
+          python3 scripts/ci/test_apple_plan.py
+          python3 scripts/ci/test_retry_apple_runner.py
       - name: Check reviewed package pins
         working-directory: .
         run: python3 scripts/ci/check-package-locks.py
+      - name: SwiftPM dependency cache benchmark
+        if: github.event_name == 'workflow_dispatch' && inputs.benchmark_cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: Packages/OpenTodoKit/.build/repositories
+          key: swiftpm-6.4-noble-${{ runner.arch }}-${{ hashFiles('Packages/OpenTodoKit/Package.resolved') }}
       - name: Build
         run: swift build --build-tests --force-resolved-versions
       - name: Test
@@ -165,6 +157,7 @@ jobs:
       - name: Test release scripts
         working-directory: .
         run: |
+          python3 scripts/ci/test_change_scope.py
           bash -n scripts/release/archive.sh
           bash -n scripts/release/post-build.sh
           python3 -m unittest discover -s scripts/release -p 'test_*.py'
@@ -176,14 +169,14 @@ jobs:
 
   focused:
     needs: scope
-    if: needs.scope.outputs.focus != ''
+    if: needs.scope.outputs.focus != '' && needs.scope.outputs.private != 'true'
     name: Focused ${{ matrix.platform }} tests
     strategy:
       fail-fast: false
       matrix:
         platform: [Mac, iPhone]
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 65
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DERIVED_DATA: build/DerivedData
@@ -192,59 +185,36 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: mkdir -p "$RESULTS"
-      - name: Test feature logic and the Mac app
-        if: matrix.platform == 'Mac'
-        run: |
-          swift test --package-path Packages/OpenTodoKit --force-resolved-versions --filter OpenTodoFeaturesTests
-          scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodo -destination 'generic/platform=macOS' \
-            -derivedDataPath "$DERIVED_DATA" CODE_SIGNING_ALLOWED=NO
-          scripts/ci/xcodebuild.sh test-without-building -scheme OpenTodo -destination "platform=macOS,arch=$(uname -m)" \
-            -only-testing:OpenTodoTests -collect-test-diagnostics never \
-            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/focused.xcresult"
-      - name: Test iPhone launch and affected screens
-        if: matrix.platform == 'iPhone'
-        env:
-          SUITE: ${{ needs.scope.outputs.focus }}
-        run: |
-          destination="$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.2 --per-runner "$RUNNER_NAME")"
-          scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodo -destination "$destination" -derivedDataPath "$DERIVED_DATA"
-          xcrun simctl bootstatus "${destination##*id=}" -b
-          scripts/ci/xcodebuild.sh test-without-building -scheme OpenTodo -destination "$destination" \
-            -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 180 \
-            -only-testing:OpenTodoUITests/LaunchTests/testLaunchShowsToday "-only-testing:OpenTodoUITests/$SUITE" \
-            -collect-test-diagnostics never -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/focused.xcresult"
-      - name: Verify the selected suite ran and package locks are unchanged
+      - name: Build once and verify app tests and selected UI suites
         env:
           PLATFORM: ${{ matrix.platform }}
-          SUITE: ${{ needs.scope.outputs.focus }}
+          SUITES: ${{ needs.scope.outputs.focus }}
+        run: bash scripts/ci/pr-apple.sh
+      - name: Check package locks
+        if: ${{ !cancelled() }}
         run: |
-          xcrun xcresulttool get test-results tests --path "$RESULTS/focused.xcresult" > "$RESULTS/tests.json"
-          python3 - <<'PY'
-          import json, os
-          def passed(node, path=""):
-              path += "/" + node.get("name", "")
-              if node.get("nodeType") == "Test Case" and node.get("result") == "Passed":
-                  yield path
-              for child in node.get("children", []):
-                  yield from passed(child, path)
-          with open(os.environ["RESULTS"] + "/tests.json") as f:
-              cases = [case for root in json.load(f)["testNodes"] for case in passed(root)]
-          required = ["LaunchTests", os.environ["SUITE"]] if os.environ["PLATFORM"] == "iPhone" else ["OpenTodoTests"]
-          for suite in required:
-              if not any("/" + suite + "/" in case for case in cases):
-                  raise SystemExit("No passing cases for " + suite)
-          PY
           python3 scripts/ci/check-package-locks.py
           git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
             OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ matrix.platform == 'iPhone' }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: focused-${{ matrix.platform }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
 
   apple:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
-    name: Mac, Watch and snapshots
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
+    name: Mac and Watch
     runs-on: xcode-27
-    timeout-minutes: 210
+    timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DERIVED_DATA: build/DerivedData
@@ -272,21 +242,22 @@ jobs:
           xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -resolvePackageDependencies
           -disableAutomaticPackageResolution -derivedDataPath "$DERIVED_DATA"
 
-      - name: Build Dayline for macOS
+      - name: Build the Mac app and both test bundles once (ad-hoc signed)
         id: build_macos
-        run: >
-          scripts/ci/xcodebuild.sh build-for-testing
-          -scheme OpenTodo -destination 'generic/platform=macOS'
-          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-macos.xcresult"
-          CODE_SIGNING_ALLOWED=NO
+        run: scripts/ci/mac-ui-tests.sh build
 
       - name: Test Dayline unit tests on macOS
         run: >
           scripts/ci/xcodebuild.sh test-without-building
-          -scheme OpenTodo -destination "platform=macOS,arch=$(uname -m)"
+          -scheme OpenTodoMacUI -destination "platform=macOS,arch=$(uname -m)"
           -only-testing:OpenTodoTests
           -collect-test-diagnostics never
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-macos-unit.xcresult"
+
+      - name: Verify the Mac app test target ran
+        run: |
+          xcrun xcresulttool get test-results tests --path "$RESULTS/test-macos-unit.xcresult" > "$RESULTS/unit.json"
+          python3 scripts/ci/apple_plan.py "$RESULTS/unit.json" OpenTodoTests | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: macOS unit test summary
         if: ${{ !cancelled() }}
@@ -342,6 +313,90 @@ jobs:
           done
           exit "$status"
 
+      - name: Build Dayline Design Lab for macOS
+        run: |
+          scripts/ci/xcodebuild.sh build \
+            -scheme OpenTodoDesignLab -destination 'generic/platform=macOS' \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-designlab-macos.xcresult" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Report Watch snapshot failure
+        if: ${{ !cancelled() && steps.watch_snapshots.outcome == 'failure' }}
+        run: exit 1
+
+      - name: Check package locks after SwiftPM and Xcode builds
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/check-package-locks.py
+          git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
+            OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+
+      - name: Test Dayline UI on macOS
+        if: ${{ !cancelled() && steps.build_macos.outcome == 'success' }}
+        env:
+          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
+          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
+          TEST_TIME_ALLOWANCE: 180
+        run: scripts/ci/mac-ui-tests.sh test
+
+      - name: macOS UI test summary
+        if: ${{ !cancelled() && steps.build_macos.outcome == 'success' }}
+        env:
+          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
+          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
+        run: scripts/ci/mac-ui-tests.sh summary || true
+
+      - name: Summarize test results
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/report_timings.py results >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the macOS UI test report, delete its result bundle
+        if: ${{ always() && steps.build_macos.outcome == 'success' }}
+        env:
+          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
+          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
+        run: scripts/ci/mac-ui-tests.sh report || rm -rf "$RESULT_BUNDLE"
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ false }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: watch-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
+
+  visuals:
+    needs: scope
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
+    name: iOS builds and snapshots
+    runs-on: xcode-27
+    timeout-minutes: 155
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DERIVED_DATA: build/DerivedData
+      RESULTS: build/results/${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare results
+        run: mkdir -p "$RESULTS"
+      - name: Show toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes
+
+      - name: Resolve packages from Package.resolved (as Xcode Cloud does)
+        run: >
+          xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -resolvePackageDependencies
+          -disableAutomaticPackageResolution -derivedDataPath "$DERIVED_DATA"
+
       - name: Build Dayline for iOS Simulator
         id: build_ios
         run: >
@@ -350,12 +405,8 @@ jobs:
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-ios.xcresult"
           CODE_SIGNING_ALLOWED=NO
 
-      - name: Build Dayline Design Lab for macOS and iOS Simulator
+      - name: Build Dayline Design Lab for iOS Simulator
         run: |
-          scripts/ci/xcodebuild.sh build \
-            -scheme OpenTodoDesignLab -destination 'generic/platform=macOS' \
-            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-designlab-macos.xcresult" \
-            CODE_SIGNING_ALLOWED=NO
           scripts/ci/xcodebuild.sh build \
             -scheme OpenTodoDesignLab -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-designlab-ios.xcresult" \
@@ -397,50 +448,17 @@ jobs:
             -scheme OpenTodoSnapshots -destination "$DESTINATION" \
             -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-snapshots.xcresult"
 
-      - name: App screen snapshot tests in English
+      - name: Compare app snapshots in English and German
         if: ${{ !cancelled() && steps.build_snapshots.outcome == 'success' }}
-        timeout-minutes: 30
+        timeout-minutes: 105
         env:
           DESTINATION: ${{ steps.build_snapshots.outputs.destination }}
-          # Match the fixture calendar when a Foundation formatter uses the process time zone.
-          TEST_RUNNER_TZ: Europe/Berlin
-          TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
-        run: >
-          scripts/ci/xcodebuild.sh test-without-building
-          -scheme OpenTodoSnapshots -destination "$DESTINATION"
-          -testLanguage en -testRegion en_US
-          -collect-test-diagnostics never
-          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-screens-en_US.xcresult"
+          REPEAT_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_snapshots }}
+        run: bash scripts/ci/run-snapshots.sh
 
-      - name: App screen snapshot tests in German
-        if: ${{ !cancelled() && steps.build_snapshots.outcome == 'success' }}
-        timeout-minutes: 30
-        env:
-          DESTINATION: ${{ steps.build_snapshots.outputs.destination }}
-          # Match the fixture calendar when a Foundation formatter uses the process time zone.
-          TEST_RUNNER_TZ: Europe/Berlin
-          TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
-        run: >
-          scripts/ci/xcodebuild.sh test-without-building
-          -scheme OpenTodoSnapshots -destination "$DESTINATION"
-          -testLanguage de -testRegion de_DE
-          -collect-test-diagnostics never
-          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-screens-de_DE.xcresult"
-
-      - name: Snapshot test summary
+      - name: Summarize test results
         if: ${{ !cancelled() }}
-        run: |
-          for name in test-watch-en_US test-watch-de_DE test-designsystem-ios test-screens-en_US test-screens-de_DE; do
-            if [[ -d "$RESULTS/$name.xcresult" ]]; then
-              xcrun xcresulttool get test-results summary --path "$RESULTS/$name.xcresult" \
-                | tee "$RESULTS/$name-summary.json" \
-                || echo "::warning title=Snapshot test summary::$name.xcresult could not be read (cut off by a time limit?)."
-            fi
-          done
-
-      - name: Report Watch snapshot failure
-        if: ${{ !cancelled() && steps.watch_snapshots.outcome == 'failure' }}
-        run: exit 1
+        run: python3 scripts/ci/report_timings.py results >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check package locks after SwiftPM and Xcode builds
         if: ${{ !cancelled() }}
@@ -448,42 +466,27 @@ jobs:
           python3 scripts/ci/check-package-locks.py
           git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
             OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-
-      - name: Build Dayline UI tests for macOS (ad-hoc signed)
-        id: build_mac_ui
-        if: ${{ !cancelled() && steps.build_macos.outcome == 'success' }}
-        run: scripts/ci/mac-ui-tests.sh build
-
-      - name: Test Dayline UI on macOS
-        if: ${{ !cancelled() && steps.build_mac_ui.outcome == 'success' }}
+      - name: Collect failure diagnostics
+        if: failure()
         env:
-          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
-          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
-          TEST_TIME_ALLOWANCE: 180
-        run: scripts/ci/mac-ui-tests.sh test
-
-      - name: macOS UI test summary
-        if: ${{ !cancelled() && steps.build_mac_ui.outcome == 'success' }}
-        env:
-          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
-          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
-        run: scripts/ci/mac-ui-tests.sh summary || true
-
-      - name: Keep the macOS UI test report, delete its result bundle
-        if: ${{ always() && steps.build_mac_ui.outcome == 'success' }}
-        env:
-          RESULT_BUNDLE: ${{ env.RESULTS }}/macos-ui/test-macos-ui.xcresult
-          REPORT_DIR: ${{ env.RESULTS }}/test-macos-ui-report
-        run: scripts/ci/mac-ui-tests.sh report || rm -rf "$RESULT_BUNDLE"
+          PHONE: ${{ false }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: visuals-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
 
   iphone:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
     name: iPhone (${{ matrix.group }})
     strategy:
       fail-fast: false
       matrix:
-        group: [navigation, editing, accounts, remaining]
+        group: [drag, navigation, editing, remaining]
     runs-on: xcode-27
     timeout-minutes: 105
     env:
@@ -512,6 +515,11 @@ jobs:
         id: simulator
         run: echo "destination=$(scripts/ci/ios-simulator-destination.py --name 'iPhone 18 Pro' --os 27.2 --per-runner "$RUNNER_NAME")" >> "$GITHUB_OUTPUT"
 
+      - name: Boot compact simulator
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+        run: xcrun simctl bootstatus "${DESTINATION##*id=}" -b
+
       - name: Build Dayline tests for iPhone simulator
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
@@ -521,52 +529,58 @@ jobs:
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ios.xcresult"
 
       - name: Test Dayline on iPhone simulator
-        timeout-minutes: 64
+        id: compact
+        timeout-minutes: 80
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
           GROUP: ${{ matrix.group }}
-          TEST_TIME_ALLOWANCE: 180
           NSUnbufferedIO: 'YES'
-        run: |
-          # The fourth runner takes the exact complement, including the unit tests
-          # and any new suites. All four partitions are required to pass.
-          navigation=(AccessibilityAuditTests CompletedTests FocusRestorationTests LaunchTests
-                      ManualOrderTests OnboardingTests PerformanceTests)
-          editing=(PhoneShellUITests ProjectsTests QuickAddTests RepeatingTaskTests)
-          accounts=(RowActionsTests SearchTests SettingsTests SignInErrorTests SignInFlowTests StatusSurfacesUITests)
-          mode=only
-          case "$GROUP" in
-            navigation) suites=("${navigation[@]}") ;;
-            editing) suites=("${editing[@]}") ;;
-            accounts) suites=("${accounts[@]}") ;;
-            remaining) mode=skip; suites=("${navigation[@]}" "${editing[@]}" "${accounts[@]}") ;;
-            *) exit 1 ;;
-          esac
-          filters=()
-          for suite in "${suites[@]}"; do
-            filters+=("-$mode-testing:OpenTodoUITests/$suite")
-          done
-          # Each job owns a fresh device. Wait for it to boot and run on that exact
-          # device so XCTest does not start a cold clone before accessibility is ready.
-          xcrun simctl bootstatus "${DESTINATION##*id=}" -b
-          xcodebuild -project OpenTodo.xcodeproj test-without-building \
-            -scheme OpenTodo -destination "$DESTINATION" \
-            -parallel-testing-enabled NO \
-            "${filters[@]}" \
-            -test-timeouts-enabled YES \
-            -collect-test-diagnostics never \
-            -default-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
-            -maximum-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
-            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-ios.xcresult"
+        run: bash scripts/ci/run-apple-tests.sh
 
-      - name: iPhone test timeline
-        if: ${{ !cancelled() }}
+      - name: Test accent persistence
+        if: matrix.group == 'drag'
+        id: accent
+        timeout-minutes: 10
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+          GROUP: accent
+        run: bash scripts/ci/run-apple-tests.sh
+
+      - name: Require isolated drag
+        if: steps.compact.outputs.failed == 'true'
+        run: exit 1
+
+      - name: Require isolated accent
+        if: ${{ !cancelled() && steps.accent.outputs.failed == 'true' }}
+        run: exit 1
+
+      - name: Boot regular-width simulator
+        if: matrix.group == 'navigation'
+        id: wide
+        env:
+          COMPACT: ${{ steps.simulator.outputs.destination }}
         run: |
-          if [[ -d "$RESULTS/test-ios.xcresult" ]]; then
-            xcrun xcresulttool get test-results summary --path "$RESULTS/test-ios.xcresult" \
-              | python3 -c 'import json, sys, datetime as d; s = json.load(sys.stdin); t = lambda k: d.datetime.fromtimestamp(s[k], d.timezone.utc).strftime("%H:%M:%S") if k in s else "?"; print("Test run", t("startTime"), "to", t("finishTime"), "UTC:", s.get("passedTests"), "passed,", s.get("failedTests"), "failed,", s.get("skippedTests"), "skipped")' \
-              || true
-          fi
+          xcrun simctl shutdown "${COMPACT##*id=}" || true
+          for model in 'iPhone 18 Pro Max' 'iPhone 17 Pro Max' 'iPhone Duo'; do
+            if wide="$(scripts/ci/ios-simulator-destination.py --name "$model" --os 27.2 --per-runner "$RUNNER_NAME")"; then
+              xcrun simctl bootstatus "${wide##*id=}" -b
+              echo "destination=$wide" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::error::No regular-width iPhone simulator on iOS 27.2"
+          exit 1
+
+      - name: Require executed wide sidebar tests
+        if: matrix.group == 'navigation'
+        env:
+          DESTINATION: ${{ steps.wide.outputs.destination }}
+          GROUP: wide
+        run: bash scripts/ci/run-apple-tests.sh
+
+      - name: Summarize test results
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/report_timings.py results >> "$GITHUB_STEP_SUMMARY"
 
       - name: Check package locks after SwiftPM and Xcode builds
         if: ${{ !cancelled() }}
@@ -574,6 +588,18 @@ jobs:
           python3 scripts/ci/check-package-locks.py
           git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
             OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ true }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: iphone-${{ matrix.group }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
 
   # Always publish both protected results on ready PRs, even for metadata.
   # Branch runs, drafts and manual checks must not satisfy these requirements.
@@ -593,31 +619,89 @@ jobs:
           test "$SCOPE" = success
           case "$CODE/$LINUX" in
             true/success) echo "Swift package tests and lint passed" ;;
-            false/skipped) echo "Documentation, site or funding only" ;;
+            false/skipped) echo "Documentation, site, TestFlight text or funding only" ;;
             *) echo "::error::Unexpected Linux result $CODE/$LINUX"; exit 1 ;;
           esac
 
   macos:
-    needs: [scope, apple, iphone, focused]
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: read
+    needs: [scope, apple, visuals, iphone, focused]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     name: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && 'macOS (Xcode 27)' || 'Branch Apple result' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 320
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: (needs.iphone.result == 'failure' || needs.scope.outputs.private == 'true') && github.event.pull_request.user.id == 51629451
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
       - name: Require every applicable Apple job
         env:
+          PRIVATE: ${{ needs.scope.outputs.private }}
           SCOPE: ${{ needs.scope.result }}
           CODE: ${{ needs.scope.outputs.code }}
           FULL: ${{ needs.scope.outputs.full }}
           FOCUS: ${{ needs.scope.outputs.focus }}
           FOCUSED: ${{ needs.focused.result }}
           APPLE: ${{ needs.apple.result }}
+          VISUALS: ${{ needs.visuals.result }}
           IPHONE: ${{ needs.iphone.result }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           test "$SCOPE" = success
-          case "$CODE/$FULL/$APPLE/$IPHONE/$FOCUSED/$FOCUS" in
-            true/true/success/success/skipped/) echo "All Apple suites passed" ;;
-            true/false/skipped/skipped/success/?*) echo "Focused Apple tests passed for $FOCUS" ;;
-            false/false/skipped/skipped/skipped/) echo "Documentation, site or funding only" ;;
-            *) echo "::error::Unexpected Apple result $CODE/$FULL/$APPLE/$IPHONE/$FOCUSED/$FOCUS"; exit 1 ;;
+          if [[ "$PRIVATE" == true ]]; then
+            test "$CODE/$APPLE/$VISUALS/$IPHONE/$FOCUSED" = true/skipped/skipped/skipped/skipped
+            python3 scripts/ci/internal_apple.py
+            exit 0
+          fi
+          case "$CODE/$FULL/$APPLE/$VISUALS/$IPHONE/$FOCUSED/$FOCUS" in
+            true/true/success/success/failure/skipped/) python3 scripts/ci/private_result.py ;;
+            true/true/success/success/success/skipped/) echo "All Apple suites passed" ;;
+            true/false/skipped/skipped/skipped/success/?*) echo "Focused Apple tests passed for $FOCUS" ;;
+            false/false/skipped/skipped/skipped/skipped/) echo "Documentation, site, TestFlight text or funding only" ;;
+            *) echo "::error::Unexpected Apple result $CODE/$FULL/$APPLE/$VISUALS/$IPHONE/$FOCUSED/$FOCUS"; exit 1 ;;
           esac
+
+  full_result:
+    needs: [scope, linux, apple, visuals, iphone]
+    if: always() && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every full-suite job
+        env:
+          FULL: ${{ needs.scope.outputs.full }}
+          SCOPE: ${{ needs.scope.result }}
+          LINUX: ${{ needs.linux.result }}
+          MAC: ${{ needs.apple.result }}
+          VISUALS: ${{ needs.visuals.result }}
+          IPHONE: ${{ needs.iphone.result }}
+        run: |
+          test "$FULL" = true
+          test "$SCOPE/$LINUX/$MAC/$VISUALS/$IPHONE" = success/success/success/success/success
+
+  timings:
+    needs: [scope, linux, apple, visuals, iphone, focused]
+    if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
+    name: CI timing report
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/report_timings.py
+          sparse-checkout-cone-mode: false
+      - name: Separate queue and execution times
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            python3 scripts/ci/report_timings.py jobs >> "$GITHUB_STEP_SUMMARY"

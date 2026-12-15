@@ -189,6 +189,61 @@ struct ExtensionIntakeTests {
         #expect(await currentValue(of: repository.task("series"))??.isCompleted == false)
     }
 
+    @Test("Two accounts with the same task ID: a completion queued for A is never performed on B, nor replayed")
+    func identicalIDsAcrossAccounts() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let (a, b) = (makeIntakeRepository(), makeIntakeRepository())
+        let ledgerB = folders.root.appendingPathComponent("AccountB/Extensions/intake-ledger.json")
+        // Queued in the widget while A was open; the app has switched to B since.
+        let forA = complete(T.callPlumber.en, account: "account-a")
+        let forB = complete(T.buyMilk.en, account: "account-b", at: now.addingTimeInterval(1))
+        try folders.container.enqueue(forA)
+        try folders.container.enqueue(forB)
+
+        let intakeB = ExtensionCommandIntake(
+            container: folders.container, accountID: "account-b", repository: b, ledgerFile: ledgerB, now: { now })
+        let report = await intakeB.takeIn()
+        #expect(report.dropped == [forA.id])
+        #expect(report.stored == [forB.id])
+        #expect(await b.task(T.callPlumber.en)?.isCompleted == false, "B's task with A's task ID stays open")
+        #expect(await b.task(T.buyMilk.en)?.isCompleted == true)
+        #expect(await intakeB.takenInCommandIDs == [forB.id], "A's command is not in B's ledger")
+        #expect(folders.container.queuedCommands().isEmpty)
+
+        // Back on A: the stale completion is gone, not kept for A's return; B's is not A's.
+        let back = await ExtensionCommandIntake(
+            container: folders.container, accountID: "account-a", repository: a, ledgerFile: folders.ledger,
+            now: { now }
+        ).takeIn()
+        #expect(back == ExtensionIntakeReport())
+        #expect(await a.task(T.callPlumber.en)?.isCompleted == false)
+        #expect(await a.task(T.buyMilk.en)?.isCompleted == false)
+    }
+
+    @Test("A queued file that was renamed, or carries another command than its name says, is removed unapplied")
+    func queueIntegrity() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let repository = makeIntakeRepository()
+        let genuine = complete(T.callPlumber.en)
+        try folders.container.enqueue(genuine)
+        let queue = folders.container.url.appendingPathComponent("queue", isDirectory: true)
+        // The genuine command's content under another command's name, and a damaged file.
+        let copied = queue.appendingPathComponent("\(CommandID.generate().rawValue).json")
+        try FileManager.default.copyItem(
+            at: queue.appendingPathComponent("\(genuine.id.rawValue).json"), to: copied)
+        let damaged = queue.appendingPathComponent("\(CommandID.generate().rawValue).json")
+        try Data("{\"version\":1,\"accountID\":\"account-1\"}".utf8).write(to: damaged)
+
+        let report = await intake(folders, repository).takeIn()
+        #expect(report.stored == [genuine.id], "Performed once, under its own ID")
+        #expect(report.dropped.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: copied.path))
+        #expect(!FileManager.default.fileExists(atPath: damaged.path))
+        #expect(folders.container.queuedCommands().isEmpty)
+    }
+
     @Test("A task completed elsewhere meanwhile needs nothing more")
     func completedMeanwhile() async throws {
         let folders = Folders()

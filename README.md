@@ -149,14 +149,14 @@ Dayline wouldn't exist without [OpenTodo](https://open-todo.app/), the free, ope
 
 Dayline is maintained separately from the OpenTodo server. Apple, iPhone, Mac and Apple Watch are trademarks of Apple Inc.
 
-## Star history
+### Star History
 
-<a href="https://www.star-history.com/#OpenTodoApp/dayline-todo&amp;Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=OpenTodoApp/dayline-todo&amp;type=Date&amp;theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=OpenTodoApp/dayline-todo&amp;type=Date">
-    <img alt="GitHub stars over time for OpenTodoApp/dayline-todo" src="https://api.star-history.com/svg?repos=OpenTodoApp/dayline-todo&amp;type=Date" width="800">
-  </picture>
+<a href="https://www.star-history.com/?type=date&repos=OpenTodoApp%2Fdayline-todo">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=OpenTodoApp/dayline-todo&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=OpenTodoApp/dayline-todo&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=OpenTodoApp/dayline-todo&type=date&legend=top-left" />
+ </picture>
 </a>
 
 ## License

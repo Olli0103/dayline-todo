@@ -16,7 +16,8 @@ final class WideSidebarUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    override func tearDown() {
+    @MainActor
+    override func tearDown() async throws {
         XCUIDevice.shared.orientation = .portrait
     }
 
@@ -95,9 +96,12 @@ final class WideSidebarUITests: XCTestCase {
         attach(
             "sidebar row \(sidebarRow.frame), task row \(row.frame), circle \(circle.frame), title \(title.frame)",
             named: "Frames beside the sidebar")
-        XCTAssertGreaterThan(
-            circle.frame.minX, sidebarRow.frame.maxX,
-            "The circle (\(circle.frame)) is after the sidebar's row (\(sidebarRow.frame))")
+        // A flush circle still clears the sidebar row by its own 16–20 pt inset.
+        // Measure the centre so the button's larger hit target doesn't affect the gap.
+        // Allow 16 pt on either side of the divider plus the 12 pt circle radius.
+        XCTAssertGreaterThanOrEqual(
+            circle.frame.midX - sidebarRow.frame.maxX, 44,
+            "The completion circle needs a margin inside the list column")
         XCTAssertTrue(circle.isHittable, "The circle can be tapped")
 
         circle.tap()
@@ -108,6 +112,30 @@ final class WideSidebarUITests: XCTestCase {
 
         undo.tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo brings the task back")
+    }
+
+    /// Changing lists keeps the completion circles in the same column, including
+    /// under Upcoming's week strip. Compare centres to ignore the expanded hit areas.
+    @MainActor
+    func testCompletionCirclesStayAlignedAcrossLists() throws {
+        let app = try launchWide()
+        func circle(_ task: String) -> XCUIElement {
+            element("task-row-fixture-en-\(task)", in: app)
+                .buttons.matching(identifier: "completion-button").firstMatch
+        }
+
+        let today = circle("electricity-bill")
+        XCTAssertTrue(today.waitForExistence(timeout: 10))
+        let centre = today.frame.midX
+        for (list, task) in [("inbox", "buy-milk"), ("upcoming", "prepare-slides")] {
+            let tab = element("wide-sidebar-\(list)", in: app)
+            waitUntil("The \(list) sidebar row is ready", in: app) { tab.isHittable }
+            tab.tap()
+            let button = circle(task)
+            waitUntil("The \(list) circle lines up with Today", in: app) {
+                button.exists && abs(button.frame.midX - centre) <= 1
+            }
+        }
     }
 
     /// A task's detail opens in the list column, beside the sidebar and no narrower than

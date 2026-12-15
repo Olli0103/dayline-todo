@@ -19,6 +19,8 @@ build/
 
 # Local, untracked configuration (server URL, bundle ID prefix, team)
 Config/Local.xcconfig
+# Legacy local Labs configuration, no longer loaded
+Config/Labs.xcconfig
 # Written on Xcode Cloud for archives only (ci_scripts/ci_pre_xcodebuild.sh)
 Config/XcodeCloud.xcconfig
 

@@ -129,6 +129,8 @@ struct ReminderNotificationCategoryTests {
     func watchReadsTheSameNotification() {
         #expect(WatchReminderResponse.identifierPrefix == ReminderNotificationRequest.identifierPrefix)
         #expect(WatchReminderResponse.taskIDKey == ReminderNotificationRequest.UserInfoKey.taskID)
+        // Issue #60: the Watch reads the account a notification names from the same key.
+        #expect(WatchReminderResponse.accountIDKey == ReminderNotificationRequest.UserInfoKey.accountID)
         #expect(WatchReminderResponse.completeAction == ReminderNotificationAction.complete.rawValue)
         #expect(WatchReminderResponse.openAction == ReminderNotificationAction.open.rawValue)
         #expect(WatchReminderResponse.snoozeIdentifierPrefix == SnoozedReminderRequest.identifierPrefix)
@@ -411,18 +413,22 @@ struct ReminderResponseHandlerTests {
             reminderID: "r", taskID: "t", direction: .arrive, firedAt: reminderNow, title: nil, placeName: nil)
         let handler = makeHandler(repository())
         #expect(
-            await handler.openLocationNotification(identifier: request.identifier, taskID: "t") == .opened("t"))
+            await handler.openLocationNotification(identifier: request.identifier, taskID: "t", accountID: owner) == .opened("t"))
         #expect(handler.router.take() == "t")
+        #expect(
+            await handler.openLocationNotification(identifier: request.identifier, taskID: "t", accountID: nil)
+                == .ignored(.otherAccount))
+        #expect(handler.router.take() == nil)
         // A time reminder's identifier, or no task: not a location notification to open.
         #expect(
-            await handler.openLocationNotification(identifier: notification().identifier, taskID: "t")
+            await handler.openLocationNotification(identifier: notification().identifier, taskID: "t", accountID: owner)
                 == .ignored(.notReminder))
         #expect(
-            await handler.openLocationNotification(identifier: request.identifier, taskID: nil)
+            await handler.openLocationNotification(identifier: request.identifier, taskID: nil, accountID: owner)
                 == .ignored(.notReminder))
         let signedOut = makeHandler(nil, account: nil)
         #expect(
-            await signedOut.openLocationNotification(identifier: request.identifier, taskID: "t")
+            await signedOut.openLocationNotification(identifier: request.identifier, taskID: "t", accountID: owner)
                 == .ignored(.signedOut))
         #expect(signedOut.router.pendingTaskID == nil)
     }

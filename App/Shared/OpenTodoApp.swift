@@ -1,3 +1,4 @@
+import OpenTodoFeatures
 import OpenTodoRepository
 import SwiftUI
 
@@ -64,6 +65,10 @@ struct OpenTodoApp: App {
         WindowGroup(id: "main") {
             RootView()
                 .environment(\.repository, accounts.repository)
+                // Whose data that is (issue #54): stored selections, drags and open
+                // requests are scoped to it.
+                .environment(\.routeOwner, RouteOwner(accounts))
+                .environment(\.repositoryUndoScope, accounts.undoScope)
                 .environment(\.syncRefresh, accounts.refresh)
                 .environment(\.liveUpdates, accounts.liveUpdates)
                 // The device's calendar events in Today and Upcoming (issue #322).

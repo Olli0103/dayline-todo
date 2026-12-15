@@ -1,10 +1,12 @@
 import Foundation
+import OpenTodoCredentials
 import OpenTodoAPI
 import OpenTodoModel
 import OpenTodoRepository
 
 /// The account whose location reminders the phone watches.
 public struct LocationReminderAccount: Sendable {
+    public var id: AccountID?
     /// Where Done and Dismiss write (locally first, then through the outbox).
     public var repository: any Repository
     /// The local copy the reminders are read from.
@@ -20,11 +22,12 @@ public struct LocationReminderAccount: Sendable {
 
     /// The live account: its repository and the log in its data folder (in memory without
     /// one).
-    public init(repository: any Repository, dataFolder: AccountDataFolder?) {
+    public init(repository: any Repository, dataFolder: AccountDataFolder?, id: AccountID?) {
         self.init(
             repository: repository, source: RepositoryReminderSource(repository: repository),
             firings: dataFolder.map { FileLocationFiringStore(url: $0.locationReminderFirings) }
                 ?? InMemoryLocationFiringStore())
+        self.id = id
     }
 }
 
@@ -256,10 +259,14 @@ public final class LocationReminderCoordinator {
     /// (``ReminderFollowUpRequest/init(after:task:showsTitles:)``).
     public func perform(
         _ action: LocationNotificationRequest.Action, reminderID: ReminderID, taskID: TaskID,
-        occurrence: CalendarDay? = nil
+        occurrence: CalendarDay? = nil, accountID: AccountID? = nil
     ) async -> LocationReminderActionOutcome {
         let outcome = await withCheckedContinuation { continuation in
             enqueue { coordinator in
+                guard coordinator.account?.id == accountID else {
+                    continuation.resume(returning: LocationReminderActionOutcome.notFound)
+                    return
+                }
                 let outcome = await coordinator.performAction(
                     action, reminderID: reminderID, taskID: taskID, occurrence: occurrence)
                 continuation.resume(returning: outcome)
@@ -356,8 +363,9 @@ public final class LocationReminderCoordinator {
         account.firings.save(log)
         if outcome == .fire, let region, let snapshot {
             let task = snapshot.tasks.first { $0.id == region.taskID }
-            await notifications.post(
-                LocationNotificationRequest(region, firedAt: event.date, showsTitles: showsTitles(), task: task))
+            var request = LocationNotificationRequest(region, firedAt: event.date, showsTitles: showsTitles(), task: task)
+            request.accountID = account.id
+            await notifications.post(request)
         }
     }
 
@@ -371,8 +379,9 @@ public final class LocationReminderCoordinator {
             let current = generation
             let (outcome, task) = await complete(taskID, occurrence: occurrence, in: repository)
             if current == generation,
-                let followUp = ReminderFollowUpRequest(after: outcome, task: task, showsTitles: showsTitles())
+                var followUp = ReminderFollowUpRequest(after: outcome, task: task, showsTitles: showsTitles())
             {
+                followUp.accountID = account?.id
                 await postFollowUp(followUp)
             }
             return outcome

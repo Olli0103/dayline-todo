@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import OpenTodoCredentials
 import Testing
 @testable import OpenTodoFeatures
 import OpenTodoFixtures
@@ -268,6 +269,31 @@ struct SpotlightTaskIndexerTests {
             items[task.id] = TaskSummary(task, projectNames: names)
         }
         return items
+    }
+
+    @Test("An index entry retains its original owner when two servers share a task ID")
+    func staleResult() async throws {
+        let index = FakeIndex()
+        let indexer = SpotlightTaskIndexer(index: index)
+        let a = RouteOwner.account(AccountID(rawValue: "A"))
+        let b = RouteOwner.account(AccountID(rawValue: "B"))
+        let repository = makeRepository()
+        let ref = TaskRef(T.buyMilk.en, owner: a)
+        let key = TaskID(ref.spotlightIdentifier)
+        indexer.follow(repository, owner: a)
+        #expect(await eventually { index.items[key] != nil })
+        indexer.follow(repository, owner: b)
+        let replacement = TaskID(TaskRef(ref.value, owner: b).spotlightIdentifier)
+        #expect(await eventually { index.items[replacement] != nil && index.items[key] == nil })
+        let stale = try #require(TaskRef(spotlightIdentifier: key.rawValue))
+        var requests = PendingOpenRequests()
+        requests.request(.task(stale.value), owner: stale.owner)
+        #expect(requests.take(for: b) == nil)
+        #expect(TaskRef(spotlightIdentifier: ref.value.rawValue) == nil)
+        let dotted = TaskRef("a.b.c", owner: a)
+        #expect(TaskRef(spotlightIdentifier: dotted.spotlightIdentifier) == dotted)
+        indexer.follow(nil)
+        await indexer.waitUntilIdle()
     }
 
     @Test("Following an account clears the index, then fills it with its open tasks")

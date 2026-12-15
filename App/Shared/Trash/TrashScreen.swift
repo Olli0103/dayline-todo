@@ -126,7 +126,7 @@ struct TrashList: View {
                 TrashRow(item: item, isRestoring: restoring.contains(item.id)) { restore(item) }
             }
             #if os(iOS)
-            .listStyle(.insetGrouped)
+            .listKind(.navigation)
             #endif
             .accessibilityIdentifier("trash-list")
         }

@@ -102,6 +102,8 @@ public final class SyncScheduler {
     @ObservationIgnored private var target: SyncTarget?
     @ObservationIgnored private var isNetworkSatisfied: Bool?
     @ObservationIgnored private var poll: Task<Void, Never>?
+    // A queued trigger must not outlive its attachment, even after rapid reattachment.
+    @ObservationIgnored private var attachment = UUID()
     @ObservationIgnored private var lastSend: Task<Void, Never>?
 
     public init(clock: SyncSchedulerClock = .system) {
@@ -118,6 +120,7 @@ public final class SyncScheduler {
     /// Starts sending triggers to `target` (the repository is open): `.launch` at once,
     /// and the poll while the app is active. Replaces an attached target.
     public func attach(_ target: SyncTarget) {
+        attachment = UUID()
         self.target = target
         isAttached = true
         send(.launch)
@@ -130,6 +133,7 @@ public final class SyncScheduler {
     @discardableResult
     public func detach() -> SyncTarget? {
         let detached = target
+        attachment = UUID()
         target = nil
         isAttached = false
         restartPoll()
@@ -162,6 +166,7 @@ public final class SyncScheduler {
     /// retries the failed changes). Repeats of the same state do nothing.
     public func setPaused(_ isPaused: Bool) {
         guard isPaused != self.isPaused else { return }
+        if isPaused { attachment = UUID() }
         self.isPaused = isPaused
         restartPoll()
     }
@@ -218,8 +223,9 @@ public final class SyncScheduler {
     private func send(_ trigger: SyncTrigger) {
         guard let target, !isPaused else { return }
         let previous = lastSend
-        lastSend = Task {
+        lastSend = Task { [weak self, attachment] in
             await previous?.value
+            guard let self, self.attachment == attachment, !self.isPaused else { return }
             await target.trigger(trigger)
         }
     }
