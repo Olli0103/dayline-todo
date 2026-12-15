@@ -25,6 +25,7 @@ import SwiftUI
 /// Not here yet: "n done" in the subtitle.
 struct ProjectScreen: View {
     @Environment(\.quickAdd) private var quickAdd
+    @Environment(\.rowFocus) private var rowFocus
     let lists: TaskLists
     @Binding var scrollAnchor: String?
     @State private var model: ProjectSectionsModel
@@ -338,7 +339,7 @@ struct ProjectScreen: View {
                 ForEach(completed.tasks) { task in
                     CompletedTaskRow(
                         lists: lists, task: task, context: .project(model.projectID),
-                        onReopen: { _ = await completed.reopen(task) })
+                        onReopen: { _ = await completed.reopen(task, focus: rowFocus) })
                 }
                 // A page at a time (issue #168).
                 if completed.hasMore {

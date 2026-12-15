@@ -88,10 +88,9 @@ public struct BulkSelection: Hashable, Sendable {
 }
 
 extension BulkSelection {
-    /// The task can be marked as not done here (the rule of ``CompletedModel/reopenRefusal(for:)``).
+    /// The task can be marked as not done here, its project aside (``isWritable(in:)``).
     static func canReopen(_ task: TaskItem) -> Bool {
-        guard let command = Command.uncomplete(task) else { return false }
-        return task.unsupportedWrite(for: command) == nil
+        ReopenDecision(for: task, in: .none).isAllowed
     }
 }
 

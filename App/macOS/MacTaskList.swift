@@ -451,8 +451,8 @@ struct MacTaskListColumn: View {
     }
 
     /// Every completed task, newest first, under day headings (#89, ``CompletedModel``).
-    /// The circle (or Space) reopens a task with Edit › Undo; a task this client cannot
-    /// reopen says why under its row.
+    /// The circle (or Space) reopens a task with Edit › Undo where ``ReopenDecision`` allows
+    /// it; a task this client cannot reopen says why under its row.
     @ViewBuilder
     private var completedList: some View {
         if let completed {
@@ -499,7 +499,7 @@ struct MacTaskListColumn: View {
 
     private func completedRow(_ task: TaskItem, context: TaskRowContext = .standard) -> some View {
         let project = task.projectID.flatMap { lists.projects.project($0) }
-        let refusal = CompletedModel.reopenRefusal(for: task)
+        let decision = lists.team.reopenDecision(for: task)
         return VStack(alignment: .leading, spacing: 2) {
             MacTaskRow(
                 task: task,
@@ -510,13 +510,13 @@ struct MacTaskListColumn: View {
                 assigneeAvatar: lists.team.rowAvatar(of: task),
                 context: context,
                 isSelected: selection.contains(task.id),
-                isCompletionEnabled: !isReadOnly(task),
+                isCompletionEnabled: decision.isAllowed,
                 onToggleCompletion: { actions.toggleCompletion(task) },
                 onRetrySync: actions.retrySync,
                 commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
                 onOpen: { actions.editTitle(task.id) }
             )
-            if let refusal {
+            if let refusal = decision.explanation {
                 CompletedText.refusal(refusal)
                     .font(.footnote)
                     .foregroundStyle(.secondaryText)

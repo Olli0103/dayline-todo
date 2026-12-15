@@ -776,10 +776,12 @@ struct MacShell: View {
     /// completed (issue #194), as one undo step. When they leave the list, the selection
     /// moves to the row below them, so Space can be pressed again.
     private func toggleCompletion(of selected: BulkSelection) {
+        // A menu can be older than the user's role or the project's archive state.
+        guard selected.isWritable(in: lists.team.team) else { return }
         let reopening = selected.isAllCompleted
         let inCompleted = sidebarSelection == .completed && !isSearching
         let keepsBoth = shownProjectCompleted != nil && !isSearching
-        let leavesList = !keepsBoth && (inCompleted ? reopening : !reopening && !isSearching)
+        let leavesList = reopening ? inCompleted || keepsBoth : !keepsBoth && !inCompleted && !isSearching
         let ids = Set(selected.tasks.map(\.id))
         let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
         Task {
@@ -805,18 +807,17 @@ struct MacShell: View {
     /// Completes (or reopens) a task. When the selected task leaves the list, the
     /// selection moves to its neighbour, so Space can be pressed again.
     private func toggleCompletion(of task: TaskItem) {
-        // Not in a project the user may only view (issue #159, Q6).
-        guard !lists.team.isReadOnly(task) else { return }
+        // Not in a project the user may only view (issue #159, Q6) or an archived one. The
+        // write decides again from what is stored then (``ReopenDecision``).
+        let reopening = task.isCompleted
+        guard reopening ? lists.team.reopenDecision(for: task).isAllowed : !lists.team.isReadOnly(task) else { return }
         let inCompleted = sidebarSelection == .completed && !isSearching
         // A project with Show Completed on keeps both kinds of rows (#168).
         let keepsBoth = shownProjectCompleted != nil && !isSearching
-        // Should a reopening be refused, the Completed list and a project's completed rows
-        // say why under the row (#89); nothing is written. Since #221 every completed task
-        // can be reopened.
-        if inCompleted || keepsBoth, task.isCompleted, CompletedModel.reopenRefusal(for: task) != nil { return }
-        // Search and a project with Show Completed keep the task (in its other part);
-        // Completed drops reopened ones, every other list completed ones.
-        let leavesList = !keepsBoth && (inCompleted ? task.isCompleted : !task.isCompleted && !isSearching)
+        // Completed and a project's completed rows drop a reopened task: the next completed
+        // row is selected, also when the heading the task went back to is folded. Every
+        // other list drops a completed one, except Search and a project that shows it below.
+        let leavesList = reopening ? inCompleted || keepsBoth : !keepsBoth && !inCompleted && !isSearching
         let neighbour = TaskSelection.neighbour(of: task.id, in: visibleTasks.map(\.id))
         Task {
             let stored = await lists.undo.toggleCompletion(of: task, playsFeedback: false)

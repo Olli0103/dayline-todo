@@ -3,7 +3,8 @@ import XCTest
 #if os(iOS)
 /// The Completed list on iPhone with the English fixture data (issue #89): opened from
 /// Projects, a task reopened with its circle and brought back with Undo; a skipped
-/// repetition is not listed (issue #83); a project's Show Completed.
+/// repetition is not listed (issue #83); a project's Show Completed; an archived project's
+/// task cannot be reopened.
 final class CompletedTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -85,6 +86,60 @@ final class CompletedTests: XCTestCase {
         }
     }
 
+    /// Back from a completed task's detail, the row is on screen; once it is reopened with
+    /// its swipe action, the completed row below it is. VoiceOver's focus
+    /// itself is decided in the package (`ReopenDecisionTests`).
+    @MainActor
+    func testBackFromTheDetailReturnsToTheCompletedRowOrItsNeighbour() {
+        let app = launch()
+        openCompleted(in: app)
+        let flights = element("task-row-fixture-en-book-flights", in: app)
+        let bike = element("task-row-fixture-en-fix-bike-light", in: app)
+        let title = element("task-title-field", in: app)
+        scrollClearOfBottomBars(flights, in: app)
+        flights.tap()
+        waitUntil("The detail opens", in: app) { title.exists }
+        goBack(in: app)
+        waitUntil("The completed row is on screen", in: app) { !title.exists && flights.exists && flights.isHittable }
+
+        swipeToReopen(flights, in: app)
+        waitUntil("The row below takes its place", in: app) { !flights.exists && bike.exists && bike.isHittable }
+    }
+
+    /// An archived project is read-only: its completed task offers no reopening in
+    /// Completed, and its detail still opens.
+    @MainActor
+    func testArchivedProjectsTaskCannotBeReopened() {
+        let app = launch()
+        selectTab("Projects", in: app)
+        tapWhenReady("projects-open-overview", in: app)
+        tapWhenReady("project-overview-menu-fixture-en-project-work", in: app)
+        tapWhenReady("structure-archive-project", in: app)
+        tapWhenReady("structure-archive-confirm", in: app)
+        let archived = element("project-overview-row-fixture-en-project-work", in: app)
+        XCTAssertTrue(archived.waitForNonExistence(timeout: 10), "Work is archived")
+        goBack(in: app)
+        openCompleted(in: app)
+
+        // A writable project's row has the action, so its absence below means something.
+        let plants = element("task-row-fixture-en-water-plants", in: app)
+        scrollClearOfBottomBars(plants, in: app)
+        let reopen = app.buttons["Mark as Not Done"].firstMatch
+        dragOpen(plants)
+        XCTAssertTrue(reopen.waitForExistence(timeout: 5), "Home's task can be reopened")
+        plants.swipeLeft()
+        XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
+
+        let flights = element("task-row-fixture-en-book-flights", in: app)
+        scrollClearOfBottomBars(flights, in: app)
+        dragOpen(flights)
+        XCTAssertFalse(reopen.waitForExistence(timeout: 2), "Work's task cannot")
+        XCTAssertTrue(flights.exists)
+
+        flights.tap()
+        XCTAssertTrue(element("task-title-field", in: app).waitForExistence(timeout: 5), "The detail still opens")
+    }
+
     @MainActor
     func testCompletedIsReachableWithoutProjects() {
         // No projects and no labels (issue #168): the empty state still leads to Completed.
@@ -112,6 +167,29 @@ final class CompletedTests: XCTestCase {
         let row = element("projects-completed-row", in: app)
         scrollClearOfBottomBars(row, in: app)
         row.tap()
+    }
+
+    @MainActor
+    private func tapWhenReady(_ identifier: String, in app: XCUIApplication) {
+        let item = element(identifier, in: app)
+        waitUntil("\(identifier) can be tapped", in: app) { item.exists && item.isHittable }
+        item.tap()
+    }
+
+    /// Drags a row far enough to show its leading action, not far enough to run it.
+    @MainActor
+    private func dragOpen(_ row: XCUIElement) {
+        let start = row.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 100, dy: 0)))
+    }
+
+    /// Reopens a completed task with its leading swipe action.
+    @MainActor
+    private func swipeToReopen(_ row: XCUIElement, in app: XCUIApplication) {
+        dragOpen(row)
+        let reopen = app.buttons["Mark as Not Done"].firstMatch
+        waitUntil("The row offers Mark as Not Done", in: app) { reopen.exists && reopen.isHittable }
+        reopen.tap()
     }
 
     /// Toggles "Show Completed" in the project's "…" menu.

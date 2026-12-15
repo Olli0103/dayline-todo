@@ -112,7 +112,7 @@ struct SearchResultsTests {
         #expect(found.serverFacts.isSkipped)
         #expect(found.isSkippedOccurrence)
         #expect(BulkSelection([found.id], in: [found]).isAllSkipped)
-        #expect(CompletedModel.reopenRefusal(for: found) == nil, "Undo Skip is offered")
+        #expect(ReopenDecision(for: found, in: .none).isAllowed, "Undo Skip is offered")
 
         // Undo Skip is the reopen every list has: `completed_at` cleared, `skipped` left.
         await search.toggleCompletion(of: found)

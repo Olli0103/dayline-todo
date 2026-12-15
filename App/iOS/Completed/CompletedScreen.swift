@@ -14,6 +14,7 @@ struct CompletedScreen: View {
     let lists: TaskLists
     @Binding var scrollAnchor: String?
     @State private var model: CompletedModel
+    @Environment(\.rowFocus) private var rowFocus
 
     init(lists: TaskLists, scrollAnchor: Binding<String?>) {
         self.lists = lists
@@ -42,7 +43,9 @@ struct CompletedScreen: View {
             ForEach(model.days) { day in
                 Section {
                     ForEach(day.tasks) { task in
-                        CompletedTaskRow(lists: lists, task: task, onReopen: { _ = await model.reopen(task) })
+                        CompletedTaskRow(
+                            lists: lists, task: task,
+                            onReopen: { _ = await model.reopen(task, focus: rowFocus) })
                     }
                 } header: {
                     CompletedDayHeading(day: day.day, today: today)
@@ -69,9 +72,10 @@ struct CompletedScreen: View {
 ///
 /// Every completed task reopens this way, a done occurrence record and a repeating task
 /// that ended included (issue #221); a skipped occurrence record is not a completion and is
-/// not listed (issue #83). Should the repository refuse a reopening
-/// (``CompletedModel/reopenRefusal(for:)``), the row stays, with the circle off and a line
-/// under it that says why; no write is offered for it.
+/// not listed (issue #83). In a project the user may only view, or an archived one, the
+/// circle is off and neither the swipe nor the VoiceOver action is offered
+/// (``ReopenDecision``); the detail still opens. A task this client cannot reopen also says
+/// so under its title.
 struct CompletedTaskRow: View {
     let lists: TaskLists
     let task: TaskItem
@@ -100,7 +104,7 @@ struct CompletedTaskRow: View {
     }
 
     private var completedRow: some View {
-        let refusal = CompletedModel.reopenRefusal(for: task)
+        let decision = lists.team.reopenDecision(for: task)
         let project = task.projectID.flatMap { lists.projects.project($0) }
         return NavigationLink(value: ListRoute.task(task.id)) {
             VStack(alignment: .leading, spacing: 4) {
@@ -112,14 +116,13 @@ struct CompletedTaskRow: View {
                         labelNames: lists.labels.names(for: task),
                         context: context,
                         now: timeline.date,
+                        isCompletionEnabled: decision.isAllowed,
                         onToggleCompletion: { Task { await onReopen() } },
                         onRetrySync: { Task { await lists.status.retryFailedChanges() } }
                     )
                 }
-                // Only the circle: the link around it stays enabled (environment flows down).
-                .disabled(refusal != nil)
 
-                if let refusal {
+                if let refusal = decision.explanation {
                     CompletedText.refusal(refusal)
                         .font(.footnote)
                         .foregroundStyle(.secondaryText)
@@ -131,11 +134,11 @@ struct CompletedTaskRow: View {
                 }
             }
         }
-        .accessibilityValue(refusal.map(CompletedText.refusal) ?? Text(verbatim: ""))
+        .accessibilityValue(decision.explanation.map(CompletedText.refusal) ?? Text(verbatim: ""))
         .navigationLinkIndicatorVisibility(.hidden)
         .taskListRowInsets()
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if refusal == nil {
+            if decision.isAllowed {
                 Button {
                     Task { await onReopen() }
                 } label: {
@@ -150,6 +153,9 @@ struct CompletedTaskRow: View {
                 .tint(accent.dynamicColor)
             }
         }
+        // VoiceOver continues here after the task's detail closes, and after the row above
+        // or below it was reopened (issue #411).
+        .modifier(RowFocusReceiver(row: task.id.rawValue))
         .accessibilityIdentifier("task-row-\(task.id.rawValue)")
         .id(task.id.rawValue)
         .onAppear { tracker?.appeared(task.id.rawValue) }

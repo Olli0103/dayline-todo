@@ -112,6 +112,53 @@ final class MacFocusTests: XCTestCase {
         waitUntil("Space completes the next row: the keyboard is in the list", in: app) { !ideas.exists }
     }
 
+    /// Space on a completed row reopens it and selects the completed row below, with the
+    /// keyboard still in the list.
+    @MainActor
+    func testReopeningSelectsTheNextCompletedRow() {
+        let app = XCUIApplication.launchMac()
+        let plants = element("task-row-fixture-en-water-plants", in: app)
+        let flights = element("task-row-fixture-en-book-flights", in: app)
+        let title = element("task-title-field", in: app)
+        app.pressKey("4", modifierFlags: .command)  // View › Completed
+        waitUntil("Completed lists its tasks", in: app) { plants.exists && flights.exists }
+        plants.click()
+        XCTAssertTrue(wait(for: title, value: "Water the plants"))
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("Space reopens the selected task", in: app) { !plants.exists }
+        XCTAssertTrue(wait(for: title, value: "Book conference flights"), "The next completed row is selected")
+
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("The keyboard is still in the list", in: app) { !flights.exists }
+        XCTAssertTrue(wait(for: title, value: "Fix my bike light"))
+    }
+
+    /// A completed task of an archived project: Space changes nothing, and the inspector
+    /// still shows it.
+    @MainActor
+    func testArchivedProjectsCompletedTaskStaysCompleted() {
+        let app = XCUIApplication.launchMac()
+        for id in [
+            "sidebar-projects", "project-overview-menu-fixture-en-project-work", "structure-archive-project",
+            "structure-archive-confirm",
+        ] {
+            let item = element(id, in: app)
+            waitUntil("\(id) can be clicked", in: app) { item.exists && item.isHittable }
+            item.click()
+        }
+        let archived = element("project-overview-row-fixture-en-project-work", in: app)
+        XCTAssertTrue(archived.waitForNonExistence(timeout: 10), "Work is archived")
+
+        let flights = element("task-row-fixture-en-book-flights", in: app)
+        app.pressKey("4", modifierFlags: .command)  // View › Completed
+        waitUntil("Completed lists the archived project's task", in: app) { flights.exists }
+        flights.click()
+        XCTAssertTrue(
+            wait(for: element("task-title-field", in: app), value: "Book conference flights"), "Its detail opens")
+        app.pressKey(.space, modifierFlags: [])
+        XCTAssertFalse(flights.waitForNonExistence(timeout: 2), "Space reopens nothing")
+    }
+
     /// File › Labels…: New Label… is in the sheet and opens the editor.
     @MainActor
     func testLabelsSheetOffersNewLabel() {

@@ -414,7 +414,7 @@ public final class UndoCoordinator {
         playsCompletionFeedback: Bool = false
     ) async -> Bool {
         do {
-            let id = try await repository.perform(command)
+            let id = try await store(command)
             clearFailure(ifPerformed: command)
             if playsCompletionFeedback { completionFeedbackCount += 1 }
             await offer(id, action)
@@ -425,6 +425,16 @@ public final class UndoCoordinator {
             failure = WriteFailure(reason: Self.reason(for: error), operation: .perform(command, action))
             return false
         }
+    }
+
+    /// Stores `command`. One that reopens a task is decided again first, from the role and
+    /// the archive state stored now (``ReopenDecision/check(_:in:)``): the row, the menu or
+    /// the Retry it comes from may be older. This covers one task, a bulk action and Retry.
+    private func store(_ command: Command) async throws -> CommandID {
+        if command.kind == .uncomplete {
+            try await ReopenDecision.check(command.taskID, in: repository)
+        }
+        return try await repository.perform(command)
     }
 
     /// Performs several commands as one undo step (one toast, one Edit › Undo entry),
@@ -534,7 +544,7 @@ public final class UndoCoordinator {
             var unitFailed = false
             for (index, command) in unit.enumerated() {
                 do {
-                    stored.append(try await repository.perform(command))
+                    stored.append(try await store(command))
                     if storedUnits.last != unitIndex { storedUnits.append(unitIndex) }
                     clearFailure(ifPerformed: command)
                 } catch is CancellationError {
