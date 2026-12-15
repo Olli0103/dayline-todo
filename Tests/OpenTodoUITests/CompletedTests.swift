@@ -107,10 +107,11 @@ final class CompletedTests: XCTestCase {
     }
 
     /// An archived project is read-only: its completed task offers no reopening in
-    /// Completed, and its detail still opens.
+    /// its own history, and its detail still opens.
     @MainActor
     func testArchivedProjectsTaskCannotBeReopened() {
-        let app = launch()
+        let app = XCUIApplication.launchWithFixtures(
+            defaults: ["OpenTodoFixtureScenario": "sample", "OpenTodoResetWorkCompleted": "YES"])
         selectTab("Projects", in: app)
         tapWhenReady("projects-open-overview", in: app)
         tapWhenReady("project-overview-menu-fixture-en-project-work", in: app)
@@ -118,26 +119,24 @@ final class CompletedTests: XCTestCase {
         tapWhenReady("structure-archive-confirm", in: app)
         let archived = element("project-overview-row-fixture-en-project-work", in: app)
         XCTAssertTrue(archived.waitForNonExistence(timeout: 10), "Work is archived")
-        goBack(in: app)
-        openCompleted(in: app)
-
-        // A writable project's row has the action, so its absence below means something.
-        let plants = element("task-row-fixture-en-water-plants", in: app)
-        scrollClearOfBottomBars(plants, in: app)
-        let reopen = app.buttons["Mark as Not Done"].firstMatch
-        dragOpen(plants)
-        XCTAssertTrue(reopen.waitForExistence(timeout: 5), "Home's task can be reopened")
-        plants.swipeLeft()
-        XCTAssertTrue(reopen.waitForNonExistence(timeout: 5))
-
+        showArchivedProjects(true, in: app)
+        checkProjectOverview(app)
+        setShowCompleted(in: app)
         let flights = element("task-row-fixture-en-book-flights", in: app)
         scrollClearOfBottomBars(flights, in: app)
-        dragOpen(flights)
-        XCTAssertFalse(reopen.waitForExistence(timeout: 2), "Work's task cannot")
-        XCTAssertTrue(flights.exists)
-
-        flights.tap()
-        XCTAssertTrue(element("task-title-field", in: app).waitForExistence(timeout: 5), "The detail still opens")
+        // iOS uses a leading swipe for Back when there is no row action.
+        // Press the same circle as the writable control in testReopenFromCompletedAndUndo.
+        let title = element("task-title-field", in: app)
+        flights.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 28)).tap()
+        if !title.waitForExistence(timeout: 2) {
+            XCTAssertTrue(flights.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            flights.tap()
+        }
+        XCTAssertTrue(title.waitForExistence(timeout: 5), "The detail still opens")
+        XCTAssertFalse(title.isEnabled, "An archived task is read-only")
+        goBack(in: app)
+        scrollClearOfBottomBars(flights, in: app)
+        XCTAssertTrue(flights.isHittable, "The task stayed in Work’s completed history")
     }
 
     @MainActor
