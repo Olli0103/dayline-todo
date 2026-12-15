@@ -3,15 +3,6 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
-/// The projects of one account for ``LabSidebar``: one source per server.
-struct LabSidebarSource {
-    let owner: RouteOwner
-    /// The owner label on the source's rows and its section header.
-    let name: String
-    /// Every project the account can access.
-    let projects: [OpenTodoModel.Project]
-}
-
 /// The Labs sidebar across several servers: `Section`s to place inside a `List` (it has
 /// none of its own). A Views section (filter field, saved views), the pinned projects of
 /// all servers, one section per source, and the hidden projects on request.
@@ -33,14 +24,34 @@ struct LabSidebar: View {
         case rename(String)
     }
 
-    init(sources: [LabSidebarSource], model: LabSidebarModel, onOpen: @escaping (ProjectRef) -> Void) {
-        self.sources = sources.map { LabProjectSource(owner: $0.owner, name: $0.name, projects: $0.projects) }
+    init(sources: [LabProjectSource], model: LabSidebarModel, onOpen: @escaping (ProjectRef) -> Void) {
+        self.sources = sources
         self.model = model
         self.onOpen = onOpen
     }
 
     var body: some View {
         let content = model.layout.content(for: sources, filter: filter)
+
+        if !content.pinned.isEmpty {
+            let shown = content.pinned.map(\.ref)
+            let move: (IndexSet, Int) -> Void = { from, to in
+                model.update { $0.movePinned(shown: shown, fromOffsets: from, toOffset: to) }
+            }
+            Section {
+                ForEach(content.pinned) { row in
+                    projectRow(row, shown: shown, move: move, favorite: true)
+                }
+                .onMove(perform: move)
+            } header: {
+                LabSidebarText.pinned
+            }
+        }
+
+        ForEach(sources, id: \.owner) { source in
+            let rows = content.sources.first { $0.owner == source.owner }?.rows ?? []
+            serverSection(source, rows: rows)
+        }
 
         Section {
             TextField(text: $filter, prompt: LabSidebarText.filterPrompt) { LabSidebarText.filterPrompt }
@@ -86,38 +97,7 @@ struct LabSidebar: View {
             LabSidebarText.views
         }
 
-        if !content.pinned.isEmpty {
-            let shown = content.pinned.map(\.ref)
-            let move: (IndexSet, Int) -> Void = { from, to in
-                model.update { $0.movePinned(shown: shown, fromOffsets: from, toOffset: to) }
-            }
-            Section {
-                ForEach(content.pinned) { row in
-                    projectRow(row, shown: shown, move: move)
-                }
-                .onMove(perform: move)
-            } header: {
-                LabSidebarText.pinned
-            }
-        }
-
-        ForEach(content.sources) { section in
-            let shown = section.rows.map(\.ref)
-            let move: (IndexSet, Int) -> Void = { from, to in
-                guard let source = sources.first(where: { $0.owner == section.owner }) else { return }
-                model.update { $0.moveProjects(of: source, shown: shown, fromOffsets: from, toOffset: to) }
-            }
-            Section {
-                ForEach(section.rows) { row in
-                    projectRow(row, shown: shown, move: move)
-                }
-                .onMove(perform: move)
-            } header: {
-                Text(verbatim: section.name)
-            }
-        }
-
-        if content.isEmpty {
+        if content.isEmpty && sources.isEmpty {
             Section {
                 LabSidebarText.noProjects
                     .foregroundStyle(.secondary)
@@ -131,6 +111,55 @@ struct LabSidebar: View {
                 }
             } header: {
                 LabSidebarText.hidden
+            }
+        }
+    }
+
+    private func serverSection(_ source: LabProjectSource, rows: [LabSidebarContent.Row]) -> some View {
+        let expanded = model.layout.isExpanded(source.owner)
+        let shown = rows.map(\.ref)
+        let move: (IndexSet, Int) -> Void = { from, to in
+            model.update { $0.moveProjects(of: source, shown: shown, fromOffsets: from, toOffset: to) }
+        }
+        return Section {
+            HStack {
+                Button {
+                    model.update { $0.toggleServer(source.owner) }
+                } label: {
+                    HStack {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.forward")
+                            .font(.caption.bold()).frame(width: 14)
+                        Text(verbatim: source.name).font(.headline)
+                        Spacer()
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(expanded ? Text("Expanded", tableName: "QuickAdd") : Text("Collapsed", tableName: "QuickAdd"))
+                .accessibilityIdentifier("lab-server-\(source.owner.storageValue)")
+                if !source.workspaces.isEmpty {
+                    Menu {
+                        ForEach(source.workspaces) { space in
+                            Toggle(isOn: Binding(
+                                get: { model.layout.includes(space.id, on: source.owner) },
+                                set: { value in model.update { $0.setIncluded(space.id, on: source.owner, value) } }
+                            )) { WorkspaceText.name(of: space) }
+                        }
+                    } label: {
+                        Label { WorkspaceText.title } icon: { Image(systemName: "line.3.horizontal.decrease.circle") }
+                    }
+                    .labelStyle(.iconOnly)
+                    .menuStyle(.borderlessButton)
+                    .accessibilityValue(Text(verbatim: source.name))
+                }
+            }
+            if expanded {
+                ForEach(rows) { row in
+                    projectRow(row, shown: shown, move: move)
+                        .padding(.leading, CGFloat(min(row.depth, 6)) * 16)
+                }
+                .onMove(perform: move)
+                if rows.isEmpty { LabSidebarText.noProjects.foregroundStyle(.secondary) }
             }
         }
     }
@@ -214,7 +243,7 @@ struct LabSidebar: View {
     /// A project's row. `shown` and `move` are its section's rows and reordering; `nil`
     /// for a section without an order (the hidden projects).
     private func projectRow(
-        _ row: LabSidebarContent.Row, shown: [ProjectRef], move: ((IndexSet, Int) -> Void)?
+        _ row: LabSidebarContent.Row, shown: [ProjectRef], move: ((IndexSet, Int) -> Void)?, favorite: Bool = false
     ) -> some View {
         Button {
             onOpen(row.ref)
@@ -223,15 +252,13 @@ struct LabSidebar: View {
                 ProjectColorDot(row.color)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: row.name)
-                        .lineLimit(1)
-                    Text(verbatim: row.ownerName)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    if favorite || row.isHidden {
+                        Text(verbatim: row.ownerName).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
                 if row.isPinned, !row.isHidden {
-                    Image(systemName: "pin.fill")
+                    Image(systemName: "star.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(LabSidebarText.pinned)
@@ -240,7 +267,7 @@ struct LabSidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("lab-project-\(row.ref.owner.storageValue)-\(row.ref.value.rawValue)")
+        .accessibilityIdentifier("lab-\(favorite ? "favorite" : "project")-\(row.ref.owner.storageValue)-\(row.ref.value.rawValue)")
         .swipeActions(edge: .leading) {
             if !row.isHidden { pinButton(row) }
         }
@@ -306,7 +333,7 @@ struct LabSidebar: View {
             Label {
                 row.isPinned ? LabSidebarText.unpin : LabSidebarText.pin
             } icon: {
-                Image(systemName: row.isPinned ? "pin.slash" : "pin")
+                Image(systemName: row.isPinned ? "star.slash" : "star")
             }
         }
         .tint(.orange)

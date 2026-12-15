@@ -26,7 +26,6 @@ struct MultiServerLabView: View {
         NavigationStack {
             List {
                 if let coordinator, let sidebar {
-                    servers(coordinator)
                     if !coordinator.servers.isEmpty {
                         Section {
                             Button {
@@ -54,11 +53,12 @@ struct MultiServerLabView: View {
                         }
                         LabSidebar(
                             sources: coordinator.servers.map {
-                                LabSidebarSource(owner: $0.id, name: $0.name, projects: $0.projects)
+                                LabProjectSource(owner: $0.id, name: $0.name, projects: $0.projects, workspaces: $0.workspaces)
                             },
                             model: sidebar,
                             onOpen: { ref in destination = .project(ref) })
                     }
+                    servers(coordinator)
                     Section {
                         Button {
                             Task { await stop() }
@@ -228,6 +228,8 @@ struct MultiServerLabView: View {
                             Image(systemName: "ellipsis.circle")
                         }
                     }
+                    .labelStyle(.iconOnly)
+                    .accessibilityLabel(Text(verbatim: server.name) + Text(" ") + lab("Server and workspace"))
                     .menuStyle(.borderlessButton)
                 }
             }

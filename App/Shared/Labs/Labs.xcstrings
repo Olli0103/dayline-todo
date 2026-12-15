@@ -222,19 +222,19 @@
         }
       }
     },
-    "Pinned" : {
+    "Favorites" : {
       "comment" : "Labs sidebar, header of the section with pinned projects of all servers; also the pin icon's accessibility label.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pinned"
+            "value" : "Favorites"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Angepinnt"
+            "value" : "Favoriten"
           }
         }
       }
@@ -273,36 +273,36 @@
         }
       }
     },
-    "Pin" : {
+    "Add to Favorites" : {
       "comment" : "Labs sidebar, project row action: pin the project to the top.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pin"
+            "value" : "Add to Favorites"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anpinnen"
+            "value" : "Zu Favoriten hinzufügen"
           }
         }
       }
     },
-    "Unpin" : {
+    "Remove from Favorites" : {
       "comment" : "Labs sidebar, project row action: remove the pin.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unpin"
+            "value" : "Remove from Favorites"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lösen"
+            "value" : "Aus Favoriten entfernen"
           }
         }
       }

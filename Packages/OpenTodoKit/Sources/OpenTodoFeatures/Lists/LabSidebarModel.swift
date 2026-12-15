@@ -14,11 +14,13 @@ public struct LabProjectSource: Hashable, Sendable {
     /// The label shown with the source's projects (the server's or account's name).
     public var name: String
     public var projects: [Project]
+    public var workspaces: [Workspace] = []
 
-    public init(owner: RouteOwner, name: String, projects: [Project]) {
+    public init(owner: RouteOwner, name: String, projects: [Project], workspaces: [Workspace] = []) {
         self.owner = owner
         self.name = name
         self.projects = projects
+        self.workspaces = workspaces
     }
 }
 
@@ -148,10 +150,40 @@ public struct LabSidebarLayout: Codable, Hashable, Sendable {
         if isMember { views[index].projects.append(ref) }
     }
 
+    // Optional so layouts saved before the workspace picker still decode.
+    private var excludedSpaces: Set<RoutedSpace>?
+    private var foldedServers: Set<RouteOwner>?
+
+    private struct RoutedSpace: Codable, Hashable, Sendable {
+        let owner: RouteOwner
+        let id: WorkspaceID
+    }
+
+    public func includes(_ id: WorkspaceID, on owner: RouteOwner) -> Bool {
+        excludedSpaces?.contains(RoutedSpace(owner: owner, id: id)) != true
+    }
+
+    public mutating func setIncluded(_ id: WorkspaceID, on owner: RouteOwner, _ included: Bool) {
+        let key = RoutedSpace(owner: owner, id: id)
+        var spaces = excludedSpaces ?? []
+        if included { spaces.remove(key) } else { spaces.insert(key) }
+        excludedSpaces = spaces.isEmpty ? nil : spaces
+    }
+
+    public func isExpanded(_ owner: RouteOwner) -> Bool { foldedServers?.contains(owner) != true }
+
+    public mutating func toggleServer(_ owner: RouteOwner) {
+        var folded = foldedServers ?? []
+        if !folded.insert(owner).inserted { folded.remove(owner) }
+        foldedServers = folded.isEmpty ? nil : folded
+    }
+
     // MARK: Removed accounts
 
     /// Drops everything stored about `owner`'s projects, for an account that was removed.
     public mutating func forget(_ owner: RouteOwner) {
+        excludedSpaces = excludedSpaces?.filter { $0.owner != owner }
+        foldedServers?.remove(owner)
         pinned.removeAll { $0.owner == owner }
         hidden = hidden.filter { $0.owner != owner }
         order.removeAll { $0.owner == owner }
@@ -186,6 +218,8 @@ public struct LabSidebarLayout: Codable, Hashable, Sendable {
 
         for source in sources where seenOwners.insert(source.owner).inserted {
             var rows: [LabSidebarContent.Row] = []
+            let partition = WorkspacePartition(workspaces: source.workspaces, projects: source.projects)
+            var matching: [Project] = []
             for project in sorted(source) where !project.isArchived {
                 let ref = ProjectRef(project.id, owner: source.owner)
                 let row = LabSidebarContent.Row(
@@ -202,7 +236,15 @@ public struct LabSidebarLayout: Codable, Hashable, Sendable {
                 if view != nil {
                     guard members.contains(ref) || (!viewFilter.isEmpty && name.contains(viewFilter)) else { continue }
                 }
-                if !row.isPinned { rows.append(row) }
+                // Favorites are shortcuts and remain accessible when their server is folded
+                // or their workspace is filtered out of the tree.
+                if let space = partition.workspace(ofProject: project.id), !includes(space, on: source.owner) { continue }
+                matching.append(project)
+            }
+            for entry in ProjectsModel.hierarchy(inOrder: matching) {
+                guard var row = available[ProjectRef(entry.id, owner: source.owner)] else { continue }
+                row.depth = entry.depth
+                rows.append(row)
             }
             if !rows.isEmpty {
                 sections.append(.init(owner: source.owner, name: source.name, rows: rows))
@@ -255,6 +297,7 @@ public struct LabSidebarContent: Hashable, Sendable {
         /// The name of the row's source: the owner label.
         public var ownerName: String
         public var color: String?
+        public var depth: Int = 0
         public var isPinned: Bool
         public var isHidden: Bool
         public var id: ProjectRef { ref }
@@ -269,8 +312,8 @@ public struct LabSidebarContent: Hashable, Sendable {
 
     /// Pinned projects of every source, in pin order.
     public var pinned: [Row]
-    /// One section per source that has rows to show, in the order of the sources, without
-    /// the pinned and hidden projects.
+    /// One section per source that has rows to show, in the order of the sources, including
+    /// favorites and excluding hidden projects.
     public var sources: [SourceSection]
     /// Hidden projects of the sources (matching the filter, whatever the view), to show
     /// them again.

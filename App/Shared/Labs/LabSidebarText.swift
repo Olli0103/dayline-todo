@@ -18,11 +18,11 @@ enum LabSidebarText {
     static var deleteView: Text { Text("Delete View", tableName: "Labs") }
     static func viewFilter(_ filter: String) -> Text { Text("Filter: \(filter)", tableName: "Labs") }
     static var filterPrompt: Text { Text("Filter Projects", tableName: "Labs") }
-    static var pinned: Text { Text("Pinned", tableName: "Labs") }
+    static var pinned: Text { Text("Favorites", tableName: "Labs") }
     static var hidden: Text { Text("Hidden", tableName: "Labs") }
     static var showHidden: Text { Text("Show Hidden Projects", tableName: "Labs") }
-    static var pin: Text { Text("Pin", tableName: "Labs") }
-    static var unpin: Text { Text("Unpin", tableName: "Labs") }
+    static var pin: Text { Text("Add to Favorites", tableName: "Labs") }
+    static var unpin: Text { Text("Remove from Favorites", tableName: "Labs") }
     static var hide: Text { Text("Hide", tableName: "Labs") }
     static var show: Text { Text("Show", tableName: "Labs") }
     static var moveUp: Text { Text("Move Up", tableName: "Labs") }
