@@ -56,6 +56,13 @@ enum AvatarFill {
     case neutral
 }
 
+#if DEBUG
+extension EnvironmentValues {
+    /// Screen snapshots can observe the image branch after asynchronous decoding (#41).
+    @Entry var snapshotAvatarVisibility: (@MainActor @Sendable (Bool) -> Void)? = nil
+}
+#endif
+
 /// A person in a circle: their picture, else the initial of their name, else a person
 /// symbol. Draws only; ``PersonAvatar`` and ``OwnAvatar`` load the picture.
 struct AvatarCircle: View {
@@ -63,6 +70,10 @@ struct AvatarCircle: View {
     let name: String?
     let size: CGFloat
     var fill: AvatarFill = .neutral
+
+    #if DEBUG
+    @Environment(\.snapshotAvatarVisibility) private var snapshotVisibility
+    #endif
 
     @Environment(\.displayScale) private var displayScale
 
@@ -75,6 +86,10 @@ struct AvatarCircle: View {
                     .aspectRatio(contentMode: .fill)
                     .frame(width: size, height: size)
                     .clipShape(Circle())
+                    #if DEBUG
+                    .onAppear { snapshotVisibility?(true) }
+                    .onDisappear { snapshotVisibility?(false) }
+                    #endif
             } else if let initial = AvatarPresentation.initial(of: name) {
                 switch fill {
                 case .accent:

@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import OpenTodoFeatures
 import OpenTodoModel
 import OpenTodoRepository
 
@@ -29,11 +30,26 @@ struct AddTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let due = dueDate.map { Due.allDay(CalendarDay($0, in: .current)) }
-        let draft = TaskDraft(title: taskTitle, due: due, projectID: project.map { ProjectID($0.id) })
-        guard draft.canSave else { throw AddTaskIntentError.emptyTitle }
         // Signed out: no account to keep the task in.
-        guard let repository = QuickAddIntentBridge.shared.repository else { throw TaskIntentError.signedOut }
+        guard let target = QuickAddIntentBridge.shared.intentTarget else {
+            guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw AddTaskIntentError.emptyTitle
+            }
+            throw TaskIntentError.signedOut
+        }
+        // A project picked in another account (or stored without one by an earlier build)
+        // is never looked up here, where another project can have its ID (issue #60).
+        var projectID: ProjectID?
+        if let project {
+            guard case let .success(id) = IntentRouting.project(project.id, for: target.owner) else {
+                throw AddTaskIntentError.projectUnavailable
+            }
+            projectID = id
+        }
+        let repository = target.repository
+        let due = dueDate.map { Due.allDay(CalendarDay($0, in: .current)) }
+        let draft = TaskDraft(title: taskTitle, due: due, projectID: projectID)
+        guard draft.canSave else { throw AddTaskIntentError.emptyTitle }
         do {
             try await repository.create(draft)
         } catch {
@@ -59,11 +75,18 @@ struct AddTaskIntent: AppIntent {
 enum AddTaskIntentError: Error, CustomLocalizedStringResourceConvertible {
     case emptyTitle
     case notSaved
+    /// The shortcut's project was picked in another account, or by a build that did not
+    /// store whose project it is (issue #60).
+    case projectUnavailable
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .emptyTitle:
             LocalizedStringResource("The task needs a title.", table: "QuickAdd")
+        case .projectUnavailable:
+            LocalizedStringResource(
+                "That project is in another account or was picked in an older version. Pick the project again.",
+                table: "QuickAdd")
         case .notSaved:
             LocalizedStringResource("Couldn't add the task. Open Dayline and try again.", table: "QuickAdd")
         }
@@ -99,8 +122,14 @@ struct ProjectEntity: AppEntity {
         name: LocalizedStringResource("Project", table: "QuickAdd"))
     static let defaultQuery = ProjectEntityQuery()
 
+    /// The project with its owner (``ProjectRef/intentIdentifier``), never the bare ID.
     let id: String
     let name: String
+
+    init(_ project: Project, owner: RouteOwner) {
+        id = ProjectRef(project.id, owner: owner).intentIdentifier
+        name = project.name
+    }
 
     var displayRepresentation: DisplayRepresentation {
         DisplayRepresentation(title: "\(name)")
@@ -120,10 +149,10 @@ struct ProjectEntityQuery: EntityQuery {
     /// order: never an archived one (issue #418, ``ProjectDestinations``).
     @MainActor
     private static func allProjects() async -> [ProjectEntity] {
-        guard let repository = QuickAddIntentBridge.shared.repository else { return [] }
-        for await projects in repository.projects() {
+        guard let target = QuickAddIntentBridge.shared.intentTarget else { return [] }
+        for await projects in target.repository.projects() {
             return ProjectDestinations.projects(in: projects.sortedForList())
-                .map { ProjectEntity(id: $0.id.rawValue, name: $0.name) }
+                .map { ProjectEntity($0, owner: target.owner) }
         }
         return []
     }

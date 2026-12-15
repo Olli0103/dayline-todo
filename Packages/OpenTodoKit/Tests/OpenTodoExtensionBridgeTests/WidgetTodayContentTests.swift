@@ -93,3 +93,96 @@ struct WidgetTodayContentTests {
         #expect(WidgetTodayContent.nextDayStart(state: .signedOut, now: referenceNow, calendar: calendar) == nil)
     }
 }
+
+// Issue #60: a row drawn for one account is never opened or completed in another. The
+// widget's timeline entry can be on screen after the app opened another account, where the
+// same task ID can name another task.
+@Suite("Today widget: rows stay with their account")
+struct WidgetAccountTests {
+    private let calendar = utcCalendar
+
+    private func content(_ state: SharedTodayState?) -> WidgetTodayContent {
+        WidgetTodayContent.make(state: state, queued: [], now: referenceNow, calendar: calendar)
+    }
+
+    @Test("The content names the account its rows are of, and every row's link carries it")
+    func linksCarryTheAccount() {
+        let a = content(todayState(account: "account-a", items: [item("t1")]))
+        let b = content(todayState(account: "account-b", items: [item("t1")]))
+        #expect(a.account == SharedAccount(id: "account-a"))
+        #expect(a.link(to: a.rows[0]) == .task("t1", account: "account-a"))
+        #expect(b.link(to: b.rows[0]) == .task("t1", account: "account-b"))
+        #expect(a.link(to: a.rows[0]).url != b.link(to: b.rows[0]).url)
+        // Not ready or signed out: no account, and nothing to link to but Today.
+        #expect(content(nil).account == nil)
+        #expect(content(.signedOut).account == nil)
+        let placeholder = WidgetTodayContent(status: .ready, rows: a.rows, openCount: 1)
+        #expect(placeholder.link(to: a.rows[0]) == .today)
+        #expect(WidgetTodayContent(status: .signedOut, account: SharedAccount(id: "account-a")).account == nil)
+    }
+
+    @Test("A completion is queued for the account the row was drawn for, while it is still signed in")
+    func completion() throws {
+        let state = todayState(account: "account-a", items: [item("t1")])
+        let command = try WidgetCompletion.command(
+            taskID: "t1", drawnFor: "account-a", state: state, at: referenceNow, id: "c1"
+        ).get()
+        #expect(command.id == "c1")
+        #expect(command.accountID == "account-a")
+        #expect(command.action == .complete("t1"))
+        #expect(command.issuedAt == referenceNow)
+        #expect(command.source == .widget)
+    }
+
+    @Test("A stale row: after a switch to B, tapping A's circle queues nothing, also for a task ID B has too")
+    func staleRowAfterSwitch() {
+        // The entry on screen was drawn for A; the app has written B's state since.
+        let drawnFor = content(todayState(account: "account-a", items: [item("t1")])).account?.id
+        let now = todayState(account: "account-b", items: [item("t1")])
+        #expect(
+            WidgetCompletion.command(taskID: "t1", drawnFor: drawnFor, state: now, at: referenceNow)
+                == .failure(.otherAccount))
+        // Signed out meanwhile, or the app's state unreadable.
+        #expect(
+            WidgetCompletion.command(taskID: "t1", drawnFor: drawnFor, state: .signedOut, at: referenceNow)
+                == .failure(.notReady))
+        #expect(
+            WidgetCompletion.command(taskID: "t1", drawnFor: drawnFor, state: nil, at: referenceNow)
+                == .failure(.notReady))
+        var foreign = now
+        foreign.version = ExtensionSchema.version + 1
+        #expect(
+            WidgetCompletion.command(taskID: "t1", drawnFor: "account-b", state: foreign, at: referenceNow)
+                == .failure(.notReady))
+    }
+
+    @Test("A button without an account (an entry of an earlier build) queues nothing")
+    func legacyButton() {
+        let state = todayState(account: "account-a", items: [item("t1")])
+        for account in [nil, "", "  "] as [String?] {
+            #expect(
+                WidgetCompletion.command(taskID: "t1", drawnFor: account, state: state, at: referenceNow)
+                    == .failure(.unowned))
+        }
+    }
+
+    @Test("Not a task ID, or a task the widget may not complete")
+    func refusedTasks() {
+        var state = todayState(account: "account-a", items: [item("t1"), item("series")])
+        state.notCompletableTaskIDs = ["series"]
+        #expect(
+            WidgetCompletion.command(taskID: "series", drawnFor: "account-a", state: state, at: referenceNow)
+                == .failure(.notCompletable))
+        #expect(
+            WidgetCompletion.command(taskID: "a b", drawnFor: "account-a", state: state, at: referenceNow)
+                == .failure(.malformedTask))
+    }
+
+    @Test("Only the queued completions of the account on screen check its rows")
+    func queuedOfAnotherAccount() {
+        let state = todayState(account: "account-b", items: [item("t1")])
+        let stale = ExtensionCommand(accountID: "account-a", action: .complete("t1"), issuedAt: referenceNow, source: .widget)
+        let shown = WidgetTodayContent.make(state: state, queued: [stale], now: referenceNow, calendar: calendar)
+        #expect(shown.rows.map(\.isCompleted) == [false])
+    }
+}

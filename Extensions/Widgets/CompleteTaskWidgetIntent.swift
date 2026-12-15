@@ -9,8 +9,15 @@ import OpenTodoModel
 /// subtasks unless the account keeps them) and sends it. WidgetKit reloads the widget after
 /// `perform()`, which then shows the row checked until the app has taken the change in.
 ///
-/// Nothing is queued while no account is signed in, or for a task the widget does not
-/// show as completable (a repeating series; the widget offers no button for it).
+/// The button carries the account its row was drawn for (issue #60). `perform()` runs when
+/// the user taps, which can be after the app opened another account while the old timeline
+/// entry was still on screen; the task ID could then name another task. So the completion is
+/// queued only while the app's state still names that account (``WidgetCompletion``);
+/// otherwise nothing is queued and the reload shows the account that is open now.
+///
+/// Nothing is queued while no account is signed in, for a button without an account (an
+/// entry drawn by an earlier build), or for a task the widget does not show as completable
+/// (a repeating series; the widget offers no button for it).
 struct CompleteTaskWidgetIntent: AppIntent {
     static let title = LocalizedStringResource("Complete Task", table: "Widgets")
     static let isDiscoverable = false
@@ -18,18 +25,22 @@ struct CompleteTaskWidgetIntent: AppIntent {
     @Parameter(title: LocalizedStringResource("Task", table: "Widgets"))
     var taskID: String
 
+    /// The account the row was drawn for (``SharedAccount/id``).
+    @Parameter(title: LocalizedStringResource("Account", table: "Widgets"))
+    var accountID: String?
+
     init() {}
 
-    init(taskID: TaskID) {
+    init(taskID: TaskID, account: SharedAccount?) {
         self.taskID = taskID.rawValue
+        accountID = account?.id
     }
 
     func perform() async throws -> some IntentResult {
-        let id = TaskID(taskID)
-        guard id.isWellFormed, let container = AppGroup.container, let state = container.readState(),
-            let account = state.account, !state.notCompletableTaskIDs.contains(id)
+        guard let container = AppGroup.container,
+            case let .success(command) = WidgetCompletion.command(
+                taskID: taskID, drawnFor: accountID, state: container.readState(), at: Date())
         else { return .result() }
-        let command = ExtensionCommand(accountID: account.id, action: .complete(id), issuedAt: Date(), source: .widget)
         try container.enqueue(command)
         AppGroup.notifyApp()
         return .result()

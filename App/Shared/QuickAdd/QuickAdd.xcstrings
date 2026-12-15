@@ -689,6 +689,22 @@
         }
       }
     },
+    "That project is in another account or was picked in an older version. Pick the project again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Projekt gehört zu einem anderen Konto oder wurde in einer älteren Version ausgewählt. Wähle das Projekt erneut aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That project is in another account or was picked in an older version. Pick the project again."
+          }
+        }
+      }
+    },
     "The task can't be saved as it is." : {
       "localizations" : {
         "de" : {

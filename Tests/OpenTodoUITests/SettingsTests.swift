@@ -56,22 +56,27 @@ final class SettingsTests: XCTestCase {
         let app = launch(resettingSettings: true)
         openSettings(in: app)
         open(page: "quickAdd", in: app)
-        let row = element("settings-quick-add-recognition", in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertTrue(row.isEnabled)
-        XCTAssertEqual(row.value as? String, "1")
+        let identifier = "settings-quick-add-recognition"
+        let row = element(identifier, in: app)
+        waitForScreen("Quick Add recognition starts enabled", in: app) { screen in
+            screen[identifier]?.value as? String == "1"
+        }
         let control = row.switches.firstMatch
-        (control.exists ? control : row).tap()
-        let off = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '0'"), object: row)
-        XCTAssertEqual(XCTWaiter.wait(for: [off], timeout: 5), .completed)
+        waitUntil("The recognition switch is ready to tap", in: app) {
+            control.exists && control.isEnabled && control.isHittable
+        }
+        control.tap()
+        waitForScreen("Quick Add recognition turns off", in: app) { screen in
+            screen[identifier]?.value as? String == "0"
+        }
 
         app.terminate()
         let relaunched = launch(resettingSettings: false)
         openSettings(in: relaunched)
         open(page: "quickAdd", in: relaunched)
-        let restored = element("settings-quick-add-recognition", in: relaunched)
-        XCTAssertTrue(restored.waitForExistence(timeout: 5))
-        XCTAssertEqual(restored.value as? String, "0")
+        waitForScreen("Quick Add recognition stays off after relaunch", in: relaunched) { screen in
+            screen[identifier]?.value as? String == "0"
+        }
     }
 
     @MainActor

@@ -34,6 +34,12 @@ public struct SharedAccount: Hashable, Sendable, Codable {
     public init(id: String) {
         self.id = id
     }
+
+    /// Whether `id` can name an account in a link or an intent parameter: not blank, and
+    /// no longer than any ID the app generates could be.
+    public static func isUsableID(_ id: String) -> Bool {
+        !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && id.utf8.count <= 256
+    }
 }
 
 /// The latest Today list for the widget, written by the app.

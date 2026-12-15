@@ -32,18 +32,21 @@ final class AppIntentBridge {
 
     /// The live account's repository, or `nil` while signed out or on fixture data: Spotlight
     /// follows it.
-    func follow(_ repository: (any Repository)?) {
-        spotlight.follow(repository)
+    func follow(_ repository: (any Repository)?, owner: RouteOwner) {
+        guard case .account = owner else { return spotlight.follow(nil) }
+        spotlight.follow(repository, owner: owner)
     }
 
-    /// Asks a window to show `request`.
-    func request(_ request: OpenRequest) {
-        openRequests.request(request)
+    /// Asks a window to show `request`. A task names the `owner` whose data it is in
+    /// (issue #54); Today and the Inbox need none.
+    func request(_ request: OpenRequest, owner: RouteOwner? = nil) {
+        openRequests.request(request, owner: owner)
     }
 
-    /// Takes the waiting request, if any. Only one window gets it.
-    func takeOpenRequest() -> OpenRequest? {
-        openRequests.take()
+    /// Takes the waiting request, if any, for a window of `owner`. Only one window gets
+    /// it; a task of another owner is dropped (``PendingOpenRequests/take(for:)``).
+    func takeOpenRequest(for owner: RouteOwner) -> OpenRequest? {
+        openRequests.take(for: owner)
     }
 
     /// Sends the account's changes now, with background time on iPhone, after an intent

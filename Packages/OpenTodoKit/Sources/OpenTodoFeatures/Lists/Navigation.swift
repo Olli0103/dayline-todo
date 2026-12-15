@@ -110,7 +110,7 @@ public struct NavigationState: Hashable, Sendable, Codable {
         scrollAnchors[list.rawValue] = anchor
     }
 
-    /// The state as data for scene storage.
+    /// The state as data, without an owner. The app stores ``encoded(for:)`` (issue #54).
     public func encoded() -> Data? {
         try? JSONEncoder().encode(Stored(version: Self.version, state: self))
     }

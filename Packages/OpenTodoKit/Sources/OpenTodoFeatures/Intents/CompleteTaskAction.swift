@@ -83,17 +83,25 @@ public struct CompletionReceipt: Hashable, Sendable {
     /// open subtasks', or the occurrence action of a repeating task. Reopen undoes these,
     /// as the in-app Undo would.
     public var commands: [CommandID]
+    /// Whose repository the completion was written to (issue #60). Reopen takes it back
+    /// only there; `nil` (nothing says whose) is never reopened (``IntentRouting``).
+    public var owner: RouteOwner?
 
-    public init(title: String?, commands: [CommandID]) {
+    public init(title: String?, commands: [CommandID], owner: RouteOwner? = nil) {
         self.title = title
         self.commands = commands
+        self.owner = owner
     }
 
-    /// The receipt of `outcome`; `nil` unless it completed something.
-    public init?(_ outcome: CompleteTaskOutcome) {
+    /// The receipt of `outcome`, written to `owner`'s repository; `nil` unless it completed
+    /// something.
+    public init?(_ outcome: CompleteTaskOutcome, owner: RouteOwner? = nil) {
         guard case let .completed(title, commands) = outcome, !commands.isEmpty else { return nil }
-        self.init(title: Self.visibleTitle(title), commands: commands)
+        self.init(title: Self.visibleTitle(title), commands: commands, owner: owner)
     }
+
+    /// The owner as an App Intent parameter carries it.
+    public var ownerValue: String? { owner?.storageValue }
 
     /// `title` as a result may show it: trimmed; `nil` when it is encrypted or blank.
     public static func visibleTitle(_ title: String) -> String? {

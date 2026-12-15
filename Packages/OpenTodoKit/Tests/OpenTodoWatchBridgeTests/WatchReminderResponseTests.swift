@@ -108,21 +108,69 @@ struct WatchReminderResponseTests {
         #expect(WatchReminderResponse.Kind.location.playsSound)
     }
 
-    @Test("Complete from a notification queues a change only for a task the Watch shows open")
+    @Test("Complete from a notification queues a change only for a task the Watch shows open, of its account")
     func completeFromReminder() {
         let store = WatchTodayStore(
             outbox: .inMemory(now: clock.closure), snapshotStorage: InMemoryWatchBridgeStorage(),
             calendar: Times.calendar, now: clock.closure)
         // Before the first snapshot nothing is known.
-        #expect(!store.completeFromReminder(Tasks.today.id))
+        #expect(!store.completeFromReminder(Tasks.today.id, accountKey: fixtureAccountKey))
         store.receive(.snapshot(TodaySnapshot(
             generatedAt: Times.now, buckets: Tasks.buckets, accountKey: fixtureAccountKey)))
-        // Not in the iPhone's Today (another account's, or not due today): nothing.
-        #expect(!store.completeFromReminder("unknown"))
-        #expect(store.completeFromReminder(Tasks.today.id))
+        // Not in the iPhone's Today (not due today): nothing.
+        #expect(!store.completeFromReminder("unknown", accountKey: fixtureAccountKey))
+        #expect(store.completeFromReminder(Tasks.today.id, accountKey: fixtureAccountKey))
         #expect(store.queue.changes.map(\.state) == [.savedOnWatch])
+        #expect(store.queue.changes.map(\.command.accountKey) == [fixtureAccountKey])
         // Completed already: not queued twice.
-        #expect(!store.completeFromReminder(Tasks.today.id))
+        #expect(!store.completeFromReminder(Tasks.today.id, accountKey: fixtureAccountKey))
         #expect(store.queue.changes.count == 1)
+    }
+
+    @Test("The account a notification names is read from its user info")
+    func accountKey() {
+        #expect(WatchReminderResponse.accountKey(fromUserInfo: ["opentodo.accountID": "account-a"]) == "account-a")
+        #expect(WatchReminderResponse.accountKey(fromUserInfo: ["opentodo.accountID": ""]) == nil)
+        #expect(WatchReminderResponse.accountKey(fromUserInfo: ["opentodo.accountID": 7]) == nil)
+        #expect(WatchReminderResponse.accountKey(fromUserInfo: ["opentodo.taskID": "t1"]) == nil)
+    }
+
+    @Test("Complete needs the very account on the Watch; Open is refused for a named other account")
+    func allowed() {
+        let (open, complete) = (WatchReminderResponse.open("t1"), WatchReminderResponse.complete("t1"))
+        let shown = WatchPhoneAccount.account("account-a")
+        #expect(complete.isAllowed(notificationAccount: "account-a", phoneAccount: shown))
+        #expect(!complete.isAllowed(notificationAccount: "account-b", phoneAccount: shown))
+        #expect(!complete.isAllowed(notificationAccount: nil, phoneAccount: shown), "Nothing says whose task it is")
+        #expect(open.isAllowed(notificationAccount: "account-a", phoneAccount: shown))
+        #expect(!open.isAllowed(notificationAccount: "account-b", phoneAccount: shown))
+        // A location notification names no account: the iPhone's rule, the open account's.
+        #expect(open.isAllowed(notificationAccount: nil, phoneAccount: shown))
+        // Signed out, or an iPhone that does not say which account is open: nothing.
+        for phone in [WatchPhoneAccount.signedOut, .unknown] {
+            for account in ["account-a", nil] as [String?] {
+                #expect(!open.isAllowed(notificationAccount: account, phoneAccount: phone))
+                #expect(!complete.isAllowed(notificationAccount: account, phoneAccount: phone))
+            }
+        }
+    }
+
+    @Test("A's reminder, still on the Watch after the iPhone switched to B, completes and opens nothing in B")
+    func staleReminderAfterSwitch() {
+        let store = WatchTodayStore(
+            outbox: .inMemory(now: clock.closure), snapshotStorage: InMemoryWatchBridgeStorage(),
+            calendar: Times.calendar, now: clock.closure)
+        store.receive(.snapshot(TodaySnapshot(generatedAt: Times.now, buckets: Tasks.buckets, accountKey: "account-a")))
+        #expect(store.opensReminderTask(Tasks.today.id, accountKey: "account-a"))
+        // B has a task with the same ID in its Today.
+        clock.advance(by: 60)
+        store.receive(.snapshot(TodaySnapshot(generatedAt: clock.now, buckets: Tasks.buckets, accountKey: "account-b")))
+        #expect(!store.completeFromReminder(Tasks.today.id, accountKey: "account-a"))
+        #expect(!store.completeFromReminder(Tasks.today.id, accountKey: nil))
+        #expect(!store.opensReminderTask(Tasks.today.id, accountKey: "account-a"))
+        #expect(store.queue.changes.isEmpty)
+        // B's own reminder still works, and is tagged for B.
+        #expect(store.completeFromReminder(Tasks.today.id, accountKey: "account-b"))
+        #expect(store.queue.changes.map(\.command.accountKey) == ["account-b"])
     }
 }

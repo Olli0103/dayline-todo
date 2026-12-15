@@ -8,7 +8,10 @@ import UserNotifications
 /// of its own and registers no categories, so it shows the iPhone's notifications with the
 /// iPhone's buttons. When watchOS hands a tap or a button to the Watch app, this shows the
 /// task (``pendingTaskID``, taken by ``WatchTodayView``) or queues its completion
-/// (``WatchTodayStore/completeFromReminder(_:)``: only a task the Watch shows open). A tap
+/// (``WatchTodayStore/completeFromReminder(_:accountKey:)``: only a task the Watch shows
+/// open). A notification can still be on the Watch after the iPhone opened another account,
+/// where its task ID can name another task: the response is dropped unless the Watch shows
+/// the account the notification names (issue #60, `WatchReminderResponse.isAllowed`). A tap
 /// or Open on the iPhone's follow-up (Complete could not complete, issue #239) shows its
 /// task the same way (issue #248), and so does a tap or Open on the iPhone's location
 /// notification (issue #263; its Done and Dismiss run on the iPhone, never here).
@@ -17,21 +20,30 @@ import UserNotifications
 final class WatchReminderRouter {
     /// The task a tapped notification asks to show, until the Today list takes it.
     private(set) var pendingTaskID: TaskID?
-    @ObservationIgnored private var complete: ((TaskID) -> Void)?
+    @ObservationIgnored private var complete: ((TaskID, String?) -> Void)?
+    @ObservationIgnored private var opens: ((TaskID, String?) -> Bool)?
     private let delegate = WatchReminderDelegate()
 
     /// Becomes the notification delegate, at launch (a tap that launched the app arrives
-    /// right after); `complete` queues a completion.
-    func start(complete: @escaping (TaskID) -> Void) {
+    /// right after).
+    /// - Parameters:
+    ///   - opens: whether a notification of that account may show its task here.
+    ///   - complete: queues a completion for a notification of that account.
+    func start(opens: @escaping (TaskID, String?) -> Bool, complete: @escaping (TaskID, String?) -> Void) {
+        self.opens = opens
         self.complete = complete
         delegate.router = self
         UNUserNotificationCenter.current().delegate = delegate
     }
 
-    func handle(_ response: WatchReminderResponse) {
+    /// - Parameter accountKey: the account the notification names
+    ///   (`WatchReminderResponse.accountKey(fromUserInfo:)`).
+    func handle(_ response: WatchReminderResponse, accountKey: String?) {
         switch response {
-        case let .open(taskID): pendingTaskID = taskID
-        case let .complete(taskID): complete?(taskID)
+        case let .open(taskID):
+            guard opens?(taskID, accountKey) == true else { return }
+            pendingTaskID = taskID
+        case let .complete(taskID): complete?(taskID, accountKey)
         }
     }
 
@@ -72,6 +84,8 @@ private final class WatchReminderDelegate: NSObject, UNUserNotificationCenterDel
                 isDefaultAction: response.actionIdentifier == UNNotificationDefaultActionIdentifier,
                 userInfo: request.content.userInfo)
         else { return }
-        await MainActor.run { router?.handle(reminder) }
+        let accountKey = WatchReminderResponse.accountKey(fromUserInfo: request.content.userInfo)
+        if request.identifier.hasPrefix(WatchReminderResponse.locationIdentifierPrefix), accountKey == nil { return }
+        await MainActor.run { router?.handle(reminder, accountKey: accountKey) }
     }
 }

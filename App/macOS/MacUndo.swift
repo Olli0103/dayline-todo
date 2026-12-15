@@ -31,10 +31,11 @@ final class MacUndoRegistrar {
     }
 
     let menu = MacUndoMenu()
-    private let nativeUndo = NativeUndoRegistrar()
+    private let nativeUndo: NativeUndoRegistrar
     private let coordinator: UndoCoordinator
 
-    init(coordinator: UndoCoordinator) {
+    init(coordinator: UndoCoordinator, scope: RepositoryUndoScope) {
+        nativeUndo = NativeUndoRegistrar(scope: scope)
         self.coordinator = coordinator
         nativeUndo.onFailedReversal = { [weak menu] in menu?.refresh() }
         coordinator.onRevert = { action, isRedo in

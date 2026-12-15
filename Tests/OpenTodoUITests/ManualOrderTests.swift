@@ -140,47 +140,89 @@ final class ManualOrderTests: XCTestCase {
     func testDragReordersInboxWithoutSwipeAction() {
         let app = launch()
         tab("Inbox", in: app).tap()
-        let milk = element("task-row-fixture-en-buy-milk", in: app)
-        let ideas = element("task-row-fixture-en-weekend-ideas", in: app)
-        waitUntil("Both Inbox rows can receive the drag", in: app) {
-            milk.exists && ideas.exists && milk.isHittable && ideas.isHittable
-        }
-        // Wait for the tab transition to finish before resolving the coordinates.
-        var previous: [CGRect] = []
-        waitForScreen("The two Inbox rows have settled in their initial order", in: app) { screen in
-            guard let first = screen["task-row-fixture-en-buy-milk"]?.frame,
-                let second = screen["task-row-fixture-en-weekend-ideas"]?.frame,
-                !first.isEmpty, !second.isEmpty, first.minY < second.minY
-            else {
-                previous = []
-                return false
-            }
-            let frames = [first, second]
-            defer { previous = frames }
-            return previous == frames
+        let milk = "task-row-fixture-en-buy-milk"
+        let ideas = "task-row-fixture-en-weekend-ideas"
+        let photos = "task-row-fixture-en-print-photos"
+        let initial = [milk, ideas, photos]
+        let moved = [ideas, photos, milk]
+        waitUntil("Both ends of the drag are hittable", in: app) {
+            self.element(milk, in: app).isHittable && self.element(photos, in: app).isHittable
         }
 
-        // Begin moving before a stationary long press opens the context menu.
-        // Hold inside the first row so the list can show its insertion position.
-        let start = ideas.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let end = milk.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
-        start.press(forDuration: 0.5, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
+        // Read all three rows together. A lifted row can briefly float above
+        // another one, so require two settled, non-overlapping layouts.
+        func settled(
+            _ order: [String], _ description: String, requiresUndo: Bool = false, retryIfUnchanged: [CGRect]? = nil
+        ) -> [CGRect] {
+            var unchangedSince: TimeInterval?
+            var mayRetry = retryIfUnchanged != nil
+            var previous: [CGRect] = []
+            var lastState = ""
+            waitForScreen(description, in: app) { screen in
+                let frames = order.compactMap { screen[$0]?.frame }
+                let undo = screen["undo-button"] != nil
+                let actions = screen.keys.filter { $0.hasPrefix("row-action-") }.sorted()
+                let positions = initial.map { screen[$0]?.frame.minY.description ?? "missing" }
+                let state = "Inbox y (milk, ideas, photos) \(positions), undo \(undo), actions \(actions)"
+                if state != lastState {
+                    XCTContext.runActivity(named: state) { _ in }
+                    lastState = state
+                }
+                // Only repeat a missed lift. Never drag again after a move, menu or Undo.
+                if mayRetry, let original = retryIfUnchanged {
+                    let untouched = initial.compactMap { screen[$0]?.frame } == original && !undo && actions.isEmpty
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if untouched {
+                        if unchangedSince == nil { unchangedSince = now }
+                        if let since = unchangedSince, now - since >= 2 {
+                            previous = []
+                            return true
+                        }
+                    } else {
+                        mayRetry = false
+                    }
+                }
+                guard frames.count == order.count, frames.allSatisfy({ !$0.isEmpty }),
+                    zip(frames, frames.dropFirst()).allSatisfy({ $0.maxY <= $1.minY })
+                else {
+                    previous = []
+                    return false
+                }
+                defer { previous = frames }
+                return previous == frames && (!requiresUndo || undo)
+            }
+            return previous
+        }
+
+        let frames = settled(initial, "The Inbox starts with milk, ideas and photos")
+        guard let first = frames.first, let last = frames.last else { return }
+        // Cross a complete intervening row and drop below the last midpoint.
+        // Keep both coordinates fixed to the app while the list moves.
+        let frame = app.frame
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let x = first.midX - frame.minX
+        let start = origin.withOffset(CGVector(dx: x, dy: first.midY - frame.minY))
+        let end = origin.withOffset(CGVector(dx: x, dy: last.maxY - last.height * 0.2 - frame.minY))
+        // Start moving before the context menu takes the long press. On a
+        // loaded simulator a later start can lift the row but leave it in place.
+        start.press(forDuration: 0.4, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
 
         let screen = XCTAttachment(screenshot: app.screenshot())
         screen.name = "Inbox after the drag"
         screen.lifetime = .keepAlways
         add(screen)
 
-        waitForScreen("The drag reordered the Inbox and offered Undo", in: app) { screen in
-            guard let first = screen["task-row-fixture-en-weekend-ideas"]?.frame,
-                let second = screen["task-row-fixture-en-buy-milk"]?.frame
-            else { return false }
-            return !first.isEmpty && !second.isEmpty && first.minY < second.minY
-                && screen["undo-button"]?.elementType == .button
+        let result = settled(
+            moved, "The drag moves milk or leaves the Inbox untouched", requiresUndo: true, retryIfUnchanged: frames)
+        if result.isEmpty {
+            start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
+            _ = settled(moved, "Milk moves below photos and Undo appears", requiresUndo: true)
         }
-        XCTAssertTrue(milk.exists && ideas.exists, "No task was completed by the drag")
+        let undo = app.buttons["undo-button"].firstMatch
         XCTAssertFalse(app.buttons["row-action-complete"].exists, "The drag opened no swipe action")
         XCTAssertFalse(app.buttons["row-action-schedule"].exists, "The drag opened no swipe action")
+        undo.tap()
+        _ = settled(initial, "Undo restores all three Inbox positions")
     }
 
     @MainActor
