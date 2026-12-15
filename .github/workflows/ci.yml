@@ -472,7 +472,8 @@ jobs:
 
       - name: Summarize test results
         if: ${{ !cancelled() }}
-        run: python3 scripts/ci/report_timings.py results >> "$GITHUB_STEP_SUMMARY"
+        # Keep sanitized test names available even if the artifact upload times out.
+        run: python3 scripts/ci/report_timings.py results | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check package locks after SwiftPM and Xcode builds
         if: ${{ !cancelled() }}
