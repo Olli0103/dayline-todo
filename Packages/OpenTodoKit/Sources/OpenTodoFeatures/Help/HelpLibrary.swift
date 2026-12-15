@@ -1,0 +1,159 @@
+import Foundation
+
+/// Dayline Help in one language: the Markdown files in `Help/Guide`, arranged by its
+/// `contents.json`. Read from the app's own bundle, so it needs no connection.
+public struct HelpLibrary: Sendable {
+    public let sections: [HelpSection]
+
+    public var articles: [HelpArticle] { sections.flatMap(\.articles) }
+
+    public init(sections: [HelpSection]) {
+        self.sections = sections
+    }
+
+    // MARK: - Reading
+
+    /// The bundled help in `language`.
+    public static func bundled(_ language: HelpLanguage) throws -> HelpLibrary {
+        guard let folder = Bundle.module.url(forResource: "Guide", withExtension: nil) else {
+            throw HelpFormatError.missingFile("Guide")
+        }
+        return try HelpLibrary(folder: folder, language: language)
+    }
+
+    init(folder: URL, language: HelpLanguage) throws {
+        func read(_ path: String) throws -> Data {
+            do {
+                return try Data(contentsOf: folder.appendingPathComponent(path))
+            } catch {
+                throw HelpFormatError.missingFile(path)
+            }
+        }
+        let contents = try JSONDecoder().decode(Contents.self, from: read("contents.json"))
+        sections = try contents.sections.map { section in
+            let articles = try section.articles.map { entry in
+                let path = "\(language.rawValue)/\(entry.id).md"
+                let document = try HelpMarkdown.parse(String(decoding: read(path), as: UTF8.self))
+                return HelpArticle(
+                    id: entry.id, symbol: entry.symbol, devices: entry.devices, title: document.title,
+                    summary: document.summary, keywords: document.keywords, blocks: document.blocks)
+            }
+            return HelpSection(
+                id: section.id, title: section.title[language.rawValue] ?? section.id, articles: articles)
+        }
+    }
+
+    private struct Contents: Decodable {
+        var sections: [Section]
+
+        struct Section: Decodable {
+            var id: String
+            var title: [String: String]
+            var articles: [Entry]
+        }
+
+        struct Entry: Decodable {
+            var id: String
+            var symbol: String
+            var devices: [HelpDevice]
+        }
+    }
+
+    // MARK: - Finding articles
+
+    public func article(_ id: HelpArticle.ID) -> HelpArticle? {
+        articles.first { $0.id == id }
+    }
+
+    /// The article after `id` in reading order.
+    public func next(after id: HelpArticle.ID) -> HelpArticle? {
+        let articles = articles
+        guard let index = articles.firstIndex(where: { $0.id == id }), index + 1 < articles.count else { return nil }
+        return articles[index + 1]
+    }
+
+    /// The article a link in a help text names (`sections.md`); `nil` for any other link.
+    public func article(linkedBy url: URL) -> HelpArticle? {
+        guard url.scheme == nil, url.pathExtension == "md" else { return nil }
+        return article(url.deletingPathExtension().lastPathComponent)
+    }
+
+    public struct SearchResult: Identifiable, Hashable, Sendable {
+        public let article: HelpArticle
+        /// The text that matched, without Markdown; the summary when the title or a keyword did.
+        public let excerpt: String
+        public var id: HelpArticle.ID { article.id }
+    }
+
+    /// The articles that contain every word of `query`, also as parts of words and without
+    /// regard to case, accents and "ß". Matches in the title come first, then keywords, the
+    /// summary, headings and the text; equal matches stay in reading order.
+    public func search(_ query: String) -> [SearchResult] {
+        let words = Self.folded(query).split { $0.isWhitespace }.map(String.init)
+        guard !words.isEmpty else { return [] }
+
+        var found: [(score: Int, result: SearchResult)] = []
+        for article in articles {
+            let summary = HelpMarkdown.plain(article.summary)
+            var fields: [(weight: Int, folded: String, excerpt: String)] = [
+                (16, Self.folded(article.title), summary),
+                (8, Self.folded(article.keywords.joined(separator: " ")), summary),
+                (4, Self.folded(summary), summary),
+            ]
+            for block in article.blocks {
+                var weight = 1
+                if case .heading = block { weight = 2 }
+                for text in block.texts.map(HelpMarkdown.plain) {
+                    fields.append((weight, Self.folded(text), text))
+                }
+            }
+            let matches = words.map { word in fields.filter { $0.folded.contains(word) } }
+            guard matches.allSatisfy({ !$0.isEmpty }) else { continue }
+            let score = matches.compactMap { $0.map(\.weight).max() }.reduce(0, +)
+            // The field with the most of the words; the first of equal ones.
+            var best = fields[0]
+            var bestCount = 0
+            for field in fields {
+                let count = words.filter { field.folded.contains($0) }.count
+                if count > bestCount { (best, bestCount) = (field, count) }
+            }
+            found.append((score, SearchResult(article: article, excerpt: best.excerpt)))
+        }
+        return found.enumerated()
+            .sorted { ($1.element.score, $0.offset) < ($0.element.score, $1.offset) }
+            .map(\.element.result)
+    }
+
+    private static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            .replacingOccurrences(of: "ß", with: "ss")
+    }
+}
+
+/// Keys as VoiceOver should say them: "⇧⌘N" is "Shift Command N".
+public enum HelpKeys {
+    private static let names: [(symbol: Character, english: String, german: String)] = [
+        ("⌃", "Control", "Control"), ("⌥", "Option", "Option"), ("⇧", "Shift", "Umschalt"),
+        ("⌘", "Command", "Befehl"), ("↩", "Return", "Zeilenschalter"), ("⌫", "Delete", "Rückschritt"),
+        ("↑", "Up Arrow", "Pfeil nach oben"), ("↓", "Down Arrow", "Pfeil nach unten"),
+        (",", "Comma", "Komma"), ("?", "Question Mark", "Fragezeichen"),
+    ]
+
+    /// `text` with the keys in its code spans spelled out and its Markdown removed; `nil` when
+    /// it names no key that needs it.
+    public static func spoken(_ text: String, in language: HelpLanguage) -> String? {
+        // Odd pieces are inside backticks.
+        let pieces = text.split(separator: "`", omittingEmptySubsequences: false)
+        var changed = false
+        let spoken = pieces.enumerated().map { index, piece -> String in
+            guard index % 2 == 1, piece.contains(where: { "⌃⌥⇧⌘↩⌫↑↓".contains($0) }) else { return String(piece) }
+            changed = true
+            return piece.map { character in
+                guard let name = names.first(where: { $0.symbol == character }) else { return String(character) }
+                return " " + (language == .german ? name.german : name.english) + " "
+            }
+            .joined().split(separator: " ").joined(separator: " ")
+        }
+        return changed ? HelpMarkdown.plain(spoken.joined()) : nil
+    }
+}

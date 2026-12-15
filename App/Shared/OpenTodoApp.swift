@@ -92,6 +92,7 @@ struct OpenTodoApp: App {
         .commands {
             MacCommands()
             MacRefreshCommand(refresh: accounts.refresh)
+            MacHelpCommands()
         }
         #endif
         #if os(macOS)
@@ -100,6 +101,8 @@ struct OpenTodoApp: App {
             MacSettingsView(accounts: accounts)
                 .environment(\.calendarEvents, AppCalendarEvents.shared)
         }
+        // Help › Dayline Help (⌘?).
+        MacHelpScene()
         #endif
     }
 }

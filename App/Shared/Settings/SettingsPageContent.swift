@@ -802,6 +802,10 @@ private struct AboutSettings: View {
         }
         // Hidden until the version row is tapped five times.
         LabsAccessSection()
+        #if os(macOS)
+        // On iPhone, Help is a row of the Settings list.
+        OpenHelpSection()
+        #endif
         // The onboarding again (issue #193).
         if let onboarding {
             ShowWelcomeSection(actions: onboarding)

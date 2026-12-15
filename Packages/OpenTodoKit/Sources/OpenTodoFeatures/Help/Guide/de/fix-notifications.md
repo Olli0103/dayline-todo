@@ -1,0 +1,29 @@
+<!-- keywords: keine erinnerung, stumm, mitteilung fehlt, fokus, verspätet, kennzeichen fehlt, ortserinnerung, erlaubnis, benachrichtigung -->
+
+# Fehlende Mitteilungen beheben
+
+Erinnerungen brauchen die Erlaubnis des Systems und eine aktuelle Synchronisierung. Geh diese Liste von oben nach unten durch.
+
+## Gar keine Erinnerungen
+
+1. Öffne **Einstellungen** › **Mitteilungen** und prüfe, ob **Erinnerungen** an ist.
+2. Sagt Dayline, dass Mitteilungen ausgeschaltet sind, erlaube sie in den Systemeinstellungen.
+3. Prüfe, ob ein Fokus sie unterdrückt.
+4. Öffne Dayline einmal, damit es synchronisieren kann.
+
+Dayline plant die Erinnerungen der nächsten sieben Tage auf diesem Gerät. Wurde es lange nicht geöffnet, können neuere fehlen.
+
+## Eine Erinnerung kam spät oder nur auf einem Gerät
+
+Schalte **Erinnerungen** auf jedem Gerät ein, das sie zeigen soll. Eine gerade in der Web-App angelegte Erinnerung ist hier erst nach der nächsten Synchronisierung bekannt.
+
+## Ein Ort löst nichts aus
+
+- Prüfe, ob **Auf diesem iPhone** an ist und der Ortungszugriff auf *Immer* steht.
+- Der Text unter dem Schalter sagt, wie viele Orte beobachtet werden. Ein iPhone kann nur die nächstgelegenen gleichzeitig beobachten.
+- Öffne die Aufgabe und prüfe, ob bei der Erinnerung **Aktiv** steht. Wenn nicht, wähle **Wieder aktivieren**.
+- Der Ort braucht einen Punkt auf der Karte. Ein Name allein reicht nicht.
+
+## Das App-Symbol zeigt keine Zahl
+
+Schalte **Anzahl der Aufgaben in „Heute“ auf dem App-Symbol** ein. Das System muss Dayline außerdem Kennzeichen erlauben.

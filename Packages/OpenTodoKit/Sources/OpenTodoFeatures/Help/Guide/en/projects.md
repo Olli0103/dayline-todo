@@ -1,0 +1,30 @@
+<!-- keywords: folder, sub-project, archive, colour, progress, nested, reorder, list -->
+
+# Projects and sub-projects
+
+A project keeps related tasks together. Give it a colour, put projects inside it and arrange them in the order you like.
+
+## Create a project
+
+- On iPhone, open **Projects**, tap the plus sign and choose **New Project…**.
+- On the Mac, choose *File* › **New Project…**.
+
+For a project inside another one, open the menu of the outer project and choose **New Sub-project…**. Touch and hold a project on iPhone, or Control-click it on the Mac, to open its menu.
+
+## Change, move or delete
+
+The same menu has **Edit…**, **Move Up**, **Move Down** and **Delete…**. A deleted project goes to the **Trash** with its tasks, and its sub-projects move up a level.
+
+## Put tasks into a project
+
+Type `#` and the project's name in Quick Add, drag a task onto the project, or choose **Move to Project** from the task's menu.
+
+## What the ring and number mean
+
+The ring beside a project fills as its tasks are completed. The number counts the open tasks in the project itself, without its sub-projects.
+
+## Archived projects
+
+Archived projects are listed under **Archived**. You can read them but not change them. To archive a project or bring it back, use the OpenTodo web app.
+
+Next, divide a long project into [sections](sections.md).
