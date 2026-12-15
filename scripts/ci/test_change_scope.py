@@ -54,6 +54,22 @@ class PlanTests(unittest.TestCase):
                          b"OpenTodoFeatures/SignIn/AccountSession.swift", b"OpenTodoAPI/Auth.swift"):
             self.assertEqual(route(paths + [root + critical])[0], "Full")
 
+    def test_small_ui_repairs_run_the_affected_suites(self):
+        from apple_plan import selectors
+        def route(*names):
+            paths = [f"Tests/OpenTodoUITests/{name}.swift".encode() for name in names]
+            stats = b"".join(b"2\t1\t" + path + b"\0" for path in paths)
+            return plan("pull_request", paths, stats)
+        selected = route("ManualOrderTests", "PhoneShellUITests", "SettingsTests")
+        self.assertEqual(selected, ("Focused", False, "", "ManualOrderTests PhoneShellUITests SettingsTests"))
+        self.assertIn("OpenTodoUITests/MacSettingsTests", selectors("Mac", selected[3].split()))
+        for suite in selected[3].split():
+            self.assertIn("OpenTodoUITests/" + suite, selectors("iPhone", selected[3].split()))
+        for name in ("UIWait", "SignInFlowTests", "UnknownTests", "WideSidebarUITests"):
+            self.assertEqual(route("SettingsTests", name)[0], "Full")
+        self.assertEqual(route("SettingsTests", "TaskTreesTests", "ProjectsTests", "SearchTests")[0], "Full")
+        self.assertEqual(plan("pull_request", [b"Tests/OpenTodoUITests/SettingsTests.swift"])[0], "Full")
+
     def test_broader_mapping_is_report_only(self):
         name = b"App/iOS/Search/Search.swift"
         self.assertEqual(plan("pull_request", [name], b"1\t1\t" + name + b"\0")[0], "Full")

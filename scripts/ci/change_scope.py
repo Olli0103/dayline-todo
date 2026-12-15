@@ -41,7 +41,10 @@ def bounded_focus(paths, stats):
         "SettingsTests": ["Settings/FeedbackLinks"],
         "RowActionsTests": ["RowActions/TaskRowActions"],
     }
-    by_path = {}
+    # Only existing suite files with explicit iPhone and Mac selections.
+    # Shared helpers and unknown test targets still need the full matrix.
+    from apple_plan import UI_SUITES
+    by_path = {f"Tests/OpenTodoUITests/{suite}.swift".encode(): suite for suite in UI_SUITES}
     for suite, stems in groups.items():
         allowed = {f"Packages/OpenTodoKit/{root}/{stem}{suffix}.swift".encode()
                    for stem in stems for root, suffix in (("Sources/OpenTodoFeatures", ""),
