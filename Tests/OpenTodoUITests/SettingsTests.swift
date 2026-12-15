@@ -24,8 +24,13 @@ final class SettingsTests: XCTestCase {
         ocean.tap()
         waitForAccent("ocean", in: app)
 
-        // Exercise actual persistence. Do not select the colour again on relaunch.
+        // Follow the normal app-switcher lifecycle before killing the process.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(
+            app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended,
+            "The app went to the background")
         app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
         let relaunched = launch(resettingSettings: false)
         openSettings(in: relaunched)
         open(page: "appearance", in: relaunched)
@@ -230,6 +235,21 @@ final class SettingsTests: XCTestCase {
     private func open(page: String, in app: XCUIApplication) {
         let row = app.buttons["settings-page-\(page)"].firstMatch
         XCTAssertTrue(scrollTo(row, in: app), "Settings lists \(page)")
+        // A sheet can expose its rows before the presentation has finished moving them.
+        var previous: CGRect?
+        guard
+            waitUntil(
+                "Settings row \(page) is stable and tappable", in: app,
+                {
+                    guard row.exists, row.isHittable, row.isEnabled else {
+                        previous = nil
+                        return false
+                    }
+                    let frame = row.frame
+                    defer { previous = frame }
+                    return !frame.isEmpty && frame == previous
+                })
+        else { return }
         row.tap()
     }
 
