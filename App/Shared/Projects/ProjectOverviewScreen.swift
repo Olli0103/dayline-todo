@@ -240,10 +240,11 @@ struct ProjectOverviewScreen: View {
     private func menu(_ project: Project, _ rights: ProjectRights) -> some View {
         StructureProjectMenu(
             project: project, rights: rights, editor: $editor, deletion: $deletion,
-            onSections: { sectionsProject = project }
-        ) { step in
-            Task { failure = await lists.structure.moveProject(project, step) }
-        }
+            onSections: { sectionsProject = project },
+            onMove: { step in
+                Task { failure = await lists.structure.moveProject(project, step) }
+            }
+        )
     }
 
     /// The row's content as a link to the project.
