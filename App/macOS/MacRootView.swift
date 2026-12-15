@@ -14,9 +14,11 @@ import SwiftUI
 /// the keyboard only. Each window has its own selection, search and undo history.
 struct MacRootView: View {
     @Environment(\.repository) private var repository
+    @Environment(\.routeOwner) private var owner
+    @Environment(\.repositoryUndoScope) private var undoScope
 
     var body: some View {
-        MacShell(repository: repository)
+        MacShell(repository: repository, owner: owner, undoScope: undoScope)
     }
 }
 
@@ -59,6 +61,7 @@ struct MacShell: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var quickAdd: QuickAddModel
     @State private var hasRestored = false
+    @State private var pendingProject: ProjectID?
     /// The tasks Move to Project… (⇧⌘M) is moving, while its sheet is open.
     @State private var movingTasks: MovingTasks?
     /// Managing projects, sections and labels (issue #320): the open sheet or dialog.
@@ -89,11 +92,12 @@ struct MacShell: View {
     @Environment(\.fixedNow) private var fixedNow
     @Environment(\.locale) private var locale
 
-    init(repository: any Repository) {
-        let lists = TaskLists(repository: repository, toastDuration: TransientUIDuration.undoForLaunch)
+    init(repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil) {
+        let lists = TaskLists(
+            repository: repository, owner: owner, toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _counts = State(initialValue: ProjectCountsModel(repository: repository))
-        _undoRegistrar = State(initialValue: MacUndoRegistrar(coordinator: lists.undo))
+        _undoRegistrar = State(initialValue: MacUndoRegistrar(coordinator: lists.undo, scope: undoScope ?? RepositoryUndoScope()))
         _quickAdd = State(initialValue: .forApp(lists: lists))
     }
 
@@ -192,6 +196,9 @@ struct MacShell: View {
         .task(id: sidebarSelection) { await observeCompleted() }
         .task(id: shownCompletedProject) { await observeProjectCompleted() }
         .onAppear(perform: restore)
+        .onChange(of: lists.projects.hasLoaded) { _, loaded in
+            if loaded { restorePendingProject() }
+        }
         // A tapped reminder notification (issue #156): the task in the inspector.
         .opensReminderTasks { id in
             selection = [id]
@@ -322,10 +329,12 @@ struct MacShell: View {
             // The account's day, which begins at its day start, as the list does (issue #218).
             let day = DayStart(minutes: lists.upcoming.dayStartMinutes).accountTime(fixedNow ?? Date(), in: calendar)
             let date = day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale))
-            return Text("\(date) · \(visibleTasks.count) open", tableName: "Mac")
+            return Text("\(date) · \(lists.today.tasks.count) open", tableName: "Mac")
         }
         // A project's completed rows (Show Completed) are not open tasks.
         var openCount = visibleTasks.count
+        if sidebarSelection == .inbox { openCount = lists.inbox.tasks.count }
+        if sidebarSelection == .upcoming { openCount = lists.upcoming.tasks.count }
         if case .project = sidebarSelection { openCount = project?.tasks.count ?? 0 }
         return Text("\(openCount) open tasks", tableName: "Mac")
     }
@@ -334,11 +343,11 @@ struct MacShell: View {
     private var visibleTasks: [TaskItem] {
         if isSearching { return lists.search.results }
         switch sidebarSelection {
-        case .today: return lists.today.tasks
-        case .inbox: return lists.inbox.tasks
-        case .upcoming: return lists.upcoming.tasks
+        case .today: return lists.todayRows
+        case .inbox: return lists.inboxRows
+        case .upcoming: return lists.upcomingRows
         case .assigned: return lists.assigned.tasks
-        case .project: return (project?.tasks ?? []) + (shownProjectCompleted?.tasks ?? [])
+        case .project: return lists.tree.rows(project?.tasks ?? []).map(\.task) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
         case .trash, nil: return []
         }
@@ -404,10 +413,11 @@ struct MacShell: View {
     }
 
     private func select(_ item: SidebarItem?) {
+        pendingProject = nil
         sidebarSelection = item
         selection = []
         lists.search.query = ""
-        if let item { storedSidebar = item.rawValue }
+        if let item { storedSidebar = item.stored(for: lists.owner) }
     }
 
     private func restore() {
@@ -420,7 +430,23 @@ struct MacShell: View {
             showsInspector = true
             storedSidebar = SidebarItem.today.rawValue
         }
-        sidebarSelection = SidebarItem(rawValue: storedSidebar) ?? .today
+        // A project is only restored for the owner that stored it (issue #54): another
+        // account's project with the same ID is never opened in its place.
+        let restored = SidebarItem.restoring(storedSidebar, for: lists.owner)
+        if case let .project(id) = restored.item {
+            // A project stream itself is unfiltered. Wait for the scoped project
+            // directory before opening a saved project, even for the same owner.
+            pendingProject = id
+            if lists.projects.hasLoaded { restorePendingProject() }
+            return
+        }
+        sidebarSelection = restored.item
+        if restored.outcome != .restored { storedSidebar = restored.item.stored(for: lists.owner) }
+    }
+
+    private func restorePendingProject() {
+        guard let id = pendingProject else { return }
+        select(lists.projects.project(id) == nil ? .today : .project(id))
     }
 
     private func observeProject() async {
@@ -454,14 +480,11 @@ struct MacShell: View {
         case .inbox:
             select(.inbox)
         case let .task(id):
-            let (repository, calendar) = (lists.repository, calendar)
+            // The request was taken for this window's owner (issue #54), and the task is
+            // read from this window's own repository.
+            let (lists, calendar) = (lists, calendar)
             Task {
-                var found: TaskItem?
-                for await task in repository.task(id) {
-                    found = task
-                    break
-                }
-                guard let task = found else { return }
+                guard let task = await lists.storedTask(id) else { return }
                 select(.home(of: task, now: Date(), calendar: calendar))
                 reveal(id, focusing: .list)
             }

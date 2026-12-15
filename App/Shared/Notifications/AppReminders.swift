@@ -70,7 +70,7 @@ final class AppReminders {
                 store: UserDefaultsLocationReminderPreferencesStore(), authorizer: access, notifications: center),
             monitor: regions, notifications: UserNotificationLocationPoster(), position: access,
             showsTitles: { settings.preferences.showsTitles },
-            postFollowUp: { followUp in await responses.postFollowUp(followUp) })
+            postFollowUp: { followUp in await responses.postFollowUp(followUp, for: followUp.accountID) })
         access.onPosition = { [weak location] position in location?.positionChanged(position) }
         self.location = location
         self.regions = regions
@@ -191,7 +191,7 @@ final class AppReminders {
     /// repository, so that is checked once the current change is done.
     private func followLocation(_ repository: (any Repository)?) {
         if let repository {
-            location.follow(LocationReminderAccount(repository: repository, dataFolder: session?.dataFolder))
+            location.follow(LocationReminderAccount(repository: repository, dataFolder: session?.dataFolder, id: session?.account?.id))
             return
         }
         guard session != nil else {
@@ -283,6 +283,7 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
             return
         }
         if LocationNotificationRequest.isLocationIdentifier(request.identifier) {
+            guard let owner = LocationNotificationRequest.owner(in: userInfo) else { return }
             #if os(iOS)
             if let action = LocationNotificationRequest.Action(rawValue: response.actionIdentifier),
                 let target = LocationNotificationRequest.target(fromUserInfo: userInfo)
@@ -292,7 +293,7 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
                 let (reminderID, taskID) = target
                 _ = await location.perform(
                     action, reminderID: reminderID, taskID: taskID,
-                    occurrence: LocationNotificationRequest.occurrence(fromUserInfo: userInfo))
+                    occurrence: LocationNotificationRequest.occurrence(fromUserInfo: userInfo), accountID: owner)
                 return
             }
             #endif
@@ -305,7 +306,8 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
                     isDefaultAction: response.actionIdentifier == UNNotificationDefaultActionIdentifier)
             else { return }
             await responses.openLocationNotification(
-                identifier: request.identifier, taskID: ReminderNotificationRequest.taskID(fromUserInfo: userInfo))
+                identifier: request.identifier, taskID: ReminderNotificationRequest.taskID(fromUserInfo: userInfo),
+                accountID: owner)
             return
         }
         // A tap on the notification is Open; dismissing it does nothing.

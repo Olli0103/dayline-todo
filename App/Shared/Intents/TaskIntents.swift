@@ -12,6 +12,12 @@ import SwiftUI
 // they fail with "You're not signed in" and nothing is kept for a later account.
 // The logic that is not AppIntents API is in OpenTodoFeatures (Intents), tested on Linux.
 //
+// What a shortcut stores names its owner (issues #54 and #60): a task's entity ID is the
+// task with the account it was picked in (`TaskRef.intentIdentifier`), and Reopen and Undo
+// carry the owner of the repository the completion was written to. An intent only acts
+// while that owner's repository is the one the intents use; a task of another account, and
+// a bare ID stored by an earlier build, is never looked up (`IntentRouting`).
+//
 // Complete Task is an explicit action of the Shortcuts app only (owner decision 2026-12-12,
 // issue #400): it is not an App Shortcut (`OpenTodoShortcuts`), so it has no Siri phrase,
 // its tasks are never offered as Spotlight results or Siri suggestions, and nothing donates
@@ -23,12 +29,13 @@ struct TaskEntity: AppEntity {
         name: LocalizedStringResource("Task", table: "Intents"))
     static let defaultQuery = TaskEntityQuery()
 
+    /// The task with its owner (``TaskRef/intentIdentifier``), never the bare task ID.
     let id: String
     let title: String
     let projectName: String?
 
-    init(_ summary: TaskSummary) {
-        id = summary.id.rawValue
+    init(_ summary: TaskSummary, owner: RouteOwner) {
+        id = TaskRef(summary.id, owner: owner).intentIdentifier
         title = summary.title
         projectName = summary.projectName
     }
@@ -44,24 +51,30 @@ struct TaskEntity: AppEntity {
 /// Finds tasks in the local copy (``TaskShortcutQuery``): suggestions are Today and the
 /// Inbox; typing searches like the app's Search.
 struct TaskEntityQuery: EntityStringQuery {
+    /// Only tasks picked in the account that is open now: a task of another account, or a
+    /// bare ID stored by an earlier build, is not found (and never looked up).
     func entities(for identifiers: [TaskEntity.ID]) async throws -> [TaskEntity] {
-        guard let repository = await Self.repository() else { return [] }
-        return await TaskShortcutQuery.tasks(for: identifiers.map { TaskID($0) }, in: repository).map(TaskEntity.init)
+        guard let target = await Self.target() else { return [] }
+        let ids = IntentRouting.tasks(identifiers, for: target.owner)
+        return await TaskShortcutQuery.tasks(for: ids, in: target.repository)
+            .map { TaskEntity($0, owner: target.owner) }
     }
 
     func entities(matching string: String) async throws -> [TaskEntity] {
-        guard let repository = await Self.repository() else { return [] }
-        return await TaskShortcutQuery.openTasks(matching: string, in: repository).map(TaskEntity.init)
+        guard let target = await Self.target() else { return [] }
+        return await TaskShortcutQuery.openTasks(matching: string, in: target.repository)
+            .map { TaskEntity($0, owner: target.owner) }
     }
 
     func suggestedEntities() async throws -> [TaskEntity] {
-        guard let repository = await Self.repository() else { return [] }
-        return await TaskShortcutQuery.suggestedTasks(in: repository).map(TaskEntity.init)
+        guard let target = await Self.target() else { return [] }
+        return await TaskShortcutQuery.suggestedTasks(in: target.repository)
+            .map { TaskEntity($0, owner: target.owner) }
     }
 
     @MainActor
-    private static func repository() -> (any Repository)? {
-        QuickAddIntentBridge.shared.repository
+    private static func target() -> IntentTarget? {
+        QuickAddIntentBridge.shared.intentTarget
     }
 }
 
@@ -84,14 +97,22 @@ struct CompleteTaskIntent: UndoableIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
-        guard let repository = QuickAddIntentBridge.shared.repository else { throw TaskIntentError.signedOut }
-        let outcome = await CompleteTaskAction.complete(TaskID(task.id), in: repository)
+        // The target is read once: everything below uses this repository, also when the
+        // account changes meanwhile.
+        guard let target = QuickAddIntentBridge.shared.intentTarget else { throw TaskIntentError.signedOut }
+        guard case let .success(taskID) = IntentRouting.task(task.id, for: target.owner) else {
+            throw TaskIntentError.taskUnavailable
+        }
+        let repository = target.repository
+        let outcome = await CompleteTaskAction.complete(taskID, in: repository)
         switch outcome {
         case .completed:
-            guard let receipt = CompletionReceipt(outcome) else { throw TaskIntentError.notStored }
+            guard let receipt = CompletionReceipt(outcome, owner: target.owner) else {
+                throw TaskIntentError.notStored
+            }
             AppIntentBridge.shared.syncAfterWrite()
-            let target = CompletionUndoTarget(repository: repository, commands: receipt.commands)
-            undoManager?.registerUndo(withTarget: target) { target in
+            let undoTarget = CompletionUndoTarget(target: target, commands: receipt.commands)
+            undoManager?.registerUndo(withTarget: undoTarget) { target in
                 target.undo()
             }
             undoManager?.setActionName(String(localized: "Complete Task", table: "Intents"))
@@ -187,17 +208,28 @@ struct ReopenTaskIntent: AppIntent {
     @Parameter(title: LocalizedStringResource("Task", table: "Intents"))
     var taskTitle: String?
 
+    /// Whose repository the completion was written to (``CompletionReceipt/ownerValue``).
+    /// The button reopens only there; without it (a result an earlier build showed) it
+    /// reopens nothing.
+    @Parameter(title: LocalizedStringResource("Account", table: "Intents"))
+    var owner: String?
+
     init() {}
 
     init(_ receipt: CompletionReceipt) {
         commands = receipt.commandValues
         taskTitle = receipt.title
+        owner = receipt.ownerValue
     }
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let repository = QuickAddIntentBridge.shared.repository else { throw TaskIntentError.signedOut }
-        let outcome = await CompleteTaskAction.reopen(CompletionReceipt.commands(from: commands), in: repository)
+        guard let target = QuickAddIntentBridge.shared.intentTarget else { throw TaskIntentError.signedOut }
+        // The result can still be on screen after the account changed: its commands are
+        // then another account's, and are never looked up here.
+        guard case let .success(ids) = IntentRouting.reopening(commands, storedOwner: owner, for: target.owner)
+        else { throw TaskIntentError.notReopened }
+        let outcome = await CompleteTaskAction.reopen(ids, in: target.repository)
         switch outcome {
         case .reopened:
             AppIntentBridge.shared.syncAfterWrite()
@@ -210,19 +242,23 @@ struct ReopenTaskIntent: AppIntent {
     }
 }
 
-/// What the system's Undo after Complete Task reverts.
+/// What the system's Undo after Complete Task reverts: the completion in the repository it
+/// was written to, and only while that is still the one the intents use (issue #60). After
+/// a sign-out or an account switch the Undo does nothing: the account's repository is
+/// closed, and the commands are never looked up in another's.
 @MainActor
 private final class CompletionUndoTarget {
-    let repository: any Repository
+    let target: IntentTarget
     let commands: [CommandID]
 
-    init(repository: any Repository, commands: [CommandID]) {
-        self.repository = repository
+    init(target: IntentTarget, commands: [CommandID]) {
+        self.target = target
         self.commands = commands
     }
 
     func undo() {
-        let (repository, commands) = (repository, commands)
+        guard target.isSame(as: QuickAddIntentBridge.shared.intentTarget) else { return }
+        let (repository, commands) = (target.repository, commands)
         Task {
             await CompleteTaskAction.undo(commands, in: repository)
             AppIntentBridge.shared.syncAfterWrite()
@@ -274,6 +310,9 @@ enum TaskIntentError: Error, CustomLocalizedStringResourceConvertible {
     /// Reopen could not take the completion back (it is unknown to this account, or the
     /// change could not be stored).
     case notReopened
+    /// The shortcut's task was picked in another account, or by a build that did not store
+    /// whose task it is (issue #60): it is never looked up in the open account.
+    case taskUnavailable
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -290,6 +329,10 @@ enum TaskIntentError: Error, CustomLocalizedStringResourceConvertible {
                 table: "Intents")
         case .notStored:
             LocalizedStringResource("Couldn't complete the task. Open OpenTodo and try again.", table: "Intents")
+        case .taskUnavailable:
+            LocalizedStringResource(
+                "That task is in another account or was picked in an older version. Pick the task again.",
+                table: "Intents")
         case .notReopened:
             LocalizedStringResource("Couldn't reopen the task. Open OpenTodo and try again.", table: "Intents")
         }

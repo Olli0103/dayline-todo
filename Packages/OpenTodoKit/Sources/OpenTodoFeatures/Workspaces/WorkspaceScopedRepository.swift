@@ -168,6 +168,7 @@ public final class WorkspaceScopedRepository: Repository {
     /// A task's comments are not filtered: the task detail shows them for a task it opened
     /// (issue #159).
     public func comments(of taskID: TaskID) -> AsyncStream<[TaskComment]> { base.comments(of: taskID) }
+    public func subtaskRows() -> AsyncStream<[TaskItem]> { scopedTasks(base.subtaskRows()) }
     public func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> { base.subtasks(of: taskID) }
     public func task(_ id: TaskID) -> AsyncStream<TaskItem?> { base.task(id) }
     public func keepsOpenSubtasks() -> AsyncStream<Bool> { base.keepsOpenSubtasks() }

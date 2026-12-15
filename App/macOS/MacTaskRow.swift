@@ -52,7 +52,7 @@ struct MacTaskRow: View {
                 TaskRowAvatar(avatar: assigneeAvatar)
             }
         }
-        .padding(.vertical, 4)
+        .modifier(TaskRowSizing())
         .accessibilityIdentifier("task-row-\(task.id.rawValue)")
         .whenAnchor(.task(task.id))
     }

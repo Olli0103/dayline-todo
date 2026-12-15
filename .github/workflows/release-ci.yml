@@ -1,0 +1,46 @@
+name: Release CI
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+jobs:
+  revision:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+  full:
+    needs: revision
+    uses: ./.github/workflows/ci.yml
+  archive:
+    needs: full
+    name: Unsigned Release archives
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate release text
+        run: |
+          python3 scripts/release/changelog.py feed
+          git diff --exit-code -- website/changelog.xml
+      - name: Rehearse both archives without signing or distribution
+        run: |
+          for platform in iOS macOS; do
+            archive="$RUNNER_TEMP/$platform.xcarchive"
+            scripts/ci/xcodebuild.sh archive -scheme OpenTodo -configuration Release \
+              -destination "generic/platform=$platform" -archivePath "$archive" \
+              -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO \
+              BUNDLE_ID_PREFIX=org.dayline.ci DEVELOPMENT_TEAM=CI00000000 CURRENT_PROJECT_VERSION=1
+            python3 scripts/release/verify_archive.py --archive "$archive" \
+              --platform "$(echo "$platform" | tr '[:upper:]' '[:lower:]')" \
+              --expect-bundle-id org.dayline.ci --build-number 1
+          done
+          git diff --exit-code -- '*.resolved'

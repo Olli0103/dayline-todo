@@ -35,9 +35,8 @@ final class SearchTests: XCTestCase {
         // A single accessibility query took 27 s on CI. Read each result state
         // once so labels and positions come from the same layout.
         var results: [String: any XCUIElementSnapshot] = [:]
-        waitUntil("The matching task, project and Add as Task row appear together", in: app, timeout: 30) {
-            guard let screen = try? app.snapshot() else { return false }
-            results = self.searchElements(in: screen)
+        waitForScreen("The matching task, project and Add as Task row appear together", in: app, timeout: 30) { screen in
+            results = screen
             return results["search-group-tasks"] != nil && results["search-group-projects"] != nil
                 && results["task-row-fixture-en-paint-shed"] != nil
                 && results["search-project-fixture-en-project-garden"] != nil
@@ -68,20 +67,6 @@ final class SearchTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    /// Keep the first match for each identifier, as in the live element queries.
-    @MainActor
-    private func searchElements(in screen: any XCUIElementSnapshot) -> [String: any XCUIElementSnapshot] {
-        var elements: [String: any XCUIElementSnapshot] = [:]
-        var pending = [screen]
-        while let node = pending.popLast() {
-            if !node.identifier.isEmpty, elements[node.identifier] == nil {
-                elements[node.identifier] = node
-            }
-            pending.append(contentsOf: node.children.reversed())
-        }
-        return elements
-    }
 
     /// English fixture data on Today, with no search text or draft from an earlier run.
     @MainActor

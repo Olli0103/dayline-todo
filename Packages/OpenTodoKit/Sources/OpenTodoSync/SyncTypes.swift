@@ -65,6 +65,12 @@ public struct SyncEngineConfiguration: Sendable {
     public var retry: RetryPolicy
     /// A guard against a server that never says `hasMore: false`.
     public var maximumExchangesPerRun: Int
+    /// After changes that were held for a blocked request (a challenge, an HTML or proxy
+    /// answer, a sign-in) were sent again and blocked again: how long the next attempt
+    /// waits, doubling up to ``heldRetryMaximumDelay``. The first attempt of an engine and
+    /// the "Retry" action do not wait.
+    public var heldRetryDelay: TimeInterval
+    public var heldRetryMaximumDelay: TimeInterval
     /// A random value in `0...1` for backoff jitter.
     public var jitter: @Sendable () -> Double
     /// The device's zone, for `tzOffset` (minutes east of UTC).
@@ -78,6 +84,8 @@ public struct SyncEngineConfiguration: Sendable {
         automaticSync: Bool = true,
         retry: RetryPolicy = RetryPolicy(maximumAttempts: 6),
         maximumExchangesPerRun: Int = 10_000,
+        heldRetryDelay: TimeInterval = 20,
+        heldRetryMaximumDelay: TimeInterval = 900,
         jitter: @escaping @Sendable () -> Double = { Double.random(in: 0...1) },
         timeZone: @escaping @Sendable () -> TimeZone = { TimeZone.current }
     ) {
@@ -88,6 +96,8 @@ public struct SyncEngineConfiguration: Sendable {
         self.automaticSync = automaticSync
         self.retry = retry
         self.maximumExchangesPerRun = max(1, maximumExchangesPerRun)
+        self.heldRetryDelay = max(0, heldRetryDelay)
+        self.heldRetryMaximumDelay = max(self.heldRetryDelay, heldRetryMaximumDelay)
         self.jitter = jitter
         self.timeZone = timeZone
     }
@@ -155,7 +165,8 @@ public struct SyncRunReport: Hashable, Sendable {
         /// A ``SyncTrigger/pushHint(cursor:)`` for a cursor already reached.
         case skipped
         /// Stopped with this failure; sendable ops stay queued (transient) or were
-        /// marked failed (sign-in, access, contract).
+        /// marked failed (sign-in, access, challenge, contract). Those a blocked request
+        /// failed for are sent again after an exchange succeeded (``SyncEngine``).
         case stopped(AppError)
         /// The local store failed; nothing of the failed step was applied.
         case localStoreFailure

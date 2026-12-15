@@ -1,0 +1,414 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Views" : {
+      "comment" : "Labs sidebar, header of the section with the filter field and the saved views.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Views"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansichten"
+          }
+        }
+      }
+    },
+    "All Projects" : {
+      "comment" : "Labs sidebar, first row of the Views section: shows every project instead of a saved view.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All Projects"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Projekte"
+          }
+        }
+      }
+    },
+    "New View…" : {
+      "comment" : "Labs sidebar, button that asks for a name and saves a new view.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New View…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Ansicht …"
+          }
+        }
+      }
+    },
+    "New View" : {
+      "comment" : "Labs sidebar, title of the dialog that names a new saved view.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New View"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Ansicht"
+          }
+        }
+      }
+    },
+    "Rename View" : {
+      "comment" : "Labs sidebar, title of the dialog that renames a saved view.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename View"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansicht umbenennen"
+          }
+        }
+      }
+    },
+    "View Name" : {
+      "comment" : "Labs sidebar, text field for a saved view's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View Name"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name der Ansicht"
+          }
+        }
+      }
+    },
+    "A view shows the projects you add to it and those matching the current filter." : {
+      "comment" : "Labs sidebar, message of the dialog that names a new saved view.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A view shows the projects you add to it and those matching the current filter."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Ansicht zeigt die Projekte, die du hinzufügst, und alle, die zum aktuellen Filter passen."
+          }
+        }
+      }
+    },
+    "Save" : {
+      "comment" : "Labs sidebar, confirms the name of a saved view.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sichern"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "comment" : "Labs sidebar, dismisses the saved view's name dialog.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abbrechen"
+          }
+        }
+      }
+    },
+    "Rename…" : {
+      "comment" : "Labs sidebar, context menu of a saved view.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rename…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Umbenennen …"
+          }
+        }
+      }
+    },
+    "Delete View" : {
+      "comment" : "Labs sidebar, context menu and swipe action of a saved view. Deletes the view, not its projects.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete View"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ansicht löschen"
+          }
+        }
+      }
+    },
+    "Filter: %@" : {
+      "comment" : "Labs sidebar, under a saved view's name: the text project names must contain.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter: %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter: %@"
+          }
+        }
+      }
+    },
+    "Filter Projects" : {
+      "comment" : "Labs sidebar, placeholder of the field that narrows the projects by name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter Projects"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekte filtern"
+          }
+        }
+      }
+    },
+    "Pinned" : {
+      "comment" : "Labs sidebar, header of the section with pinned projects of all servers; also the pin icon's accessibility label.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinned"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angepinnt"
+          }
+        }
+      }
+    },
+    "Hidden" : {
+      "comment" : "Labs sidebar, header of the section with hidden projects.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hidden"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeblendet"
+          }
+        }
+      }
+    },
+    "Show Hidden Projects" : {
+      "comment" : "Labs sidebar, switch that lists the hidden projects.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Hidden Projects"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgeblendete Projekte anzeigen"
+          }
+        }
+      }
+    },
+    "Pin" : {
+      "comment" : "Labs sidebar, project row action: pin the project to the top.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pin"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anpinnen"
+          }
+        }
+      }
+    },
+    "Unpin" : {
+      "comment" : "Labs sidebar, project row action: remove the pin.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpin"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lösen"
+          }
+        }
+      }
+    },
+    "Hide" : {
+      "comment" : "Labs sidebar, project row action: hide the project on this device.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausblenden"
+          }
+        }
+      }
+    },
+    "Show" : {
+      "comment" : "Labs sidebar, action of a hidden project: show it again.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einblenden"
+          }
+        }
+      }
+    },
+    "Move Up" : {
+      "comment" : "Labs sidebar, project row context menu: move the row up one place.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Up"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach oben"
+          }
+        }
+      }
+    },
+    "Move Down" : {
+      "comment" : "Labs sidebar, project row context menu: move the row down one place.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move Down"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach unten"
+          }
+        }
+      }
+    },
+    "Add to View" : {
+      "comment" : "Labs sidebar, project row context menu: submenu listing the saved views; a checked view contains the project.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to View"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu Ansicht hinzufügen"
+          }
+        }
+      }
+    },
+    "No Projects" : {
+      "comment" : "Labs sidebar, shown when no project matches the view and the filter.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Projects"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Projekte"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

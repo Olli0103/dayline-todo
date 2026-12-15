@@ -78,7 +78,7 @@ struct ProjectScreen: View {
                 TaskListScaffold(
                     phase: phase,
                     status: lists.status,
-                    rowIDs: model.subprojects.map(\.id.rawValue) + model.tasks.map(\.id.rawValue)
+                    rowIDs: model.subprojects.map(\.id.rawValue) + openRows.map(\.id.rawValue)
                         + shownCompleted.map(\.id.rawValue),
                     scrollAnchor: $scrollAnchor
                 ) {
@@ -105,7 +105,7 @@ struct ProjectScreen: View {
                 }
             }
         }
-        .phoneTaskSelection(lists: lists, rows: model.isMissing ? [] : model.sections.flatMap(\.tasks) + shownCompleted)
+        .phoneTaskSelection(lists: lists, rows: model.isMissing ? [] : openRows + shownCompleted)
         .sheet(item: $editor) { route in
             StructureEditorSheet(route: route, structure: lists.structure)
         }
@@ -197,6 +197,13 @@ struct ProjectScreen: View {
         }
     }
 
+    private var openRows: [TaskItem] {
+        let ids = Set(model.tasks.map(\.id))
+        return model.sections.flatMap { item in
+            lists.tree.rows(item.tasks, reserving: ids).map(\.task)
+        }
+    }
+
     /// The completed tasks the screen shows: none while Show Completed is off.
     private var shownCompleted: [TaskItem] {
         showsCompleted ? completed.tasks : []
@@ -268,31 +275,35 @@ struct ProjectScreen: View {
                             await dropOnHeading(task, item)
                         }
                 } else {
-                    ForEach(item.tasks) { task in
-                        // The title names the project: its tasks show no project
-                        // (`TaskRowContext.project`).
-                        let project = task.projectID.flatMap { lists.projects.project($0) }
-                        TaskListRow(
-                            task: task,
-                            projectName: project?.name,
-                            projectColor: project?.color,
-                            labelNames: lists.labels.names(for: task),
-                            context: .project(model.projectID),
-                            onToggleCompletion: { await model.toggleCompletion(of: task) },
-                            onRetrySync: { await lists.status.retryFailedChanges() }
-                        )
-                        // Drag, Move Up and Move Down in manual order, and Move to… another
-                        // heading (issue #336).
-                        .taskOrdering(
-                            task, lists: lists, list: model.sort == .manual ? item.tasks : nil,
-                            targets: moveTargets(for: task))
+                    let outline = lists.tree.rows(item.tasks, reserving: Set(model.tasks.map(\.id)))
+                    ForEach(outline) { entry in
+                        let task = entry.task
+                        TaskOutlineRow(entry: entry, tree: lists.tree) {
+                            // The title names the project: its tasks show no project
+                            // (`TaskRowContext.project`).
+                            let project = task.projectID.flatMap { lists.projects.project($0) }
+                            TaskListRow(
+                                task: task,
+                                projectName: project?.name,
+                                projectColor: project?.color,
+                                labelNames: lists.labels.names(for: task),
+                                context: .project(model.projectID),
+                                onToggleCompletion: { await model.toggleCompletion(of: task) },
+                                onRetrySync: { await lists.status.retryFailedChanges() }
+                            )
+                            // Drag, Move Up and Move Down in manual order, and Move to… another
+                            // heading (issue #336).
+                            .taskOrdering(
+                                task, lists: lists, list: model.sort == .manual ? item.tasks : nil,
+                                targets: moveTargets(for: task))
+                        }
                     }
                     .taskInsertDestination(lists: lists) { task, index in
-                        await drop(task, at: index, in: item)
+                        await drop(task, at: outline.insertionIndex(index, in: item.tasks), in: item)
                     }
                     // The list's own reorder within the heading, in manual order (issue #390).
-                    .taskMove(item.tasks, isEnabled: model.sort == .manual) { task, index in
-                        await drop(task, at: index, in: item)
+                    .taskMove(outline.map(\.task), isEnabled: model.sort == .manual) { task, index in
+                        await drop(task, at: outline.insertionIndex(index, in: item.tasks), in: item)
                     }
                 }
             } header: {

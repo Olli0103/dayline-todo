@@ -1,4 +1,5 @@
 import Foundation
+import OpenTodoCredentials
 import OpenTodoModel
 
 /// One location reminder that fired, as the app hands it to the system: a local
@@ -28,6 +29,7 @@ public struct LocationNotificationRequest: Hashable, Sendable {
         case dismiss = "opentodo.location.dismiss"
     }
 
+    public var accountID: AccountID?
     public var reminderID: ReminderID
     public var taskID: TaskID
     public var direction: LocationReminderDirection
@@ -129,8 +131,16 @@ public struct LocationNotificationRequest: Hashable, Sendable {
             UserInfoKey.taskID: taskID.rawValue,
             UserInfoKey.direction: direction.rawValue,
         ]
+        if let accountID { info[ReminderNotificationRequest.UserInfoKey.accountID] = accountID.rawValue }
         if let occurrence { info[UserInfoKey.occurrence] = occurrence.description }
         return info
+    }
+
+    public static func owner(in userInfo: [AnyHashable: Any]) -> AccountID? {
+        guard let id = userInfo[ReminderNotificationRequest.UserInfoKey.accountID] as? String, !id.isEmpty else {
+            return nil
+        }
+        return AccountID(rawValue: id)
     }
 
     /// The reminder and task a delivered notification names, for its actions.

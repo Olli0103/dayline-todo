@@ -9,135 +9,320 @@
   <link rel="icon" type="image/png" href="/img/favicon-64.png">
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
   <link rel="stylesheet" href="/style.css">
+  <script src="/main.js" defer></script>
 </head>
-<body>
-  <header class="nav">
-    <div class="nav-pill">
-      <a class="brand" href="/"><img src="/img/icon-256.png" alt="" width="26" height="26">Dayline</a>
-      <nav aria-label="Main">
-        <a href="/#capture">Features</a>
-        <a href="/privacy" aria-current="page">Privacy</a>
-        <a href="/support">Support</a>
-        <a href="/changelog">Changelog</a>
+<body id="site">
+  <header lang="en">
+    <div class="wrap bar">
+      <a class="brand" href="/">
+        <img src="/img/icon-256.png" width="256" height="256" alt="" />
+        Dayline
+      </a>
+      <nav id="links" aria-label="Main">
+        <a href="/#devices">Features</a>
+        <a href="/changelog">What’s new</a>
         <a href="/roadmap">Roadmap</a>
+        <a href="/support">Support</a>
       </nav>
+      <div class="tools">
+        <button class="icon" id="theme" aria-label="Switch to dark mode" title="Change appearance">
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#moon" /></svg>
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#sun" /></svg>
+        </button>
+        <a class="btn small" href="/start">
+          Get Dayline
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#arrow" /></svg>
+        </a>
+        <button class="icon" id="menu" aria-label="Menu" aria-controls="links" aria-expanded="false">
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#bars" /></svg>
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#close" /></svg>
+        </button>
+      </div>
     </div>
   </header>
-  <div class="page-bg" aria-hidden="true"></div>
-
-  <main class="page wrap">
-    <h1>Privacy Policy</h1>
-    <p class="meta">Last updated 11 December 2026 · <a href="#de" hreflang="de" lang="de">Deutsche Fassung</a></p>
-
-    <div class="summary">
-      <p><strong>In short:</strong> Dayline collects no data. The developer runs no server for the app, and the app contains no analytics, no crash reporter, no advertising and no tracking. Your tasks stay on your devices and on the OpenTodo server you sign in to.</p>
-    </div>
-
-    <h2>The app</h2>
-
-    <h3>What stays on your device</h3>
-    <ul>
-      <li>A copy of your tasks, projects and labels, so the app works offline.</li>
-      <li>Your sign-in credentials for your server (the OpenTodo access token and, if your server uses Cloudflare Access, its login token). They are kept in the device’s Keychain and removed when you sign out.</li>
-    </ul>
-
-    <h3>What leaves your device, and where it goes</h3>
-    <p>Dayline sends your tasks only to the OpenTodo server you enter when you sign in. Apart from the sign-in described below, it connects to no other server. That server is run by you or by whoever gave you access to it, not by the developer of Dayline. The app sends it:</p>
-    <ul>
-      <li>the tasks and changes you create, so they sync;</li>
-      <li>the text you type in Quick Add while you are online, so the server can recognise dates, priorities and projects in it.</li>
-    </ul>
-    <p>If your server is behind Cloudflare Access, you sign in to Cloudflare Access in a window inside the app, or with Google or GitHub in your browser. That login is run by your server’s operator through Cloudflare. For the login in the browser, Dayline asks Cloudflare’s login service (login.cloudflareaccess.org) for the result: that request carries only a one-time key made for this login, and the answer is encrypted so only your device can read it. Your browser keeps its own sign-in to Google or GitHub, as with any website. Dayline never reads cookies or data from Safari or any other browser.</p>
-    <p>The operator of your server is responsible for the data stored there. Questions about that data, and requests to see or delete it, go to them.</p>
-
-    <h3>Calendar events</h3>
-    <p>If you turn on “Show Calendar Events” in Settings, Dayline asks for access to your calendars and shows the events of the calendars you choose above your tasks in Today and Upcoming. It only reads them, on your device, while it shows them. Calendar data stays on your device: Dayline never sends it to your server, to the developer or anywhere else, and never stores, changes or adds an event. Turn the setting off, or remove the access in the system Settings, at any time.</p>
-
-    <h3>Ramble (speech)</h3>
-    <p>Ramble is planned for a later version. When it is available, it will work as follows. Ramble uses the microphone only while you are recording. Speech recognition and the language model that splits what you said into tasks run on your device, using Apple’s on-device technology. Your recording is not sent to the developer. The tasks you confirm are sent to your server like any other task, and, while you are online, the words they came from are sent to your server to recognise dates.</p>
-
-    <h3>Apple</h3>
-    <p>Apple handles App Store downloads and, if you take part in a beta, TestFlight. Crash reports and feedback you choose to send through TestFlight go to Apple and are shared with the developer under <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>.</p>
-    <p>Only when you tap “Open in Maps” on a task’s location is that one place handed to Apple Maps. Address search still never uses Apple: what you type goes to your own server.</p>
-
-    <h2>This website</h2>
-    <p>This website is hosted on Cloudflare Workers. To deliver the pages and protect them from abuse, Cloudflare processes technical data such as your IP address, the time of the request and your browser’s user agent. This is based on our legitimate interest in running the site securely (Art. 6(1)(f) GDPR). See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.</p>
-    <p>The website sets no cookies, uses no analytics and loads nothing from other websites.</p>
-
-    <h2>Your rights</h2>
-    <p>Under the GDPR you have the right to access, rectification, erasure, restriction of processing, data portability and objection, and the right to lodge a complaint with a data protection supervisory authority. Because the developer holds no data about you from the app, requests about your tasks go to the operator of your OpenTodo server.</p>
-
-    <h2>Who is responsible</h2>
-    <p>Responsible for this website and for Dayline is the person named in the <a href="/imprint">imprint</a>. Questions about privacy: <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>.</p>
-
-    <h2>Changes</h2>
-    <p>If a later version of Dayline changes any of this, for example to support push notifications, this page will be updated before that version is released.</p>
-
-    <hr>
-
-    <section id="de" lang="de">
-      <h1>Datenschutzerklärung</h1>
-      <p class="meta">Stand: 11. Dezember 2026</p>
-
-      <div class="summary">
-        <p><strong>Kurz gesagt:</strong> Dayline erhebt keine Daten. Der Entwickler betreibt keinen Server für die App, und die App enthält keine Analyse, keine Absturzberichte, keine Werbung und kein Tracking. Deine Aufgaben bleiben auf deinen Geräten und auf dem OpenTodo-Server, bei dem du dich anmeldest.</p>
+  <main class="page" id="privacy">
+    <div class="reading">
+      <div class="switch" data-panels>
+        <a href="#en">English</a>
+        <a href="#de">Deutsch</a>
       </div>
+      <div class="langbody" id="en" lang="en">
+        <h1>Privacy policy</h1>
+        <p class="sub">Last updated 11 December 2026</p>
 
-      <h2>Die App</h2>
+        <div class="summary">
+          <p>
+            <strong>In short:</strong>
+            Dayline collects no data. The developer runs no server for the app, and the app contains no analytics,
+            no crash reporter, no advertising and no tracking. Your tasks stay on your devices and on the OpenTodo
+            server you sign in to.
+          </p>
+        </div>
 
-      <h3>Was auf deinem Gerät bleibt</h3>
-      <ul>
-        <li>Eine Kopie deiner Aufgaben, Projekte und Labels, damit die App offline funktioniert.</li>
-        <li>Deine Anmeldedaten für deinen Server (das OpenTodo-Zugangstoken und, wenn dein Server Cloudflare Access nutzt, dessen Anmeldetoken). Sie liegen im Schlüsselbund des Geräts und werden beim Abmelden gelöscht.</li>
-      </ul>
+        <h2>The app</h2>
 
-      <h3>Was dein Gerät verlässt, und wohin</h3>
-      <p>Dayline sendet deine Aufgaben nur an den OpenTodo-Server, den du beim Anmelden eingibst. Abgesehen von der unten beschriebenen Anmeldung verbindet es sich mit keinem anderen Server. Diesen Server betreibst du selbst oder die Person, die dir Zugang gegeben hat, nicht der Entwickler von Dayline. Die App sendet ihm:</p>
-      <ul>
-        <li>die Aufgaben und Änderungen, die du anlegst, damit sie synchronisiert werden;</li>
-        <li>den Text, den du online in die Schnelleingabe tippst, damit der Server darin Datum, Priorität und Projekt erkennt.</li>
-      </ul>
-      <p>Liegt dein Server hinter Cloudflare Access, meldest du dich in einem Fenster innerhalb der App bei Cloudflare Access an oder mit Google oder GitHub in deinem Browser. Diese Anmeldung betreibt der Betreiber deines Servers über Cloudflare. Für die Anmeldung im Browser fragt Dayline das Ergebnis beim Anmeldedienst von Cloudflare (login.cloudflareaccess.org) ab: Diese Anfrage enthält nur einen Einmalschlüssel, der für diese Anmeldung erzeugt wird, und die Antwort ist so verschlüsselt, dass nur dein Gerät sie lesen kann. Dein Browser behält seine eigene Anmeldung bei Google oder GitHub, wie bei jeder Website. Dayline liest niemals Cookies oder Daten aus Safari oder einem anderen Browser.</p>
-      <p>Für die Daten auf deinem Server ist dessen Betreiber verantwortlich. Fragen zu diesen Daten sowie Auskunfts- und Löschanfragen richtest du an ihn.</p>
+        <h3>What stays on your device</h3>
+        <ul>
+          <li>A copy of your tasks, projects and labels, so the app works offline.</li>
+          <li>
+            Your sign-in credentials for your server (the OpenTodo access token and, if your server uses Cloudflare
+            Access, its login token). They are kept in the device’s Keychain and removed when you sign out.
+          </li>
+        </ul>
 
-      <h3>Kalendertermine</h3>
-      <p>Wenn du in den Einstellungen „Kalendertermine zeigen“ einschaltest, fragt Dayline nach Zugriff auf deine Kalender und zeigt die Termine der Kalender, die du auswählst, über deinen Aufgaben in Heute und Demnächst. Es liest sie nur, auf deinem Gerät, während es sie zeigt. Kalenderdaten bleiben auf deinem Gerät: Dayline sendet sie nie an deinen Server, an den Entwickler oder anderswohin und speichert, ändert oder erstellt nie einen Termin. Du kannst die Einstellung jederzeit ausschalten oder den Zugriff in den Systemeinstellungen entziehen.</p>
+        <h3>What leaves your device, and where it goes</h3>
+        <p>
+          Dayline sends your tasks only to the OpenTodo server you enter when you sign in. Apart from the sign-in
+          described below, it connects to no other server. That server is run by you or by whoever gave you access
+          to it, not by the developer of Dayline. The app sends it:
+        </p>
+        <ul>
+          <li>the tasks and changes you create, so they sync;</li>
+          <li>
+            the text you type in Quick Add while you are online, so the server can recognise dates, priorities and
+            projects in it.
+          </li>
+        </ul>
+        <p>
+          If your server is behind Cloudflare Access, you sign in to Cloudflare Access in a window inside the app,
+          or with Google or GitHub in your browser. That login is run by your server’s operator through Cloudflare.
+          For the login in the browser, Dayline asks Cloudflare’s login service (login.cloudflareaccess.org) for
+          the result: that request carries only a one-time key made for this login, and the answer is encrypted so
+          only your device can read it. Your browser keeps its own sign-in to Google or GitHub, as with any
+          website. Dayline never reads cookies or data from Safari or any other browser.
+        </p>
+        <p>
+          The operator of your server is responsible for the data stored there. Questions about that data, and
+          requests to see or delete it, go to them.
+        </p>
 
-      <h3>Ramble (Sprache)</h3>
-      <p>Ramble ist für eine spätere Version geplant. Sobald es verfügbar ist, gilt Folgendes: Ramble nutzt das Mikrofon nur, während du aufnimmst. Spracherkennung und das Sprachmodell, das das Gesagte in Aufgaben aufteilt, laufen auf deinem Gerät mit Apples On-Device-Technik. Deine Aufnahme wird nicht an den Entwickler gesendet. Die Aufgaben, die du bestätigst, gehen wie jede andere Aufgabe an deinen Server, und solange du online bist, auch die Worte, aus denen sie stammen, damit der Server Datumsangaben erkennt.</p>
+        <h3>Calendar events</h3>
+        <p>
+          If you turn on “Show Calendar Events” in Settings, Dayline asks for access to your calendars and shows
+          the events of the calendars you choose above your tasks in Today and Upcoming. It only reads them, on
+          your device, while it shows them. Calendar data stays on your device: Dayline never sends it to your
+          server, to the developer or anywhere else, and never stores, changes or adds an event. Turn the setting
+          off, or remove the access in the system Settings, at any time.
+        </p>
 
-      <h3>Apple</h3>
-      <p>Apple wickelt App-Store-Downloads und, wenn du an einer Beta teilnimmst, TestFlight ab. Absturzberichte und Feedback, die du über TestFlight sendest, gehen an Apple und werden nach <a href="https://www.apple.com/de/legal/privacy/">Apples Datenschutzrichtlinie</a> mit dem Entwickler geteilt.</p>
-      <p>Nur wenn du beim Ort einer Aufgabe auf „In Karten öffnen“ tippst, geht dieser eine Ort an Apple Karten. Die Adresssuche nutzt Apple weiterhin nie: Was du eingibst, geht an deinen eigenen Server.</p>
+        <h3>Ramble (speech)</h3>
+        <p>
+          Ramble is planned for a later version. When it is available, it will work as follows. Ramble uses the
+          microphone only while you are recording. Speech recognition and the language model that splits what you
+          said into tasks run on your device, using Apple’s on-device technology. Your recording is not sent to the
+          developer. The tasks you confirm are sent to your server like any other task, and, while you are online,
+          the words they came from are sent to your server to recognise dates.
+        </p>
 
-      <h2>Diese Website</h2>
-      <p>Diese Website wird bei Cloudflare Workers gehostet. Um die Seiten auszuliefern und vor Missbrauch zu schützen, verarbeitet Cloudflare technische Daten wie deine IP-Adresse, den Zeitpunkt des Abrufs und den User-Agent deines Browsers. Rechtsgrundlage ist unser berechtigtes Interesse an einem sicheren Betrieb der Website (Art. 6 Abs. 1 lit. f DSGVO). Siehe <a href="https://www.cloudflare.com/de-de/privacypolicy/">Datenschutzerklärung von Cloudflare</a>.</p>
-      <p>Die Website setzt keine Cookies, nutzt keine Analyse und lädt nichts von anderen Websites.</p>
+        <h3>Apple</h3>
+        <p>
+          Apple handles App Store downloads and, if you take part in a beta, TestFlight. Crash reports and feedback
+          you choose to send through TestFlight go to Apple and are shared with the developer under
+          <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>.
+        </p>
+        <p>
+          Only when you tap “Open in Maps” on a task’s location is that one place handed to Apple Maps. Address
+          search still never uses Apple: what you type goes to your own server.
+        </p>
 
-      <h2>Deine Rechte</h2>
-      <p>Nach der DSGVO hast du das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch sowie das Recht auf Beschwerde bei einer Datenschutz-Aufsichtsbehörde. Da der Entwickler aus der App keine Daten über dich hat, richtest du Anfragen zu deinen Aufgaben an den Betreiber deines OpenTodo-Servers.</p>
+        <h2>This website</h2>
+        <p>
+          This website is hosted on Cloudflare Workers. To deliver the pages and protect them from abuse,
+          Cloudflare processes technical data such as your IP address, the time of the request and your browser’s
+          user agent. This is based on our legitimate interest in running the site securely (Art. 6(1)(f) GDPR).
+          See
+          <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare’s privacy policy</a>.
+        </p>
+        <p>The website sets no cookies, uses no analytics and loads nothing from other websites.</p>
 
-      <h2>Verantwortlich</h2>
-      <p>Verantwortlich für diese Website und für Dayline ist die im <a href="/imprint">Impressum</a> genannte Person. Fragen zum Datenschutz: <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>.</p>
+        <h2>Your rights</h2>
+        <p>
+          Under the GDPR you have the right to access, rectification, erasure, restriction of processing, data
+          portability and objection, and the right to lodge a complaint with a data protection supervisory
+          authority. Because the developer holds no data about you from the app, requests about your tasks go to
+          the operator of your OpenTodo server.
+        </p>
 
-      <h2>Änderungen</h2>
-      <p>Ändert eine spätere Version von Dayline etwas daran, etwa für Push-Mitteilungen, wird diese Seite vor der Veröffentlichung dieser Version aktualisiert.</p>
-    </section>
+        <h2>Who is responsible</h2>
+        <p>
+          Responsible for this website and for Dayline is the person named in the
+          <a href="/imprint">imprint</a>. Questions about privacy:
+          <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>.
+        </p>
+
+        <h2>Changes</h2>
+        <p>
+          If a later version of Dayline changes any of this, for example to support push notifications, this page
+          will be updated before that version is released.
+        </p>
+      </div>
+      <div class="langbody" id="de" lang="de">
+        <h1>Datenschutzerklärung</h1>
+        <p class="sub">Stand 11. Dezember 2026</p>
+
+        <div class="summary">
+          <p>
+            <strong>Kurz gesagt:</strong>
+            Dayline erhebt keine Daten. Der Entwickler betreibt keinen Server für die App, und die App enthält
+            keine Analyse, keine Absturzberichte, keine Werbung und kein Tracking. Deine Aufgaben bleiben auf
+            deinen Geräten und auf dem OpenTodo-Server, bei dem du dich anmeldest.
+          </p>
+        </div>
+
+        <h2>Die App</h2>
+
+        <h3>Was auf deinem Gerät bleibt</h3>
+        <ul>
+          <li>Eine Kopie deiner Aufgaben, Projekte und Labels, damit die App offline funktioniert.</li>
+          <li>
+            Deine Anmeldedaten für deinen Server (das OpenTodo-Zugangstoken und, wenn dein Server Cloudflare Access
+            nutzt, dessen Anmeldetoken). Sie liegen im Schlüsselbund des Geräts und werden beim Abmelden gelöscht.
+          </li>
+        </ul>
+
+        <h3>Was dein Gerät verlässt, und wohin</h3>
+        <p>
+          Dayline sendet deine Aufgaben nur an den OpenTodo-Server, den du beim Anmelden eingibst. Abgesehen von
+          der unten beschriebenen Anmeldung verbindet es sich mit keinem anderen Server. Diesen Server betreibst du
+          selbst oder die Person, die dir Zugang gegeben hat, nicht der Entwickler von Dayline. Die App sendet ihm:
+        </p>
+        <ul>
+          <li>die Aufgaben und Änderungen, die du anlegst, damit sie synchronisiert werden;</li>
+          <li>
+            den Text, den du online in die Schnelleingabe tippst, damit der Server darin Datum, Priorität und
+            Projekt erkennt.
+          </li>
+        </ul>
+        <p>
+          Liegt dein Server hinter Cloudflare Access, meldest du dich in einem Fenster innerhalb der App bei
+          Cloudflare Access an oder mit Google oder GitHub in deinem Browser. Diese Anmeldung betreibt der
+          Betreiber deines Servers über Cloudflare. Für die Anmeldung im Browser fragt Dayline das Ergebnis beim
+          Anmeldedienst von Cloudflare (login.cloudflareaccess.org) ab: Diese Anfrage enthält nur einen
+          Einmalschlüssel, der für diese Anmeldung erzeugt wird, und die Antwort ist so verschlüsselt, dass nur
+          dein Gerät sie lesen kann. Dein Browser behält seine eigene Anmeldung bei Google oder GitHub, wie bei
+          jeder Website. Dayline liest niemals Cookies oder Daten aus Safari oder einem anderen Browser.
+        </p>
+        <p>
+          Für die Daten auf deinem Server ist dessen Betreiber verantwortlich. Fragen zu diesen Daten sowie
+          Auskunfts- und Löschanfragen richtest du an ihn.
+        </p>
+
+        <h3>Kalendertermine</h3>
+        <p>
+          Wenn du in den Einstellungen „Kalendertermine zeigen“ einschaltest, fragt Dayline nach Zugriff auf deine
+          Kalender und zeigt die Termine der Kalender, die du auswählst, über deinen Aufgaben in Heute und
+          Demnächst. Es liest sie nur, auf deinem Gerät, während es sie zeigt. Kalenderdaten bleiben auf deinem
+          Gerät: Dayline sendet sie nie an deinen Server, an den Entwickler oder anderswohin und speichert, ändert
+          oder erstellt nie einen Termin. Du kannst die Einstellung jederzeit ausschalten oder den Zugriff in den
+          Systemeinstellungen entziehen.
+        </p>
+
+        <h3>Ramble (Sprache)</h3>
+        <p>
+          Ramble ist für eine spätere Version geplant. Sobald es verfügbar ist, gilt Folgendes: Ramble nutzt das
+          Mikrofon nur, während du aufnimmst. Spracherkennung und das Sprachmodell, das das Gesagte in Aufgaben
+          aufteilt, laufen auf deinem Gerät mit Apples On-Device-Technik. Deine Aufnahme wird nicht an den
+          Entwickler gesendet. Die Aufgaben, die du bestätigst, gehen wie jede andere Aufgabe an deinen Server, und
+          solange du online bist, auch die Worte, aus denen sie stammen, damit der Server Datumsangaben erkennt.
+        </p>
+
+        <h3>Apple</h3>
+        <p>
+          Apple wickelt App-Store-Downloads und, wenn du an einer Beta teilnimmst, TestFlight ab. Absturzberichte
+          und Feedback, die du über TestFlight sendest, gehen an Apple und werden nach
+          <a href="https://www.apple.com/de/legal/privacy/">Apples Datenschutzrichtlinie</a>
+          mit dem Entwickler geteilt.
+        </p>
+        <p>
+          Nur wenn du beim Ort einer Aufgabe auf „In Karten öffnen“ tippst, geht dieser eine Ort an Apple Karten.
+          Die Adresssuche nutzt Apple weiterhin nie: Was du eingibst, geht an deinen eigenen Server.
+        </p>
+
+        <h2>Diese Website</h2>
+        <p>
+          Diese Website wird bei Cloudflare Workers gehostet. Um die Seiten auszuliefern und vor Missbrauch zu
+          schützen, verarbeitet Cloudflare technische Daten wie deine IP-Adresse, den Zeitpunkt des Abrufs und den
+          User-Agent deines Browsers. Rechtsgrundlage ist unser berechtigtes Interesse an einem sicheren Betrieb
+          der Website (Art. 6 Abs. 1 lit. f DSGVO). Siehe
+          <a href="https://www.cloudflare.com/de-de/privacypolicy/">Datenschutzerklärung von Cloudflare</a>.
+        </p>
+        <p>Die Website setzt keine Cookies, nutzt keine Analyse und lädt nichts von anderen Websites.</p>
+
+        <h2>Deine Rechte</h2>
+        <p>
+          Nach der DSGVO hast du das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung,
+          Datenübertragbarkeit und Widerspruch sowie das Recht auf Beschwerde bei einer
+          Datenschutz-Aufsichtsbehörde. Da der Entwickler aus der App keine Daten über dich hat, richtest du
+          Anfragen zu deinen Aufgaben an den Betreiber deines OpenTodo-Servers.
+        </p>
+
+        <h2>Verantwortlich</h2>
+        <p>
+          Verantwortlich für diese Website und für Dayline ist die im
+          <a href="/imprint">Impressum</a>
+          genannte Person. Fragen zum Datenschutz:
+          <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>.
+        </p>
+
+        <h2>Änderungen</h2>
+        <p>
+          Ändert eine spätere Version von Dayline etwas daran, etwa für Push-Mitteilungen, wird diese Seite vor der
+          Veröffentlichung dieser Version aktualisiert.
+        </p>
+      </div>
+    </div>
   </main>
-
-  <footer class="site-footer">
+  <footer lang="en">
     <div class="wrap">
-      <span>© 2026 Dayline · Built on <a href="https://open-todo.app/">OpenTodo</a></span>
-      <nav aria-label="Footer">
-        <a href="/support">Support</a>
-        <a href="/changelog">Changelog</a>
-        <a href="/roadmap">Roadmap</a>
-        <a href="/support#feedback">Feedback</a>
-        <a href="/press">Press</a>
+      <div class="sitemap">
+        <div>
+          <a class="brand" href="/">
+            <img src="/img/icon-256.png" width="256" height="256" alt="" />
+            Dayline
+          </a>
+          <p>
+            An independent app for
+            <a href="https://open-todo.app/">OpenTodo</a>.
+          </p>
+          <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>
+        </div>
+        <div>
+          <strong>Dayline</strong>
+          <a href="/start">Get started</a>
+          <a href="/#devices">Features</a>
+          <a href="/changelog">What’s new</a>
+          <a href="/roadmap">Roadmap</a>
+        </div>
+        <div>
+          <strong>Resources</strong>
+          <a href="/support">Support</a>
+          <a href="/support#feedback">Feedback</a>
+          <a href="/press">Press kit</a>
+          <a href="https://github.com/OpenTodoApp/dayline-todo">
+            GitHub
+            <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#out" /></svg>
+          </a>
+        </div>
+        <div id="support-project">
+          <strong>Support Dayline</strong>
+          <a href="https://github.com/sponsors/Olli0103">
+            GitHub Sponsors
+            <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#out" /></svg>
+          </a>
+          <a href="https://buymeacoffee.com/dayline">
+            Buy Me a Coffee
+            <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#out" /></svg>
+          </a>
+        </div>
+      </div>
+      <div class="fine">
+        <span>© 2026 Dayline</span>
         <a href="/privacy">Privacy</a>
         <a href="/imprint">Imprint</a>
-        <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>
-      </nav>
+        <a href="/" aria-label="Home">
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#up" /></svg>
+        </a>
+      </div>
     </div>
   </footer>
 </body>

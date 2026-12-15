@@ -85,7 +85,8 @@ final class UpcomingTests: XCTestCase {
     @MainActor
     func testPlannedTaskDoTodayAndUndo() {
         let app = launch()
-        let row = element("task-row-fixture-en-clear-garage", in: app)
+        let rowID = "task-row-fixture-en-clear-garage"
+        let row = element(rowID, in: app)
         // A row underneath the floating bars can be hittable while the bar receives the swipe.
         scrollClearOfBottomBars(row, in: app, attempts: 12)
         XCTAssertTrue(row.waitForExistence(timeout: 5), "The planned task is in Upcoming")
@@ -98,12 +99,15 @@ final class UpcomingTests: XCTestCase {
         XCTAssertTrue(doToday.waitForExistence(timeout: 5), "The swipe offers Do Today")
         doToday.tap()
 
-        let undo = app.buttons["undo-button"]
-        checkTransientUI(undo, "Do Today offers Undo") {
-            XCTAssertTrue(row.waitForNonExistence(timeout: 5), "Due today, the task leaves Upcoming")
+        // The list removes this row and creates a new one on Undo. Resolving the
+        // old element can stall XCTest for a minute even with a five-second wait.
+        waitForScreen("Do Today removes the task from Upcoming and offers Undo", in: app) { screen in
+            screen["upcoming-week-strip"] != nil && screen["undo-button"] != nil && screen[rowID] == nil
         }
-        undo.tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo puts the task back with its sector")
+        app.buttons["undo-button"].firstMatch.tap()
+        waitForScreen("Undo puts the task back with its sector", in: app) { screen in
+            screen["upcoming-planned"] != nil && screen[rowID]?.label.contains("Time sector") == true
+        }
     }
 
     // MARK: - Helpers

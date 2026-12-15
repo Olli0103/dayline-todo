@@ -120,6 +120,21 @@ final class MacShellUITests: XCTestCase {
     }
 
     @MainActor
+    func testTodaySubtaskOpensInInspector() {
+        let app = launch()
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        let child = element("task-row-fixture-en-label-boxes", in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertFalse(child.exists)
+        toggle.click()
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        child.click()
+        XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Label the boxes"))
+        toggle.click()
+        XCTAssertTrue(child.waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testTodayShowsThisEveningAfterTheDay() {
         let app = launch()
         XCTAssertTrue(element("task-row-fixture-en-call-plumber", in: app).waitForExistence(timeout: 10))

@@ -32,8 +32,9 @@ struct ExchangePlan: Sendable {
         var unsendable: [SyncDiagnostic] = []
         var batch: [PendingOp] = []
         var wire: [SyncOp] = []
+        let held = try heldEntities(in: tx)
         while wire.isEmpty {
-            batch = try OutboxBatchPlanner.nextBatch(in: tx, limit: opLimit, byteLimit: byteLimit)
+            batch = try OutboxBatchPlanner.nextBatch(in: tx, limit: opLimit, byteLimit: byteLimit, excluding: held)
             if batch.isEmpty { break }
             var bad: [OpID] = []
             for op in batch {
@@ -59,6 +60,16 @@ struct ExchangePlan: Sendable {
             backfillAck: metadata.backfillAck, tzOffset: min(840, max(-840, offset)))
         return ExchangePlan(
             request: request, sent: batch, cursor: checkpoint.cursor, unsendable: unsendable, caughtUp: caughtUp)
+    }
+
+    /// Entities with an op that waits for a release (``HeldOps``); their later ops wait too.
+    static func heldEntities(in tx: any LocalStoreTransaction) throws -> Set<EntityRef> {
+        Set(try HeldOps.current(in: tx).map(\.entity))
+    }
+
+    /// `true` when a request planned now would carry ops.
+    static func hasOpsToSend(in tx: any LocalStoreTransaction) throws -> Bool {
+        try !OutboxBatchPlanner.nextBatch(in: tx, limit: 1, byteLimit: .max, excluding: heldEntities(in: tx)).isEmpty
     }
 }
 

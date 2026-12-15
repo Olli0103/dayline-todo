@@ -153,13 +153,18 @@ final class AppExtensionLink {
     }
 
     /// Shows what a tapped widget asks for (`onOpenURL`); `false` for any other URL.
+    ///
+    /// A task is opened for the account the widget drew it for (issue #60), so only a
+    /// window of that account shows it; when another account is open by now the app just
+    /// comes to the front. A task link without an account (a widget entry of an earlier
+    /// build) opens Today: its ID is never looked up (``OpenRequest/widget(_:)``).
     @discardableResult
     static func open(_ url: URL) -> Bool {
         guard let link = ExtensionLink(url: url) else { return false }
-        switch link {
-        case .today: AppIntentBridge.shared.request(.today)
-        case .task(let id): AppIntentBridge.shared.request(.task(id))
-        case .quickAdd: QuickAddIntentBridge.shared.requestQuickAdd()
+        if let (request, owner) = OpenRequest.widget(link) {
+            AppIntentBridge.shared.request(request, owner: owner)
+        } else {
+            QuickAddIntentBridge.shared.requestQuickAdd()
         }
         return true
     }

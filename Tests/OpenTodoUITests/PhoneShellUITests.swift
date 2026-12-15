@@ -122,11 +122,13 @@ final class PhoneShellUITests: XCTestCase {
         row.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 28)).tap()
 
         let undo = app.buttons["undo-button"]
-        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Completing puts Undo into the accessory")
-        let message = app.staticTexts["undo-status-message"]
-        XCTAssertTrue(message.exists, "The accessory initially shows what changed")
-        // Six seconds, plus room for a busy simulator.
-        XCTAssertTrue(message.waitForNonExistence(timeout: 20), "The status goes away on its own")
+        // A separate query for Undo can consume the whole six-second status lifetime.
+        waitForScreen("The accessory initially shows Undo and what changed", in: app) { screen in
+            screen["undo-button"] != nil && screen["undo-status-message"] != nil
+        }
+        waitForScreen("The status goes away while Undo stays visible", in: app, timeout: 20) { screen in
+            screen["undo-button"] != nil && screen["undo-status-message"] == nil
+        }
         XCTAssertTrue(undo.isHittable, "Undo remains available after the status disappears")
         XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.exists, "Add task is still available")
         XCTAssertFalse(row.exists, "The task stays completed")
@@ -221,6 +223,9 @@ final class PhoneShellUITests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 10))
         home.tap()
 
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
         let boxes = element("task-row-fixture-en-label-boxes", in: app)
         XCTAssertTrue(boxes.waitForExistence(timeout: 5))
         boxes.tap()

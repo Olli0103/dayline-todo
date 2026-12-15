@@ -33,8 +33,9 @@ final class StructureEditorUITests: XCTestCase {
         XCTAssertEqual(name.value as? String, "Errands")
         XCTAssertTrue(save.isEnabled, "The same draft can be submitted again")
 
-        name.tap()
-        name.typeText(" for tests")
+        // Select the single-word draft explicitly. Refocusing can select it or move the caret.
+        name.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).doubleTap()
+        name.typeText("Errands for tests")
         waitForValue("Errands for tests", of: name)
         save.tap()
         XCTAssertTrue(name.waitForNonExistence(timeout: 5), "Saving the revised draft closes the sheet")

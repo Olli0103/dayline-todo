@@ -145,9 +145,9 @@ public final class AccountSession {
     /// (``SignInGateModel/databaseUnavailable``), and its "Retry" is ``retryDatabase()``.
     public private(set) var databaseUnavailable: DatabaseUnavailable?
     /// The account's sync triggers; attached to the repository while one is open.
-    public let sync: SyncScheduler
+    public var sync: SyncScheduler { channels.sync }
     /// The account's live-updates stream; attached while a repository is open.
-    public let live: LiveUpdates
+    public var live: LiveUpdates { channels.live }
     /// Called with the new repository whenever ``repository`` becomes another one (opened
     /// at sign-in, closed at sign-out or before another account opens), so the app
     /// re-registers what uses it. ``dataFolder``, ``quickAddDraftStore`` and
@@ -155,10 +155,10 @@ public final class AccountSession {
     @ObservationIgnored public var onRepositoryChange: (@MainActor ((any Repository)?) -> Void)?
 
     private let manager: AccountManager
-    private let transport: PausableTransport
+    private let channels: AccountSyncChannels
     private let openRepository: OpenRepository
-    private var opened: OpenedRepository?
-    @ObservationIgnored private var statusTask: Task<Void, Never>?
+    private var running: AccountSyncSession?
+    private var opened: OpenedRepository? { running?.opened }
     /// The sign-out or account switch whose background part still runs; the next
     /// transition waits for it.
     @ObservationIgnored private var transition: Task<Void, Never>?
@@ -193,11 +193,8 @@ public final class AccountSession {
         live: LiveUpdates? = nil,
         openRepository: @escaping OpenRepository
     ) {
-        let sync = sync ?? SyncScheduler()
-        self.sync = sync
-        self.live = live ?? LiveUpdates(scheduler: sync)
+        channels = AccountSyncChannels(transport: transport, sync: sync ?? SyncScheduler(), live: live)
         self.manager = manager
-        self.transport = transport
         self.openRepository = openRepository
         let current = manager.currentAccount
         account = current
@@ -231,7 +228,7 @@ public final class AccountSession {
             return await UnsentChanges.count(in: repository)
         }
         if let current {
-            if let error = current.status.error { pause(because: error) }
+            if let error = current.status.error { channels.pause(because: error) }
             open(current)
             recheckIsDue = current.status == .tokenRejected
             if recheckIsDue { Task { [weak self] in await self?.recheckRejectedToken() } }
@@ -348,7 +345,7 @@ public final class AccountSession {
         guard let current = manager.currentAccount else { return false }
         account = current
         gate.restore(current.account, signInAgainReason: current.status)
-        if let error = current.status.error { pause(because: error) }
+        if let error = current.status.error { channels.pause(because: error) }
         open(current)
         recheckIsDue = current.status == .tokenRejected
         if recheckIsDue { Task { [weak self] in await self?.recheckRejectedToken() } }
@@ -410,7 +407,7 @@ public final class AccountSession {
         case .accepted:
             recheckIsDue = false
             account?.status = .active
-            resume()
+            channels.resume()
             gate.signedInAgain()
             if let repository = opened?.repository {
                 Task { await repository.retryFailed() }
@@ -459,8 +456,7 @@ public final class AccountSession {
     /// stored and opened.
     private func replace(_ old: StoredAccount, with result: SignInResult) {
         manager.beginSignOut(old.id)
-        let stopping = sync.detach()
-        close()
+        let stopping = close()
         account = nil
         storageProblem = manager.isStoreAvailable ? nil : .registry
         refreshStorageNotice()
@@ -500,7 +496,7 @@ public final class AccountSession {
         // The new credentials are in memory, whatever the Keychain said before.
         credentialsProblem = nil
         recheckIsDue = false
-        resume()
+        channels.resume()
         defer { refreshStorageNotice() }
         if stored.id == account?.id, let opened {
             account = stored
@@ -514,7 +510,7 @@ public final class AccountSession {
             open(stored)
             return
         }
-        close()
+        if let detached = close() { Task { await detached.cancelScheduledRuns() } }
         account = stored
         open(stored)
     }
@@ -533,7 +529,7 @@ public final class AccountSession {
         guard signedIn else { return false }
         self.account?.status = .active
         refreshCredentialsProblem()
-        resume()
+        channels.resume()
         if let repository = opened?.repository {
             Task { await repository.retryFailed() }
         }
@@ -548,14 +544,13 @@ public final class AccountSession {
         // Written before the gate reports the sign-out: a launch from here on finishes the
         // deletion and never opens the account again.
         manager.beginSignOut(account.id)
-        let stopping = sync.detach()
-        close()
+        let stopping = close()
         self.account = nil
         storageProblem = manager.isStoreAvailable ? nil : .registry
         credentialsProblem = nil
         recheckIsDue = false
         refreshStorageNotice()
-        resume()
+        channels.resume()
         let manager = manager
         enqueue {
             await stopping?.cancelScheduledRuns()
@@ -576,11 +571,13 @@ public final class AccountSession {
     // MARK: - Repository
 
     private func open(_ account: StoredAccount) {
-        guard let client = manager.client(for: account, transport: transport) else { return }
+        guard let client = manager.client(for: account, transport: channels.transport) else { return }
         do {
             let folder = manager.dataFolder(for: account.id)
             let opened = try openRepository(account, client, folder?.database)
-            self.opened = opened
+            let session = AccountSyncSession(
+                owner: account.id, opened: opened, channels: channels)
+            running = session
             setDatabaseUnavailable(nil)
             dataFolder = folder
             quickAddDraftStore = AccountQuickAddDraftStore(
@@ -588,17 +585,21 @@ public final class AccountSession {
             quickEntryDraftStore = AccountQuickAddDraftStore(
                 folder.map { FileQuickAddDraftStore(url: $0.quickEntryDraft) } ?? InMemoryQuickAddDraftStore())
             repository = opened.repository
-            watch(opened.repository, account: account.id)
             onRepositoryChange?(opened.repository)
-            if let target = opened.sync { sync.attach(target) }
-            if let source = opened.live { live.attach(source) }
+            guard running === session else { return }
+            session.start { [weak self] owner, error in
+                guard let self, self.running?.owner == owner else { return }
+                self.recordLearnedIdentity()
+                self.refreshCredentialsProblem()
+                if let error { self.needsSignIn(owner, because: error) }
+            }
             refreshCredentialsProblem()
         } catch {
             // The database could not be used (issue #28). The account stays signed in and
             // its database stays as it is: the app shows why instead of an empty account,
             // and Retry opens it again. A failure that does not say what it is (the
             // account's folder could not be made, …) is one of opening.
-            opened = nil
+            running = nil
             repository = nil
             setDatabaseUnavailable((error as? DatabaseUnavailable) ?? DatabaseUnavailable(.openFailed))
         }
@@ -609,18 +610,10 @@ public final class AccountSession {
         if gate.databaseUnavailable != unavailable { gate.databaseUnavailable = unavailable }
     }
 
-    private func close() {
-        live.detach()
-        if let detached = sync.detach() {
-            Task { await detached.cancelScheduledRuns() }
-        }
-        statusTask?.cancel()
-        statusTask = nil
-        // An account whose database could not be used had no repository, but what follows
-        // the account outside the windows was left with it (issue #28): its end is reported
-        // like a closed repository's, so nothing of it stays after a sign-out.
-        let followedAccount = repository != nil || databaseUnavailable != nil
-        opened = nil
+    private func close() -> SyncTarget? {
+        let detached = running?.stop()
+        let hadRepository = repository != nil || databaseUnavailable != nil
+        running = nil
         repository = nil
         // The notice belongs to the account that was open: none after a sign-out, and
         // another account's database is opened and judged on its own.
@@ -632,49 +625,16 @@ public final class AccountSession {
         quickAddDraftStore = nil
         quickEntryDraftStore?.close()
         quickEntryDraftStore = nil
-        if followedAccount { onRepositoryChange?(nil) }
-    }
-
-    /// Reacts when the repository's status starts reporting an error that needs a sign-in.
-    /// A repeat of the same error (for example, while the failed changes are being retried
-    /// after a new sign-in) is not a new reason.
-    private func watch(_ repository: any Repository, account: AccountID) {
-        statusTask?.cancel()
-        let stream = repository.status()
-        statusTask = Task { [weak self] in
-            var previous: AppError?
-            for await status in stream {
-                defer { previous = status.lastError }
-                self?.recordLearnedIdentity()
-                // A run that could not read the Keychain, or the first one that could.
-                self?.refreshCredentialsProblem()
-                guard let error = status.lastError, error != previous, error.requiresSignIn else { continue }
-                self?.needsSignIn(account, because: error)
-            }
-        }
+        if hadRepository { onRepositoryChange?(nil) }
+        return detached
     }
 
     private func needsSignIn(_ id: AccountID, because error: AppError) {
-        guard id == account?.id, transport.pauseReason == nil, let status = AccountStatus(signInError: error)
+        guard id == account?.id, channels.transport.pauseReason == nil, let status = AccountStatus(signInError: error)
         else { return }
         manager.markNeedsSignIn(id, because: error)
         account?.status = status
-        pause(because: status.error ?? error)
+        channels.pause(because: status.error ?? error)
         gate.markNeedsSignIn(status)
-    }
-
-    /// The account needs a new sign-in: no request leaves the device, and the sync
-    /// triggers and their poll stop, so no run is started only to fail locally.
-    private func pause(because error: AppError) {
-        transport.pause(because: error)
-        sync.setPaused(true)
-        live.setPaused(true)
-    }
-
-    /// Signed in again (or signed out): requests may leave again and the triggers resume.
-    private func resume() {
-        transport.resume()
-        sync.setPaused(false)
-        live.setPaused(false)
     }
 }

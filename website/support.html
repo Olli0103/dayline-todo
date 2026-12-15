@@ -9,136 +9,333 @@
   <link rel="icon" type="image/png" href="/img/favicon-64.png">
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
   <link rel="stylesheet" href="/style.css">
+  <script src="/main.js" defer></script>
 </head>
-<body>
-  <header class="nav">
-    <div class="nav-pill">
-      <a class="brand" href="/"><img src="/img/icon-256.png" alt="" width="26" height="26">Dayline</a>
-      <nav aria-label="Main">
-        <a href="/#capture">Features</a>
-        <a href="/privacy">Privacy</a>
-        <a href="/support" aria-current="page">Support</a>
-        <a href="/changelog">Changelog</a>
+<body id="site">
+  <header lang="en">
+    <div class="wrap bar">
+      <a class="brand" href="/">
+        <img src="/img/icon-256.png" width="256" height="256" alt="" />
+        Dayline
+      </a>
+      <nav id="links" aria-label="Main">
+        <a href="/#devices">Features</a>
+        <a href="/changelog">What’s new</a>
         <a href="/roadmap">Roadmap</a>
+        <a href="/support" aria-current="page">Support</a>
       </nav>
+      <div class="tools">
+        <button class="icon" id="theme" aria-label="Switch to dark mode" title="Change appearance">
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#moon" /></svg>
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#sun" /></svg>
+        </button>
+        <a class="btn small" href="/start">
+          Get Dayline
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#arrow" /></svg>
+        </a>
+        <button class="icon" id="menu" aria-label="Menu" aria-controls="links" aria-expanded="false">
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#bars" /></svg>
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#close" /></svg>
+        </button>
+      </div>
     </div>
   </header>
-  <div class="page-bg" aria-hidden="true"></div>
-
-  <main class="page wrap">
-    <h1>Support</h1>
-    <p class="meta">Help with Dayline on iPhone, Mac and Apple Watch. <a href="#de" hreflang="de" lang="de">Hilfe auf Deutsch</a></p>
-
-    <section class="summary report" id="feedback" aria-labelledby="feedback-title">
-      <h2 id="feedback-title">Report a problem or suggest a feature</h2>
-      <p>Bugs and feature requests are collected in Dayline’s public tracker on GitHub. Look through the list first: if yours is already there, add a 👍 to it instead of a new report. The most wanted requests are at the top.</p>
-      <p class="report-links">
-        <a class="report-link" href="https://github.com/OpenTodoApp/dayline-todo/issues/new?template=bug_report.yml">Report a bug</a>
-        <a class="report-link" href="https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml">Request a feature</a>
-        <a class="report-link quiet" href="https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc">See all requests</a>
-      </p>
-      <p class="report-note">The tracker is public and needs a GitHub account. Never post your access token, password or server address, and no screenshots that show real tasks.</p>
-      <p class="report-note"><strong>A question, no GitHub account, or a privacy or security problem?</strong> Write to <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>. Say what you did, what happened, and which device and system version you use.</p>
-    </section>
-
-    <div class="faq">
-      <details>
-        <summary>How do I join the beta?</summary>
-  <p>Install Apple’s <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> app on your iPhone, then open the <a href="https://testflight.apple.com/join/XfPDGUBB">Dayline beta invitation</a> and tap Accept. TestFlight installs Dayline and tells you when a new build is ready.</p>
-      </details>
-      <details>
-        <summary>What do I need to use Dayline?</summary>
-  <p>An <a href="https://open-todo.app/">OpenTodo</a> server, your own or one you have access to, and either an iPhone running iOS&nbsp;26 or later or a Mac running macOS&nbsp;26 or later. The Watch app needs a paired iPhone and watchOS&nbsp;26 or later. Dayline is an independent client and does not run a task server of its own.</p>
-      </details>
-      <details>
-        <summary>My server is behind Cloudflare Access. Does that work?</summary>
-  <p>Yes. When you sign in, Dayline notices that the server is protected and opens the Cloudflare Access login: with Google or GitHub in your browser, or with an email code inside the app. Servers behind a Cloudflare Tunnel without Access work like any other server.</p>
-      </details>
-      <details>
-        <summary>Dayline says “Sign in again”.</summary>
-  <p>Your login has expired, usually because the Cloudflare Access session on your server ended. Tap “Sign in” and log in. Changes you made in the meantime are kept and sync afterwards.</p>
-      </details>
-      <details>
-        <summary>Does Dayline work offline?</summary>
-  <p>Yes. You can read, add, complete and edit tasks without a connection. Completing or skipping a repeating task needs a connection to your server. Dayline sends your changes when you are back online. Without a connection, Quick Add saves the title as you typed it; dates in it are recognised only online.</p>
-      </details>
-      <details>
-        <summary>I don’t see the Ramble button.</summary>
-  <p>Ramble isn’t in the current version; it is planned after version&nbsp;1.0. When it arrives, it will need Apple Intelligence: an iPhone 15 Pro or later, or a Mac with Apple silicon, with Apple Intelligence turned on and set to a supported language. Ramble won’t be available on Apple Watch; use dictation there.</p>
-      </details>
-      <details>
-        <summary>How do I add a task from anywhere on the Mac?</summary>
-  <p>Use Quick Entry, a small window over the app you are in: press ⌃⌥⌘Space (Control-Option-Command-Space) in any app. To use other keys, or none, open Dayline › Settings › Shortcuts &amp; Siri and record a new shortcut or click Clear; Restore Default brings ⌃⌥⌘Space back.</p>
-      <p>You can also open Quick Entry from File › Quick Entry in the app, or show it in the menu bar with File › Show Quick Entry in Menu Bar.</p>
-      </details>
-    </div>
-
-    <h2>Privacy</h2>
-    <p>Dayline collects no data. Read the <a href="/privacy">privacy policy</a>.</p>
-
-    <section id="de" lang="de">
-      <h2>Hilfe auf Deutsch</h2>
-      <p>Hilfe zu Dayline auf iPhone, Mac und Apple&nbsp;Watch.</p>
-      <section class="summary report" id="feedback-de" aria-labelledby="feedback-de-title">
-        <h3 id="feedback-de-title">Fehler melden oder Funktion vorschlagen</h3>
-        <p>Fehler und Wünsche sammeln wir im öffentlichen Tracker von Dayline auf GitHub. Sieh zuerst in der Liste nach: Steht dein Anliegen schon dort, gib ihm ein 👍, statt es neu zu melden. Die meistgewünschten Vorschläge stehen oben. Die Formulare sind auf Englisch, du kannst sie auch auf Deutsch ausfüllen.</p>
-        <p class="report-links">
-          <a class="report-link" href="https://github.com/OpenTodoApp/dayline-todo/issues/new?template=bug_report.yml" hreflang="en">Fehler melden</a>
-          <a class="report-link" href="https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml" hreflang="en">Funktion vorschlagen</a>
-          <a class="report-link quiet" href="https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc" hreflang="en">Alle Vorschläge ansehen</a>
-        </p>
-        <p class="report-note">Der Tracker ist öffentlich, und du brauchst ein GitHub-Konto. Veröffentliche dort weder Zugangstoken noch Passwort oder Serveradresse und keine Bildschirmfotos mit echten Aufgaben.</p>
-        <p class="report-note"><strong>Hast du eine Frage, kein GitHub-Konto oder ein Datenschutz- oder Sicherheitsproblem?</strong> Schreib an <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>. Beschreibe, was du getan hast, was passiert ist und welches Gerät und welche Systemversion du verwendest.</p>
-      </section>
-      <div class="faq">
-        <details>
-          <summary>Wie nehme ich am Betatest teil?</summary>
-          <p>Installiere Apples App <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a> auf deinem iPhone. Öffne dann die <a href="https://testflight.apple.com/join/XfPDGUBB">Einladung zum Dayline-Betatest</a> und tippe auf „Annehmen“. TestFlight installiert Dayline und benachrichtigt dich, sobald ein neuer Build verfügbar ist.</p>
-        </details>
-        <details>
-          <summary>Was brauche ich für Dayline?</summary>
-          <p>Du brauchst Zugang zu einem <a href="https://open-todo.app/">OpenTodo</a>-Server und ein iPhone mit iOS&nbsp;26 oder neuer oder einen Mac mit macOS&nbsp;26 oder neuer. Für die Watch-App brauchst du eine mit deinem iPhone gekoppelte Apple&nbsp;Watch mit watchOS&nbsp;26 oder neuer. Dayline ist ein unabhängiger Client ohne eigenen Aufgabenserver.</p>
-        </details>
-        <details>
-          <summary>Funktioniert Dayline mit Cloudflare Access?</summary>
-          <p>Ja. Dayline erkennt den Schutz bei der Anmeldung. Mit Google oder GitHub meldest du dich im Browser an, mit einem E-Mail-Code direkt in der App. Ein Cloudflare Tunnel ohne Access funktioniert wie jede andere Serververbindung.</p>
-        </details>
-        <details>
-          <summary>Dayline fordert mich auf, mich erneut anzumelden. Was soll ich tun?</summary>
-          <p>Deine Anmeldung ist abgelaufen, meist weil die Cloudflare-Access-Sitzung beendet wurde. Tippe auf „Anmelden“ und melde dich erneut an. Deine zwischenzeitlichen Änderungen bleiben erhalten und werden anschließend synchronisiert.</p>
-        </details>
-        <details>
-          <summary>Funktioniert Dayline offline?</summary>
-          <p>Ja. Du kannst Aufgaben ohne Verbindung lesen, hinzufügen, bearbeiten und erledigen. Wiederkehrende Aufgaben brauchen zum Erledigen oder Überspringen eine Verbindung. Sobald du wieder online bist, sendet Dayline deine Änderungen. Offline sichert die Schnelleingabe den Titel so, wie du ihn eingibst. Datumsangaben im Text erkennt sie nur online.</p>
-        </details>
-        <details>
-          <summary>Warum sehe ich keine Ramble-Taste?</summary>
-          <p>Ramble ist für die Zeit nach Version&nbsp;1.0 geplant. Du brauchst dafür ein iPhone&nbsp;15&nbsp;Pro oder ein neueres unterstütztes iPhone oder einen Mac mit Apple-Chip. Apple Intelligence muss eingeschaltet und auf eine unterstützte Sprache eingestellt sein. Auf der Apple&nbsp;Watch kannst du neue Aufgaben diktieren.</p>
-        </details>
-        <details>
-          <summary>Wie füge ich auf dem Mac aus einer anderen App eine Aufgabe hinzu?</summary>
-          <p>Drücke ⌃⌥⌘Leertaste, um die Schnelleingabe über deiner aktuellen App zu öffnen. Unter „Dayline › Einstellungen › Kurzbefehle &amp; Siri“ kannst du einen eigenen Tastaturkurzbefehl aufnehmen oder ihn mit „Entfernen“ löschen. Mit „Standard wiederherstellen“ gilt wieder ⌃⌥⌘Leertaste.</p>
-          <p>In Dayline öffnest du das Fenster über „Ablage › Schnelleingabe“. Mit „Ablage › Schnelleingabe in der Menüleiste zeigen“ erreichst du es auch über die Menüleiste.</p>
-        </details>
+  <main class="page" id="support">
+    <div class="reading">
+      <div class="switch" data-panels>
+        <a href="#en">English</a>
+        <a href="#de">Deutsch</a>
       </div>
-      <h3>Datenschutz</h3>
-      <p>Dayline erhebt keine Daten. Einzelheiten findest du in der <a href="/privacy#de">Datenschutzerklärung</a>.</p>
-    </section>
+      <div class="langbody" id="en" lang="en">
+        <h1>How can we help?</h1>
+        <p class="sub">
+          Start with the
+          <a href="/start">setup guide</a>
+          or browse common questions.
+        </p>
+        <div class="faq">
+          <details>
+            <summary>How do I join the beta?</summary>
+            <p>
+              Install Apple’s
+              <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a>
+              app on your iPhone or Mac, then open the
+              <a href="https://testflight.apple.com/join/XfPDGUBB">Dayline beta invitation</a>
+              and tap Accept. TestFlight installs Dayline and tells you when a new build is ready.
+            </p>
+          </details>
+          <details>
+            <summary>What do I need to use Dayline?</summary>
+            <p>
+              Choose Try the Demo Data to explore without a server. For your own tasks you’ll need an
+              <a href="https://open-todo.app/">OpenTodo</a>
+              server, your own or one you have access to, and either an iPhone running iOS&nbsp;26 or later or a
+              Mac running macOS&nbsp;26 or later. The Watch app needs a paired iPhone and watchOS&nbsp;26 or later.
+              Dayline is an independent client and does not run a task server of its own.
+            </p>
+          </details>
+          <details>
+            <summary>My server is behind Cloudflare Access. Does that work?</summary>
+            <p>
+              Yes. When you sign in, Dayline notices that the server is protected and opens the additional
+              Cloudflare Access login. You still need your OpenTodo API token. Servers behind a Cloudflare Tunnel
+              without Access work like any other server.
+            </p>
+          </details>
+          <details>
+            <summary>Dayline says “Sign in again”.</summary>
+            <p>
+              Your login has expired, usually because the Cloudflare Access session on your server ended. Tap “Sign
+              in” and log in. Changes you made in the meantime are kept and sync afterwards.
+            </p>
+          </details>
+          <details>
+            <summary>Does Dayline work offline?</summary>
+            <p>
+              Yes. You can read, add, complete and edit tasks without a connection. Completing or skipping a
+              repeating task needs a connection to your server. Dayline sends your changes when you are back
+              online.
+            </p>
+          </details>
+          <details>
+            <summary>I don’t see the Ramble button.</summary>
+            <p>
+              Ramble isn’t in the current version; it is planned after version&nbsp;1.0. When it arrives, it will
+              need Apple Intelligence: an iPhone 15 Pro or later, or a Mac with Apple silicon, with Apple
+              Intelligence turned on and set to a supported language. Ramble won’t be available on Apple Watch; use
+              dictation there.
+            </p>
+          </details>
+          <details>
+            <summary>How do I add a task from anywhere on the Mac?</summary>
+            <p>
+              Use Quick Entry, a small window over the app you are in: press ⌃⌥⌘Space
+              (Control-Option-Command-Space) in any app. To use other keys, or none, open Dayline › Settings ›
+              Shortcuts &amp; Siri and record a new shortcut or click Clear; Restore Default brings ⌃⌥⌘Space back.
+            </p>
+            <p>
+              You can also open Quick Entry from File › Quick Entry in the app, or show it in the menu bar with
+              File › Show Quick Entry in Menu Bar.
+            </p>
+          </details>
+        </div>
+        <section class="summary report" id="feedback" aria-labelledby="feedback-title">
+          <h2 id="feedback-title">Report a problem or suggest a feature</h2>
+          <p>
+            Bugs and feature requests are collected in Dayline’s public tracker on GitHub. Look through the list
+            first: if yours is already there, add a 👍 to it instead of a new report. The most wanted requests are
+            at the top.
+          </p>
+          <p class="report-links">
+            <a
+              class="report-link"
+              href="https://github.com/OpenTodoApp/dayline-todo/issues/new?template=bug_report.yml"
+            >
+              Report a bug
+            </a>
+            <a
+              class="report-link"
+              href="https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml"
+            >
+              Request a feature
+            </a>
+            <a
+              class="report-link quiet"
+              href="https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc"
+            >
+              See all requests
+            </a>
+          </p>
+          <p class="report-note">
+            The tracker is public and needs a GitHub account. Never post your access token, password or server
+            address, and no screenshots that show real tasks.
+          </p>
+          <p class="report-note">
+            <strong>A question, no GitHub account, or a privacy or security problem?</strong>
+            Write to
+            <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>. Say what you did, what happened, and which device and system version you use.
+          </p>
+        </section>
+        <p>
+          <a href="/privacy#en">
+            Read the privacy policy
+            <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#arrow" /></svg>
+          </a>
+        </p>
+      </div>
+      <div class="langbody" id="de" lang="de">
+        <h1>Wie können wir helfen?</h1>
+        <p class="sub">Hier findest du Antworten zu Dayline für iPhone, Mac und Apple Watch.</p>
+        <div class="faq">
+          <details>
+            <summary>Wie nehme ich am Betatest teil?</summary>
+            <p>
+              Installiere Apples App
+              <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a>
+              auf deinem iPhone oder Mac. Öffne dann die
+              <a href="https://testflight.apple.com/join/XfPDGUBB">Einladung zum Dayline-Betatest</a>
+              und tippe auf „Annehmen“. TestFlight installiert Dayline und benachrichtigt dich, sobald ein neuer
+              Build verfügbar ist.
+            </p>
+          </details>
+          <details>
+            <summary>Was brauche ich für Dayline?</summary>
+            <p>
+              Mit den Demodaten kannst du Dayline ohne Server ausprobieren. Für eigene Aufgaben brauchst du Zugang
+              zu einem
+              <a href="https://open-todo.app/">OpenTodo</a>
+              -Server und ein iPhone mit iOS&nbsp;26 oder neuer oder einen Mac mit macOS&nbsp;26 oder neuer. Für
+              die Watch-App brauchst du eine mit deinem iPhone gekoppelte Apple&nbsp;Watch mit watchOS&nbsp;26 oder
+              neuer. Dayline ist ein unabhängiger Client ohne eigenen Aufgabenserver.
+            </p>
+          </details>
+          <details>
+            <summary>Funktioniert Dayline mit Cloudflare Access?</summary>
+            <p>
+              Ja. Dayline erkennt den Schutz bei der Anmeldung. Mit Google oder GitHub meldest du dich im Browser
+              an, mit einem E-Mail-Code direkt in der App. Ein Cloudflare Tunnel ohne Access funktioniert wie jede
+              andere Serververbindung.
+            </p>
+          </details>
+          <details>
+            <summary>Dayline fordert mich auf, mich erneut anzumelden. Was soll ich tun?</summary>
+            <p>
+              Deine Anmeldung ist abgelaufen, meist weil die Cloudflare-Access-Sitzung beendet wurde. Tippe auf
+              „Anmelden“ und melde dich erneut an. Deine zwischenzeitlichen Änderungen bleiben erhalten und werden
+              anschließend synchronisiert.
+            </p>
+          </details>
+          <details>
+            <summary>Funktioniert Dayline offline?</summary>
+            <p>
+              Ja. Du kannst Aufgaben ohne Verbindung lesen, hinzufügen, bearbeiten und erledigen. Wiederkehrende
+              Aufgaben brauchen zum Erledigen oder Überspringen eine Verbindung. Sobald du wieder online bist,
+              sendet Dayline deine Änderungen.
+            </p>
+          </details>
+          <details>
+            <summary>Warum sehe ich keine Ramble-Taste?</summary>
+            <p>
+              Ramble ist für die Zeit nach Version&nbsp;1.0 geplant. Du brauchst dafür ein iPhone&nbsp;15&nbsp;Pro
+              oder ein neueres unterstütztes iPhone oder einen Mac mit Apple-Chip. Apple Intelligence muss
+              eingeschaltet und auf eine unterstützte Sprache eingestellt sein. Auf der Apple&nbsp;Watch kannst du
+              neue Aufgaben diktieren.
+            </p>
+          </details>
+          <details>
+            <summary>Wie füge ich auf dem Mac aus einer anderen App eine Aufgabe hinzu?</summary>
+            <p>
+              Drücke ⌃⌥⌘Leertaste, um die Schnelleingabe über deiner aktuellen App zu öffnen. Unter „Dayline ›
+              Einstellungen › Kurzbefehle &amp; Siri“ kannst du einen eigenen Tastaturkurzbefehl aufnehmen oder ihn
+              mit „Entfernen“ löschen. Mit „Standard wiederherstellen“ gilt wieder ⌃⌥⌘Leertaste.
+            </p>
+            <p>
+              In Dayline öffnest du das Fenster über „Ablage › Schnelleingabe“. Mit „Ablage › Schnelleingabe in der
+              Menüleiste zeigen“ erreichst du es auch über die Menüleiste.
+            </p>
+          </details>
+        </div>
+        <section class="summary report" id="feedback-de" aria-labelledby="feedback-de-title">
+          <h3 id="feedback-de-title">Fehler melden oder Funktion vorschlagen</h3>
+          <p>
+            Fehler und Wünsche sammeln wir im öffentlichen Tracker von Dayline auf GitHub. Sieh zuerst in der Liste
+            nach: Steht dein Anliegen schon dort, gib ihm ein 👍, statt es neu zu melden. Die meistgewünschten
+            Vorschläge stehen oben. Die Formulare sind auf Englisch, du kannst sie auch auf Deutsch ausfüllen.
+          </p>
+          <p class="report-links">
+            <a
+              class="report-link"
+              href="https://github.com/OpenTodoApp/dayline-todo/issues/new?template=bug_report.yml"
+              hreflang="en"
+            >
+              Fehler melden
+            </a>
+            <a
+              class="report-link"
+              href="https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml"
+              hreflang="en"
+            >
+              Funktion vorschlagen
+            </a>
+            <a
+              class="report-link quiet"
+              href="https://github.com/OpenTodoApp/dayline-todo/issues?q=is%3Aissue+is%3Aopen+sort%3Areactions-%2B1-desc"
+              hreflang="en"
+            >
+              Alle Vorschläge ansehen
+            </a>
+          </p>
+          <p class="report-note">
+            Der Tracker ist öffentlich, und du brauchst ein GitHub-Konto. Veröffentliche dort weder Zugangstoken
+            noch Passwort oder Serveradresse und keine Bildschirmfotos mit echten Aufgaben.
+          </p>
+          <p class="report-note">
+            <strong>Hast du eine Frage, kein GitHub-Konto oder ein Datenschutz- oder Sicherheitsproblem?</strong>
+            Schreib an
+            <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>. Beschreibe, was du getan hast, was passiert ist und welches Gerät und welche Systemversion du
+            verwendest.
+          </p>
+        </section>
+        <p>
+          <a href="/privacy#de">
+            Datenschutzerklärung lesen
+            <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#arrow" /></svg>
+          </a>
+        </p>
+      </div>
+    </div>
   </main>
-
-  <footer class="site-footer">
+  <footer lang="en">
     <div class="wrap">
-      <span>© 2026 Dayline · Built on <a href="https://open-todo.app/">OpenTodo</a></span>
-      <nav aria-label="Footer">
-        <a href="/support">Support</a>
-        <a href="/changelog">Changelog</a>
-        <a href="/roadmap">Roadmap</a>
-        <a href="/support#feedback">Feedback</a>
-        <a href="/press">Press</a>
+      <div class="sitemap">
+        <div>
+          <a class="brand" href="/">
+            <img src="/img/icon-256.png" width="256" height="256" alt="" />
+            Dayline
+          </a>
+          <p>
+            An independent app for
+            <a href="https://open-todo.app/">OpenTodo</a>.
+          </p>
+          <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>
+        </div>
+        <div>
+          <strong>Dayline</strong>
+          <a href="/start">Get started</a>
+          <a href="/#devices">Features</a>
+          <a href="/changelog">What’s new</a>
+          <a href="/roadmap">Roadmap</a>
+        </div>
+        <div>
+          <strong>Resources</strong>
+          <a href="/support">Support</a>
+          <a href="/support#feedback">Feedback</a>
+          <a href="/press">Press kit</a>
+          <a href="https://github.com/OpenTodoApp/dayline-todo">
+            GitHub
+            <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#out" /></svg>
+          </a>
+        </div>
+        <div id="support-project">
+          <strong>Support Dayline</strong>
+          <a href="https://github.com/sponsors/Olli0103">
+            GitHub Sponsors
+            <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#out" /></svg>
+          </a>
+          <a href="https://buymeacoffee.com/dayline">
+            Buy Me a Coffee
+            <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#out" /></svg>
+          </a>
+        </div>
+      </div>
+      <div class="fine">
+        <span>© 2026 Dayline</span>
         <a href="/privacy">Privacy</a>
         <a href="/imprint">Imprint</a>
-        <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>
-      </nav>
+        <a href="/" aria-label="Home">
+          <svg class="ic" aria-hidden="true"><use href="/img/icons.svg#up" /></svg>
+        </a>
+      </div>
     </div>
   </footer>
 </body>

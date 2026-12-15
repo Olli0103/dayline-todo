@@ -8,8 +8,12 @@ import OpenTodoRepository
 @MainActor
 public final class TaskLists {
     public let repository: any Repository
+    /// Whose data ``repository`` holds (issue #54): what stored selections, drags and open
+    /// requests of this window are scoped to.
+    public let owner: RouteOwner
     public let status: StatusModel
     public let undo: UndoCoordinator
+    public let tree = TaskTree()
     public let projects: ProjectsModel
     /// The label names the task rows show.
     public let labels: LabelsModel
@@ -40,17 +44,20 @@ public final class TaskLists {
 
     /// - Parameters:
     ///   - repository: The data source (a `FixtureRepository` until the live one exists).
+    ///   - owner: Whose data `repository` holds; the fixtures for previews and tests.
     ///   - toastDuration: How long the undo toast stays.
     ///   - now: The clock for completion times and for the days Upcoming lists.
     ///   - calendar: The user's calendar, for the days Upcoming lists and the part of the
     ///     day a due time falls in.
     public init(
         repository: any Repository,
+        owner: RouteOwner = .fixtures,
         toastDuration: Duration = TransientUIDuration.undo,
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = .current
     ) {
         self.repository = repository
+        self.owner = owner
         self.now = now
         noteDrafts = NoteDraftShelf()
         status = StatusModel(repository: repository)
@@ -85,6 +92,7 @@ public final class TaskLists {
     /// cancelled. Pushed screens observe on their own while they are visible.
     public func run() async {
         await withDiscardingTaskGroup { group in
+            group.addTask { await self.observeSubtasks() }
             group.addTask { await self.status.run() }
             group.addTask { await self.projects.run() }
             group.addTask { await self.labels.run() }
@@ -97,6 +105,12 @@ public final class TaskLists {
             group.addTask { await self.workspaces.run() }
             group.addTask { await self.team.run() }
             group.addTask { await self.assigned.run() }
+        }
+    }
+
+    private func observeSubtasks() async {
+        for await rows in repository.subtaskRows() {
+            tree.update(rows)
         }
     }
 

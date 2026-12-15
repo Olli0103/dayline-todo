@@ -28,6 +28,7 @@ public actor InMemoryLocalStore: LocalStore {
         case places(AsyncStream<[Place]>.Continuation)
         case reminders(TaskID, AsyncStream<[Reminder]>.Continuation)
         case comments(TaskID, AsyncStream<[TaskComment]>.Continuation)
+        case subtaskRows(AsyncStream<[TaskItem]>.Continuation)
         case subtasks(TaskID, AsyncStream<[TaskItem]>.Continuation)
         case visibleTask(TaskID, AsyncStream<TaskItem?>.Continuation)
         case outbox(AsyncStream<OutboxSummary>.Continuation)
@@ -306,6 +307,10 @@ public actor InMemoryLocalStore: LocalStore {
         observe { .comments(taskID, $0) }
     }
 
+    public nonisolated func observeSubtaskRows() -> AsyncStream<[TaskItem]> {
+        observe { .subtaskRows($0) }
+    }
+
     public nonisolated func observeSubtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
         observe { .subtasks(taskID, $0) }
     }
@@ -385,6 +390,7 @@ public actor InMemoryLocalStore: LocalStore {
         case let .places(c): isLive(c.yield(state.visiblePlaces()))
         case let .reminders(id, c): isLive(c.yield(state.liveReminders(of: id)))
         case let .comments(id, c): isLive(c.yield(state.comments(ofTask: id)))
+        case let .subtaskRows(c): isLive(c.yield(state.subtaskRows()))
         case let .subtasks(id, c): isLive(c.yield(state.subtasks(of: id)))
         case let .visibleTask(id, c): isLive(c.yield(state.visibleTask(id)))
         case let .outbox(c): isLive(c.yield(state.outboxSummary()))
@@ -607,6 +613,14 @@ struct InMemoryState: Sendable {
 
     /// Direct children in the parent's project, open and completed, not deleted
     /// (``LocalStore/subtasksSnapshot(of:)``).
+    func subtaskRows() -> [TaskItem] {
+        let children = tasks.values.filter { child in
+            guard let id = child.parentID, let parent = tasks[id] else { return false }
+            return isVisible(child) && !parent.isDeleted && child.id != id && child.projectID == parent.projectID
+        }
+        return withSyncStates(children).sortedForList()
+    }
+
     func subtasks(of parentID: TaskID) -> [TaskItem] {
         guard let parent = tasks[parentID], !parent.isDeleted else { return [] }
         let children = tasks.values.filter { task in

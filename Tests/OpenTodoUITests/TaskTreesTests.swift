@@ -10,6 +10,25 @@ final class TaskTreesTests: XCTestCase {
     }
 
     @MainActor
+    func testTodayOpensUndatedSubtask() {
+        let app = launch()
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        let child = element("task-row-fixture-en-label-boxes", in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertFalse(child.exists)
+        toggle.tap()
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(child.waitForNonExistence(timeout: 5))
+        toggle.tap()
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        child.tap()
+        let title = element("task-title-field", in: app)
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertEqual(title.value as? String, "Label the boxes")
+    }
+
+    @MainActor
     func testLastSubtaskOffersParentAndCompleteCompletesIt() {
         let app = launch()
         let (subtask, parent) = openHome(in: app)
@@ -95,21 +114,24 @@ final class TaskTreesTests: XCTestCase {
         delete.tap()
 
         let undo = app.buttons["undo-button"].firstMatch
+        var statusEnd = Date.distantFuture
         checkTransientUI(undo, "Back on the list, the accessory offers Undo") {
+            // The status lasts six seconds and started before Undo could be seen.
+            statusEnd = Date().addingTimeInterval(7)
             XCTAssertTrue(parent.waitForNonExistence(timeout: 5), "The task left Home")
             XCTAssertFalse(
                 element("task-row-fixture-en-label-boxes", in: app).exists, "Its subtask was deleted with it")
         }
-        // The tab bar may be minimised after scrolling the detail to Delete. Its
-        // inline accessory has no visible status to wait on.
-        try await Task.sleep(for: .seconds(7))
+        // The tab bar may be minimised after scrolling the detail to Delete. Its inline
+        // accessory never shows the status, so its absence alone doesn't say that the time
+        // is up: wait for what is left of it, counted from the first sight of Undo.
+        try await Task.sleep(for: .seconds(max(0, statusEnd.timeIntervalSinceNow)))
+        waitForScreen("The status is gone and Undo stays", in: app) { screen in
+            screen["undo-button"] != nil && screen["undo-status-message"] == nil
+        }
         XCTAssertTrue(undo.isHittable, "Undo is still available to assistive navigation")
-        app.typeKey("z", modifierFlags: .command)
-        // Resolve the new row after reinsertion instead of querying the deleted element.
-        let restored = app.buttons.matching(identifier: "task-row-fixture-en-long-title").firstMatch
-        XCTAssertTrue(restored.waitForExistence(timeout: 12), "Keyboard Undo brings the task back")
-        XCTAssertTrue(
-            element("task-row-fixture-en-label-boxes", in: app).waitForExistence(timeout: 5), "With its subtask")
+        typeShortcut("z", modifierFlags: .command, in: app)
+        waitForHomeTree("Keyboard Undo brings the task back with its subtask", in: app)
     }
 
     @MainActor
@@ -141,13 +163,7 @@ final class TaskTreesTests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 5))
         if !home.isHittable { app.swipeDown() }
         home.tap()
-        // The restored rows belong to a new Home view. Query that view after the transition.
-        waitUntil("Home shows the restored task", in: app) {
-            app.buttons.matching(identifier: "task-row-fixture-en-long-title").firstMatch.exists
-        }
-        waitUntil("Home shows the restored subtask", in: app) {
-            element("task-row-fixture-en-label-boxes", in: app).exists
-        }
+        waitForHomeTree("Home shows the restored task and its subtask", in: app)
     }
 
     // MARK: - Helpers
@@ -165,11 +181,23 @@ final class TaskTreesTests: XCTestCase {
         let home = element("project-row-fixture-en-project-home", in: app)
         XCTAssertTrue(home.waitForExistence(timeout: 10))
         home.tap()
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.tap()
         let subtask = element("task-row-fixture-en-label-boxes", in: app)
         let parent = element("task-row-fixture-en-long-title", in: app)
-        XCTAssertTrue(subtask.waitForExistence(timeout: 5))
-        XCTAssertTrue(parent.exists)
+        waitForHomeTree("Home shows the task and its subtask before editing", in: app)
         return (subtask, parent)
+    }
+
+    /// Read both rows from one snapshot of the destination. Resolving a descendant
+    /// query during the navigation transition can stall inside XCTest (issue #41).
+    @MainActor
+    private func waitForHomeTree(_ description: String, in app: XCUIApplication) {
+        waitForScreen(description, in: app) { screen in
+            screen["task-row-fixture-en-long-title"]?.elementType == .button
+                && screen["task-row-fixture-en-label-boxes"] != nil
+        }
     }
 
     /// Taps the row's checkmark: it sits at the leading edge of the row, 44 pt wide, inside

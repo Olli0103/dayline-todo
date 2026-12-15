@@ -90,8 +90,9 @@ public struct RejectedChange: Hashable, Sendable {
 ///   `POST /api/v1/sync` pushes outbox ops and pulls other devices' ops from the stored
 ///   cursor, and the answer is applied field by field with the winner rule. A resend
 ///   after a lost response is deduplicated by the server by op ID. Offline, tunnel and
-///   timeout failures leave the ops pending; sign-in, access and contract failures mark
-///   them failed (kept, "Not synced" with Retry, ``retryFailed()``). Refused ops are kept
+///   timeout failures leave the ops pending. A blocked request keeps its ops failed
+///   until a successful exchange and the retry delay allow automatic recovery, or the
+///   user chooses Retry (``retryFailed()``). Refused ops are kept
 ///   as rejected and the row gets the server's value (``rejectedChanges()``).
 /// - **Undo** cancels the command's ops if none of them can have been sent and no later
 ///   op of the task depends on them; otherwise it enqueues the inverse command with a
@@ -420,6 +421,8 @@ public actor LiveRepository: Repository {
     public nonisolated func reminders(of taskID: TaskID) -> AsyncStream<[Reminder]> {
         store.observeReminders(of: taskID)
     }
+
+    public nonisolated func subtaskRows() -> AsyncStream<[TaskItem]> { store.observeSubtaskRows() }
 
     public nonisolated func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
         store.observeSubtasks(of: taskID)

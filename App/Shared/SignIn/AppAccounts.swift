@@ -32,6 +32,7 @@ extension AppLaunchMode {
 @MainActor
 final class AppAccounts {
     let mode: AppLaunchMode
+    private(set) var undoScope = RepositoryUndoScope()
     let gate: SignInGateModel
     /// The Access login sheet's controller (live mode only).
     let accessLogin: AccessLoginController?
@@ -166,6 +167,8 @@ final class AppAccounts {
         // here say where the launch's time goes (issue #414, `LaunchSignpost`).
         LaunchSignpost.interval("LaunchReminders") { AppReminders.shared.connect(session: session) }
         session?.onRepositoryChange = { [weak self] repository in
+            self?.undoScope.invalidate()
+            self?.undoScope = RepositoryUndoScope()
             self?.onboarding.accountChanged(isSignedIn: repository != nil)
             self?.repositoryDidChange()
             // After a sign-in the next background run is asked for again (issue #377).
@@ -309,12 +312,14 @@ final class AppAccounts {
         // Quick Add, Quick Entry and the task intents see what the windows see: a new task
         // without a project goes into the chosen workspace's Inbox (issue #196). What runs
         // without a window (Spotlight, reminders, the Watch) keeps the whole account.
-        QuickAddIntentBridge.shared.follow(repository.map { scoped($0) })
+        // With the owner (issue #60): what a shortcut stored for one account is never looked
+        // up in another's data.
+        QuickAddIntentBridge.shared.follow(repository.map { scoped($0) }, owner: RouteOwner(self))
         // Spotlight holds a live account's open tasks only, never fixture or demo data: the
         // index gets the live session's repository and nothing else, and is cleared otherwise,
         // as at sign-out (WP-50, issues #185 and #400). The intents above still use the
         // fixtures, for demos and UI tests; none of them puts a task into Spotlight.
-        AppIntentBridge.shared.follow(mode.indexesSpotlight ? session?.repository : nil)
+        AppIntentBridge.shared.follow(mode.indexesSpotlight ? session?.repository : nil, owner: RouteOwner(self))
         AppQuickAddDraft.use(windows: quickAddDraftStore, quickEntry: quickEntryDraftStore)
         // Only a live account's reminders become notifications, never fixture data; another
         // account or none removes the previous account's notifications first.

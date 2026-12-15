@@ -142,6 +142,7 @@ final class MacQuickEntryTests: XCTestCase {
 
         let panel = quickEntryPanel(in: app)
         XCTAssertTrue(panel.waitForExistence(timeout: 5), "File › Quick Entry opens the panel")
+        moveClearOfSystemAlert(panel, in: app)
         let title = panel.descendants(matching: .any).matching(identifier: "quick-add-title").firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         let focused = XCTNSPredicateExpectation(

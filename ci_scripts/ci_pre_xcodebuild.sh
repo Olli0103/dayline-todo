@@ -41,6 +41,8 @@ cd "${CI_PRIMARY_REPOSITORY_PATH:?CI_PRIMARY_REPOSITORY_PATH is not set}"
 [[ ! -e Config/Local.xcconfig ]] \
     || fail "Config/Local.xcconfig exists in the clone; it must never be committed."
 
+python3 scripts/release/release_gate.py || fail "Release CI must pass before a Cloud archive"
+
 cat >"$XCODE_CLOUD_XCCONFIG" <<EOF
 // Written by ci_scripts/ci_pre_xcodebuild.sh on Xcode Cloud for this archive. Never commit it.
 BUNDLE_ID_PREFIX = $bundle_id

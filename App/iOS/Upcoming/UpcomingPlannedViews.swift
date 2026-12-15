@@ -54,17 +54,21 @@ struct UpcomingPlannedSections: View {
     private func groupSection(_ group: SectorPlanGroup) -> some View {
         let waiting = showsWaiting.contains(group.group)
         return Section {
-            ForEach(Self.visibleTasks(of: group, showsWaiting: waiting)) { task in
-                TaskListRow(
-                    task: task,
-                    projectName: model.projectName(for: task),
-                    projectColor: task.projectID.flatMap { lists.projects.project($0) }?.color,
-                    labelNames: lists.labels.names(for: task),
-                    context: .planned(group.group),
-                    offersDoToday: true,
-                    onToggleCompletion: { await model.toggleCompletion(of: task) },
-                    onRetrySync: { await lists.status.retryFailedChanges() }
-                )
+            let outline = lists.dayRows(Self.visibleTasks(of: group, showsWaiting: waiting), among: model.listedIDs)
+            ForEach(outline) { entry in
+                let task = entry.task
+                TaskOutlineRow(entry: entry, tree: lists.tree) {
+                    TaskListRow(
+                        task: task,
+                        projectName: model.projectName(for: task),
+                        projectColor: task.projectID.flatMap { lists.projects.project($0) }?.color,
+                        labelNames: lists.labels.names(for: task),
+                        context: entry.depth == 0 ? .planned(group.group) : .standard,
+                        offersDoToday: true,
+                        onToggleCompletion: { await model.toggleCompletion(of: task) },
+                        onRetrySync: { await lists.status.retryFailedChanges() }
+                    )
+                }
             }
             if !group.waiting.isEmpty {
                 UpcomingWaitingToggle(group: group.group, count: group.waiting.count, showsWaiting: waiting) {

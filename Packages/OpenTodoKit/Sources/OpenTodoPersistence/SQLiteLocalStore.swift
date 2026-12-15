@@ -367,6 +367,10 @@ public final class SQLiteLocalStore: LocalStore {
         observe { db in try SQLiteQueries.comments(db, taskID: taskID) }
     }
 
+    public func observeSubtaskRows() -> AsyncStream<[TaskItem]> {
+        observe { db in try SQLiteQueries.subtaskRows(db) }
+    }
+
     public func observeSubtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
         observe { db in try SQLiteQueries.subtasks(db, parentID: taskID) }
     }

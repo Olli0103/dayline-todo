@@ -222,19 +222,40 @@ struct SharedContainerTests {
 
 @Suite("Widget links")
 struct ExtensionLinkTests {
-    @Test("Every link survives its URL")
+    @Test("Every link survives its URL; a task with its account")
     func roundTrip() {
-        for link in [ExtensionLink.today, .quickAdd, .task("3f1c-task")] {
+        for link in [ExtensionLink.today, .quickAdd, .task("3f1c-task", account: "account-1"), .unownedTask] {
             #expect(ExtensionLink(url: link.url) == link)
         }
-        #expect(ExtensionLink.task("abc").url.absoluteString == "opentodo-extension://task/abc")
+        #expect(
+            ExtensionLink.task("abc", account: "account-1").url.absoluteString
+                == "opentodo-extension://task/abc?account=account-1")
+        // The same task ID of two accounts gives two links (issue #60).
+        #expect(ExtensionLink.task("abc", account: "a").url != ExtensionLink.task("abc", account: "b").url)
+        // An account ID is carried as it is, whatever its characters.
+        let odd = ExtensionLink.task("abc", account: "a&account=b #1/ü")
+        #expect(ExtensionLink(url: odd.url) == odd)
+    }
+
+    @Test("A task link without exactly one account names no task: the ID of an earlier build's link is dropped")
+    func unowned() throws {
+        for string in [
+            "opentodo-extension://task/abc", "opentodo-extension://task/abc?account=",
+            "opentodo-extension://task/abc?account=%20", "opentodo-extension://task/abc?other=a",
+            "opentodo-extension://task/abc?account=a&account=b", "opentodo-extension://task",
+        ] {
+            let url = try #require(URL(string: string))
+            #expect(ExtensionLink(url: url) == .unownedTask, "\(string)")
+        }
+        #expect(ExtensionLink.unownedTask.url.absoluteString == "opentodo-extension://task")
     }
 
     @Test("Other URLs are not links")
     func rejects() throws {
         for string in [
-            "https://today", "opentodo-extension://tomorrow", "opentodo-extension://task",
+            "https://today", "opentodo-extension://tomorrow",
             "opentodo-extension://task/a/b", "opentodo-extension://today/extra", "opentodo-extension://task/a%20b",
+            "opentodo-extension://task/a%20b?account=account-1", "opentodo-extension://task/a/b?account=account-1",
         ] {
             let url = try #require(URL(string: string))
             #expect(ExtensionLink(url: url) == nil, "\(string)")

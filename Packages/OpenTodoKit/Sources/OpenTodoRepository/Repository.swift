@@ -23,6 +23,8 @@ import OpenTodoModel
 /// Implementations: `FixtureRepository` (prototype, previews, tests) and
 /// `LiveRepository` (WP-23).
 public protocol Repository: Sendable {
+    /// All subtask rows, including completed children for progress, in list order.
+    func subtaskRows() -> AsyncStream<[TaskItem]>
     /// Open tasks due today, with an Overdue section (see ``TodayBucketing``).
     func today() -> AsyncStream<TodayBuckets>
     /// Screen rows may defer notes and location until ``task(_:)`` loads the full task.
@@ -445,6 +447,7 @@ extension Repository {
 
     public func todayRows() -> AsyncStream<TodayBuckets> { today() }
     public func upcomingRows() -> AsyncStream<[UpcomingDay]> { upcoming() }
+    public func subtaskRows() -> AsyncStream<[TaskItem]> { AsyncStream { $0.finish() } }
     public func inboxRows() -> AsyncStream<[TaskItem]> { inbox() }
     public func projectRows(_ id: ProjectID) -> AsyncStream<[TaskItem]> { project(id) }
     public func groupedProjectRows(_ id: ProjectID) -> AsyncStream<[SectionGroup]> { groupedProject(id) }

@@ -753,34 +753,50 @@ struct MacTaskListColumn: View {
     /// (issue #336).
     @ViewBuilder
     private func rows(_ tasks: [TaskItem], context: TaskRowContext, drops: MacRowDrops = .keepsOrder) -> some View {
+        let outline = outlineRows(tasks)
         if case .keepsOrder = drops {
-            taskRows(tasks, context: context, drops: drops)
+            taskRows(outline, tasks: tasks, context: context, drops: drops)
         } else {
-            taskRows(tasks, context: context, drops: drops)
+            taskRows(outline, tasks: tasks, context: context, drops: drops)
                 .taskInsertDestination(lists: lists) { task, index in
-                    await drop(task, at: index, in: tasks, drops)
+                    await drop(task, at: outline.insertionIndex(index, in: tasks), in: tasks, drops)
                 }
         }
     }
 
-    private func taskRows(_ tasks: [TaskItem], context: TaskRowContext, drops: MacRowDrops) -> some DynamicViewContent {
-        ForEach(tasks) { task in
-            let project = task.projectID.flatMap { lists.projects.project($0) }
-            MacTaskRow(
-                task: task,
-                projectName: project?.name,
-                projectColor: project?.color,
-                labelNames: lists.labels.names(for: task),
-                assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
-                assigneeAvatar: lists.team.rowAvatar(of: task),
-                context: context,
-                isSelected: selection.contains(task.id),
-                isCompletionEnabled: !isReadOnly(task),
-                onToggleCompletion: { actions.toggleCompletion(task) },
-                onRetrySync: actions.retrySync,
-                commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
-                onOpen: { actions.editTitle(task.id) }
-            )
+    private func outlineRows(_ tasks: [TaskItem]) -> [TaskTree.Row] {
+        if isSearching { return lists.tree.flatRows(tasks) }
+        switch item {
+        case .today: return lists.dayRows(tasks, among: Set(lists.today.tasks.map(\.id)))
+        case .upcoming: return lists.dayRows(tasks, among: lists.upcoming.listedIDs)
+        case .project, .inbox: return lists.tree.rows(tasks)
+        default: return lists.tree.flatRows(tasks)
+        }
+    }
+
+    private func taskRows(
+        _ outline: [TaskTree.Row], tasks: [TaskItem], context: TaskRowContext, drops: MacRowDrops
+    ) -> some DynamicViewContent {
+        ForEach(outline) { entry in
+            let task = entry.task
+            TaskOutlineRow(entry: entry, tree: lists.tree) {
+                let project = task.projectID.flatMap { lists.projects.project($0) }
+                MacTaskRow(
+                    task: task,
+                    projectName: project?.name,
+                    projectColor: project?.color,
+                    labelNames: lists.labels.names(for: task),
+                    assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
+                    assigneeAvatar: lists.team.rowAvatar(of: task),
+                    context: entry.depth == 0 || context.project != nil ? context : .standard,
+                    isSelected: selection.contains(task.id),
+                    isCompletionEnabled: !isReadOnly(task),
+                    onToggleCompletion: { actions.toggleCompletion(task) },
+                    onRetrySync: actions.retrySync,
+                    commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
+                    onOpen: { actions.editTitle(task.id) }
+                )
+            }
             .tag(task.id)
             .macOrdering(task, lists: lists, dayOrder: drops.dayOrder,
                 list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops))
@@ -868,11 +884,11 @@ struct MacTaskListColumn: View {
     private var visibleRows: [TaskItem] {
         if isSearching { return lists.search.results }
         switch item {
-        case .today: return lists.today.tasks
-        case .inbox: return lists.inbox.tasks
-        case .upcoming: return lists.upcoming.tasks
+        case .today: return lists.todayRows
+        case .inbox: return lists.inboxRows
+        case .upcoming: return lists.upcomingRows
         case .assigned: return lists.assigned.tasks
-        case .project: return (project?.tasks ?? []) + (projectCompleted?.tasks ?? [])
+        case .project: return lists.tree.rows(project?.tasks ?? []).map(\.task) + (projectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
         case .trash, nil: return []
         }

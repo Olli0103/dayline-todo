@@ -111,43 +111,133 @@ public struct PendingSignOut: Hashable, Sendable, Codable {
     }
 }
 
-/// The stored accounts and the one the UI shows. Since issue #154 (owner decision D7: one
-/// account per device) the list holds at most one account, and it is current; a list an
-/// earlier build left with more is trimmed at launch (``AccountManager``).
+/// How an ``AccountList`` is written to the registry (issue #53).
+///
+/// The two formats are the downgrade protection of multi-account storage. A build from
+/// before issue #53 keeps one account per device: at launch it takes every account but the
+/// current one off the list it reads and deletes their credentials and data folders, with
+/// their unsent changes. It must therefore never read a list that deliberately holds more
+/// than one account:
+///
+/// - ``single`` is the file those builds wrote and still read: `accounts`, `currentID` and
+///   `pendingSignOuts` at the top level. A list with at most one account is always written
+///   this way, so a device with one account upgrades in place and can go back to an older
+///   build.
+/// - ``multiple`` is written while more than one account is stored: `version` 2, with the
+///   list nested under `registry`. It has no top-level `accounts`, so an older build
+///   cannot decode it. To that build the account store is unavailable (security review
+///   S03): it shows no account, deletes nothing as left over and writes neither the list
+///   nor the Keychain. Every account is intact when a build that reads the format runs
+///   again.
+///
+/// A file with a version this build does not know fails to decode in the same way
+/// (``AccountListError/unsupportedVersion(_:)``).
+public enum AccountListFormat: Hashable, Sendable {
+    /// At most one account by design: the format of every build before issue #53. More
+    /// than one account in such a list was left by a build from before owner decision D7
+    /// and is discarded at launch.
+    case single
+    /// More than one account, each enrolled on purpose. Unreadable to older builds.
+    case multiple
+
+    /// The `version` a ``multiple`` file carries. A ``single`` file has none.
+    public static let multipleVersion = 2
+}
+
+/// Why a stored ``AccountList`` could not be decoded although the file is intact.
+public enum AccountListError: Error, Hashable, Sendable {
+    /// A later build wrote the file in a format this one does not know. Nothing may be
+    /// deleted or overwritten on its account.
+    case unsupportedVersion(Int)
+}
+
+/// The stored accounts and the one the UI shows.
+///
+/// By default the list holds at most one account, and it is current (owner decision D7,
+/// issue #154); a ``AccountListFormat/single`` list an earlier build left with more is
+/// trimmed at launch (``AccountManager``). With multi-account storage enabled
+/// (``AccountManager/allowsMultipleAccounts``, issue #53) it holds every enrolled account,
+/// and ``currentID`` names the selected one, or none.
 public struct AccountList: Hashable, Sendable, Codable {
     public var accounts: [StoredAccount]
     public var currentID: AccountID?
     /// Signed-out accounts whose deletion is not finished (``PendingSignOut``). None of
     /// them is in ``accounts``. A file written by an earlier build has no such entry.
     public var pendingSignOuts: [PendingSignOut]
+    /// How the list was read and is written. ``AccountManager`` sets it from the number of
+    /// accounts before every write.
+    public var format: AccountListFormat
 
     public init(
-        accounts: [StoredAccount] = [], currentID: AccountID? = nil, pendingSignOuts: [PendingSignOut] = []
+        accounts: [StoredAccount] = [], currentID: AccountID? = nil, pendingSignOuts: [PendingSignOut] = [],
+        format: AccountListFormat = .single
     ) {
         self.accounts = accounts
         self.currentID = currentID
         self.pendingSignOuts = pendingSignOuts
+        self.format = format
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case accounts, currentID, pendingSignOuts
+    }
+
+    /// The keys of a ``AccountListFormat/multiple`` file. Deliberately none of
+    /// ``CodingKeys``: an older build must fail to decode it.
+    private enum VersionedKeys: String, CodingKey {
+        case version, registry
     }
 
     public init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let versioned = try decoder.container(keyedBy: VersionedKeys.self)
+        let container: KeyedDecodingContainer<CodingKeys>
+        if let version = try versioned.decodeIfPresent(Int.self, forKey: .version) {
+            guard version == AccountListFormat.multipleVersion else {
+                throw AccountListError.unsupportedVersion(version)
+            }
+            container = try versioned.nestedContainer(keyedBy: CodingKeys.self, forKey: .registry)
+            format = .multiple
+        } else {
+            container = try decoder.container(keyedBy: CodingKeys.self)
+            format = .single
+        }
         accounts = try container.decode([StoredAccount].self, forKey: .accounts)
         currentID = try container.decodeIfPresent(AccountID.self, forKey: .currentID)
         pendingSignOuts = try container.decodeIfPresent([PendingSignOut].self, forKey: .pendingSignOuts) ?? []
     }
 
-    /// The account the UI shows; `nil` after sign-out. Never another stored account
-    /// (issue #154), and never one whose sign-out is on record.
+    public func encode(to encoder: any Encoder) throws {
+        var container: KeyedEncodingContainer<CodingKeys>
+        switch format {
+        case .single:
+            container = encoder.container(keyedBy: CodingKeys.self)
+        case .multiple:
+            var versioned = encoder.container(keyedBy: VersionedKeys.self)
+            try versioned.encode(AccountListFormat.multipleVersion, forKey: .version)
+            container = versioned.nestedContainer(keyedBy: CodingKeys.self, forKey: .registry)
+        }
+        try container.encode(accounts, forKey: .accounts)
+        try container.encodeIfPresent(currentID, forKey: .currentID)
+        try container.encode(pendingSignOuts, forKey: .pendingSignOuts)
+    }
+
+    /// The account the UI shows; `nil` after sign-out, and while none is selected. Never
+    /// one whose sign-out is on record.
     public var current: StoredAccount? {
         guard let currentID, !pendingSignOuts.contains(where: { $0.id == currentID }) else { return nil }
         return accounts.first { $0.id == currentID }
     }
 
+    /// The account with `id`. Setting keeps a stored account's place in the list and adds
+    /// a new one at the end.
     public subscript(id: AccountID) -> StoredAccount? {
         get { accounts.first { $0.id == id } }
         set {
-            accounts.removeAll { $0.id == id }
-            if let newValue { accounts.append(newValue) }
+            guard let index = accounts.firstIndex(where: { $0.id == id }) else {
+                if let newValue { accounts.append(newValue) }
+                return
+            }
+            if let newValue { accounts[index] = newValue } else { accounts.remove(at: index) }
         }
     }
 }
