@@ -8,6 +8,6 @@
     "PhoneShellUITests", "ProjectsTests", "ProjectSectionCaptureUITests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
   ],
   "wide": ["WideSidebarUITests"],
-  "remaining": ["LabsAccessUITests", "SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",
+  "remaining": ["LabsAccessUITests", "LabSidebarUITests", "SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",
                 "TaskTreesTests", "UpcomingTests", "WhenPickerTests"]
 }

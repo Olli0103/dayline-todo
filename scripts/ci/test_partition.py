@@ -32,7 +32,8 @@ class PartitionTests(unittest.TestCase):
     def test_project_capture_is_required_in_full_and_focused_runs(self):
         phone = "OpenTodoUITests/ProjectSectionCaptureUITests"
         self.assertIn(phone, partition("editing")[1])
-        self.assertIn("OpenTodoUITests/LabsAccessUITests", partition("remaining")[1])
+        for suite in ("LabsAccessUITests", "LabSidebarUITests"):
+            self.assertIn("OpenTodoUITests/" + suite, partition("remaining")[1])
         for suite in ("ProjectsTests", "QuickAddTests"):
             self.assertIn(phone, selectors("iPhone", [suite]))
             self.assertIn("OpenTodoUITests/MacProjectSectionCaptureUITests", selectors("Mac", [suite]))

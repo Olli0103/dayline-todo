@@ -22,6 +22,23 @@ Ship the capture work above together with all three project changes and help in 
 - [ ] Ship searchable offline help on macOS and iOS, with the same English and German articles readable in Git. Link first steps, capture, projects, sync recovery, shortcuts and Labs. Check links and search as part of CI.
 - [ ] Verify all changes together with the same project IDs on different servers, English/German, keyboard, VoiceOver and large type.
 
+### Integration order and acceptance tests
+
+Each row names the owner of the change and the checks required before it can ship. A local commit or a type check alone does not close a row. Integration owns cross-feature cases and the final runs on one commit.
+
+| Order | Workstream and handoff | Required automated checks |
+| --- | --- | --- |
+| 1 | Capture and section UI tests. Use the same grouped list and editor on Mac and iOS. | With the Work fixture, fold two sections independently. Add in empty Planning, check its count and placement, undo, cancel and reopen. Check stale sections, interrupted writes, restored drafts, parsing on Return and denied writes. |
+| 2 | Project overview. Integrate navigation before archive actions touch the same menus. | Check root to child navigation, search, active versus archived, create and edit permissions, unknown and empty progress, 0%, partial and complete. A child's tasks must not inflate its parent's total. |
+| 3 | Archive and restore. Reconcile structure writes with recovery from #50. | Owner and admin versus editor and viewer. Archive offline, restart, replay, restore. Verify unchanged task IDs, reminder eligibility, exclusion from Today, no Trash entry and a rejected write. Test both platforms via the project menu and overview. |
+| 4 | Labs sidebar. Keep team and personal workspaces distinct from the main app. | Same IDs on two servers, nested projects, star and unstar, move siblings, hide, filter, relaunch, remove one account. Verify a folded server keeps its favorites and a tree filter leaves Today and Inbox alone. |
+| 5 | Filters and labels. Integration places the entry near the top and routes task taps. | Check real label counts and results, empty search, overdue boundary, archived projects, permissions and workspace changes. Open a row on both platforms and verify the owner. |
+| 6 | Reporting. Integration connects the destination and checks incoming events. | Check day boundaries with a fixed clock, person, project and period filters, duplicate events, offline and permission errors. Show a personal result without a team. Never use an assignee as evidence of who performed an action. |
+| 7 | Notifications. Integration places the bell by the sidebar toggle. | Deliver two events in A and one in B. Mark one read, then mark all read in A. Expect badge zero, Unread empty, both entries still in All and B unchanged. Relaunch, repeat the action, deliver another event and check its link. Verify a removed project cannot reveal content. |
+| 8 | Help. Integrate after navigation labels and permissions are settled. | Keep one source for Git and offline app content. Check German and English parity, broken links, lookup and zero matches. Verify the fixed sidebar footer, compact entry and Mac Help menu. Confirm instructions against actual shipped actions. |
+
+**CI evidence.** Run the real Swift package tests on Linux and macOS. Run the iOS section suite in editing and the Labs suites in remaining. Check the Mac UI class list and test results. Exercise new flows twice on independent fixture state, with no sleeps or retries hiding failures. Review affected English and German snapshots on the pinned simulator, including wide and folded layouts. Run Watch and extension regressions for shared model changes. Keep real-device and VoiceOver checks separate. Capture the commit, test selectors, pass counts, skips and any unresolved failures.
+
 ## 2. Make everyday actions dependable
 
 - [ ] Completion and Undo PR (#36, #37, #7). Confirm success only after local persistence. Test partial child writes, intentional open children, replay and Undo across lists, widgets and Shortcuts. Verify explicit times in Shortcuts and Siri (#43).

@@ -2,7 +2,7 @@ import re
 import unittest
 from pathlib import Path
 
-from apple_plan import UI_SUITES, focused_suites, selectors, verify
+from apple_plan import REQUIRED_FLOWS, UI_SUITES, focused_suites, selectors, verify
 
 
 class ApplePlanTests(unittest.TestCase):
@@ -52,6 +52,18 @@ class ApplePlanTests(unittest.TestCase):
                         self.assertIn("func " + method[0] + "(", sources[name])
         with self.assertRaises(ValueError):
             selectors("Mac", ["UnknownTests"])
+
+    def test_each_bundle_flow_must_actually_pass(self):
+        for suite, methods in REQUIRED_FLOWS.items():
+            cases = [dict(nodeType="Test Case", name=name+"()", result="Passed") for name in methods]
+            report = {"testNodes": [dict(name="OpenTodoUITests.xctest", children=[
+                dict(name=suite, children=cases)])]}
+            selector = "OpenTodoUITests/" + suite
+            self.assertEqual(verify(report, [selector]), len(methods))
+            cases[-1]["result"] = "Skipped"
+            with self.assertRaisesRegex(ValueError, methods[-1]):
+                verify(report, [selector])
+            self.assertEqual(verify(report, [selector + "/" + methods[0]]), len(methods)-1)
 
     def test_fail_closed_on_empty_skipped_or_unrelated_results(self):
         wanted = ["OpenTodoUITests/LaunchTests/testLaunchShowsToday"]

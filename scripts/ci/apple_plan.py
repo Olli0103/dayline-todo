@@ -88,12 +88,26 @@ def passed_paths(node, ancestors=()):
         yield from passed_paths(child, path)
 
 
+# One passing method must not mask a skipped flow in these small, deterministic suites.
+SECTION_FLOWS = ("testSectionsFoldIndependently", "testInlineAddLandsInPlanningAndCanBeUndone",
+                 "testCancelledInlineAddLeavesPlanningEmpty")
+REQUIRED_FLOWS = {
+    "ProjectSectionCaptureUITests": SECTION_FLOWS,
+    "MacProjectSectionCaptureUITests": SECTION_FLOWS,
+    "LabSidebarUITests": ("testFavoritesAndFoldingSurviveRelaunch", "testWorkspaceFilterLeavesTodayAndInboxAlone"),
+    "MacLabSidebarUITests": ("testFavoritesAndFoldingSurviveRelaunch", "testWorkspaceFilterLeavesTodayAlone"),
+}
+
+
 def verify(report, required):
     passed = [path for root in report["testNodes"] for path in passed_paths(root)]
     for selector in required:
         parts = selector.split("/")
-        if not any(all(part in path for part in parts) for path in passed):
-            raise ValueError("No passing cases for " + selector)
+        methods = REQUIRED_FLOWS.get(parts[1], ()) if len(parts) == 2 and parts[0] == "OpenTodoUITests" else ()
+        for method in methods or (None,):
+            target = parts + [method] if method else parts
+            if not any(all(part in path for part in target) for path in passed):
+                raise ValueError("No passing cases for " + "/".join(target))
     return len(passed)
 
 

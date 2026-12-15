@@ -292,6 +292,10 @@ run_tests() {
     NSUnbufferedIO=YES caffeinate -di xcodebuild "${args[@]}" 2>&1 | tee "$log" || status=$?
     if [[ "$status" -ne 0 ]]; then
         diagnose "$log"
+    else
+        # A successful Xcode exit alone also allows an empty selection.
+        xcrun xcresulttool get test-results tests --path "$RESULT_BUNDLE" |
+            python3 scripts/ci/apple_plan.py /dev/stdin "${only[@]}" || status=$?
     fi
     return "$status"
 }
