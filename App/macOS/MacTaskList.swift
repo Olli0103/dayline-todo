@@ -32,7 +32,8 @@ struct MacListActions {
 struct MacTaskListColumn: View {
     let lists: TaskLists
     let item: SidebarItem?
-    let project: ProjectModel?
+    @Environment(\.quickAdd) private var quickAdd
+    let project: ProjectSectionsModel?
     /// The open project's completed tasks, while its View › Show Completed is on (#168).
     let projectCompleted: CompletedModel?
     /// The Completed list, while it is selected (#89).
@@ -81,7 +82,12 @@ struct MacTaskListColumn: View {
                 case .inbox: inbox
                 case .upcoming: upcoming
                 case .assigned: assignedList
-                case .project: projectList
+                case .project:
+                    projectList
+                        .id(project?.projectID)
+                        .onDisappear { [project] in
+                            if let project { quickAdd?.leaveInlineEditor(in: project.projectID) }
+                        }
                 case .completed: completedList
                 case .trash: TrashScreen(lists: lists)
                 case nil:
@@ -343,7 +349,7 @@ struct MacTaskListColumn: View {
                     }
                 } rows: {
                     Section {
-                        rows(project.tasks, context: .project(project.projectID), drops: .project(project.projectID))
+                        EmptyView()
                     } header: {
                         // The full name, wrapped: the window title can't show long names.
                         // A shared project has the people symbol (issue #159, Q5), one the
@@ -356,13 +362,30 @@ struct MacTaskListColumn: View {
                                         .foregroundStyle(DesignColor.headingText)
                                         .fixedSize(horizontal: false, vertical: true)
                                         .accessibilityAddTraits(.isHeader)
-                                    if project.isShared {
+                                    if lists.team.isShared(project.projectID) {
                                         SharedProjectSymbol()
                                     }
                                 }
-                                if project.isReadOnly {
-                                    ViewerNote(isArchived: project.isArchived)
+                                if lists.team.isReadOnly(project.projectID) {
+                                    ViewerNote(isArchived: lists.team.isArchived(project.projectID))
                                 }
+                            }
+                        }
+                    }
+                    ForEach(project.sections) { group in
+                        Section {
+                            if project.isExpanded(group) {
+                                rows(group.tasks, context: .project(project.projectID),
+                                     drops: .project(project.projectID, group.section?.id))
+                                SectionCapture(model: project, item: group, lists: lists)
+                            }
+                        } header: {
+                            if group.showsHeading {
+                                ProjectSectionHeader(model: project, item: group)
+                                    .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: project.projectID)) { task in
+                                        _ = await lists.drop(task, onHeading: .section(project.projectID, group.section?.id),
+                                                             list: group.tasks)
+                                    }
                             }
                         }
                     }
@@ -378,7 +401,7 @@ struct MacTaskListColumn: View {
 
     /// The open list's phase, except that completed tasks shown under an empty project
     /// are content, not "No open tasks".
-    private func projectPhase(_ project: ProjectModel) -> ListPhase {
+    private func projectPhase(_ project: ProjectSectionsModel) -> ListPhase {
         if project.phase == .empty, let projectCompleted, !projectCompleted.tasks.isEmpty { return .content }
         return project.phase
     }
@@ -764,7 +787,8 @@ struct MacTaskListColumn: View {
         switch item {
         case .today: return lists.dayRows(tasks, among: Set(lists.today.tasks.map(\.id)))
         case .upcoming: return lists.dayRows(tasks, among: lists.upcoming.listedIDs)
-        case .project, .inbox: return lists.tree.rows(tasks)
+        case .project: return lists.tree.rows(tasks, reserving: Set(project?.tasks.map(\.id) ?? []))
+        case .inbox: return lists.tree.rows(tasks)
         default: return lists.tree.flatRows(tasks)
         }
     }
@@ -826,8 +850,8 @@ struct MacTaskListColumn: View {
         case keepsOrder
         /// The Inbox's manual order.
         case inbox
-        /// A project's open tasks, its headings mixed (no section headers on the Mac).
-        case project(ProjectID)
+        /// One project heading, including the unsectioned group.
+        case project(ProjectID, SectionID?)
         /// A day of Upcoming: the task takes its place in the day order and, from another
         /// day, moves to it (issue #390).
         case day(CalendarDay)
@@ -848,7 +872,7 @@ struct MacTaskListColumn: View {
         switch drops {
         case .keepsOrder: break
         case .inbox: _ = await lists.drop(task, at: index, in: tasks, heading: .inbox)
-        case let .project(id): _ = await lists.drop(task, at: index, inProjectRows: tasks, of: id)
+        case let .project(id, section): _ = await lists.drop(task, at: index, in: tasks, heading: .section(id, section))
         case let .day(day): _ = await lists.dropInUpcoming(task, at: index, in: tasks, day: day)
         case .dayOrder: _ = await lists.dropInDay(task, at: index, in: tasks)
         }
@@ -883,7 +907,7 @@ struct MacTaskListColumn: View {
         case .inbox: return lists.inboxRows
         case .upcoming: return lists.upcomingRows
         case .assigned: return lists.assigned.tasks
-        case .project: return lists.tree.rows(project?.tasks ?? []).map(\.task) + (projectCompleted?.tasks ?? [])
+        case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (projectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
         case .trash, nil: return []
         }

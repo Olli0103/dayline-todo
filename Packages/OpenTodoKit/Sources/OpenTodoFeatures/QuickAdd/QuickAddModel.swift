@@ -63,7 +63,40 @@ public final class QuickAddModel {
     public private(set) var phase: Phase = .editing
     /// Whether the capture sheet is shown. Set by ``present(in:)``, cleared by a
     /// successful save or a discard; bind the sheet to it.
-    public var isPresented = false
+    public var isPresented = false {
+        didSet { if !isPresented { inlineHeading = nil } }
+    }
+    public private(set) var inlineHeading: TaskListHeading?
+
+    public var showsModal: Bool {
+        get { isPresented && inlineHeading == nil }
+        set { if inlineHeading == nil { isPresented = newValue } }
+    }
+
+    /// Share the window's draft, recognition and undo. Never redirect an earlier edit.
+    public func presentInline(in project: ProjectID, section: ProjectSection?) {
+        guard !isPresented, team?.canWriteTasks(in: project) != false,
+              section == nil || (section?.projectID == project && section?.deletedAt == nil) else { return }
+        if draftProblem != nil { retryDraft() }
+        if draft.isEdited && (draft.projectID != project || draft.section?.id != section?.id) {
+            presentRestoredDraft()
+            return
+        }
+        if !draft.isEdited {
+            adopt(.project(project))
+            draft.initialSection = section
+        }
+        inlineHeading = .section(project, section?.id)
+        sourceID = nil
+        isConfirmingDiscard = false
+        isPresented = true
+    }
+
+    public func leaveInlineEditor(in project: ProjectID) {
+        guard case let .section(id, _) = inlineHeading, id == project, !isSaving else { return }
+        isConfirmingDiscard = false
+        isPresented = false
+    }
     /// Whether "Discard this task?" is shown. Bind the confirmation dialog to it.
     public var isConfirmingDiscard = false
     /// The task created by the most recent save, until it is undone or the
@@ -398,7 +431,8 @@ public final class QuickAddModel {
     /// - Parameter sourceID: The control that opened it, for the sheet's transition.
     public func present(in context: QuickAddContext, from sourceID: String? = nil) {
         if draftProblem != nil { retryDraft() }
-        adopt(context)
+        inlineHeading = nil
+        if !draft.isEdited || draft.initialSection == nil { adopt(context) }
         self.sourceID = sourceID
         isConfirmingDiscard = false
         isPresented = true
@@ -408,7 +442,8 @@ public final class QuickAddModel {
     /// due date unless the user already chose a project or date; a typed title is
     /// always kept. So an unsaved draft is never changed behind the user's back.
     public func adopt(_ context: QuickAddContext) {
-        guard !draft.hasChangedOptions else { return }
+        guard !draft.hasChangedOptions, draft.initialSection == nil || !draft.isEdited else { return }
+        draft.initialSection = nil
         let fresh = QuickAddDraft.new(for: context, today: today)
         let unchanged =
             draft.context == context && draft.initialProjectID == fresh.initialProjectID

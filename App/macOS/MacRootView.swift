@@ -47,7 +47,7 @@ struct MacShell: View {
     @State private var counts: ProjectCountsModel
     @State private var undoRegistrar: MacUndoRegistrar
     /// The open project's list, while a project is selected.
-    @State private var project: ProjectModel?
+    @State private var project: ProjectSectionsModel?
     /// The Completed list, while it is selected (#89).
     @State private var completed: CompletedModel?
     /// The open project's completed tasks, while its Show Completed is on (#168).
@@ -347,7 +347,7 @@ struct MacShell: View {
         case .inbox: return lists.inboxRows
         case .upcoming: return lists.upcomingRows
         case .assigned: return lists.assigned.tasks
-        case .project: return lists.tree.rows(project?.tasks ?? []).map(\.task) + (shownProjectCompleted?.tasks ?? [])
+        case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
         case .trash, nil: return []
         }
@@ -454,7 +454,7 @@ struct MacShell: View {
             project = nil
             return
         }
-        let model = lists.projectModel(id)
+        let model = lists.projectSectionsModel(id)
         project = model
         await model.run()
     }

@@ -274,7 +274,7 @@ private struct QuickAddSheetModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $model.isPresented) {
+            .sheet(isPresented: $model.showsModal) {
                 QuickAddView(model: model, style: .sheet)
                     .interactiveDismissDisabled(model.isEdited || model.isSaving)
                     .modifier(ZoomTransition(sourceID: model.sourceID, namespace: namespace))
@@ -289,7 +289,7 @@ private struct QuickAddPopoverModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .popover(isPresented: $model.isPresented, arrowEdge: .bottom) {
+            .popover(isPresented: $model.showsModal, arrowEdge: .bottom) {
                 QuickAddView(model: model, style: .popover)
                     .frame(width: 440)
                     .interactiveDismissDisabled(model.isEdited || model.isSaving)

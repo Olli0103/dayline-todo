@@ -9,10 +9,19 @@ The [roadmap](roadmap.md) defines public scope. Use [the release checklist](http
 - [ ] Bring [#50](https://github.com/OpenTodoApp/dayline-todo/pull/50) onto the merged base. Preserve independent sessions and database recovery. Review the local integration tests for Watch queues and unknown unsent counts. Check refused structure edits, concurrent notes and upgrades (#25–28). Verify reconnect version checks separately (#31).
 - [ ] Prepare a capture PR in parallel (#39, #4, Quick Add cases of #23 and core local recognition in #42). Keep the last valid file and current text on failure. Distinguish unreadable and missing drafts. Test retry, discard, account changes, delayed writes and relaunch. Immediate submission must match the final local input, including German times, without waiting for the server.
 
+### Next bundle · Project navigation and capture
+
+Ship the capture work above together with all three project changes in one PR, separate from #64.
+
+- [ ] Mac and iOS show project sections in server order including empty sections (#23). Fold each independently. Add inline below the tasks, keep the target through draft recovery, respect read-only access and test undo.
+- [ ] In Multi-Server Labs, show cross-server favorites above collapsible server trees, allow multiple workspace selections per server, preserve project nesting and keep favorites reachable when folded.
+- [ ] Open the project root to search and manage projects, filter archived projects, and show each project's completed share with a bar and percentage. Keep empty or unknown totals distinct from 100%. Check Mac and iOS.
+- [ ] Verify all three together with the same project IDs on different servers, English/German, keyboard, VoiceOver and large type.
+
 ## 2. Make everyday actions dependable
 
 - [ ] Completion and Undo PR (#36, #37, #7). Confirm success only after local persistence. Test partial child writes, intentional open children, replay and Undo across lists, widgets and Shortcuts. Verify explicit times in Shortcuts and Siri (#43).
-- [ ] Accessibility and interface PR (#2, #3, #6, #38, #40, Mac sections in #23). Start with Today widget counts at the largest text sizes. Verify VoiceOver, onboarding and demo persistence, regular width, and project sections against the web client. Recheck existing fixes before adding code.
+- [ ] Accessibility and interface PR (#2, #3, #6, #38, #40). Start with Today widget counts at the largest text sizes. Verify VoiceOver, onboarding and demo persistence, regular width, and project sections against the web client. Recheck existing fixes before adding code.
 - [ ] Performance PR (#5). Measure Today and Upcoming reorder checks before and after the change on identical data. Keep day boundaries, permissions, subtasks and actual move behavior intact. Record device measurements separately.
 - [ ] Recheck restoration and snapshot failures (#41). Preserve meaningful assertions. Record unresolved defects before freezing features.
 

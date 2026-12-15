@@ -54,6 +54,12 @@ public struct QuickAddDraft: Hashable, Sendable, Codable {
     public var title: String
     /// `nil`: no project.
     public var projectID: ProjectID?
+    /// A section belongs to exactly one project. A different target never inherits it.
+    public var initialSection: ProjectSection?
+    public var section: ProjectSection? {
+        guard initialSection?.projectID == projectID else { return nil }
+        return initialSection
+    }
     /// `nil`: no due date.
     public var due: Due?
     /// Listed under This Evening in Today: the When chip's This Evening (issue #121). A
@@ -123,6 +129,7 @@ public struct QuickAddDraft: Hashable, Sendable, Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         context = try container.decode(QuickAddContext.self, forKey: .context)
         title = try container.decode(String.self, forKey: .title)
+        initialSection = try container.decodeIfPresent(ProjectSection.self, forKey: .initialSection)
         projectID = try container.decodeIfPresent(ProjectID.self, forKey: .projectID)
         due = try container.decodeIfPresent(Due.self, forKey: .due)
         evening = try container.decodeIfPresent(Bool.self, forKey: .evening) ?? false
@@ -232,7 +239,9 @@ public struct QuickAddDraft: Hashable, Sendable, Codable {
 
     /// The task the `create` command creates.
     public func task(createdAt: Date) -> TaskItem {
-        TaskItem(draft: taskDraft, id: taskID, createdAt: createdAt)
+        var task = TaskItem(draft: taskDraft, id: taskID, createdAt: createdAt)
+        task.sectionID = section?.id
+        return task
     }
 }
 

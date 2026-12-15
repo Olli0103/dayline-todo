@@ -1,0 +1,63 @@
+import Foundation
+import OpenTodoFeatures
+import OpenTodoFixtures
+import OpenTodoModel
+import OpenTodoRepository
+import Testing
+
+@MainActor
+@Suite("Project section capture")
+struct SectionCaptureTests {
+    let project = Fixtures.SampleProject.work.id(.english)
+    let section = ProjectSection(
+        id: Fixtures.SampleSection.planning.id(.english), name: "Planning",
+        projectID: Fixtures.SampleProject.work.id(.english), position: 2)
+
+    @Test("An empty project keeps its headings, and a new task lands in its section")
+    func emptySection() async throws {
+        let repository = FixtureRepository(projects: Fixtures.sample(.english).projects, tasks: [], sections: [section])
+        let lists = TaskLists(repository: repository)
+        let model = lists.projectSectionsModel(project)
+        let run = Task { await model.run() }
+        defer { run.cancel() }
+        #expect(await eventually { model.phase == .content })
+        let item = try #require(model.sections.first)
+        let add = QuickAddModel(repository: repository, projects: lists.projects, store: InMemoryQuickAddDraftStore())
+        add.presentInline(in: project, section: section)
+        #expect(!add.showsModal && add.isPresented)
+        add.title = "Review"
+        #expect(await add.save())
+        #expect(await eventually { model.sections.first?.tasks.first?.title == "Review" })
+        #expect(model.sections.first?.tasks.first?.sectionID == section.id)
+        model.toggle(item)
+        #expect(model.visibleTasks(in: lists.tree).isEmpty)
+        #expect(model.sections.first?.count == 1)
+        model.toggle(item)
+        #expect(model.visibleTasks(in: lists.tree).count == 1)
+        add.present(in: .project(project))
+        #expect(add.showsModal && add.draft.section == nil)
+    }
+
+    @Test("An edited section draft survives navigation, relaunch and another add request")
+    func restore() throws {
+        let repository = makeRepositoryWithSections()
+        let lists = TaskLists(repository: repository)
+        let store = InMemoryQuickAddDraftStore()
+        let add = QuickAddModel(repository: repository, projects: lists.projects, store: store)
+        add.presentInline(in: project, section: section)
+        add.title = "Keep this"
+        add.leaveInlineEditor(in: project)
+        let data = try JSONEncoder().encode(try #require(store.load()))
+        let draft = try JSONDecoder().decode(QuickAddDraft.self, from: data)
+        #expect(draft.task(createdAt: Date()).sectionID == section.id)
+        let restored = QuickAddModel(repository: repository, projects: lists.projects, store: store)
+        restored.presentInline(in: project, section: nil)
+        #expect(restored.showsModal && restored.title == "Keep this")
+        #expect(restored.draft.section == section)
+        restored.projectID = nil
+        #expect(restored.draft.task(createdAt: Date()).sectionID == nil)
+        restored.discard()
+        restored.presentInline(in: Fixtures.SampleProject.home.id(.english), section: section)
+        #expect(!restored.isPresented)
+    }
+}

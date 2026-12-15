@@ -24,6 +24,7 @@ import SwiftUI
 ///
 /// Not here yet: "n done" in the subtitle.
 struct ProjectScreen: View {
+    @Environment(\.quickAdd) private var quickAdd
     let lists: TaskLists
     @Binding var scrollAnchor: String?
     @State private var model: ProjectSectionsModel
@@ -159,6 +160,7 @@ struct ProjectScreen: View {
         }
         .structureFailureAlert($failure)
         .task { await model.run() }
+        .onDisappear { quickAdd?.leaveInlineEditor(in: model.projectID) }
         .task(id: showsCompleted) {
             // Observed only while shown.
             if showsCompleted { await completed.run() }
@@ -198,10 +200,7 @@ struct ProjectScreen: View {
     }
 
     private var openRows: [TaskItem] {
-        let ids = Set(model.tasks.map(\.id))
-        return model.sections.flatMap { item in
-            lists.tree.rows(item.tasks, reserving: ids).map(\.task)
-        }
+        model.visibleTasks(in: lists.tree)
     }
 
     /// The completed tasks the screen shows: none while Show Completed is off.
@@ -266,15 +265,7 @@ struct ProjectScreen: View {
 
         ForEach(model.sections) { item in
             Section {
-                if item.tasks.isEmpty {
-                    Text("No open tasks", tableName: "Projects")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondaryText)
-                        .accessibilityIdentifier("section-empty-\(item.id)")
-                        .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: model.projectID)) { task in
-                            await dropOnHeading(task, item)
-                        }
-                } else {
+                if model.isExpanded(item) {
                     let outline = lists.tree.rows(item.tasks, reserving: Set(model.tasks.map(\.id)))
                     ForEach(outline) { entry in
                         let task = entry.task
@@ -305,15 +296,14 @@ struct ProjectScreen: View {
                     .taskMove(outline.map(\.task), isEnabled: model.sort == .manual) { task, index in
                         await drop(task, at: outline.insertionIndex(index, in: item.tasks), in: item)
                     }
+                    SectionCapture(model: model, item: item, lists: lists)
+                        .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: model.projectID)) { task in
+                            await dropOnHeading(task, item)
+                        }
                 }
             } header: {
                 if item.showsHeading {
-                    SectionHeading(
-                        title: item.section.map { Text(verbatim: $0.name) }
-                            ?? Text("No section", tableName: "Projects"),
-                        count: item.count
-                    )
-                    .accessibilityIdentifier("section-heading-\(item.id)")
+                    ProjectSectionHeader(model: model, item: item)
                     // Rename, Move Up, Move Down and Delete on a long press (issue #389).
                     .sectionHeadingMenu(isEnabled: item.section != nil && rights.canEditSections) {
                         if let section = item.section {
@@ -533,38 +523,6 @@ struct ProjectScreen: View {
         case .date: Text("Date", tableName: "Projects")
         case .priority: Text("Priority", tableName: "Projects")
         }
-    }
-}
-
-/// A section heading inside a project (docs/ux-concept.md §4.1): title3 semibold, its
-/// open count, a hairline under it. VoiceOver reads "Meetings, 3 open tasks" as a
-/// heading.
-struct SectionHeading: View {
-    let title: Text
-    let count: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                title
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(DesignColor.headingText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Text(count, format: .number)
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondaryText)
-            }
-            Rectangle()
-                .fill(.separator)
-                .frame(height: 1)
-        }
-        .padding(.top, 8)
-        .textCase(nil)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(title), \(ProjectsText.openTasks(count))", tableName: "Projects"))
-        .accessibilityAddTraits(.isHeader)
     }
 }
 

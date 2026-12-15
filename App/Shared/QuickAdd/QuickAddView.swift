@@ -33,6 +33,7 @@ struct QuickAddView: View {
     enum Style {
         case sheet
         case popover
+        case inline
     }
 
     @Bindable var model: QuickAddModel
@@ -158,6 +159,11 @@ struct QuickAddView: View {
             }
             .presentationDetents([.height(sheetHeight)])
             .presentationDragIndicator(.hidden)
+        case .inline:
+            VStack(alignment: .leading, spacing: 10) {
+                fields
+                bottomBar
+            }
         case .popover:
             VStack(alignment: .leading, spacing: 16) {
                 fields
@@ -365,7 +371,7 @@ struct QuickAddView: View {
     @ViewBuilder
     private var bottomBar: some View {
         switch style {
-        case .sheet:
+        case .sheet, .inline:
             // One row while the target's whole name fits in it; otherwise (accessibility
             // text sizes, a long project name) the target gets a row of its own above
             // Cancel and Add, so its name is never cut (issue #270). VoiceOver reads the
@@ -421,7 +427,7 @@ struct QuickAddView: View {
                 .controlSize(.large)
                 .tint(Color.primary)
                 .modifier(BarGlyphSize())
-        case .popover:
+        case .popover, .inline:
             button
                 .labelStyle(.titleOnly)
                 .buttonStyle(.bordered)
@@ -454,7 +460,7 @@ struct QuickAddView: View {
                 .buttonBorderShape(.circle)
                 .controlSize(.large)
                 .modifier(BarGlyphSize())
-        case .popover:
+        case .popover, .inline:
             button
                 .labelStyle(.titleOnly)
                 .buttonStyle(.borderedProminent)
@@ -514,7 +520,9 @@ struct QuickAddView: View {
 
     /// The chosen project's name, or "Inbox".
     private var targetName: String {
-        model.projectName ?? projectFallbackName
+        let project = model.projectName ?? projectFallbackName
+        guard let section = model.draft.section else { return project }
+        return project + " › " + section.name
     }
 
     /// "Inbox" for a task without a project, with or without a date, as the task detail's
