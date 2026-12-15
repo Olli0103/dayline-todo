@@ -4,42 +4,8 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
-/// The shell's regular-width layout (issue #314): the iPad's layout, and the iPhone Duo's
-/// when it is open. It is the system's tab view with a sidebar
-/// (`.tabViewStyle(.sidebarAdaptable)`, owner decision Q6 of the design review): the
-/// standard Liquid Glass sidebar, which the user shows and hides with the system's own
-/// control, and which the system turns into its tab bar when it is hidden or has no room.
-/// Nothing here asks for a device or a size: the shell chooses the layout by the
-/// horizontal size class alone, so it is the same in a Split View or Stage Manager
-/// window, in portrait and in landscape. At compact width the shell shows ``PhoneTabs``.
-///
-/// The sidebar has the tabs of the iPhone (Inbox, Today, Upcoming, Projects, Search) and,
-/// in the sidebar only, Assigned to me while the account shares a project, a section
-/// with the projects, one with the labels, one with the archived projects (issue #418),
-/// then Completed and Trash; the workspace
-/// switcher is the sidebar's header. Its rows are the system's: a symbol, a name and a
-/// count. The sidebar-only rows carry `.tabPlacement(.sidebarOnly)`, but on an iPhone the
-/// system's tab bar shows them all the same (iOS 27.0, snapshot "Regular width: Today with
-/// the sidebar hidden": a tab per project and "More" instead of Search). So while the
-/// sidebar is hidden they are left out of the tab view (``leavesOut(_:)``), and the tab
-/// bar has the five tabs of the iPhone. Whether the sidebar is on screen is what its
-/// bottom bar reports (``SidebarPresence``): the bottom bar stays in place while the
-/// sidebar's rows scroll. The header, which reported it before, scrolls away with the
-/// rows, and every row of a project or label then left the sidebar while it scrolled
-/// (owner video of 2026-12-13).
-///
-/// No content under the sidebar (issue #382, owner decision of 2026-12-12). Each tab's
-/// list is a navigation stack in the tab's content area, which the system insets by the
-/// sidebar's width. On the open Duo (iOS 27.2) plain lists can lose the remaining
-/// margin between that edge and their content. Give those lists the title's 20 pt
-/// margin while the sidebar is visible. Leave grouped lists and the bars to the system.
-/// The list background still extends under the floating sidebar during a swipe.
-///
-/// Both layouts read and write the same ``NavigationState``, so changing the width
-/// (folding and unfolding, resizing the window) keeps the list, the open task, the
-/// search text and the scroll positions; Quick Add's draft lives in the shell and stays
-/// too. Add task and Undo sit in a glass bar in the bottom bar slot of every list of the
-/// column (``WideCaptureBar``), so the last row ends above it.
+/// A dedicated column keeps sidebar text off the task list, even in portrait.
+/// The five tabs and the sidebar share NavigationState across resizing and folding.
 struct WideSidebarLayout: View {
     @AppStorage(SidebarStyle.key) private var sidebarStyle = SidebarStyle.clear
     let lists: TaskLists
@@ -49,18 +15,14 @@ struct WideSidebarLayout: View {
     let accessory: PhoneAccessory?
     let onOpenTask: @MainActor (TaskID) -> Void
     let onShowSettings: () -> Void
-    /// `false` to start with the sidebar hidden (the system's tab bar), for a snapshot.
-    private let prefersSidebar: Bool
-
-    /// The projects and labels of the sidebar.
+    @Environment(\.accentColorChoice) private var accent
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model: ProjectsOverviewModel
-
-    /// Whether the sidebar is on screen, as its bottom bar reports it (``SidebarPresence``;
-    /// the tab content's `tabBarPlacement` read `.bottomBar` with the sidebar open too).
-    /// The tabs that are only for the sidebar (Assigned to me, the projects, labels and
-    /// archived projects, Completed and Trash) are left out of the tab bar.
     @State private var showsSidebarRows: Bool
     @State private var showsHelp = false
+    @State private var projectsOpen = true
+    @State private var labelsOpen = false
+    @State private var archiveOpen = false
 
     /// - Parameter overview: A model that already observes, for a snapshot whose first
     ///   layout has every row; the layout makes its own otherwise.
@@ -78,7 +40,7 @@ struct WideSidebarLayout: View {
         _navigation = navigation
         self.account = account
         self.accessory = accessory
-        self.prefersSidebar = prefersSidebar
+        if case .label? = navigation.wrappedValue.wideSidebarItem { _labelsOpen = State(initialValue: true) }
         _showsSidebarRows = State(initialValue: prefersSidebar)
         _model = State(initialValue: overview ?? lists.projectsOverviewModel())
         self.onOpenTask = onOpenTask
@@ -86,39 +48,23 @@ struct WideSidebarLayout: View {
     }
 
     var body: some View {
-        TabView(selection: selection) {
-            listTabs
-            projectTabs
-            labelTabs
-            archivedProjectTabs
-            archiveTabs
-        }
-        .tabViewStyle(.sidebarAdaptable)
-        .modifier(SidebarPlacement(prefersSidebar: prefersSidebar))
-        .tabViewSidebarHeader {
-            // Switching keeps the list when it is in every workspace and opens the Inbox
-            // instead of a project of the previous one, as on the Mac.
-            WorkspaceSwitcher(model: lists.workspaces) {
-                switch navigation.wideSidebarItem {
-                case .project?, .label?: navigation = navigation.selectingWideSidebarItem(.inbox)
-                default: break
+        GeometryReader { proxy in
+            HStack(spacing: 0) {
+                if showsSidebarRows {
+                    sidebar(short: proxy.size.height < 680)
+                        .frame(width: min(proxy.size.width * 0.43, typeSize.isAccessibilitySize ? 384 : 288))
+                    Divider()
                 }
+                TabView(selection: $navigation.selection) {
+                    listTabs
+                }
+                .tabViewStyle(.tabBarOnly)
             }
         }
-        .tabViewSidebarBottomBar {
-            Button {
-                showsHelp = true
-            } label: {
-                Label {
-                    Text("Help", tableName: "Help")
-                } icon: {
-                    SidebarGlyph(icon: .help, style: sidebarStyle)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
+        .onChange(of: model.archivedItems, initial: true) {
+            if case let .project(id) = shownItem, model.archivedItems.contains(where: { $0.id == id }) {
+                archiveOpen = true
             }
-            .accessibilityIdentifier("sidebar-help")
-            .background { SidebarPresence(isShown: $showsSidebarRows) }
         }
         .sheet(isPresented: $showsHelp) {
             SidebarHelpSheet()
@@ -128,12 +74,246 @@ struct WideSidebarLayout: View {
         .environment(\.showsCaptureAccessory, accessory != nil)
     }
 
-    // MARK: - Tabs
+    private func sidebar(short: Bool) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    if lists.workspaces.isVisible {
+                        WorkspaceSwitcher(model: lists.workspaces) {
+                            switch navigation.wideSidebarItem {
+                            case .project?, .label?: navigation = navigation.selectingWideSidebarItem(.inbox)
+                            default: break
+                            }
+                        }
+                        .padding(12)
+                    }
+                    destinations(short: short)
+                    groups
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 2)
+            }
+            .clipped()
+            Divider()
+            Group {
+                if short || typeSize.isAccessibilitySize { footerIcons } else { footer }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, short ? 0 : 6)
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+    }
 
-    /// The iPhone's tabs, with Assigned to me while the account shares a project.
-    @TabContentBuilder<WideSidebarItem>
-    private var listTabs: some TabContent<WideSidebarItem> {
-        Tab(value: WideSidebarItem.inbox) {
+    @ViewBuilder private func destinations(short: Bool) -> some View {
+        row(.inbox, "inbox", Text("Inbox"), .inbox, lists.counts.badge(for: .inbox))
+            .dropDestination(for: TaskDragItem.self) { (items: [TaskDragItem], _: DropSession) in
+                lists.performDrop(items) { task in _ = await lists.drop(task, onProject: nil) }
+            }
+        row(.today, "today", Text("Today"), .today, lists.counts.badge(for: .today))
+        row(.upcoming, "upcoming", Text("Upcoming"), .upcoming)
+        if lists.team.offersAssignedToMe {
+            link(.assigned, "assigned", TeamText.assignedToMe, lists.assigned.tasks.count) { AssignedToMeIcon() }
+        }
+        row(.filters, "filters", FiltersText.title, .filters)
+        row(.reporting, "reporting", ReportingText.title, .reporting)
+        if !short && !typeSize.isAccessibilitySize {
+            link(.search, "search", Text("Search")) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var groups: some View {
+        VStack(spacing: 0) {
+            Divider().padding(.top, 4)
+            HStack(spacing: 0) {
+                row(.projects, "projects", Text("Projects"), .projects)
+                if !model.items.isEmpty {
+                    Button {
+                        projectsOpen.toggle()
+                    } label: {
+                        Image(systemName: projectsOpen ? "chevron.down" : "chevron.forward")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(Text("Projects", tableName: "Projects"))
+                    .accessibilityValue(Text(projectsOpen ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
+                    .accessibilityIdentifier("wide-group-projects")
+                }
+            }
+            if projectsOpen {
+                ForEach(projectRows) { row in
+                    projectLink(row.item)
+                        .padding(.leading, row.parentName == nil ? 12 : 26)
+                        .accessibilityHint(
+                            row.parentName.map { Text("Sub-project of \($0)", tableName: "Projects") }
+                                ?? Text(verbatim: "")
+                        )
+                        .dropDestination(for: TaskDragItem.self) { (items: [TaskDragItem], _: DropSession) in
+                            lists.performDrop(items) { task in
+                                guard lists.acceptsDrop(in: row.id) else { return }
+                                _ = await lists.drop(task, onProject: row.id)
+                            }
+                        }
+                }
+            }
+            heading(Text("Labels", tableName: "Projects"), "labels", model.labels.count, $labelsOpen)
+            if labelsOpen {
+                ForEach(model.labels) { label in
+                    link(
+                        .label(label.id), "label-\(label.id.rawValue)", Text(verbatim: label.name),
+                        model.labelCount(for: label.id) ?? 0
+                    ) {
+                        SidebarLabelIcon(color: label.color)
+                    }
+                }
+            }
+            heading(Text("Archived", tableName: "Projects"), "archived", model.archivedItems.count, $archiveOpen)
+            if archiveOpen {
+                ForEach(model.archivedItems) { item in projectLink(item) }
+            }
+        }
+    }
+
+    private func projectLink(_ item: ProjectListItem) -> some View {
+        link(.project(item.id), "project-\(item.id.rawValue)", Text(verbatim: item.project.name), item.openCount) {
+            ProjectProgressRing(color: item.project.color, progress: item.progress)
+        }
+        .accessibilityValue(ProjectProgressRing.accessibilityValue(item.progress))
+    }
+
+    private func heading(_ title: Text, _ id: String, _ count: Int, _ open: Binding<Bool>) -> some View {
+        VStack(spacing: 0) {
+            Divider()
+            Button {
+                open.wrappedValue.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    title.font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Text(count, format: .number).monospacedDigit()
+                    if count > 0 {
+                        Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.forward")
+                            .accessibilityHidden(true)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(count == 0)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("wide-group-\(id)")
+            .accessibilityValue(Text(open.wrappedValue && count > 0 ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
+        }
+        .padding(.top, 2)
+    }
+
+    private var footer: some View {
+        VStack(spacing: 2) {
+            row(.completed, "completed", CompletedText.title, .completed)
+            row(.trash, "trash", Text("Trash", tableName: "Trash"), .trash)
+            Button {
+                showsHelp = true
+            } label: {
+                line(Text("Help", tableName: "Help"), 0) { SidebarGlyph(icon: .help, style: sidebarStyle) }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sidebar-help")
+        }
+    }
+
+    private var footerIcons: some View {
+        HStack {
+            Button {
+                navigation = navigation.selectingWideSidebarItem(.search)
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(
+                        shownItem == .search ? accent.dynamicColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12)
+                    )
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel(Text("Search"))
+            .accessibilityIdentifier("wide-sidebar-search")
+            .accessibilityAddTraits(shownItem == .search ? .isSelected : [])
+            footerButton(.completed, "wide-sidebar-completed", CompletedText.title, .completed)
+            footerButton(.trash, "wide-sidebar-trash", Text("Trash", tableName: "Trash"), .trash)
+            footerButton(nil, "sidebar-help", Text("Help", tableName: "Help"), .help)
+        }
+    }
+
+    private func footerButton(_ item: WideSidebarItem?, _ id: String, _ title: Text, _ icon: SidebarIcon) -> some View {
+        Button {
+            if let item { navigation = navigation.selectingWideSidebarItem(item) } else { showsHelp = true }
+        } label: {
+            SidebarGlyph(icon: icon, style: sidebarStyle)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .background(shownItem == item ? accent.dynamicColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12))
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(id)
+        .accessibilityAddTraits(shownItem == item ? .isSelected : [])
+    }
+
+    private func row(_ item: WideSidebarItem, _ id: String, _ title: Text, _ icon: SidebarIcon, _ count: Int = 0)
+        -> some View
+    {
+        link(item, id, title, count) { SidebarGlyph(icon: icon, style: sidebarStyle) }
+    }
+
+    private func link<Icon: View>(
+        _ item: WideSidebarItem, _ id: String, _ title: Text, _ count: Int = 0, @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        Button {
+            navigation = navigation.selectingWideSidebarItem(item)
+        } label: {
+            line(title, count, icon: icon)
+                .fontWeight(item == shownItem ? .semibold : .regular)
+                .background(item == shownItem ? accent.dynamicColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(item == shownItem ? .isSelected : [])
+        .accessibilityIdentifier("wide-sidebar-\(id)")
+    }
+
+    private func line<Icon: View>(_ title: Text, _ count: Int, @ViewBuilder icon: () -> Icon) -> some View {
+        let badge = Text(count, format: .number).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+        return Group {
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        icon()
+                        Spacer()
+                        if count > 0 { badge }
+                    }
+                    title.fixedSize(horizontal: false, vertical: true)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    icon().frame(width: 26)
+                    title.lineLimit(1)
+                    Spacer(minLength: 0)
+                    if count > 0 { badge.fixedSize() }
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 6)
+        .frame(maxWidth: .infinity, minHeight: sidebarStyle == .compact ? 44 : 46, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @TabContentBuilder<Destination>
+    private var listTabs: some TabContent<Destination> {
+        Tab(value: Destination.inbox) {
             column(.inbox)
         } label: {
             Label {
@@ -147,11 +327,10 @@ struct WideSidebarLayout: View {
         .dropDestination(for: TaskDragItem.self) { items in
             lists.performDrop(items) { task in _ = await lists.drop(task, onProject: nil) }
         }
-        .accessibilityIdentifier("wide-sidebar-inbox")
         .customizationID("dayline.inbox")
         .customizationBehavior(.disabled, for: .sidebar, .tabBar)
 
-        Tab(value: WideSidebarItem.today) {
+        Tab(value: Destination.today) {
             column(.today)
         } label: {
             Label {
@@ -161,12 +340,11 @@ struct WideSidebarLayout: View {
             }
         }
         .badge(lists.counts.badge(for: .today))
-        .accessibilityIdentifier("wide-sidebar-today")
         .customizationID("dayline.today")
         .customizationBehavior(.disabled, for: .sidebar, .tabBar)
 
         // No count, as on the Mac: Upcoming has no end.
-        Tab(value: WideSidebarItem.upcoming) {
+        Tab(value: Destination.upcoming) {
             column(.upcoming)
         } label: {
             Label {
@@ -175,50 +353,12 @@ struct WideSidebarLayout: View {
                 SidebarGlyph(icon: .upcoming, style: sidebarStyle)
             }
         }
-        .accessibilityIdentifier("wide-sidebar-upcoming")
         .customizationID("dayline.upcoming")
         .customizationBehavior(.disabled, for: .sidebar, .tabBar)
 
-        Tab(value: WideSidebarItem.filters) {
-            column(.filters)
-        } label: {
-            Label { FiltersText.title } icon: { SidebarGlyph(icon: .filters, style: sidebarStyle) }
-        }
-        .hidden(leavesOut(.filters))
-        .tabPlacement(.sidebarOnly)
-        .accessibilityIdentifier("wide-sidebar-filters")
-        .customizationID("dayline.filters")
-
-        Tab(value: WideSidebarItem.reporting) {
-            column(.reporting)
-        } label: {
-            Label { ReportingText.title } icon: { SidebarGlyph(icon: .reporting, style: sidebarStyle) }
-        }
-        .hidden(leavesOut(.reporting))
-        .tabPlacement(.sidebarOnly)
-        .accessibilityIdentifier("wide-sidebar-reporting")
-        .customizationID("dayline.reporting")
-
-        // With a shared project, as on the Mac (issue #334). In the sidebar only: in the
-        // tab bar it is a row of the Projects tab, as on the iPhone.
-        Tab(value: WideSidebarItem.assigned) {
-            column(.assigned)
-        } label: {
-            Label {
-                TeamText.assignedToMe
-            } icon: {
-                // The user's own picture when they have one (issue #397).
-                AssignedToMeIcon()
-            }
-        }
-        .badge(lists.assigned.tasks.count)
-        .hidden(!lists.team.offersAssignedToMe || leavesOut(.assigned))
-        .tabPlacement(.sidebarOnly)
-        .accessibilityIdentifier("wide-sidebar-assigned")
-        .customizationID("dayline.assigned")
-
-        Tab(value: WideSidebarItem.projects) {
-            column(.projects)
+        Tab(value: Destination.projects) {
+            let item: WideSidebarItem = navigation.selection == .projects ? shownItem : .projects
+            column(item).id(item)
         } label: {
             Label {
                 Text("Projects")
@@ -226,11 +366,10 @@ struct WideSidebarLayout: View {
                 SidebarGlyph(icon: .projects, style: sidebarStyle)
             }
         }
-        .accessibilityIdentifier("wide-sidebar-projects")
         .customizationID("dayline.projects")
         .customizationBehavior(.disabled, for: .sidebar, .tabBar)
 
-        Tab(value: WideSidebarItem.search, role: .search) {
+        Tab(value: Destination.search, role: .search) {
             column(.search)
         } label: {
             Label {
@@ -239,137 +378,8 @@ struct WideSidebarLayout: View {
                 Image(systemName: "magnifyingglass")
             }
         }
-        .accessibilityIdentifier("wide-sidebar-search")
         .customizationID("dayline.search")
         .customizationBehavior(.disabled, for: .sidebar, .tabBar)
-    }
-
-    /// The projects, sub-projects after theirs, each with its open count.
-    @TabContentBuilder<WideSidebarItem>
-    private var projectTabs: some TabContent<WideSidebarItem> {
-        TabSection {
-            ForEach(projectRows) { row in
-                Tab(value: WideSidebarItem.project(row.id)) {
-                    column(.project(row.id))
-                } label: {
-                    Label {
-                        Text(verbatim: row.item.project.name)
-                    } icon: {
-                        // The project's progress ring in its colour, as in the Projects list.
-                        SidebarProjectIcon(color: row.item.project.color, progress: row.item.progress)
-                    }
-                }
-                .badge(row.item.openCount)
-                // Empty until the completed history is known, so VoiceOver reads no value.
-                .accessibilityValue(ProjectProgressRing.accessibilityValue(row.item.progress))
-                .accessibilityHint(
-                    row.parentName.map { Text("Sub-project of \($0)", tableName: "Projects") } ?? Text(verbatim: ""))
-                // A task dropped here moves to the project, with its subtasks (issue #336).
-                .dropDestination(for: TaskDragItem.self) { items in
-                    lists.performDrop(items) { task in
-                        guard lists.acceptsDrop(in: row.id) else { return }
-                        _ = await lists.drop(task, onProject: row.id)
-                    }
-                }
-                .accessibilityIdentifier("wide-sidebar-project-\(row.id.rawValue)")
-                .customizationID("dayline.project.\(row.id.rawValue)")
-                .hidden(leavesOut(.project(row.id)))
-                .tabPlacement(.sidebarOnly)
-            }
-        } header: {
-            Text("Projects", tableName: "Projects")
-        }
-        .hidden(model.items.isEmpty)
-    }
-
-    @TabContentBuilder<WideSidebarItem>
-    private var labelTabs: some TabContent<WideSidebarItem> {
-        TabSection {
-            ForEach(model.labels) { label in
-                Tab(value: WideSidebarItem.label(label.id)) {
-                    column(.label(label.id))
-                } label: {
-                    Label {
-                        Text(verbatim: label.name)
-                    } icon: {
-                        // In the label's colour, not the sidebar's tint.
-                        SidebarLabelIcon(color: label.color)
-                    }
-                }
-                .badge(model.labelCount(for: label.id) ?? 0)
-                .accessibilityIdentifier("wide-sidebar-label-\(label.id.rawValue)")
-                .customizationID("dayline.label.\(label.id.rawValue)")
-                .hidden(leavesOut(.label(label.id)))
-                .tabPlacement(.sidebarOnly)
-            }
-        } header: {
-            Text("Labels", tableName: "Projects")
-        }
-        .hidden(model.labels.isEmpty)
-    }
-
-    /// Archived projects (issue #418): a section of its own below the projects and labels.
-    /// A row opens the project read-only; a task can't be dropped on it
-    /// (``TaskLists/acceptsDrop(in:)``), so it is no drop destination.
-    @TabContentBuilder<WideSidebarItem>
-    private var archivedProjectTabs: some TabContent<WideSidebarItem> {
-        TabSection {
-            ForEach(model.archivedItems) { item in
-                Tab(value: WideSidebarItem.project(item.id)) {
-                    column(.project(item.id))
-                } label: {
-                    Label {
-                        Text(verbatim: item.project.name)
-                    } icon: {
-                        SidebarProjectIcon(color: item.project.color, progress: item.progress)
-                    }
-                }
-                .badge(item.openCount)
-                // Empty until the completed history is known, so VoiceOver reads no value.
-                .accessibilityValue(ProjectProgressRing.accessibilityValue(item.progress))
-                .accessibilityIdentifier("wide-sidebar-project-\(item.id.rawValue)")
-                .customizationID("dayline.archived.\(item.id.rawValue)")
-                .hidden(leavesOut(.project(item.id)))
-                .tabPlacement(.sidebarOnly)
-            }
-        } header: {
-            Text("Archived", tableName: "Projects")
-        }
-        .hidden(model.archivedItems.isEmpty)
-    }
-
-    /// Completed and Trash; no counts, like Upcoming: the lists have no end.
-    @TabContentBuilder<WideSidebarItem>
-    private var archiveTabs: some TabContent<WideSidebarItem> {
-        TabSection {
-            Tab(value: WideSidebarItem.completed) {
-                column(.completed)
-            } label: {
-                Label {
-                    CompletedText.title
-                } icon: {
-                    SidebarGlyph(icon: .completed, style: sidebarStyle)
-                }
-            }
-            .accessibilityIdentifier("wide-sidebar-completed")
-            .customizationID("dayline.completed")
-            .hidden(leavesOut(.completed))
-            .tabPlacement(.sidebarOnly)
-
-            Tab(value: WideSidebarItem.trash) {
-                column(.trash)
-            } label: {
-                Label {
-                    Text("Trash", tableName: "Trash")
-                } icon: {
-                    SidebarGlyph(icon: .trash, style: sidebarStyle)
-                }
-            }
-            .accessibilityIdentifier("wide-sidebar-trash")
-            .customizationID("dayline.trash")
-            .hidden(leavesOut(.trash))
-            .tabPlacement(.sidebarOnly)
-        }
     }
 
     /// A project of the sidebar; `parentName` for a sub-project.
@@ -388,13 +398,24 @@ struct WideSidebarLayout: View {
 
     // MARK: - The list column
 
-    /// A tab's list in its own navigation stack, as a tab's stack on the iPhone: the
-    /// large title scrolls with the list and collapses into the bar.
+    /// Each tab keeps its stack. An inline title leaves the full column for tasks.
     private func column(_ item: WideSidebarItem) -> some View {
         let bar = WideCaptureBar(accessory: accessory)
         return NavigationStack(path: path(item)) {
             root(item)
+                .navigationBarTitleDisplayMode(showsSidebarRows ? .inline : .automatic)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showsSidebarRows.toggle()
+                        } label: {
+                            Image(systemName: "sidebar.leading")
+                        }
+                        .accessibilityLabel(
+                            Text(showsSidebarRows ? "Hide Sidebar" : "Show Sidebar", tableName: "Settings")
+                        )
+                        .accessibilityIdentifier("wide-sidebar-toggle")
+                    }
                     ToolbarItem(placement: .topBarLeading) {
                         NotificationBell(lists: lists, onOpen: onOpenTask)
                     }
@@ -406,6 +427,7 @@ struct WideSidebarLayout: View {
                 .wideCaptureBar(bar)
                 .phoneListRoutes(lists: lists, onOpenTask: onOpenTask, anchor: anchor, captureBar: bar)
         }
+        .toolbarVisibility(showsSidebarRows ? .hidden : .visible, for: .tabBar)
         .environment(\.taskListLeadingMargin, showsSidebarRows ? 20 : nil)
         .taskRowActionsHost(lists: lists)
         // Rows that scroll under the title or the Add Task bar are covered, not only
@@ -446,21 +468,9 @@ struct WideSidebarLayout: View {
     }
 
     /// The tab that shows the current list; Projects while its own list is open.
-    private var shownItem: WideSidebarItem { navigation.wideSidebarItem ?? .projects }
-
-    /// Whether the sidebar-only tab `item` is left out of the tab view: only while the tab
-    /// bar is shown instead of the sidebar, and never the chosen tab, which the tab view
-    /// must keep (selecting a tab it no longer has stops the app).
-    private func leavesOut(_ item: WideSidebarItem) -> Bool {
-        !showsSidebarRows && item != shownItem
-    }
-
-    private var selection: Binding<WideSidebarItem> {
-        Binding {
-            shownItem
-        } set: { item in
-            navigation = navigation.selectingWideSidebarItem(item)
-        }
+    private var shownItem: WideSidebarItem {
+        if !showsSidebarRows && navigation.selection == .projects { return .projects }
+        return navigation.wideSidebarItem ?? .projects
     }
 
     /// What `item`'s stack has pushed. Only the shown tab has a path: the navigation
@@ -468,10 +478,16 @@ struct WideSidebarLayout: View {
     /// and Trash share the Projects tab's.
     private func path(_ item: WideSidebarItem) -> Binding<[ListRoute]> {
         Binding {
-            shownItem == item ? navigation.wideColumnPath : []
+            guard shownItem == item else { return [] }
+            // With no sidebar, keep the full Projects path so Back can reach its root.
+            return showsSidebarRows ? navigation.wideColumnPath : navigation.path(for: navigation.selection)
         } set: { path in
             guard shownItem == item else { return }
-            navigation.setWideColumnPath(path)
+            if showsSidebarRows {
+                navigation.setWideColumnPath(path)
+            } else {
+                navigation.setPath(path, for: navigation.selection)
+            }
         }
     }
 
@@ -489,74 +505,6 @@ struct WideSidebarLayout: View {
         } set: { query in
             lists.search.query = query
             navigation.searchQuery = query
-        }
-    }
-}
-
-/// Starts the tab view with its sidebar shown (or, for a snapshot, hidden). On the iPad
-/// the user changes it with the system's control; on an iPhone the system shows one of
-/// the two (`defaultTabBarPlacement`, iOS 27).
-private struct SidebarPlacement: ViewModifier {
-    let prefersSidebar: Bool
-
-    func body(content: Content) -> some View {
-        let placement: AdaptableTabBarPlacement = prefersSidebar ? .sidebar : .tabBar
-        if #available(iOS 27.0, *) {
-            content
-                .defaultAdaptableTabBarPlacement(placement)
-                .defaultTabBarPlacement(placement)
-        } else {
-            content
-                .defaultAdaptableTabBarPlacement(placement)
-        }
-    }
-}
-
-/// Reports whether the sidebar is on screen (``WideSidebarLayout/showsSidebarRows``). It
-/// is the sidebar's bottom bar, which the system keeps in place below the rows however far
-/// they are scrolled, so it appears and disappears with the sidebar and with nothing
-/// else. It draws nothing and has no height.
-private struct SidebarPresence: View {
-    @Binding var isShown: Bool
-
-    var body: some View {
-        Color.clear
-            .frame(height: 0)
-            .accessibilityHidden(true)
-            .onAppear { isShown = true }
-            .onDisappear { isShown = false }
-    }
-}
-
-/// A project's icon in the sidebar: its progress ring in the project's colour
-/// (``ProjectProgressRing``), as in the Projects list (owner, 2026-12-13). The sidebar
-/// draws a row's symbol in the tint, so a symbol coloured by `foregroundStyle` came out
-/// in the accent for every project; the ring is drawn into an image kept in its own
-/// colours (`renderingMode(.original)`). VoiceOver reads the progress as the row's value.
-///
-/// The image is as wide as the place the sidebar keeps for a symbol
-/// (``SidebarIconImages/slotWidth``), the ring in its middle: the sidebar gives an image
-/// that is no symbol its own width, and a narrower one moved the project's name to the
-/// left of "Inbox" and "Today". Like the sidebar's symbols, it keeps its size at the
-/// accessibility text sizes. Images are drawn once per colour, progress and appearance
-/// (``SidebarIconImages``), not on every update of the sidebar.
-private struct SidebarProjectIcon: View {
-    let color: String?
-    let progress: Double?
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.displayScale) private var displayScale
-
-    var body: some View {
-        if let image = SidebarIconImages.ring(
-            color: color, progress: progress, colorScheme: colorScheme, contrast: contrast, scale: displayScale)
-        {
-            Image(uiImage: image)
-                .renderingMode(.original)
-                .accessibilityHidden(true)
-        } else {
-            Image(systemName: "circle.dotted")
         }
     }
 }
@@ -580,46 +528,6 @@ private struct SidebarLabelIcon: View {
     private var tint: UIColor {
         guard let parsed = UserColor.parse(color) else { return .secondaryLabel }
         return UIColor(red: parsed.red, green: parsed.green, blue: parsed.blue, alpha: 1)
-    }
-}
-
-/// The images of the sidebar's project icons, kept by what they show.
-@MainActor
-private enum SidebarIconImages {
-    /// The width the sidebar keeps for a row's symbol at the standard text size, measured
-    /// on the snapshot "Regular width: Today with its overdue tasks, the sidebar shown"
-    /// (iOS 27.0): symbols are centred 14 pt after the row's leading edge and the names
-    /// start 10.5 pt after that place's end.
-    static let slotWidth: CGFloat = 28
-    /// The image's height: the ring (16 pt) with room for its round line caps.
-    static let slotHeight: CGFloat = 22
-
-    private static let cache: NSCache<NSString, UIImage> = {
-        let cache = NSCache<NSString, UIImage>()
-        cache.countLimit = 256
-        return cache
-    }()
-
-    /// The progress ring of a project, `progress` to the nearest percent.
-    static func ring(
-        color: String?, progress: Double?, colorScheme: ColorScheme, contrast: ColorSchemeContrast, scale: CGFloat
-    ) -> UIImage? {
-        let percent = progress.map { Int(($0 * 100).rounded()) }
-        let appearance = "\(colorScheme == .dark ? "dark" : "light")|\(contrast == .increased ? "high" : "standard")"
-        let key = "\(color ?? "-")|\(percent.map(String.init) ?? "-")|\(appearance)|\(scale)" as NSString
-        if let image = cache.object(forKey: key) { return image }
-        let renderer = ImageRenderer(
-            content: ProjectProgressRing(color: color, progress: percent.map { Double($0) / 100 })
-                .frame(width: slotWidth, height: slotHeight)
-                // The renderer starts from the default environment: what the ring reads
-                // is passed on, and its size stays the standard one, like the symbols'.
-                .environment(\.colorScheme, colorScheme)
-                .environment(\._colorSchemeContrast, contrast)
-                .environment(\.dynamicTypeSize, .large))
-        renderer.scale = scale
-        guard let image = renderer.uiImage else { return nil }
-        cache.setObject(image, forKey: key)
-        return image
     }
 }
 

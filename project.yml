@@ -73,7 +73,8 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
-        TARGETED_DEVICE_FAMILY: "1"
+        "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        TARGETED_DEVICE_FAMILY: "1,2"
         # Mac entitlements from build settings: App Sandbox, outgoing connections and reading
         # the calendars (issue #322: calendar events in Today and Upcoming, opt-in).
         ENABLE_APP_SANDBOX: YES
@@ -168,7 +169,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoWidgets-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: OpenTodo
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         # The App Group only (Extensions/OpenTodoWidgets.entitlements); on the Mac also App
         # Sandbox, which every app extension needs. Signed like the app (docs/release.md).
         CODE_SIGN_ENTITLEMENTS: Extensions/OpenTodoWidgets.entitlements
@@ -213,7 +214,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoShare-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: OpenTodo
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         # The App Group only (Extensions/OpenTodoShare.entitlements); on the Mac also App
         # Sandbox, and no outgoing connections. Signed like the app (docs/release.md).
         CODE_SIGN_ENTITLEMENTS: Extensions/OpenTodoShare.entitlements
@@ -336,7 +337,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).snapshottests
-        TARGETED_DEVICE_FAMILY: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo
         BUNDLE_LOADER: $(TEST_HOST)
     dependencies:

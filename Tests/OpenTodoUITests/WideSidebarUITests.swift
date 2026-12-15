@@ -21,29 +21,28 @@ final class WideSidebarUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    /// The sidebar's sections scroll under its header. The rows that only the sidebar has
-    /// (projects, labels, Completed, Trash) stay while it does: they once followed the
-    /// header's visibility and went away as soon as it scrolled off.
+    /// The footer is pinned independently of the groups and their open state.
     @MainActor
     func testSidebarKeepsItsRowsWhileItScrolls() throws {
         let app = try launchWide()
         let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
-        XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
-        let inbox = element("wide-sidebar-inbox", in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
         let trash = element("wide-sidebar-trash", in: app)
-        let sidebar = sidebarPoint(in: app)
-
-        // Up until Trash, the last row, is on screen, then back to the top, twice: the
-        // header leaves and comes back each time.
-        for round in 1...2 {
-            for _ in 0..<8 where !isOnScreen(trash, in: app) { drag(from: sidebar, by: -160) }
-            XCTAssertTrue(isOnScreen(trash, in: app), "The sidebar scrolls to Trash, its last row (round \(round))")
-            XCTAssertTrue(
-                element("wide-sidebar-completed", in: app).exists, "Completed is above Trash (round \(round))")
-            for _ in 0..<8 where !isOnScreen(inbox, in: app) { drag(from: sidebar, by: 160) }
-            XCTAssertTrue(isOnScreen(inbox, in: app), "The sidebar scrolls back to the Inbox (round \(round))")
-            XCTAssertTrue(home.waitForExistence(timeout: 5), "The projects are still in the sidebar (round \(round))")
-        }
+        XCTAssertTrue(trash.isHittable)
+        let bottom = trash.frame.midY
+        let point = sidebarPoint(in: app)
+        let archive = element("wide-group-archived", in: app)
+        let inbox = element("wide-sidebar-inbox", in: app)
+        for _ in 0..<8 where !archive.isHittable { drag(from: point, by: -160) }
+        XCTAssertTrue(archive.exists)
+        XCTAssertTrue(element("wide-sidebar-completed", in: app).isHittable)
+        XCTAssertTrue(element("sidebar-help", in: app).isHittable)
+        XCTAssertEqual(trash.frame.midY, bottom, accuracy: 1)
+        for _ in 0..<8 where !inbox.isHittable { drag(from: point, by: 160) }
+        XCTAssertTrue(inbox.isHittable)
+        XCTAssertTrue(home.exists)
+        trash.tap()
+        waitUntil("Trash opens", in: app) { trash.isSelected }
     }
 
     /// With the sidebar hidden, its rows are gone and the list stays; where the system
@@ -192,7 +191,14 @@ final class WideSidebarUITests: XCTestCase {
         let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
         XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
         let sidebar = sidebarPoint(in: app)
-        for _ in 0..<8 where !isOnScreen(label, in: app) { drag(from: sidebar, by: -160) }
+        let group = element("wide-group-labels", in: app)
+        for _ in 0..<8 where !group.isHittable { drag(from: sidebar, by: -160) }
+        XCTAssertTrue(group.isHittable)
+        XCTAssertFalse(label.exists)
+        group.tap()
+        XCTAssertTrue(label.waitForExistence(timeout: 5))
+        XCTAssertTrue(home.exists)
+        for _ in 0..<8 where !label.isHittable { drag(from: sidebar, by: -160) }
         XCTAssertTrue(isOnScreen(label, in: app), "The sidebar lists the labels")
         label.tap()
         let title = app.navigationBars["Errands"].firstMatch
@@ -237,16 +243,10 @@ final class WideSidebarUITests: XCTestCase {
         return app
     }
 
-    /// The system's control that shows and hides the sidebar.
     @MainActor
     private func sidebarToggle(in app: XCUIApplication) throws -> XCUIElement {
-        let named = NSPredicate(
-            format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@", "sidebar", "Sidebar")
-        let toggle = app.buttons.matching(named).firstMatch
-        guard toggle.waitForExistence(timeout: 5) else {
-            attachScreen(of: app)
-            throw XCTSkip("This system offers no control to hide the sidebar")
-        }
+        let toggle = app.buttons["wide-sidebar-toggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         return toggle
     }
 

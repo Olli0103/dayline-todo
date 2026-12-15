@@ -4,7 +4,7 @@
 
 # Dayline for OpenTodo
 
-**Plan your day on iPhone, Mac and Apple Watch.**<br>
+**Plan your day on iPhone, iPad, Mac and Apple Watch.**<br>
 Keep your tasks on your own [OpenTodo](https://open-todo.app/) server and work offline.
 
 [![Join the public beta on TestFlight](https://img.shields.io/badge/TestFlight-Join_the_beta-5052D6?style=for-the-badge&logo=apple&logoColor=white)](https://testflight.apple.com/join/XfPDGUBB)
@@ -68,6 +68,7 @@ Dayline also supports Siri, Shortcuts, Spotlight, the Share sheet and Control Ce
 | Device | Minimum version |
 | --- | --- |
 | iPhone | iOS 26 |
+| iPad | iPadOS 26 |
 | Mac | macOS 26 |
 | Apple Watch | watchOS 26 and an iPhone running Dayline |
 
@@ -90,7 +91,7 @@ open OpenTodo.xcodeproj
 
 The example configuration is enough for simulator builds. For a physical device, set your own signing team and bundle prefix in the local file. Keep that file out of Git.
 
-Select the **OpenTodo** scheme for an iPhone simulator or **My Mac**, or **OpenTodoWatch** for a Watch simulator. You can also build from the command line.
+Select the **OpenTodo** scheme for an iPhone or iPad simulator or **My Mac**, or **OpenTodoWatch** for a Watch simulator. You can also build from the command line.
 
 ```sh
 xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -destination 'generic/platform=iOS Simulator' build
@@ -106,7 +107,7 @@ The Xcode project, targets and Swift modules keep the name **OpenTodo** (`OpenTo
 
 ## Architecture
 
-Dayline uses SwiftUI and a shared [Swift package](Packages/OpenTodoKit). The Xcode project contains the iPhone and Mac app, extensions and companion Watch app.
+Dayline uses SwiftUI and a shared [Swift package](Packages/OpenTodoKit). The Xcode project contains the universal iPhone and iPad app, the Mac app, extensions and companion Watch app.
 
 <details>
 <summary>Explore the Swift modules</summary>
@@ -120,7 +121,7 @@ Dayline uses SwiftUI and a shared [Swift package](Packages/OpenTodoKit). The Xco
 | `OpenTodoPersistence` | Local SQLite store, migrations, observable queries |
 | `OpenTodoSync` | The OpenTodo sync protocol: pull, push, outbox |
 | `OpenTodoRepository` | The single interface the UI talks to |
-| `OpenTodoFeatures` | View models shared by iPhone, Mac and Watch |
+| `OpenTodoFeatures` | View models shared by iPhone, iPad, Mac and Watch |
 | `OpenTodoDesignSystem` | Colours, rows, chips and status surfaces |
 | `OpenTodoWatchBridge` | Messages between iPhone and Watch |
 | `OpenTodoExtensionBridge` | Data shared with widgets and extensions |
@@ -147,7 +148,7 @@ If Dayline helps you, share it with another OpenTodo user or support development
 
 Dayline wouldn't exist without [OpenTodo](https://open-todo.app/), the free, open-source task manager you host yourself, made by the OpenTodo contributors ([OpenTodo on GitHub](https://github.com/OpenTodoApp/OpenTodo)). Its server keeps your tasks, its sync protocol keeps your devices in step, and its documentation is what Dayline is built from. Thank you to everyone who builds OpenTodo.
 
-Dayline is maintained separately from the OpenTodo server. Apple, iPhone, Mac and Apple Watch are trademarks of Apple Inc.
+Dayline is maintained separately from the OpenTodo server. Apple, iPhone, iPad, Mac and Apple Watch are trademarks of Apple Inc.
 
 ### Star History
 

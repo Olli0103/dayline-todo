@@ -97,6 +97,9 @@ if "archive" in args:
             write(extension / "Info.plist", extension_info)
             write(extension / "Resources" / "PrivacyInfo.xcprivacy", privacy)
     else:
+        info["UIDeviceFamily"] = [1, 2]
+        for extension_info in extensions.values():
+            extension_info["UIDeviceFamily"] = [1, 2]
         write(app / "Info.plist", info)
         write(app / "PrivacyInfo.xcprivacy", privacy)
         for name, extension_info in extensions.items():
