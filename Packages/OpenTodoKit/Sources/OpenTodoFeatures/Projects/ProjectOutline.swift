@@ -38,6 +38,13 @@ public struct ProjectListItem: Identifiable, Hashable, Sendable {
     }
 
     public var id: ProjectID { project.id }
+
+    /// ``progress`` as the project overview shows it: `nil` (a dash) also for a project
+    /// without any task, whose progress is a known 0 that says nothing.
+    public var shownProgress: Double? {
+        // No open tasks and nothing completed: an empty project.
+        openCount == 0 && progress == 0 ? nil : progress
+    }
 }
 
 /// The project tree, cut to what the iPhone's Projects list shows (docs/design.md,
@@ -97,6 +104,26 @@ public enum ProjectOutline {
     /// (docs/archived-projects.md v1.15.0).
     public static func archived(projects: [Project], counts: OpenTaskCounts) -> [ProjectListItem] {
         ProjectsModel.archived(of: projects).map { item($0.project, depth: 0, counts: counts) }
+    }
+
+    /// The project overview: every active project at every depth, each sub-project after its
+    /// parent, or with `archivedOnly` the archived ones (``archived(projects:counts:)``). A
+    /// `query` keeps the projects whose name contains it, flat (depth 0), as their parents
+    /// may not match.
+    public static func overview(
+        projects: [Project], counts: OpenTaskCounts, query: String = "", archivedOnly: Bool = false
+    ) -> [ProjectListItem] {
+        let items =
+            archivedOnly
+            ? archived(projects: projects, counts: counts)
+            : ProjectsModel.hierarchy(of: projects.active).map { item($0.project, depth: $0.depth, counts: counts) }
+        let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !filter.isEmpty else { return items }
+        return items.filter { $0.project.name.localizedStandardContains(filter) }.map { match in
+            var match = match
+            match.depth = 0
+            return match
+        }
     }
 
     private static func item(_ project: Project, depth: Int, counts: OpenTaskCounts) -> ProjectListItem {

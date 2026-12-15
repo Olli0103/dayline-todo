@@ -170,7 +170,7 @@ struct RowFocusTests {
         #expect(SidebarItem.project("p1").losesTask(movedTo: "p2"))
         #expect(SidebarItem.project("p1").losesTask(movedTo: nil))
         #expect(!SidebarItem.project("p1").losesTask(movedTo: "p1"))
-        for item in [SidebarItem.today, .upcoming, .assigned, .completed, .trash] {
+        for item in [SidebarItem.today, .upcoming, .assigned, .projects, .completed, .trash] {
             #expect(!item.losesTask(movedTo: "p1"))
         }
     }

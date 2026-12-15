@@ -37,7 +37,7 @@ public enum WideSidebarItem: Hashable, Sendable {
     }
 
     /// The sidebar item for a route that can serve as the root of a tab's stack; `nil`
-    /// for a task.
+    /// for a task, and for the project overview, which stays on top of the Projects row.
     init?(projectsRoute route: ListRoute) {
         switch route {
         case let .project(id): self = .project(id)
@@ -45,7 +45,7 @@ public enum WideSidebarItem: Hashable, Sendable {
         case .completed: self = .completed
         case .assigned: self = .assigned
         case .trash: self = .trash
-        case .task: return nil
+        case .task, .projectOverview: return nil
         }
     }
 }

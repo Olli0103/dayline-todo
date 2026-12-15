@@ -6,7 +6,8 @@ import SwiftUI
 
 /// The sidebar: Inbox, Today and Upcoming with tinted symbols, like Mail and Reminders
 /// (docs/ux-concept.md §3.3 and §4.4: Inbox in the accent colour, Today an orange sun,
-/// Upcoming a red calendar), Inbox and Today with their open-task counts; then every
+/// Upcoming a red calendar), Inbox and Today with their open-task counts; then Projects,
+/// which opens the overview of them all (``ProjectOverviewScreen``), and under it every
 /// project with its progress ring and count, sub-projects under a disclosure triangle; then
 /// Completed with a green check (#89). With two or more workspaces the workspace switcher
 /// sits above them all (issue #196). It is the system's floating glass sidebar of
@@ -97,9 +98,17 @@ struct MacSidebar: View {
             }
 
             Section {
+                // The projects' root stands in for the section's heading, and opens the
+                // overview of every project.
+                row(.projects, count: 0) {
+                    Label {
+                        Text("Projects", tableName: "Mac")
+                    } icon: {
+                        Image(systemName: "rectangle.stack")
+                            .accessibilityHidden(true)
+                    }
+                }
                 projects
-            } header: {
-                Text("Projects", tableName: "Mac")
             }
 
             // Archived projects (issue #418): a section of its own below Projects, closed

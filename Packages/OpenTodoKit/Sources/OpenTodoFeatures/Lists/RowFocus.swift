@@ -168,7 +168,7 @@ extension SidebarItem {
         switch self {
         case .inbox: projectID != nil
         case let .project(id): projectID != id
-        case .today, .upcoming, .completed, .trash, .assigned: false
+        case .today, .upcoming, .projects, .completed, .trash, .assigned: false
         }
     }
 }

@@ -100,4 +100,18 @@ struct WideSidebarTests {
         let project = state.selectingWideSidebarItem(.project("p1"))
         #expect(project.path(for: .projects) == [.project("p1")])
     }
+
+    @Test("The project overview stays on the Projects row, with a project opened from it on top")
+    func projectOverview() {
+        var state = NavigationState(selection: .projects)
+        state.setWideColumnPath([.projectOverview, .project("p1")])
+        #expect(state.path(for: .projects) == [.projectOverview, .project("p1")])
+        #expect(state.wideSidebarItem == nil)
+        #expect(state.wideColumnPath == [.projectOverview, .project("p1")])
+        #expect(state.withoutObjectRoutes.path(for: .projects) == [.projectOverview])
+        #expect(NavigationState.decoded(from: state.encoded()) == state)
+
+        let project = state.selectingWideSidebarItem(.project("p2"))
+        #expect(project.path(for: .projects) == [.project("p2")])
+    }
 }

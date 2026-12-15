@@ -23,7 +23,8 @@ import SwiftUI
 /// drags projects and labels into order. What a shared project's role does not allow is
 /// not offered (``StructureModel/rights(of:)``). Labels are managed here, in their section
 /// of this tab, rather than in Settings: docs/ux-concept.md §3.2 puts them in the Projects
-/// tab, and a change is seen where the label is listed.
+/// tab, and a change is seen where the label is listed. The toolbar's Project Overview
+/// lists every project at every depth with its progress (``ProjectOverviewScreen``).
 ///
 struct ProjectsScreen: View {
     let lists: TaskLists
@@ -183,6 +184,18 @@ struct ProjectsScreen: View {
         }
         .navigationTitle(Text("Projects", tableName: "Projects"))
         .toolbar {
+            // Every project with its progress, to find and manage them; on the leading side,
+            // as Add, Edit and the account fill the trailing one.
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink(value: ListRoute.projectOverview) {
+                    Label {
+                        ProjectOverviewScreen.title
+                    } icon: {
+                        Image(systemName: "chart.bar.horizontal.page")
+                    }
+                }
+                .accessibilityIdentifier("projects-open-overview")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 addMenu
             }

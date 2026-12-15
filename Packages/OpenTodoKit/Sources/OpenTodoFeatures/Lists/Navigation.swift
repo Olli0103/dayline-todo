@@ -24,6 +24,8 @@ public enum ListRoute: Hashable, Sendable, Codable {
     /// Every completed task, newest first, by day (Projects tab, issue #89).
     case completed
     case trash
+    /// Every project with its progress, to find and manage them (Projects tab).
+    case projectOverview
     /// The open tasks assigned to the user (Projects tab, issue #159).
     case assigned
 }

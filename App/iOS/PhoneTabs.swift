@@ -156,7 +156,7 @@ struct PhoneTabs: View {
 extension View {
     /// The screens a list pushes in the iPhone shell, in a tab's stack and in the wide
     /// layout's list column: a project, a task's detail (with Undo in its bar), a label,
-    /// Completed and Assigned to me (issue #159).
+    /// Completed, the project overview and Assigned to me (issue #159).
     /// - Parameter captureBar: The wide layout's Add Task and Undo bar, which every pushed
     ///   list carries below its rows (``WideCaptureBar``); `nil` in a tab's stack.
     func phoneListRoutes(
@@ -180,6 +180,9 @@ extension View {
                     .wideCaptureBar(captureBar)
             case .trash:
                 TrashScreen(lists: lists)
+            case .projectOverview:
+                ProjectOverviewDestination(lists: lists)
+                    .wideCaptureBar(captureBar)
             case .assigned:
                 AssignedScreen(lists: lists, scrollAnchor: anchor(.assigned))
                     .parentCompletionOffer(lists.parentOffer)

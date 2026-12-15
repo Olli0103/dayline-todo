@@ -1,0 +1,108 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Archived projects only" : {
+      "comment" : "Switch in the project overview.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur archivierte Projekte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archived projects only"
+          }
+        }
+      }
+    },
+    "Manage %@" : {
+      "comment" : "VoiceOver: the “…” button of a project in the overview. The value is the project's name.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ verwalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manage %@"
+          }
+        }
+      }
+    },
+    "No archived projects" : {
+      "comment" : "The project overview with “Archived projects only” on and none archived.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine archivierten Projekte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No archived projects"
+          }
+        }
+      }
+    },
+    "No tasks" : {
+      "comment" : "VoiceOver: a project's progress, shown as a dash, when it has no tasks.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Aufgaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tasks"
+          }
+        }
+      }
+    },
+    "Progress unknown" : {
+      "comment" : "VoiceOver: a project's progress, shown as a dash, while its completed tasks have not loaded.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortschritt unbekannt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progress unknown"
+          }
+        }
+      }
+    },
+    "Project Overview" : {
+      "comment" : "Title of the page that lists every project with its progress, and the iPhone's button that opens it.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projektübersicht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project Overview"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

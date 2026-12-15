@@ -38,6 +38,8 @@ struct MacTaskListColumn: View {
     let projectCompleted: CompletedModel?
     /// The Completed list, while it is selected (#89).
     let completed: CompletedModel?
+    /// The page of the sidebar's Projects row; the window has its sheets.
+    let projectOverview: ProjectOverviewScreen
     let isSearching: Bool
     @Binding var selection: Set<TaskID>
     var focus: FocusState<MacFocus?>.Binding
@@ -82,6 +84,7 @@ struct MacTaskListColumn: View {
                 case .inbox: inbox
                 case .upcoming: upcoming
                 case .assigned: assignedList
+                case .projects: projectOverview
                 case .project:
                     projectList
                         .id(project?.projectID)
@@ -837,7 +840,7 @@ struct MacTaskListColumn: View {
             return .list(task, in: TaskLists.headingRows(of: task, in: rows), lists: lists)
         case .upcoming:
             return .day(task, lists: lists, page: .upcoming)
-        case .assigned, .completed, .trash, nil:
+        case .assigned, .projects, .completed, .trash, nil:
             return nil
         }
     }
@@ -909,7 +912,7 @@ struct MacTaskListColumn: View {
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (projectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .trash, nil: return []
+        case .projects, .trash, nil: return []
         }
     }
 

@@ -126,6 +126,10 @@ struct MacShell: View {
                 project: project,
                 projectCompleted: shownProjectCompleted,
                 completed: completed,
+                projectOverview: ProjectOverviewScreen(
+                    lists: lists, editor: $structureEditor, deletion: $structureDeletion,
+                    sectionsProject: $sectionsProject, failure: $structureFailure,
+                    onOpen: { select(.project($0)) }),
                 isSearching: isSearching,
                 selection: $selection,
                 focus: $focus,
@@ -274,7 +278,7 @@ struct MacShell: View {
             }
             .help(inspectorHelp)
             .accessibilityIdentifier("toolbar-inspector")
-            .disabled(sidebarSelection == .trash && !isSearching)
+            .disabled(!offersInspector)
         }
     }
 
@@ -285,10 +289,15 @@ struct MacShell: View {
 
     private var inspectorPresentation: Binding<Bool> {
         Binding {
-            showsInspector && (sidebarSelection != .trash || isSearching)
+            showsInspector && offersInspector
         } set: { shown in
-            if sidebarSelection != .trash || isSearching { showsInspector = shown }
+            if offersInspector { showsInspector = shown }
         }
+    }
+
+    /// The Trash and the project overview list no task to inspect; search results do.
+    private var offersInspector: Bool {
+        isSearching || (sidebarSelection != .trash && sidebarSelection != .projects)
     }
 
     private var inspectorHelp: Text {
@@ -308,6 +317,7 @@ struct MacShell: View {
         case .today, nil: return Text("Today", tableName: "Mac")
         case .upcoming: return Text("Upcoming", tableName: "Mac")
         case .assigned: return TeamText.assignedToMe
+        case .projects: return Text("Projects", tableName: "Mac")
         case let .project(id):
             return lists.projects.name(for: id).map { Text(verbatim: $0) } ?? Text("Project", tableName: "Mac")
         case .completed: return CompletedText.title
@@ -327,7 +337,7 @@ struct MacShell: View {
         case .assigned: isLoaded = lists.assigned.hasLoaded
         case .project: isLoaded = project?.hasLoaded ?? false
         case .completed: isLoaded = completed?.hasLoaded ?? false
-        case .trash, nil: isLoaded = false
+        case .projects, .trash, nil: isLoaded = false
         }
         guard isLoaded, !isSearching else { return Text(verbatim: "") }
         // All of them, those after Show More included (#168).
@@ -356,7 +366,7 @@ struct MacShell: View {
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .trash, nil: return []
+        case .projects, .trash, nil: return []
         }
     }
 
@@ -542,7 +552,7 @@ struct MacShell: View {
         case .upcoming: return .day(upcomingCaptureDay)
         // Not into a project the user may only view (issue #159, Q6).
         case let .project(id): return lists.team.isReadOnly(id) ? .inbox : .project(id)
-        case .inbox, .assigned, .completed, .trash, nil: return .inbox
+        case .inbox, .assigned, .projects, .completed, .trash, nil: return .inbox
         }
     }
 
