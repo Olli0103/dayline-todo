@@ -9,11 +9,11 @@ The [December baseline](baseline-20261214.csv) covers 12 selected PR runs on sev
 | Mac and Watch | SwiftPM, Mac app tests and UI, macOS Design Lab, Watch build, tests and English and German snapshots |
 | iOS builds and snapshots | iOS simulator and Design Lab builds, design system, app snapshots in English and German |
 | iPhone (drag) | Inbox drag with Undo and accent persistence in separate invocations on one compact simulator build. |
-| iPhone (navigation) | Navigation, settings, row actions and status, then a separate wide simulator run |
+| iPhone (navigation) | Navigation, settings, row actions and status, then wide iPhone and iPad runs |
 | iPhone (editing) | Editing, projects, Quick Add, repeats and sign-in flow |
 | iPhone (remaining) | App unit tests and the complement of the other UI filters, including future suites |
 
-The [manifest](../../scripts/ci/test_manifest.json) is based on the [first attempt of PR 62](https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/attempts/1). Individual XCTest durations omit build, boot, relaunch and other overhead. A PR changing the manifest must preserve the disjoint partition tests. The wide run reuses the compact build with the same iOS runtime on a Pro Max or Duo. It must execute the sidebar suite successfully. An unavailable simulator or an entirely skipped suite blocks the Apple result. Performance measurements remain opt-in.
+The [manifest](../../scripts/ci/test_manifest.json) is based on the [first attempt of PR 62](https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/attempts/1). Individual XCTest durations omit build, boot, relaunch and other overhead. A PR changing the manifest must preserve the disjoint partition tests. The navigation job reuses the compact build on a Pro Max or Duo and a fresh iPad Pro 13-inch (M5) on the standard iOS 27.2 runtime. Both public and private jobs use the same test script. Each device produces a separate result bundle. A missing simulator or a skipped sidebar case on either device blocks the Apple result. Performance measurements remain opt-in.
 
 ## How to compare
 
