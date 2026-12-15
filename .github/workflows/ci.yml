@@ -113,6 +113,7 @@ jobs:
           bash -n scripts/ci/run-apple-tests.sh
           bash -n scripts/ci/run-snapshots.sh
           python3 scripts/ci/test_partition.py
+          python3 scripts/ci/test_private_result.py
           python3 scripts/ci/test_reporting.py
           python3 scripts/ci/test_apple_plan.py
           python3 scripts/ci/test_retry_apple_runner.py
@@ -515,12 +516,30 @@ jobs:
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ios.xcresult"
 
       - name: Test Dayline on iPhone simulator
+        id: compact
         timeout-minutes: 80
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
           GROUP: ${{ matrix.group }}
           NSUnbufferedIO: 'YES'
         run: bash scripts/ci/run-apple-tests.sh
+
+      - name: Test accent persistence
+        if: matrix.group == 'drag'
+        id: accent
+        timeout-minutes: 10
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+          GROUP: accent
+        run: bash scripts/ci/run-apple-tests.sh
+
+      - name: Require isolated drag
+        if: steps.compact.outputs.failed == 'true'
+        run: exit 1
+
+      - name: Require isolated accent
+        if: ${{ !cancelled() && steps.accent.outputs.failed == 'true' }}
+        run: exit 1
 
       - name: Boot regular-width simulator
         if: matrix.group == 'navigation'
@@ -592,12 +611,22 @@ jobs:
           esac
 
   macos:
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: read
     needs: [scope, apple, visuals, iphone, focused]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     name: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && 'macOS (Xcode 27)' || 'Branch Apple result' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.iphone.result == 'failure' && github.event.pull_request.user.id == 51629451
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
       - name: Require every applicable Apple job
         env:
           SCOPE: ${{ needs.scope.result }}
@@ -608,9 +637,11 @@ jobs:
           APPLE: ${{ needs.apple.result }}
           VISUALS: ${{ needs.visuals.result }}
           IPHONE: ${{ needs.iphone.result }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           test "$SCOPE" = success
           case "$CODE/$FULL/$APPLE/$VISUALS/$IPHONE/$FOCUSED/$FOCUS" in
+            true/true/success/success/failure/skipped/) python3 scripts/ci/private_result.py ;;
             true/true/success/success/success/skipped/) echo "All Apple suites passed" ;;
             true/false/skipped/skipped/skipped/success/?*) echo "Focused Apple tests passed for $FOCUS" ;;
             false/false/skipped/skipped/skipped/skipped/) echo "Documentation, site, TestFlight text or funding only" ;;

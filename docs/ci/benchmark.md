@@ -8,7 +8,7 @@ The [December baseline](baseline-20261214.csv) covers 12 selected PR runs on sev
 | --- | --- |
 | Mac and Watch | SwiftPM, Mac app tests and UI, macOS Design Lab, Watch build, tests and English and German snapshots |
 | iOS builds and snapshots | iOS simulator and Design Lab builds, design system, app snapshots in English and German |
-| iPhone (drag) | Inbox drag and Undo on a fresh compact simulator. This costs one extra build but permits a separate retry. |
+| iPhone (drag) | Inbox drag with Undo and accent persistence in separate invocations on one compact simulator build. |
 | iPhone (navigation) | Navigation, settings, row actions and status, then a separate wide simulator run |
 | iPhone (editing) | Editing, projects, Quick Add, repeats and sign-in flow |
 | iPhone (remaining) | App unit tests and the complement of the other UI filters, including future suites |

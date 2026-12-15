@@ -18,23 +18,32 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(app.buttons["settings-sign-out"].exists, "Sign Out is on Account & Server, not here")
 
         open(page: "appearance", in: app)
-        let iris = app.buttons["settings-accent-iris"].firstMatch
+        waitForAccent("iris", in: app)
         let ocean = app.buttons["settings-accent-ocean"].firstMatch
-        XCTAssertTrue(iris.waitForExistence(timeout: 5))
-        XCTAssertTrue(iris.isSelected, "Iris is the default accent")
-        XCTAssertFalse(ocean.isSelected)
-
+        waitUntil("Ocean can be tapped", in: app) { ocean.isHittable && ocean.isEnabled }
         ocean.tap()
-        XCTAssertTrue(wait(forSelected: ocean), "Ocean is chosen")
-        XCTAssertFalse(iris.isSelected, "One accent at a time")
+        waitForAccent("ocean", in: app)
 
-        // The choice stays after a relaunch.
+        // Exercise actual persistence. Do not select the colour again on relaunch.
         app.terminate()
         let relaunched = launch(resettingSettings: false)
         openSettings(in: relaunched)
         open(page: "appearance", in: relaunched)
-        XCTAssertTrue(
-            wait(forSelected: relaunched.buttons["settings-accent-ocean"].firstMatch), "Ocean is still chosen")
+        waitForAccent("ocean", in: relaunched)
+    }
+
+    /// The page can still be navigating after the tap. Both buttons and their
+    /// selection traits must come from the same accessibility tree.
+    @MainActor
+    private func waitForAccent(
+        _ choice: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        waitForScreen("Only \(choice) is selected in Appearance", in: app, file: file, line: line) { screen in
+            guard let iris = screen["settings-accent-iris"], let ocean = screen["settings-accent-ocean"] else {
+                return false
+            }
+            return iris.isSelected == (choice == "iris") && ocean.isSelected == (choice == "ocean")
+        }
     }
 
     @MainActor

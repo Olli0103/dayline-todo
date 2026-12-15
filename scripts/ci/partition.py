@@ -14,9 +14,13 @@ def load_groups():
 DRAG = "OpenTodoUITests/ManualOrderTests/testDragReordersInboxWithoutSwipeAction"
 
 
+ACCENT = "OpenTodoUITests/SettingsTests/testChangeAccentFromTheAccountButton"
+ISOLATED = {"drag": DRAG, "accent": ACCENT}
+
+
 def partition(group):
-    if group == "drag":
-        return ["-only-testing:" + DRAG], [DRAG]
+    if group in ISOLATED:
+        return ["-only-testing:" + ISOLATED[group]], [ISOLATED[group]]
     groups = load_groups()
     required = ["OpenTodoUITests/" + name for name in groups[group] if name != "PerformanceTests"]
     if group == "remaining":
@@ -25,7 +29,7 @@ def partition(group):
         return ["-skip-testing:OpenTodoUITests/" + name for name in excluded], ["OpenTodoTests", *required]
     filters = ["-only-testing:OpenTodoUITests/" + name for name in groups[group]]
     if group == "navigation":
-        filters.append("-skip-testing:" + DRAG)
+        filters.extend("-skip-testing:" + method for method in ISOLATED.values())
     return filters, required
 
 
