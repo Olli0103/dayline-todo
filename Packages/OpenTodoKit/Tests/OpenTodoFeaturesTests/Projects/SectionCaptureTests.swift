@@ -34,8 +34,26 @@ struct SectionCaptureTests {
         #expect(model.sections.first?.count == 1)
         model.toggle(item)
         #expect(model.visibleTasks(in: lists.tree).count == 1)
+        #expect(await add.undoLastSave())
+        #expect(await eventually { model.sections.first?.count == 0 })
+        #expect(model.phase == .content)
         add.present(in: .project(project))
         #expect(add.showsModal && add.draft.section == nil)
+    }
+
+    @Test("A missing section keeps the draft until the user picks a valid destination")
+    func staleSection() async {
+        let repository = makeRepository()
+        let lists = TaskLists(repository: repository)
+        let add = QuickAddModel(repository: repository, projects: lists.projects, store: InMemoryQuickAddDraftStore())
+        add.presentInline(in: project, section: section)
+        add.title = "Offline draft"
+        #expect(await add.save() == false)
+        #expect(add.failure == .sectionUnavailable)
+        #expect(add.title == "Offline draft" && add.isPresented)
+        add.projectID = nil
+        #expect(await add.save())
+        #expect(add.lastSaved?.task.sectionID == nil)
     }
 
     @Test("An edited section draft survives navigation, relaunch and another add request")

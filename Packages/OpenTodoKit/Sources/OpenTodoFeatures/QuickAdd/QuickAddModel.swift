@@ -56,6 +56,7 @@ public final class QuickAddModel {
         /// The change doesn't fit the local state (for example the task already
         /// exists or was already undone). Retrying won't help.
         case conflict
+        case sectionUnavailable
     }
 
     /// The task being captured.
@@ -252,6 +253,7 @@ public final class QuickAddModel {
             choseByHand(.project)
             edit {
                 $0.keepWordsAsText(for: .project)
+                if newValue != $0.projectID { $0.initialSection = nil }
                 $0.projectID = newValue
             }
         }
@@ -743,6 +745,18 @@ public final class QuickAddModel {
             return false
         }
         let saving = draft
+        // An offline draft can outlive a section. Check the current local snapshot
+        // before writing, without waiting for a network request.
+        if let section = saving.section {
+            var snapshots = repository.sections(section.projectID).makeAsyncIterator()
+            let current = await snapshots.next()
+            guard current?.contains(where: {
+                $0.id == section.id && $0.projectID == section.projectID && $0.deletedAt == nil
+            }) == true, team?.canWriteTasks(in: section.projectID) != false else {
+                phase = .failed(.sectionUnavailable)
+                return false
+            }
+        }
         let task = saving.task(createdAt: now())
         do {
             let id = try await repository.perform(.create(id: saving.commandID, task: task))

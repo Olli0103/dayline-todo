@@ -681,6 +681,8 @@ struct QuickAddView: View {
         switch failure {
         case let .error(error):
             ErrorPresentation(error, locale: locale).title
+        case .sectionUnavailable:
+            String(localized: "This section is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
         case .conflict:
             String(localized: "The task can't be saved as it is.", table: "QuickAdd", locale: locale)
         }

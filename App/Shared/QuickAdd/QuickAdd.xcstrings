@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "This section is unavailable. Choose another project or Inbox." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Abschnitt ist nicht verfügbar. Wähle ein anderes Projekt oder den Eingang."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This section is unavailable. Choose another project or Inbox."
+          }
+        }
+      }
+    },
     "Collapsed" : {
       "localizations" : {
         "de" : {

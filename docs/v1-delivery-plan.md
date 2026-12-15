@@ -11,12 +11,16 @@ The [roadmap](roadmap.md) defines public scope. Use [the release checklist](http
 
 ### Next bundle · Project navigation and capture
 
-Ship the capture work above together with all three project changes in one PR, separate from #64.
+Ship the capture work above together with all three project changes and help in one PR, separate from #64.
 
 - [ ] Mac and iOS show project sections in server order including empty sections (#23). Fold each independently. Add inline below the tasks, keep the target through draft recovery, respect read-only access and test undo.
 - [ ] In Multi-Server Labs, show cross-server favorites above collapsible server trees, allow multiple workspace selections per server, preserve project nesting and keep favorites reachable when folded.
 - [ ] Open the project root to search and manage projects, filter archived projects, and show each project's completed share with a bar and percentage. Keep empty or unknown totals distinct from 100%. Check Mac and iOS.
-- [ ] Verify all three together with the same project IDs on different servers, English/German, keyboard, VoiceOver and large type.
+- [ ] Add archive and restore on both platforms with role checks, offline replay and preserved tasks. Make archived projects discoverable.
+- [ ] Put Filters & Labels and Reporting near the top of each sidebar. Summarize personal and team events by day, without inferring an actor from the assignee.
+- [ ] Place a notification bell by the sidebar toggle. Include All, Unread, individual read state and Mark All as Read. Preserve entries and isolate each account. Keep Help at the bottom of the sidebar.
+- [ ] Ship searchable offline help on macOS and iOS, with the same English and German articles readable in Git. Link first steps, capture, projects, sync recovery, shortcuts and Labs. Check links and search as part of CI.
+- [ ] Verify all changes together with the same project IDs on different servers, English/German, keyboard, VoiceOver and large type.
 
 ## 2. Make everyday actions dependable
 
