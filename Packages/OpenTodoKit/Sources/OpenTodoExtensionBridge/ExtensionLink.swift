@@ -9,23 +9,35 @@ import OpenTodoModel
 public enum ExtensionLink: Hashable, Sendable {
     /// Today, at the top.
     case today
-    /// One task's detail.
-    case task(TaskID)
+    /// One task's detail, in the account whose Today list the widget showed
+    /// (``SharedAccount/id``). A task ID is only unique within its account (issue #54), so
+    /// the app opens it only in a window of that account.
+    case task(TaskID, account: String)
+    /// A task link without an account, written by a widget of a build before issue #60.
+    /// Nothing says whose task it is, so the link carries no ID and the app never looks one
+    /// up: it opens Today instead.
+    case unownedTask
     /// Quick Add, ready to type.
     case quickAdd
 
     public static let scheme = "opentodo-extension"
 
-    /// `opentodo-extension://today`, `…://task/<id>`, `…://quick-add`.
+    /// The query item that names a task's account.
+    private static let accountItem = "account"
+
+    /// `opentodo-extension://today`, `…://task/<id>?account=<account id>`, `…://quick-add`.
     public var url: URL {
         var components = URLComponents()
         components.scheme = Self.scheme
         switch self {
         case .today:
             components.host = "today"
-        case let .task(id):
+        case let .task(id, account):
             components.host = "task"
             components.path = "/" + id.rawValue
+            components.queryItems = [URLQueryItem(name: Self.accountItem, value: account)]
+        case .unownedTask:
+            components.host = "task"
         case .quickAdd:
             components.host = "quick-add"
         }
@@ -34,7 +46,7 @@ public enum ExtensionLink: Hashable, Sendable {
     }
 
     /// The link a URL stands for; `nil` for any other URL, and for a task ID that is not
-    /// well formed.
+    /// well formed. A task without exactly one non-empty account is ``unownedTask``.
     public init?(url: URL) {
         guard url.scheme?.lowercased() == Self.scheme, let host = url.host?.lowercased() else { return nil }
         let parts = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
@@ -46,7 +58,15 @@ public enum ExtensionLink: Hashable, Sendable {
         case "task" where parts.count == 1:
             let id = TaskID(parts[0])
             guard id.isWellFormed else { return nil }
-            self = .task(id)
+            let accounts = (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+                .filter { $0.name == Self.accountItem }
+            guard accounts.count == 1, let account = accounts[0].value, SharedAccount.isUsableID(account) else {
+                self = .unownedTask
+                return
+            }
+            self = .task(id, account: account)
+        case "task" where parts.isEmpty:
+            self = .unownedTask
         default:
             return nil
         }

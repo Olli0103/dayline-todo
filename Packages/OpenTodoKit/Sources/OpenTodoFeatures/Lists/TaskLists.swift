@@ -8,6 +8,9 @@ import OpenTodoRepository
 @MainActor
 public final class TaskLists {
     public let repository: any Repository
+    /// Whose data ``repository`` holds (issue #54): what stored selections, drags and open
+    /// requests of this window are scoped to.
+    public let owner: RouteOwner
     public let status: StatusModel
     public let undo: UndoCoordinator
     public let tree = TaskTree()
@@ -38,17 +41,20 @@ public final class TaskLists {
 
     /// - Parameters:
     ///   - repository: The data source (a `FixtureRepository` until the live one exists).
+    ///   - owner: Whose data `repository` holds; the fixtures for previews and tests.
     ///   - toastDuration: How long the undo toast stays.
     ///   - now: The clock for completion times and for the days Upcoming lists.
     ///   - calendar: The user's calendar, for the days Upcoming lists and the part of the
     ///     day a due time falls in.
     public init(
         repository: any Repository,
+        owner: RouteOwner = .fixtures,
         toastDuration: Duration = TransientUIDuration.undo,
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar = .current
     ) {
         self.repository = repository
+        self.owner = owner
         self.now = now
         status = StatusModel(repository: repository)
         let undo = UndoCoordinator(repository: repository, toastDuration: toastDuration, now: now)

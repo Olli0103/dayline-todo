@@ -11,6 +11,7 @@ import OpenTodoRepository
 ///   reported one, which is the case in previews.
 public struct FollowedRepository {
     private var reported: (any Repository)??
+    private var reportedOwner: RouteOwner = .fixtures
     private var window: (any Repository)?
 
     public init() {}
@@ -23,13 +24,24 @@ public struct FollowedRepository {
         }
     }
 
+    /// The repository with the owner whose data it holds (issue #60): what an App Intent
+    /// hands to the system names that owner, and is only acted on while it is the target's.
+    /// A window's repository (previews) is on the fixtures.
+    public var target: IntentTarget? {
+        switch reported {
+        case let .some(repository): repository.map { IntentTarget(repository: $0, owner: reportedOwner) }
+        case .none: window.map { IntentTarget(repository: $0, owner: .fixtures) }
+        }
+    }
+
     /// Whether the app reported a repository (or the lack of one) at least once.
     public var isFollowingApp: Bool { reported != nil }
 
     /// Makes `repository` the one to write to, replacing the previous one; `nil` while
-    /// signed out.
-    public mutating func follow(_ repository: (any Repository)?) {
+    /// signed out. `owner` is whose data it holds (the app's `RouteOwner`).
+    public mutating func follow(_ repository: (any Repository)?, owner: RouteOwner = .fixtures) {
         reported = .some(repository)
+        reportedOwner = owner
     }
 
     /// A window's repository, used only while the app reported none. The first window's

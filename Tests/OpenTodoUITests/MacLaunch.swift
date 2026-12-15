@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import XCTest
 
 /// The Mac UI tests' launch: ``AppLaunchArguments`` (every `-key value` default first, the
@@ -89,6 +90,56 @@ extension XCUIApplication {
         if panel.exists, !panel.frame.isEmpty { return panel }
         let window = windows.firstMatch
         return window.exists && !window.frame.isEmpty ? window : self
+    }
+}
+
+extension XCTestCase {
+    /// Drags `window` below an alert of the system that covers part of it; does nothing
+    /// without one.
+    ///
+    /// macOS shows its own alerts (a permission, a warning about another app) in the middle
+    /// of the screen, above every app and until someone answers them. XCUITest types past
+    /// them, but a click at a covered point lands on the alert: Quick Entry's Discard and
+    /// two tabs of Settings were under one, and four tests failed in one run because of
+    /// it. A test must not answer an alert it doesn't know, so the window moves instead,
+    /// as a user would move it. If it can't get clear, the test fails here and says why.
+    @MainActor
+    func moveClearOfSystemAlert(
+        _ window: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let frame = window.frame
+        let alerts = systemAlertFrames().filter { $0.intersects(frame) }
+        guard !alerts.isEmpty else { return }
+        let alert = alerts.reduce(CGRect.null) { $0.union($1) }
+
+        // The title bar, right of the window buttons and above the content.
+        let grip = CGVector(dx: 100, dy: 10)
+        guard !alert.contains(CGPoint(x: frame.minX + grip.dx, y: frame.minY + grip.dy)) else {
+            XCTFail("A macOS alert at \(alert) covers the title bar of the window at \(frame)", file: file, line: line)
+            return
+        }
+        let start = window.coordinate(withNormalizedOffset: .zero).withOffset(grip)
+        let end = start.withOffset(CGVector(dx: 0, dy: alert.maxY + 20 - frame.minY))
+        start.click(forDuration: 0.1, thenDragTo: end)
+        waitUntil("The window moves clear of the macOS alert at \(alert)", in: app, file: file, line: line) {
+            !window.frame.intersects(alert)
+        }
+    }
+
+    /// The alerts of the system on screen. Their process and frame are in the window list
+    /// for everyone; their text would need Screen Recording permission and isn't read.
+    @MainActor
+    private func systemAlertFrames() -> [CGRect] {
+        let owners = Set(
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.UserNotificationCenter")
+                .map { Int($0.processIdentifier) })
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap { info in
+            guard let owner = info[kCGWindowOwnerPID as String] as? Int, owners.contains(owner),
+                let bounds = info[kCGWindowBounds as String] as? [String: Any]
+            else { return nil }
+            return CGRect(dictionaryRepresentation: bounds as CFDictionary)
+        }
     }
 }
 #endif

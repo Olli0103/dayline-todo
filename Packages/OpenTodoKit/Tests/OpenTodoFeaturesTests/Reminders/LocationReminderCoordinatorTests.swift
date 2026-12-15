@@ -1,4 +1,5 @@
 import Foundation
+import OpenTodoCredentials
 import OpenTodoModel
 import OpenTodoRepository
 import OpenTodoWatchBridge
@@ -120,7 +121,9 @@ struct LocationReminderCoordinatorTests {
     @Test("A crossing in the reminder's direction notifies once an hour; other reports do not")
     func fires() async {
         let h = harness(twoPlaces, showsTitles: true)
-        h.coordinator.follow(h.account)
+        var account = h.account
+        account.id = AccountID(rawValue: "a")
+        h.coordinator.follow(account)
         await h.coordinator.waitUntilIdle()
 
         // At the shop already (assumed inside): leaving does not fire "arrive".
@@ -132,6 +135,7 @@ struct LocationReminderCoordinatorTests {
             .init(identifier: "opentodo.region.arrive-shop", state: .inside, date: reminderNow.adding(minutes: 1)))
         await h.coordinator.waitUntilIdle()
         #expect(h.poster.posted.map(\.reminderID) == ["arrive-shop"])
+        #expect(LocationNotificationRequest.owner(in: h.poster.posted.first?.userInfo ?? [:]) == account.id)
         #expect(h.poster.posted.first?.title == "Buy stamps")
         #expect(h.poster.posted.first?.direction == .arrive)
 
@@ -233,6 +237,10 @@ struct LocationReminderCoordinatorTests {
         h.coordinator.follow(h.account)
         await h.coordinator.waitUntilIdle()
 
+        let stale = await h.coordinator.perform(
+            .done, reminderID: "arrive-shop", taskID: "shop", accountID: AccountID(rawValue: "other"))
+        #expect(stale == .notFound)
+        #expect(await h.repository.task("shop")?.completedAt == nil)
         let done = await h.coordinator.perform(.done, reminderID: "arrive-shop", taskID: "shop")
         #expect(done == .completed)
         #expect(await h.repository.task("shop")?.completedAt == reminderNow)

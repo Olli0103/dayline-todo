@@ -11,22 +11,39 @@ public enum OpenRequest: Hashable, Sendable {
 
 /// Requests to open a place, waiting for a window to take them. Only the latest counts,
 /// and only one window takes it (``take()``).
+///
+/// A task is only unique within its owner (issue #54), so a request for one names the
+/// owner it was made for and only a window of that owner opens it (``take(for:)``).
 public struct PendingOpenRequests: Hashable, Sendable {
     /// Increases with every request; windows observe it.
     public private(set) var count = 0
     private var pending: OpenRequest?
+    private var owner: RouteOwner?
 
     public init() {}
 
-    public mutating func request(_ request: OpenRequest) {
+    /// - Parameter owner: Whose task a ``OpenRequest/task(_:)`` names. Today and the Inbox
+    ///   need none: every owner has them.
+    public mutating func request(_ request: OpenRequest, owner: RouteOwner? = nil) {
         pending = request
+        self.owner = owner
         count += 1
     }
 
-    /// The request waiting, if any; it is gone afterwards.
+    /// The request waiting, if any, whoever it was made for; it is gone afterwards.
     public mutating func take() -> OpenRequest? {
-        defer { pending = nil }
+        defer { (pending, owner) = (nil, nil) }
         return pending
+    }
+
+    /// The request waiting, for a window of `window`; it is gone afterwards. A task of
+    /// another owner, or of none (nothing says whose it is), is dropped and `nil` returned:
+    /// it is never looked up in this owner's data, where another task can have its ID.
+    public mutating func take(for window: RouteOwner) -> OpenRequest? {
+        let requestOwner = owner
+        guard let request = take() else { return nil }
+        if case .task = request, requestOwner != window { return nil }
+        return request
     }
 }
 

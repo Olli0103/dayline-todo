@@ -45,6 +45,9 @@ public enum WatchReminderResponse: Hashable, Sendable {
     public static let snoozeIdentifierPrefix = "opentodo.snooze."
     /// The user-info key of the task.
     public static let taskIDKey = "opentodo.taskID"
+    /// The user-info key of the account the notification belongs to: the app's local
+    /// account ID, which is also the account's key on the wire (``TodaySnapshot/accountKey``).
+    public static let accountIDKey = "opentodo.accountID"
     /// The Complete button.
     public static let completeAction = "opentodo.action.complete"
     /// The Open button.
@@ -103,6 +106,32 @@ public enum WatchReminderResponse: Hashable, Sendable {
     public var taskID: TaskID {
         switch self {
         case let .open(taskID), let .complete(taskID): taskID
+        }
+    }
+
+    /// The account a notification names (``accountIDKey``); `nil` for an older notification
+    /// without an owner. The Watch delegate drops unowned location responses.
+    public static func accountKey(fromUserInfo userInfo: [AnyHashable: Any]) -> String? {
+        guard let key = userInfo[accountIDKey] as? String, !key.isEmpty else { return nil }
+        return key
+    }
+
+    /// Whether the Watch may act on this response, of a notification that names
+    /// `notificationAccount`, while the iPhone app has `phoneAccount` open (issue #60).
+    ///
+    /// A task ID is only unique within its account, and a notification can outlive the
+    /// account that scheduled it (it is still on the Watch after the iPhone switched).
+    /// - **Complete** writes: only for a notification that names the very account whose
+    ///   Today the Watch shows. One that names none is never completed.
+    /// - **Open** only shows a row of the Today list: for the named account when it is the
+    ///   one shown; a notification that names none follows the iPhone's rule for it (the
+    ///   open account's, as its notifications are removed when the account changes), but
+    ///   never while the Watch does not know which account is open.
+    public func isAllowed(notificationAccount: String?, phoneAccount: WatchPhoneAccount) -> Bool {
+        guard case let .account(open) = phoneAccount else { return false }
+        switch self {
+        case .complete: return notificationAccount == open
+        case .open: return notificationAccount.map { $0 == open } ?? true
         }
     }
 }

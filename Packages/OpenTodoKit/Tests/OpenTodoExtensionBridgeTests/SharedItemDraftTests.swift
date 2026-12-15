@@ -184,4 +184,30 @@ struct ShareQueueTests {
         #expect(try container.queueSharedTask(draft, at: referenceNow) == .titleMissing)
         #expect(container.queuedCommands().isEmpty)
     }
+
+    @Test("Another account signed in while the share sheet was open: nothing is queued for it")
+    func accountChanged() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(todayState(account: "account-a", items: []))
+        guard case let .inbox(shownFor) = container.shareDestination() else {
+            Issue.record("Expected an Inbox")
+            return
+        }
+        let draft = SharedTaskDraft(title: "Read this", notes: nil)
+
+        try container.writeState(todayState(account: "account-b", items: []))
+        #expect(try container.queueSharedTask(draft, at: referenceNow, shownFor: shownFor) == .accountChanged)
+        #expect(container.queuedCommands().isEmpty)
+
+        // Still the same account: queued for it.
+        try container.writeState(todayState(account: "account-a", items: [item("t1")]))
+        guard case let .queued(command) = try container.queueSharedTask(draft, at: referenceNow, shownFor: shownFor)
+        else {
+            Issue.record("Expected a queued command")
+            return
+        }
+        #expect(command.accountID == "account-a")
+    }
 }

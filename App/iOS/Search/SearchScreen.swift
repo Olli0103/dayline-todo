@@ -90,7 +90,7 @@ struct SearchScreen: View {
                         .accessibilityIdentifier("search-on-device")
                 }
             }
-            .listStyle(.insetGrouped)
+            .listKind(.navigation)
         }
     }
 
@@ -161,7 +161,7 @@ struct SearchScreen: View {
                 }
             }
         }
-        .listStyle(.plain)
+        .plainTaskList()
         // Back from a result, VoiceOver continues on it (issue #411); the query stays in
         // the field (the shell keeps it).
         .restoresRowFocus(rowIDs: results.tasks.map(\.id.rawValue))

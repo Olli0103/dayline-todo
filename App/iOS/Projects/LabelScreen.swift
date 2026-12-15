@@ -66,7 +66,7 @@ struct LabelScreen: View {
                             Label {
                                 Text(verbatim: label.name)
                                     .font(.title2.bold())
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(Color.primary)
                                     .fixedSize(horizontal: false, vertical: true)
                             } icon: {
                                 Image(systemName: "tag.fill")

@@ -1,0 +1,87 @@
+run,attempt,job,result,wait_minutes,execution_minutes,failed_steps,url
+49175987715,1,Change scope,success,2.1,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151278385007
+49175987715,1,Swift package tests and lint,failure,1.1,6.8,Test,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151279165238
+49175987715,1,"Mac, Watch and snapshots",success,0.8,55.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151279165242
+49175987715,1,iPhone (accounts),success,35.7,18.3,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151279165321
+49175987715,1,iPhone (remaining),failure,0.6,41.8,Test OpenTodo on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151279165331
+49175987715,1,iPhone (editing),failure,2.1,33.1,Test OpenTodo on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151279165350
+49175987715,1,iPhone (navigation),success,16.8,28.6,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151279165399
+49175987715,1,Linux (swift test + lint),failure,4.5,0.1,Require Linux success for code changes,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151281838810
+49175987715,1,macOS (Xcode 27),failure,1.3,0.1,Require every applicable Apple job,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151297680851
+49175987715,2,Swift package tests and lint,success,1.3,6.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151298285918
+49175987715,2,iPhone (editing),success,1.8,32.0,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151298286110
+49175987715,2,iPhone (remaining),failure,4.3,34.9,Test OpenTodo on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151298286378
+49175987715,2,Linux (swift test + lint),success,0.1,0.0,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151300880253
+49175987715,2,macOS (Xcode 27),failure,1.0,0.1,Require every applicable Apple job,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151312241175
+49175987715,3,iPhone (remaining),success,0.1,38.5,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151312701632
+49175987715,3,macOS (Xcode 27),success,0.3,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49175987715/job/151326755224
+49191738910,1,Change scope,success,1.6,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151328302873
+49191738910,1,Swift package tests and lint,success,0.7,5.0,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151328868395
+49191738910,1,"Mac, Watch and snapshots",failure,16.2,83.4,Design-system snapshot tests on pinned iPhone simulator | App screen snapshot tests in English | App screen snapshot tests in German,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151328868397
+49191738910,1,iPhone (editing),failure,3.9,43.7,Test Dayline on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151328868407
+49191738910,1,iPhone (remaining),success,2.8,34.7,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151328868435
+49191738910,1,iPhone (navigation),success,5.2,34.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151328868441
+49191738910,1,iPhone (accounts),failure,10.3,33.0,Test Dayline on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151328868444
+49191738910,1,Linux (swift test + lint),success,0.7,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151330910724
+49191738910,1,macOS (Xcode 27),failure,0.0,0.1,Require every applicable Apple job,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49191738910/job/151365175136
+49204812229,1,Change scope,success,2.3,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151370492848
+49204812229,1,Swift package tests and lint,success,1.9,6.8,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151371396468
+49204812229,1,"Mac, Watch and snapshots",failure,2.6,85.0,App screen snapshot tests in English,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151371396512
+49204812229,1,iPhone (remaining),failure,2.3,34.5,Test Dayline on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151371396516
+49204812229,1,iPhone (navigation),success,2.3,34.5,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151371396538
+49204812229,1,iPhone (accounts),success,2.2,30.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151371396540
+49204812229,1,iPhone (editing),success,2.6,37.7,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151371396558
+49204812229,1,Linux (swift test + lint),success,1.3,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151374704551
+49204812229,1,macOS (Xcode 27),failure,0.4,0.1,Require every applicable Apple job,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151404056481
+49204812229,2,"Mac, Watch and snapshots",success,0.5,89.9,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151404321820
+49204812229,2,iPhone (remaining),success,1.0,31.3,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151404322248
+49204812229,2,macOS (Xcode 27),success,2.4,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49204812229/job/151440225500
+49243894847,1,Change scope,success,0.4,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151496850777
+49243894847,1,"Mac, Watch and snapshots",success,58.0,79.7,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151497115950
+49243894847,1,iPhone (accounts),failure,45.5,41.8,Test Dayline on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151497115989
+49243894847,1,iPhone (editing),success,42.0,40.2,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151497116054
+49243894847,1,Swift package tests and lint,success,0.2,5.3,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151497116098
+49243894847,1,iPhone (remaining),success,157.9,44.5,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151497116112
+49243894847,1,iPhone (navigation),success,92.2,30.9,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151497116130
+49243894847,1,Linux (swift test + lint),success,0.0,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151500074606
+49243894847,1,macOS (Xcode 27),failure,0.0,0.1,Require every applicable Apple job,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151617112280
+49243894847,2,iPhone (accounts),failure,47.4,33.4,Test Dayline on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151617934824
+49243894847,2,macOS (Xcode 27),failure,0.0,0.1,Require every applicable Apple job,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151667922302
+49243894847,3,iPhone (accounts),success,62.5,32.5,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151668349430
+49243894847,3,macOS (Xcode 27),success,0.1,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/job/151734912135
+49249682546,1,Change scope,success,0.0,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49249682546/job/151516317482
+49249682546,1,"Mac, Watch and snapshots",failure,3.4,82.9,App screen snapshot tests in English,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49249682546/job/151516428669
+49249682546,1,Swift package tests and lint,success,0.0,5.2,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49249682546/job/151516428677
+49249682546,1,Linux (swift test + lint),success,0.0,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49249682546/job/151519440373
+49250484734,1,Change scope,success,0.0,0.2,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49250484734/job/151520167054
+49250484734,1,Swift package tests and lint,success,0.0,5.5,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49250484734/job/151520304850
+49250484734,1,iPhone (remaining),success,45.1,36.8,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49250484734/job/151520304953
+49250484734,1,iPhone (accounts),failure,84.3,41.6,Test Dayline on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49250484734/job/151520304978
+49250484734,1,iPhone (navigation),success,86.0,34.5,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49250484734/job/151520305298
+49250484734,1,Linux (swift test + lint),success,0.0,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49250484734/job/151523480394
+49273583981,1,Change scope,success,0.0,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151597838462
+49273583981,1,Swift package tests and lint,success,0.0,5.5,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151597932962
+49273583981,1,iPhone (editing),success,32.2,33.6,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151597933029
+49273583981,1,iPhone (navigation),failure,35.0,17.6,Test Dayline on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151597933051
+49273583981,1,iPhone (accounts),success,60.4,32.3,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151597933239
+49273583981,1,Linux (swift test + lint),success,0.1,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151601313440
+49273583981,1,macOS (Xcode 27),failure,1.1,0.1,Require every applicable Apple job,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151654152220
+49273583981,2,"Mac, Watch and snapshots",success,12.3,91.7,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151655242939
+49273583981,2,iPhone (remaining),success,21.3,39.0,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151655243359
+49273583981,2,iPhone (navigation),failure,3.3,21.1,Test Dayline on iPhone simulator,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151655243922
+49273583981,2,macOS (Xcode 27),failure,0.0,0.1,Require every applicable Apple job,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49273583981/job/151726349889
+49297902123,1,Change scope,success,0.0,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49297902123/job/151682434902
+49297902123,1,Swift package tests and lint,success,0.0,5.5,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49297902123/job/151682517698
+49297902123,1,Linux (swift test + lint),success,0.0,0.0,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49297902123/job/151686238447
+49303745739,1,Change scope,success,0.0,0.2,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49303745739/job/151702571049
+49303745739,1,Swift package tests and lint,success,0.2,8.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49303745739/job/151702721645
+49303745739,1,Linux (swift test + lint),success,0.7,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49303745739/job/151708608154
+49304400986,1,Change scope,success,0.8,0.2,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49304400986/job/151705829661
+49304400986,1,Swift package tests and lint,success,0.6,5.0,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49304400986/job/151706562377
+49304400986,1,Linux (swift test + lint),success,0.6,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49304400986/job/151710573934
+49306148688,1,Change scope,success,1.1,0.2,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49306148688/job/151711022534
+49306148688,1,Swift package tests and lint,success,1.8,5.3,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49306148688/job/151711927995
+49306148688,1,Linux (swift test + lint),success,0.2,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49306148688/job/151717102286
+49313250187,1,Change scope,success,0.0,0.1,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49313250187/job/151737599684
+49313250187,1,Swift package tests and lint,success,0.0,5.3,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49313250187/job/151737729982
+49313250187,1,Linux (swift test + lint),success,0.0,0.0,,https://github.com/OpenTodoApp/dayline-todo/actions/runs/49313250187/job/151741772626

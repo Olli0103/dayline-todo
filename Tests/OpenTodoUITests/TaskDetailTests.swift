@@ -143,16 +143,9 @@ final class TaskDetailTests: XCTestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
     }
 
-    /// Deadline, labels and "Add subtask" save at once and are undoable; a chip's ×
-    /// clears it.
     @MainActor
-    func testDeadlineLabelsAndSubtaskSaveAndUndo() {
-        let app = launch()
-        tab("Inbox", in: app).tap()
-        let row = element("task-row-fixture-en-buy-milk", in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.tap()
-        XCTAssertTrue(element("task-title-field", in: app).waitForExistence(timeout: 5))
+    func testAddSubtaskWithReturnInInbox() {
+        let app = openMilkInInbox()
         let breadcrumb = element("task-detail-project", in: app)
         XCTAssertTrue(breadcrumb.waitForExistence(timeout: 5), "The Inbox breadcrumb is above the title")
         XCTAssertTrue(wait(for: breadcrumb, valueContaining: "Inbox"), "The breadcrumb names the Inbox")
@@ -168,6 +161,11 @@ final class TaskDetailTests: XCTestCase {
         XCTAssertTrue(added.waitForExistence(timeout: 5), "The subtask is in the checklist")
         let done = app.toolbars.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 2) { done.tap() }
+    }
+
+    @MainActor
+    func testDeadlineUndoClearAndAddLabel() {
+        let app = openMilkInInbox()
 
         // Deadline: + › Deadline opens the Deadline sheet; Tomorrow applies and closes it.
         // Undo goes away after a few seconds, so Undo and its text (the detail's
@@ -307,6 +305,17 @@ final class TaskDetailTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    @MainActor
+    private func openMilkInInbox() -> XCUIApplication {
+        let app = launch()
+        tab("Inbox", in: app).tap()
+        let row = element("task-row-fixture-en-buy-milk", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        XCTAssertTrue(element("task-title-field", in: app).waitForExistence(timeout: 5))
+        return app
+    }
 
     /// English fixture data on Today.
     @MainActor

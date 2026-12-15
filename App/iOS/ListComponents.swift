@@ -98,7 +98,7 @@ struct TaskListRow: View {
 enum ListKind {
     /// Task lists: a plain list on the system background, no cards.
     case tasks
-    /// Navigation lists (Projects): inset-grouped.
+    /// Grouped lists (Projects, search suggestions and Trash): inset-grouped.
     case navigation
 }
 
@@ -218,6 +218,9 @@ final class ScrollTracker {
 }
 
 extension EnvironmentValues {
+    /// The content margin beside the sidebar. Elsewhere use the system default.
+    @Entry var taskListLeadingMargin: CGFloat? = nil
+
     /// The scroll tracker of the enclosing task list, if any.
     @Entry var scrollTracker: ScrollTracker? = nil
 }
@@ -229,9 +232,13 @@ extension View {
     func listKind(_ kind: ListKind) -> some View {
         switch kind {
         case .tasks:
-            listStyle(.plain).modifier(TaskListHeight())
+            plainTaskList().modifier(TaskListHeight())
         case .navigation: listStyle(.insetGrouped)
         }
+    }
+
+    func plainTaskList() -> some View {
+        modifier(PlainTaskListStyle())
     }
 
     /// The insets of a task row (design review L-2): 8 pt above and below by default, the list's own
@@ -248,6 +255,28 @@ private struct TaskListHeight: ViewModifier {
 
     func body(content: Content) -> some View {
         content.environment(\.defaultMinListRowHeight, TextSizePreference.scale(value) < 1 ? 44 : 48)
+    }
+}
+
+private struct PlainTaskListStyle: ViewModifier {
+    @Environment(\.taskListLeadingMargin) private var margin
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @State private var hasLeadingInset = false
+
+    func body(content: Content) -> some View {
+        content
+            .listStyle(.plain)
+            // An overlay sidebar (e.g. portrait iPad) takes no space from the list.
+            // There the system already supplies the full margin.
+            .contentMargins(.leading, hasLeadingInset ? margin : nil, for: .scrollContent)
+            // The compact-height sidebar leaves just 8 pt of visible list inset.
+            // Reserve the remaining space for the heading and completion circle together.
+            .safeAreaPadding(.leading, verticalSizeClass == .compact && margin != nil ? 12 : 0)
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.safeAreaInsets.leading > 0
+            } action: {
+                hasLeadingInset = $0
+            }
     }
 }
 #endif

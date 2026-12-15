@@ -180,7 +180,7 @@ private struct DayOrdering: ViewModifier {
         if allowsOrdering {
             let actions = TaskReorderActions.day(task, lists: lists)
             content
-                .draggable(TaskDragItem(task))
+                .draggable(TaskDragItem(task, owner: lists.owner))
                 .accessibilityActions {
                     if let actions {
                         TaskReorderMenuItems(actions: actions)
@@ -235,7 +235,7 @@ private struct TaskOrdering: ViewModifier {
         if allowsOrdering {
             let actions = reorderActions
             content
-                .draggable(TaskDragItem(task))
+                .draggable(TaskDragItem(task, owner: lists.owner))
                 // The list's own reorder (``taskMove(_:isEnabled:_:)``) only in manual
                 // order and in the day order.
                 .moveDisabled(list == nil && dayOrder == nil)
