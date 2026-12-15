@@ -896,6 +896,24 @@ public actor LiveRepository: Repository {
             // keeps the resolved command so that undo restores every field.
             let (resolved, carried) = try await store.write { tx in
                 let current = try WriteSafety.current(command.taskID, in: tx)
+                // A sync can change the destination after the editor checked it. Keep
+                // this final check in the same transaction as the outbox write.
+                switch command {
+                case let .create(_, task):
+                    if let project = task.projectID, try tx.project(project)?.isArchived == true {
+                        throw CommandError.unsupported(task.id, .readOnlyProject)
+                    }
+                    if let id = task.sectionID {
+                        guard let section = try tx.section(id), section.deletedAt == nil,
+                            section.projectID == task.projectID
+                        else { throw CommandError.unsupported(task.id, .readOnlyProject) }
+                    }
+                case .uncomplete:
+                    if let project = current?.projectID, try tx.project(project)?.isArchived == true {
+                        throw CommandError.unsupported(command.taskID, .readOnlyProject)
+                    }
+                default: break
+                }
                 let resolved: Command
                 if case let .delete(id, deleted) = command, var fullTask = current {
                     // Undo may need to recreate the task after a purge. Keep its full

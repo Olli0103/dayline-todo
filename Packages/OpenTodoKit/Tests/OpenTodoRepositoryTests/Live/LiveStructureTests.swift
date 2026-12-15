@@ -64,6 +64,32 @@ struct LiveStructureTests {
         return h
     }
 
+    @Test("A stale create or reopen cannot write into an archived project or removed section", arguments: StoreKind.allCases)
+    func staleTarget(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        let closed = try #require(try await h.task("closed"))
+        let reopen = try #require(Command.uncomplete(closed))
+        var newTask = TaskItem(id: "new", title: "Draft", projectID: "work", sectionID: "doing", createdAt: h.clock.now)
+        try await h.repository.perform(StructureCommand(.deleteSection("doing")))
+        let afterDelete = try await outbox(h)
+        await #expect(throws: CommandError.unsupported("new", .readOnlyProject)) {
+            try await h.repository.perform(.create(id: .generate(), task: newTask))
+        }
+        #expect(try await outbox(h) == afterDelete)
+        try await h.repository.perform(StructureCommand(.archiveProject("work")))
+        newTask.sectionID = nil
+        let afterArchive = try await outbox(h)
+        await #expect(throws: CommandError.unsupported("new", .readOnlyProject)) {
+            try await h.repository.perform(.create(id: .generate(), task: newTask))
+        }
+        await #expect(throws: CommandError.unsupported("closed", .readOnlyProject)) {
+            try await h.repository.perform(reopen)
+        }
+        #expect(try await outbox(h) == afterArchive)
+        #expect(try await h.task("new") == nil)
+        #expect(try await h.task("closed")?.isCompleted == true)
+    }
+
     private func milliseconds(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1_000).rounded() }
 
     /// The outbox as `entity id field = value`, in order.

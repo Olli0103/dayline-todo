@@ -834,7 +834,8 @@ public final class QuickAddModel {
         let saving = draft
         // A draft can outlive its section, its project or the right to write there.
         let isAvailable = await isTargetAvailable(of: saving)
-        guard !Task.isCancelled else { return endSave(nil) }
+        // Quick Entry may have ended its account session during the lookup.
+        guard !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
         guard isAvailable else { return endSave(Self.unavailableTarget(of: saving)) }
         let task = saving.task(createdAt: now())
         do {

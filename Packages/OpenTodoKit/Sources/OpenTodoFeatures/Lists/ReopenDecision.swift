@@ -45,9 +45,7 @@ public enum ReopenDecision: Hashable, Sendable {
 
     /// Decides again from what `repository` stores now, for a write that reopens `taskID`.
     ///
-    /// The archive state is read here because the repository does not refuse a write for it
-    /// (``Team/archivedProjects``). A viewer's write it refuses too, in the write's own
-    /// transaction.
+    /// The live repository checks the role and archive state again in its write transaction.
     /// - Throws: ``CommandError/unsupported(_:_:)`` when the project is read-only or this
     ///   client does not make the write; ``CommandError/taskNotFound(_:)`` when the task is
     ///   gone, as after the user lost access to its project.
