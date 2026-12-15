@@ -10,6 +10,7 @@ import SwiftUI
 /// write the same ``NavigationState``, so a project chosen in the sidebar is the Projects
 /// tab with that project open after folding.
 struct PhoneTabs: View {
+    @AppStorage(SidebarStyle.key) private var sidebarStyle = SidebarStyle.clear
     let lists: TaskLists
     @Binding var navigation: NavigationState
     let account: SignedInAccount?
@@ -43,7 +44,7 @@ struct PhoneTabs: View {
                 Label {
                     Text("Inbox")
                 } icon: {
-                    Image(systemName: "tray")
+                    SidebarGlyph(icon: .inbox, style: sidebarStyle)
                 }
             }
             .badge(lists.counts.badge(for: .inbox))
@@ -60,7 +61,7 @@ struct PhoneTabs: View {
                 Label {
                     Text("Today")
                 } icon: {
-                    Image(systemName: "sun.max")
+                    SidebarGlyph(icon: .today, style: sidebarStyle)
                 }
             }
             .badge(lists.counts.badge(for: .today))
@@ -73,7 +74,7 @@ struct PhoneTabs: View {
                 Label {
                     Text("Upcoming")
                 } icon: {
-                    Image(systemName: "calendar")
+                    SidebarGlyph(icon: .upcoming, style: sidebarStyle)
                 }
             }
 
@@ -85,7 +86,7 @@ struct PhoneTabs: View {
                 Label {
                     Text("Projects")
                 } icon: {
-                    Image(systemName: "rectangle.stack")
+                    SidebarGlyph(icon: .projects, style: sidebarStyle)
                 }
             }
 

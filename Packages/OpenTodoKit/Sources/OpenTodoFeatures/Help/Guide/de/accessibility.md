@@ -8,6 +8,10 @@ Dayline unterstützt VoiceOver, große Schrift, starken Kontrast und weniger Bew
 
 Auf dem iPhone folgt Dayline der Textgröße des Systems bis zur größten Stufe der Bedienungshilfen. Nur die Aufgaben in deinen Listen vergrößerst du mit **Textgröße für Aufgaben** unter **Einstellungen** › **Darstellung**. Das geht auch auf dem Mac.
 
+## Symbole auswählen
+
+Öffne **Einstellungen** › **Darstellung** › **Symbole der Seitenleiste**. „Klar“ verwendet deine Akzentfarbe. „Farbe“ unterscheidet die Ziele durch Farben. „Kompakt“ zeigt schlichtere, dezente Symbole und rückt die Zeilen am Mac enger zusammen. Auf dem iPhone siehst du die passenden Symbole in der Tableiste. Jedes Gerät merkt sich deine Auswahl.
+
 ## VoiceOver verwenden
 
 - Zu jeder Aufgabe hörst du Titel, Datum, Priorität und Projekt.

@@ -8,6 +8,10 @@ Dayline supports VoiceOver, large text, strong contrast and reduced motion. It f
 
 On iPhone, Dayline follows the text size of the system, up to the largest accessibility sizes. To enlarge only the tasks in your lists, use **Task text size** under **Settings** › **Appearance**. This also works on the Mac.
 
+## Choose navigation icons
+
+In **Settings** › **Appearance**, choose **Sidebar icons**. Clear uses your accent colour. Colour gives each destination its own colour. Compact uses simpler, muted icons and brings the rows closer together on Mac. On iPhone the matching icons appear in the tab bar. Each device remembers its own choice.
+
 ## Use VoiceOver
 
 - Each task is read with its title, date, priority and project.

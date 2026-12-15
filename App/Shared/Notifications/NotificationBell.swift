@@ -26,6 +26,7 @@ struct NotificationBell: View {
 }
 
 private struct NotificationBellButton: View {
+    @AppStorage(SidebarStyle.key) private var sidebarStyle = SidebarStyle.clear
     let onOpen: @MainActor (TaskID) -> Void
     @State private var model: NotificationListModel
     @State private var isPresented = false
@@ -46,13 +47,12 @@ private struct NotificationBellButton: View {
             Label {
                 Text("Notifications", tableName: "NotificationBell")
             } icon: {
-                if hasUnread {
-                    Image(systemName: "bell.badge")
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.red, .primary)
-                } else {
-                    Image(systemName: "bell")
-                }
+                SidebarGlyph(icon: .bell, style: sidebarStyle)
+                    .overlay(alignment: .topTrailing) {
+                        if hasUnread {
+                            Circle().fill(.orange).frame(width: 8, height: 8)
+                        }
+                    }
             }
         }
         .help(Text("Notifications", tableName: "NotificationBell"))

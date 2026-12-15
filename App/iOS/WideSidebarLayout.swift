@@ -41,6 +41,7 @@ import SwiftUI
 /// too. Add task and Undo sit in a glass bar in the bottom bar slot of every list of the
 /// column (``WideCaptureBar``), so the last row ends above it.
 struct WideSidebarLayout: View {
+    @AppStorage(SidebarStyle.key) private var sidebarStyle = SidebarStyle.clear
     let lists: TaskLists
     @Binding var navigation: NavigationState
     let account: SignedInAccount?
@@ -111,7 +112,7 @@ struct WideSidebarLayout: View {
                 Label {
                     Text("Help", tableName: "Help")
                 } icon: {
-                    Image(systemName: "questionmark.circle")
+                    SidebarGlyph(icon: .help, style: sidebarStyle)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding()
@@ -138,7 +139,7 @@ struct WideSidebarLayout: View {
             Label {
                 Text("Inbox")
             } icon: {
-                Image(systemName: "tray")
+                SidebarGlyph(icon: .inbox, style: sidebarStyle)
             }
         }
         .badge(lists.counts.badge(for: .inbox))
@@ -156,7 +157,7 @@ struct WideSidebarLayout: View {
             Label {
                 Text("Today")
             } icon: {
-                Image(systemName: "sun.max")
+                SidebarGlyph(icon: .today, style: sidebarStyle)
             }
         }
         .badge(lists.counts.badge(for: .today))
@@ -171,7 +172,7 @@ struct WideSidebarLayout: View {
             Label {
                 Text("Upcoming")
             } icon: {
-                Image(systemName: "calendar")
+                SidebarGlyph(icon: .upcoming, style: sidebarStyle)
             }
         }
         .accessibilityIdentifier("wide-sidebar-upcoming")
@@ -181,7 +182,7 @@ struct WideSidebarLayout: View {
         Tab(value: WideSidebarItem.filters) {
             column(.filters)
         } label: {
-            Label { FiltersText.title } icon: { Image(systemName: "square.grid.2x2") }
+            Label { FiltersText.title } icon: { SidebarGlyph(icon: .filters, style: sidebarStyle) }
         }
         .hidden(leavesOut(.filters))
         .tabPlacement(.sidebarOnly)
@@ -191,7 +192,7 @@ struct WideSidebarLayout: View {
         Tab(value: WideSidebarItem.reporting) {
             column(.reporting)
         } label: {
-            Label { ReportingText.title } icon: { Image(systemName: "chart.bar") }
+            Label { ReportingText.title } icon: { SidebarGlyph(icon: .reporting, style: sidebarStyle) }
         }
         .hidden(leavesOut(.reporting))
         .tabPlacement(.sidebarOnly)
@@ -222,7 +223,7 @@ struct WideSidebarLayout: View {
             Label {
                 Text("Projects")
             } icon: {
-                Image(systemName: "rectangle.stack")
+                SidebarGlyph(icon: .projects, style: sidebarStyle)
             }
         }
         .accessibilityIdentifier("wide-sidebar-projects")
@@ -347,7 +348,7 @@ struct WideSidebarLayout: View {
                 Label {
                     CompletedText.title
                 } icon: {
-                    Image(systemName: "checkmark.circle")
+                    SidebarGlyph(icon: .completed, style: sidebarStyle)
                 }
             }
             .accessibilityIdentifier("wide-sidebar-completed")
@@ -361,7 +362,7 @@ struct WideSidebarLayout: View {
                 Label {
                     Text("Trash", tableName: "Trash")
                 } icon: {
-                    Image(systemName: "trash")
+                    SidebarGlyph(icon: .trash, style: sidebarStyle)
                 }
             }
             .accessibilityIdentifier("wide-sidebar-trash")

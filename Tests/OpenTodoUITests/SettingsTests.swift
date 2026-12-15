@@ -104,6 +104,34 @@ final class SettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testSidebarStylePersistsAcrossRelaunch() {
+        func appearance(reset: Bool) -> XCUIApplication {
+            let app = launch(resettingSettings: reset)
+            openSettings(in: app)
+            open(page: "appearance", in: app)
+            let compact = app.buttons["settings-sidebar-compact"].firstMatch
+            if !compact.isHittable { app.buttons["settings-accent-ocean"].firstMatch.swipeUp() }
+            return app
+        }
+
+        let app = appearance(reset: true)
+        let original = app.buttons["settings-sidebar-clear"].firstMatch
+        XCTAssertTrue(wait(forSelected: original))
+        for name in ["color", "compact"] {
+            let option = app.buttons["settings-sidebar-\(name)"].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.tap()
+            XCTAssertTrue(wait(forSelected: option))
+            XCTAssertFalse(original.isSelected)
+        }
+        app.terminate()
+        let again = appearance(reset: false)
+        XCTAssertTrue(wait(forSelected: again.buttons["settings-sidebar-compact"].firstMatch))
+        again.buttons["settings-sidebar-clear"].firstMatch.tap()
+        XCTAssertTrue(wait(forSelected: again.buttons["settings-sidebar-clear"].firstMatch))
+    }
+
+    @MainActor
     func testWeekendDayPersistsAcrossRelaunch() {
         let app = launch(resettingSettings: true)
         openSettings(in: app)
@@ -375,6 +403,32 @@ final class MacSettingsTests: XCTestCase {
         XCTAssertEqual((control.value as? NSNumber)?.intValue ?? Int(control.value as? String ?? ""), 1)
         control.click()
         XCTAssertEqual((control.value as? NSNumber)?.intValue ?? Int(control.value as? String ?? ""), 0)
+    }
+
+    @MainActor
+    func testSidebarStylePersistsAcrossRelaunch() {
+        func appearance(reset: Bool) -> XCUIApplication {
+            let app = launch(resettingSettings: reset)
+            openSettings(in: app)
+            app.toolbars.buttons["Appearance"].click()
+            return app
+        }
+
+        let app = appearance(reset: true)
+        let original = app.buttons["settings-sidebar-clear"].firstMatch
+        XCTAssertTrue(wait(forSelected: original))
+        for name in ["color", "compact"] {
+            let option = app.buttons["settings-sidebar-\(name)"].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.click()
+            XCTAssertTrue(wait(forSelected: option))
+            XCTAssertFalse(original.isSelected)
+        }
+        app.terminate()
+        let again = appearance(reset: false)
+        XCTAssertTrue(wait(forSelected: again.buttons["settings-sidebar-compact"].firstMatch))
+        again.buttons["settings-sidebar-clear"].firstMatch.click()
+        XCTAssertTrue(wait(forSelected: again.buttons["settings-sidebar-clear"].firstMatch))
     }
 
     @MainActor
