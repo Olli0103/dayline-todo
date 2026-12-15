@@ -10,9 +10,10 @@ final class QuickAddTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    // Parser tests reset the draft in teardown. The discard flow has its own UI test.
     @MainActor
     func testRecognisesPriorityOffline() {
-        let draftCleanup = addQuickAddDraftCleanup()
+        _ = addQuickAddDraftCleanup()
         let app = launch(defaults: ["OpenTodoFixtureScenario": "offline", "OpenTodoResetSettings": "YES"])
         let title = openQuickAdd(in: app)
         app.typeText("Review p2")
@@ -23,19 +24,12 @@ final class QuickAddTests: XCTestCase {
         waitUntil("the offline parser shows the Priority 2 chip", in: app) {
             clear.exists && priority.exists && priority.label == "Priority 2" && clear.label == "Keep “p2” as text"
         }
-
-        app.buttons["quick-add-cancel"].tap()
-        let discard = app.buttons["Discard"].firstMatch
-        waitUntil("the discard button appears", in: app) { discard.isHittable }
-        discard.tap()
-        waitUntil("Quick Add closes", in: app) { !title.exists }
-        draftCleanup.draftWasDiscarded()
     }
 
     /// Offline, the device reads a date and a time in English and in German (issue #350).
     @MainActor
     func testRecognisesDateAndTimeOffline() {
-        let draftCleanup = addQuickAddDraftCleanup()
+        _ = addQuickAddDraftCleanup()
         let app = launch(defaults: ["OpenTodoFixtureScenario": "offline", "OpenTodoResetSettings": "YES"])
         let title = openQuickAdd(in: app)
         app.typeText("Call Anna tomorrow 15 Uhr")
@@ -47,20 +41,13 @@ final class QuickAddTests: XCTestCase {
             date.exists && date.label.contains("Tomorrow")
                 && (date.label.contains("15:00") || date.label.contains("3:00"))
         }
-
-        app.buttons["quick-add-cancel"].tap()
-        let discard = app.buttons["Discard"].firstMatch
-        waitUntil("the discard button appears", in: app) { discard.isHittable }
-        discard.tap()
-        waitUntil("Quick Add closes", in: app) { !title.exists }
-        draftCleanup.draftWasDiscarded()
     }
 
     /// Todoist's short forms and a `#name` that matches no project (issue #427): `tom` sets
     /// the date at 09:00, and the hint says why the project was not applied.
     @MainActor
     func testRecognisesShortFormsAndExplainsUnknownProject() {
-        let draftCleanup = addQuickAddDraftCleanup()
+        _ = addQuickAddDraftCleanup()
         let app = launch(defaults: ["OpenTodoFixtureScenario": "offline", "OpenTodoResetSettings": "YES"])
         let title = openQuickAdd(in: app)
         app.typeText("parser test tom at 09:00 p1 #nosuchproject")
@@ -77,13 +64,6 @@ final class QuickAddTests: XCTestCase {
         waitUntil("the hint names the words that matched no project", in: app) {
             hint.exists && hint.label.contains("#nosuchproject")
         }
-
-        app.buttons["quick-add-cancel"].tap()
-        let discard = app.buttons["Discard"].firstMatch
-        waitUntil("the discard button appears", in: app) { discard.isHittable }
-        discard.tap()
-        waitUntil("Quick Add closes", in: app) { !title.exists }
-        draftCleanup.draftWasDiscarded()
     }
 
     @MainActor
