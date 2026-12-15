@@ -18,32 +18,42 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# CoreSimulator can report a completed boot before Xcode sees the destination.
-# Retry only that lookup failure, before running either language.
-for attempt in 1 2; do
-    udid="$(xcrun simctl create "CI Watch snapshots" "$watch_type" com.apple.CoreSimulator.SimRuntime.watchOS-27-0)"
-    DESTINATION="platform=watchOS Simulator,id=$udid"
+create_watch() {
+    udid="$(xcrun simctl create "CI Watch snapshots" "$watch_type" com.apple.CoreSimulator.SimRuntime.watchOS-27-0)" || return 1
     xcrun simctl bootstatus "$udid" -b
-    log="$RESULTS/watch-build-$attempt.log"
-    if scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodoWatchSnapshots \
-        -destination "$DESTINATION" -destination-timeout 120 -derivedDataPath "$DERIVED_DATA" \
-        -resultBundlePath "$RESULTS/build-watch-snapshots-$attempt.xcresult" 2>&1 | tee "$log"; then
-        break
-    else
-        code=$?
-    fi
-    if [[ $attempt -eq 2 || $code -ne 70 ]] ||
-        ! grep -Fq 'Unable to find a device matching the provided destination specifier' "$log"; then
-        exit "$code"
-    fi
-    echo "::warning::Xcode could not find the booted Watch simulator. Recreating it once."
-    cleanup
-done
+}
 
+# Each xcodebuild process resolves the destination independently. Share one
+# replacement across build and both languages. Never retry a test assertion.
+attempt=1
+run_on_watch() {
+    local bundle=$1 code log
+    shift
+    while true; do
+        log="$RESULTS/$bundle-$attempt.log"
+        if "$@" -scheme OpenTodoWatchSnapshots -destination "platform=watchOS Simulator,id=$udid" \
+            -destination-timeout 120 -derivedDataPath "$DERIVED_DATA" \
+            -resultBundlePath "$RESULTS/$bundle-$attempt.xcresult" 2>&1 | tee "$log"; then
+            return 0
+        else
+            code=$?
+        fi
+        if [[ $attempt -eq 2 || $code -ne 70 ]] ||
+            ! grep -Fq 'Unable to find a device matching the provided destination specifier' "$log"; then
+            return "$code"
+        fi
+        echo "::warning::Xcode lost the Watch simulator during $bundle. Recreating it once."
+        attempt=2
+        cleanup
+        create_watch || return 1
+    done
+}
+
+create_watch
+run_on_watch build-watch-snapshots scripts/ci/xcodebuild.sh build-for-testing
 status=0
 for region in en_US de_DE; do
-  xcodebuild -project OpenTodo.xcodeproj test-without-building -scheme OpenTodoWatchSnapshots -destination "$DESTINATION" \
-    -testLanguage "${region%_*}" -testRegion "$region" -collect-test-diagnostics never \
-    -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-watch-$region.xcresult" || status=1
+    run_on_watch "test-watch-$region" xcodebuild -project OpenTodo.xcodeproj test-without-building \
+        -testLanguage "${region%_*}" -testRegion "$region" -collect-test-diagnostics never || status=1
 done
 exit "$status"

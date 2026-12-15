@@ -24,13 +24,17 @@ case "$3" in
         case "$FAILURE" in
             compile) exit 65 ;;
             other) exit 70 ;;
-            once) [[ "$*" != *"id=1 "* ]] && exit 0 ;;
+            once|both) [[ "$*" != *"id=1 "* ]] && exit 0 ;;
             always) ;;
             *) exit 0 ;;
         esac
         echo 'xcodebuild: error: Unable to find a device matching the provided destination specifier:' >&2
         exit 70 ;;
     test-without-building)
+        if [[ "$FAILURE" == both || ( "$FAILURE" == "$5" && "$*" == *"id=1 "* ) ]]; then
+            echo 'xcodebuild: error: Unable to find a device matching the provided destination specifier:' >&2
+            exit 70
+        fi
         if [[ "$FAILURE" == snapshot && "$*" == *en_US* ]]; then exit 65; fi ;;
 esac
 """,
@@ -50,7 +54,25 @@ esac
         self.assertEqual(calls.count("build-for-testing"), 2)
         self.assertEqual(calls.count("simctl delete"), 2)
         for region in ("en_US", "de_DE"):
-            self.assertIn(f"id=2 -testLanguage {region[:2]} -testRegion {region}", calls)
+            self.assertIn(f"-testRegion {region} -collect-test-diagnostics never -scheme OpenTodoWatchSnapshots "
+                          "-destination platform=watchOS Simulator,id=2 ", calls)
+
+    def test_only_the_missing_language_is_retried(self):
+        for language in ("en", "de"):
+            with self.subTest(language=language):
+                code, calls = self.simulate(language)
+                self.assertEqual(code, 0)
+                self.assertEqual(calls.count("build-for-testing"), 1)
+                self.assertEqual(calls.count("test-without-building"), 3)
+                self.assertEqual(calls.count("-testLanguage " + language), 2)
+                self.assertEqual(calls.count("simctl delete"), 2)
+                self.assertIn(f"test-watch-{language}_{'US' if language == 'en' else 'DE'}-2.xcresult", calls)
+
+    def test_build_and_tests_share_one_retry(self):
+        code, calls = self.simulate("both")
+        self.assertEqual(code, 1)
+        self.assertEqual(calls.count("simctl create"), 2)
+        self.assertEqual(calls.count("test-without-building"), 2)
 
     def test_build_failure_stops_before_tests(self):
         for failure, expected, attempts in [("always", 70, 2), ("other", 70, 1), ("compile", 65, 1)]:
