@@ -95,7 +95,8 @@ def passed_paths(node, ancestors=()):
 # One passing method must not mask a skipped flow in these small, deterministic suites.
 SECTION_FLOWS = ("testSectionsFoldIndependently", "testInlineAddLandsInPlanningAndCanBeUndone",
                  "testCancelledInlineAddLeavesPlanningEmpty")
-OVERVIEW_FLOWS = ("testOpenWorkFromOverview", "testArchiveAndRestoreWork", "testFiltersAndBack")
+OVERVIEW_FLOWS = ("testOpenWorkFromOverview", "testArchiveAndRestoreWork", "testFiltersAndBack",
+                  "testReportingOpensWithFilters")
 REQUIRED_FLOWS = {
     "ProjectOverviewUITests": OVERVIEW_FLOWS,
     "MacProjectOverviewUITests": OVERVIEW_FLOWS,

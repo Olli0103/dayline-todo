@@ -183,6 +183,9 @@ extension View {
             case .filters:
                 FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
                     .wideCaptureBar(captureBar)
+            case .reporting:
+                ReportingView(lists: lists, onOpen: onOpenTask).id(lists.owner)
+                    .wideCaptureBar(captureBar)
             case .projectOverview:
                 ProjectOverviewDestination(lists: lists)
                     .wideCaptureBar(captureBar)

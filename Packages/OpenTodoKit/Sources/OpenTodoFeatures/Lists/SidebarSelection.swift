@@ -11,6 +11,7 @@ public enum SidebarItem: Hashable, Sendable {
     /// The overview of every project, the root of the sidebar's projects.
     case projects
     case filters
+    case reporting
     case project(ProjectID)
     /// Every completed task, newest first, by day (issue #89).
     case completed
@@ -26,6 +27,7 @@ public enum SidebarItem: Hashable, Sendable {
         case .today: "today"
         case .upcoming: "upcoming"
         case .filters: "filters"
+        case .reporting: "reporting"
         case .projects: "projects"
         case let .project(id): "project:\(id.rawValue)"
         case .completed: "completed"
@@ -44,6 +46,7 @@ public enum SidebarItem: Hashable, Sendable {
         case "upcoming":
             self = .upcoming
         case "filters": self = .filters
+        case "reporting": self = .reporting
         case "projects":
             self = .projects
         case "completed":
@@ -66,6 +69,7 @@ public enum SidebarItem: Hashable, Sendable {
         case .today: .today
         case .upcoming: .upcoming
         case .filters: .filters
+        case .reporting: .reporting
         case .projects: .projects
         case let .project(id): .project(id)
         case .completed: .completed

@@ -90,6 +90,11 @@ struct MacSidebar: View {
                         Image(systemName: "square.grid.2x2").accessibilityHidden(true)
                     }
                 }
+                row(.reporting, count: 0) {
+                    Label { ReportingText.title } icon: {
+                        Image(systemName: "chart.bar").accessibilityHidden(true)
+                    }
+                }
                 if lists.team.offersAssignedToMe {
                     row(.assigned, count: lists.assigned.tasks.count) {
                         Label {

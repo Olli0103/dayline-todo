@@ -188,6 +188,16 @@ struct WideSidebarLayout: View {
         .accessibilityIdentifier("wide-sidebar-filters")
         .customizationID("dayline.filters")
 
+        Tab(value: WideSidebarItem.reporting) {
+            column(.reporting)
+        } label: {
+            Label { ReportingText.title } icon: { Image(systemName: "chart.bar") }
+        }
+        .hidden(leavesOut(.reporting))
+        .tabPlacement(.sidebarOnly)
+        .accessibilityIdentifier("wide-sidebar-reporting")
+        .customizationID("dayline.reporting")
+
         // With a shared project, as on the Mac (issue #334). In the sidebar only: in the
         // tab bar it is a row of the Projects tab, as on the iPhone.
         Tab(value: WideSidebarItem.assigned) {
@@ -413,6 +423,8 @@ struct WideSidebarLayout: View {
             TodayScreen(lists: lists, scrollAnchor: anchor(.today))
         case .upcoming:
             UpcomingScreen(lists: lists, scrollAnchor: anchor(.upcoming))
+        case .reporting:
+            ReportingView(lists: lists, onOpen: onOpenTask).id(lists.owner)
         case .filters:
             FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
         case .assigned:

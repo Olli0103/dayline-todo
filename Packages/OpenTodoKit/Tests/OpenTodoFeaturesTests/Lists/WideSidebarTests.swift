@@ -16,6 +16,16 @@ struct WideSidebarTests {
         #expect(SidebarItem(rawValue: SidebarItem.filters.rawValue) == .filters)
     }
 
+    @Test("Reports keep the selected task across size changes and drop it for another account")
+    func reporting() {
+        var state = NavigationState(selection: .today).selectingWideSidebarItem(.reporting)
+        state.setWideColumnPath([.task("t1")])
+        #expect(state.path(for: .projects) == [.reporting, .task("t1")])
+        #expect(state.wideSidebarItem == .reporting)
+        #expect(state.withoutObjectRoutes.path(for: .projects) == [.reporting])
+        #expect(SidebarItem(rawValue: SidebarItem.reporting.rawValue) == .reporting)
+    }
+
     @Test("Each tab is its own row; the Projects tab is the project, label or Completed it opened")
     func items() {
         #expect(NavigationState(selection: .inbox).wideSidebarItem == .inbox)

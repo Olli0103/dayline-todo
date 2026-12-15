@@ -4,6 +4,12 @@
 
 Projekte, die du in OpenTodo mit anderen teilst, erscheinen in Dayline mit einem Personensymbol. Was du darin tun kannst, hängt von deiner Rolle ab.
 
+## Aktivitäten nachsehen
+
+Öffne **Berichte** in der Seitenleiste oder auf dem iPhone unter **Projekte**. Wähle einen Zeitraum und grenze die Liste nach Projekt, Person oder Art der Änderung ein. Tippe auf einen Eintrag, um die zugehörige Aufgabe zu öffnen.
+
+Wenn der Server keinen Verlauf liefert, zeigt Dayline die lokal belegten Änderungen an. Diese Liste kann unvollständig sein. Bei einer Aufgabe ohne bekannten Urheber bleibt offen, wer sie geändert hat.
+
 ## Ein Projekt teilen
 
 Lade Personen in der OpenTodo-Web-App ein und ändere dort ihre Rollen. Dayline zeigt das Ergebnis nach der nächsten Synchronisierung.

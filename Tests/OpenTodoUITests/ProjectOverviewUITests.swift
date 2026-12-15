@@ -84,6 +84,14 @@ final class ProjectOverviewUITests: XCTestCase {
     func testFiltersAndBack() {
         checkFilters(open("projects-filters"))
     }
+
+    @MainActor
+    func testReportingOpensWithFilters() {
+        let app = open("projects-reporting")
+        for id in ["reporting-filter-period", "reporting-filter-project", "reporting-filter-type"] {
+            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 10), id)
+        }
+    }
 }
 #endif
 
@@ -110,6 +118,14 @@ final class MacProjectOverviewUITests: XCTestCase {
     @MainActor
     func testFiltersAndBack() {
         checkFilters(open("sidebar-filters"))
+    }
+
+    @MainActor
+    func testReportingOpensWithFilters() {
+        let app = open("sidebar-reporting")
+        for id in ["reporting-filter-period", "reporting-filter-project", "reporting-filter-type"] {
+            XCTAssertTrue(app.descendants(matching: .any)[id].firstMatch.waitForExistence(timeout: 10), id)
+        }
     }
 }
 #endif

@@ -29,6 +29,7 @@ public enum ListRoute: Hashable, Sendable, Codable {
     /// The open tasks assigned to the user (Projects tab, issue #159).
     case assigned
     case filters
+    case reporting
 }
 
 /// Identifies one scrollable list, for remembering its scroll position.
@@ -47,6 +48,7 @@ public enum ListKey: Hashable, Sendable {
     /// Assigned to me (``ListRoute/assigned``).
     case assigned
     case filters
+    case reporting
 
     /// A stable string, used as the key in ``NavigationState/scrollAnchors``.
     public var rawValue: String {
@@ -61,6 +63,7 @@ public enum ListKey: Hashable, Sendable {
         case .completed: "completed"
         case .trash: "trash"
         case .filters: "filters"
+        case .reporting: "reporting"
         case .assigned: "assigned"
         }
     }

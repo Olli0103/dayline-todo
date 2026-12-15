@@ -4,6 +4,12 @@
 
 Projects that you share with others in OpenTodo appear in Dayline with a people symbol. What you can do depends on your role.
 
+## Review activity
+
+Open **Reporting** in the sidebar or under **Projects** on iPhone. Choose a period and narrow the list by project, person or type of change. Select an entry to open its task.
+
+When the server cannot provide a history, Dayline shows changes recorded on this device. The list may be incomplete. Changes with no known author stay unattributed.
+
 ## Share a project
 
 Invite people and change their roles in the OpenTodo web app. Dayline shows the result after the next sync.

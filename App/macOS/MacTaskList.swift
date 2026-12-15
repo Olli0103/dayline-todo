@@ -86,6 +86,7 @@ struct MacTaskListColumn: View {
                 case .upcoming: upcoming
                 case .assigned: assignedList
                 case .filters: FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
+                case .reporting: ReportingView(lists: lists, onOpen: onOpenTask).id(lists.owner)
                 case .projects: projectOverview
                 case .project:
                     projectList
@@ -842,7 +843,7 @@ struct MacTaskListColumn: View {
             return .list(task, in: TaskLists.headingRows(of: task, in: rows), lists: lists)
         case .upcoming:
             return .day(task, lists: lists, page: .upcoming)
-        case .assigned, .filters, .projects, .completed, .trash, nil:
+        case .assigned, .filters, .reporting, .projects, .completed, .trash, nil:
             return nil
         }
     }
@@ -914,7 +915,7 @@ struct MacTaskListColumn: View {
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (projectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .filters, .projects, .trash, nil: return []
+        case .filters, .reporting, .projects, .trash, nil: return []
         }
     }
 

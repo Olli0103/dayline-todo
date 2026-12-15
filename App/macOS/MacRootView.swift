@@ -319,6 +319,7 @@ struct MacShell: View {
         case .upcoming: return Text("Upcoming", tableName: "Mac")
         case .assigned: return TeamText.assignedToMe
         case .filters: return FiltersText.title
+        case .reporting: return ReportingText.title
         case .projects: return Text("Projects", tableName: "Mac")
         case let .project(id):
             return lists.projects.name(for: id).map { Text(verbatim: $0) } ?? Text("Project", tableName: "Mac")
@@ -339,7 +340,7 @@ struct MacShell: View {
         case .assigned: isLoaded = lists.assigned.hasLoaded
         case .project: isLoaded = project?.hasLoaded ?? false
         case .completed: isLoaded = completed?.hasLoaded ?? false
-        case .filters, .projects, .trash, nil: isLoaded = false
+        case .filters, .reporting, .projects, .trash, nil: isLoaded = false
         }
         guard isLoaded, !isSearching else { return Text(verbatim: "") }
         // All of them, those after Show More included (#168).
@@ -368,7 +369,7 @@ struct MacShell: View {
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .filters, .projects, .trash, nil: return []
+        case .filters, .reporting, .projects, .trash, nil: return []
         }
     }
 
@@ -554,7 +555,7 @@ struct MacShell: View {
         case .upcoming: return .day(upcomingCaptureDay)
         // Not into a project the user may only view (issue #159, Q6).
         case let .project(id): return lists.team.isReadOnly(id) ? .inbox : .project(id)
-        case .inbox, .assigned, .filters, .projects, .completed, .trash, nil: return .inbox
+        case .inbox, .assigned, .filters, .reporting, .projects, .completed, .trash, nil: return .inbox
         }
     }
 
