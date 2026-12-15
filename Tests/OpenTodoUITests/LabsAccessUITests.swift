@@ -15,14 +15,24 @@ final class LabsAccessUITests: XCTestCase {
         about.tap()
         let version = app.descendants(matching: .any)["settings-app-version"].firstMatch
         XCTAssertTrue(version.waitForExistence(timeout: 5))
-        let toggle = app.switches["labs-multi-server-toggle"].firstMatch
+        let toggleID = "labs-multi-server-toggle"
+        let openID = "labs-multi-server-open"
+        let toggle = app.descendants(matching: .any).matching(identifier: toggleID).firstMatch
         XCTAssertFalse(toggle.exists)
         version.tap(withNumberOfTaps: 5, numberOfTouches: 1)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        let open = app.buttons["labs-multi-server-open"].firstMatch
-        XCTAssertFalse(open.exists)
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
-        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        waitForScreen("Five taps reveal Labs with Multi-Server off", in: app) { screen in
+            screen[toggleID]?.value as? String == "0" && screen[openID] == nil
+        }
+        // SwiftUI exposes the row and its nested switch separately.
+        let control = toggle.switches.firstMatch
+        waitUntil("The Labs switch is ready to tap", in: app) {
+            control.exists && control.isEnabled && control.isHittable
+        }
+        control.tap()
+        waitForScreen("Enabling Multi-Server offers the lab", in: app) { screen in
+            screen[toggleID]?.value as? String == "1" && screen[openID]?.elementType == .button
+        }
+        let open = app.buttons[openID].firstMatch
         open.tap()
         let samples = app.buttons["Try two sample servers"].firstMatch
         XCTAssertTrue(samples.waitForExistence(timeout: 6))
@@ -36,7 +46,9 @@ final class LabsAccessUITests: XCTestCase {
         let hide = app.buttons["labs-hide"].firstMatch
         XCTAssertTrue(hide.waitForExistence(timeout: 5))
         hide.tap()
-        XCTAssertTrue(toggle.waitForNonExistence(timeout: 5))
+        waitForScreen("Hiding Labs removes both controls from About", in: app) { screen in
+            screen["settings-app-version"] != nil && screen[toggleID] == nil && screen[openID] == nil
+        }
     }
 }
 #endif
