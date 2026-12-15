@@ -1001,6 +1001,22 @@
         }
       }
     },
+    "This token belongs to another OpenTodo account. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Die lokale Kopie deiner Aufgaben konnte nicht gelesen werden. Beim Kontowechsel werden diese Kopie und alle noch nicht gesendeten Änderungen gelöscht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This token belongs to another OpenTodo account. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes."
+          }
+        }
+      }
+    },
     "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server.": {
       "localizations": {
         "de": {
@@ -1069,6 +1085,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "This token can't sync your tasks. Create a token with Full access in OpenTodo and paste it here."
+          }
+        }
+      }
+    },
+    "This token couldn't be confirmed as the account signed in on this device. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es konnte nicht bestätigt werden, dass dieses Token zum angemeldeten Konto gehört. Die lokale Kopie deiner Aufgaben konnte nicht gelesen werden. Beim Kontowechsel werden diese Kopie und alle noch nicht gesendeten Änderungen gelöscht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This token couldn't be confirmed as the account signed in on this device. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes."
           }
         }
       }

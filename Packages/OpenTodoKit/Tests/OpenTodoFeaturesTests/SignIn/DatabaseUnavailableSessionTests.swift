@@ -278,6 +278,26 @@ struct DatabaseUnavailableSessionTests {
         #expect(!Question(unsentChangeCount: 0).warnsAboutUnsentChanges)
     }
 
+    @Test("Switching accounts warns about uncounted edits when the current database cannot open")
+    func switchWithUnreadableDatabase() async throws {
+        let fixture = AccountFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.directory) }
+        let (stored, _) = fixture.manager().store(signInResult(access: nil))
+        let databases = Databases()
+        databases.failure = DatabaseUnavailable(.openFailed)
+        let session = Self.session(fixture, databases)
+        session.gate.markNeedsSignIn(.tokenRejected)
+        await session.gate.signInAgain()
+        try await AccountScopeTests.signIn(session.gate.signIn, as: "user-2", fixture)
+        #expect(await eventually { session.gate.accountSwitchRequest != nil })
+        let request = try #require(session.gate.accountSwitchRequest)
+        #expect(request.unsentChangesAreUnknown)
+        #expect(request.warnsAboutUnsentChanges)
+        session.gate.cancelAccountSwitch()
+        #expect(session.account?.id == stored.id)
+        #expect(session.databaseUnavailable == DatabaseUnavailable(.openFailed))
+    }
+
     // MARK: - Account isolation
 
     @Test("Account isolation: the notice, its count and its Retry belong to one account's database")

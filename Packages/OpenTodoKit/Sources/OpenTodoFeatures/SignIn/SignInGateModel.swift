@@ -60,14 +60,21 @@ public final class SignInGateModel {
         /// then says so instead of "another account".
         public var identityIsUnconfirmed: Bool
 
-        public init(newAccount: SignedInAccount, unsentChangeCount: Int, identityIsUnconfirmed: Bool = false) {
+        /// An unreadable database may still contain edits that switching will erase.
+        public var unsentChangesAreUnknown: Bool
+
+        public init(
+            newAccount: SignedInAccount, unsentChangeCount: Int, identityIsUnconfirmed: Bool = false,
+            unsentChangesAreUnknown: Bool = false
+        ) {
             self.newAccount = newAccount
             self.unsentChangeCount = max(0, unsentChangeCount)
             self.identityIsUnconfirmed = identityIsUnconfirmed
+            self.unsentChangesAreUnknown = unsentChangesAreUnknown
         }
 
         /// Whether the question must warn that unsent changes will be lost.
-        public var warnsAboutUnsentChanges: Bool { unsentChangeCount > 0 }
+        public var warnsAboutUnsentChanges: Bool { unsentChangeCount > 0 || unsentChangesAreUnknown }
     }
 
     /// The signed-in account; `nil` shows the sign-in flow.
@@ -437,8 +444,10 @@ public final class SignInGateModel {
         Task { [weak self] in
             let unsent = await count?() ?? 0
             guard let self, self.pendingSwitch == result else { return }
+            let question = self.signOutQuestion(unsentChangeCount: unsent)
             self.accountSwitchRequest = AccountSwitchRequest(
-                newAccount: result.account, unsentChangeCount: unsent, identityIsUnconfirmed: isUnconfirmed)
+                newAccount: result.account, unsentChangeCount: question.unsentChangeCount,
+                identityIsUnconfirmed: isUnconfirmed, unsentChangesAreUnknown: question.unsentChangesAreUnknown)
         }
     }
 
