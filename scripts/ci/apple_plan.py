@@ -77,6 +77,8 @@ def selectors(platform, suites):
         raise ValueError(platform)
     if {"ProjectsTests", "QuickAddTests"}.intersection(suites):
         chosen.add("MacProjectSectionCaptureUITests" if platform == "Mac" else "ProjectSectionCaptureUITests")
+    if platform == "Mac" and {"CompletedTests", "TaskTreesTests"}.intersection(suites):
+        chosen.add("MacFocusTests")
     if "ProjectsTests" in suites:
         chosen.add("MacProjectOverviewUITests" if platform == "Mac" else "ProjectOverviewUITests")
     if "SettingsTests" in suites:
@@ -98,6 +100,15 @@ SECTION_FLOWS = ("testSectionsFoldIndependently", "testInlineAddLandsInPlanningA
 OVERVIEW_FLOWS = ("testOpenWorkFromOverview", "testArchiveAndRestoreWork", "testFiltersAndBack",
                   "testReportingOpensWithFilters")
 REQUIRED_FLOWS = {
+    "CompletedTests": ("testBackFromTheDetailReturnsToTheCompletedRowOrItsNeighbour",
+                       "testArchivedProjectsTaskCannotBeReopened"),
+    "MacFocusTests": (
+        "testReopeningSelectsTheNextCompletedRow", "testArchivedProjectsCompletedTaskStaysCompleted",
+        "testCompletingAnExpandedParentSelectsTheNextSurvivingRow",
+        "testDeletingAnExpandedParentSelectsTheNextSurvivingRow",
+        "testMovingAnExpandedParentSelectsTheNextSurvivingRow",
+        "testDeletingSeveralRowsWithAnExpandedParentSelectsTheNextSurvivingRow",
+    ),
     "WideSidebarUITests": (
         "testSidebarKeepsItsRowsWhileItScrolls", "testHidingTheSidebarKeepsTheListAndBringsTheRowsBack",
         "testRowsStandBesideTheSidebarAndCompleteFromTheCircle", "testCompletionCirclesStayAlignedAcrossLists",

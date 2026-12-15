@@ -47,6 +47,15 @@ class PartitionTests(unittest.TestCase):
             self.assertIn(phone, selectors("iPhone", [suite]))
             self.assertIn("OpenTodoUITests/MacProjectSectionCaptureUITests", selectors("Mac", [suite]))
 
+    def test_focus_and_permissions_are_required(self):
+        self.assertIn("OpenTodoUITests/CompletedTests", partition("navigation")[1])
+        for area in ("CompletedTests", "TaskTreesTests"):
+            self.assertIn("OpenTodoUITests/MacFocusTests", selectors("Mac", [area]))
+        for suite in ("CompletedTests", "MacFocusTests"):
+            source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
+            for method in REQUIRED_FLOWS[suite]:
+                self.assertIn("func " + method + "(", source)
+
     def test_drag_runs_once_and_requires_the_exact_method(self):
         self.assertEqual(partition("drag"), (["-only-testing:" + DRAG], [DRAG]))
         self.assertIn("-skip-testing:" + DRAG, partition("navigation")[0])
