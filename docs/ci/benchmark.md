@@ -2,25 +2,28 @@
 
 The [December baseline](baseline-20261214.csv) covers 12 selected PR runs on several workflow revisions. It excludes cancelled jobs and carried-forward results. First-attempt median execution was 5.4 minutes for Linux, 82.9 for Mac with Watch and snapshots, and 32.5–37.7 for the four iPhone jobs. Only five Mac samples completed. An iPhone job waited 157.9 minutes before starting. Compare queue and execution separately.
 
-## Six Apple jobs
+## Five Apple jobs
 
 | Job | Work |
 | --- | --- |
 | Mac and Watch | SwiftPM, Mac app tests and UI, macOS Design Lab, Watch build, tests and English and German snapshots |
 | iOS builds and snapshots | iOS simulator and Design Lab builds, design system, app snapshots in English and German |
-| iPhone (drag) | Inbox drag with Undo and accent persistence in separate invocations on one compact simulator build. |
 | iPhone (navigation) | Navigation, settings, row actions and status, then a separate wide simulator run |
-| iPhone (editing) | Editing, projects, Quick Add, repeats and sign-in flow |
+| iPhone (editing) | Editing, projects, Quick Add, repeats and sign-in flow, then isolated Inbox drag and accent persistence runs on the same build |
 | iPhone (remaining) | App unit tests and the complement of the other UI filters, including future suites |
 
 The [manifest](../../scripts/ci/test_manifest.json) is based on the [first attempt of PR 62](https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/attempts/1). Individual XCTest durations omit build, boot, relaunch and other overhead. A PR changing the manifest must preserve the disjoint partition tests. The wide run reuses the compact build with the same iOS runtime on a Pro Max or Duo. It must execute the sidebar suite successfully. An unavailable simulator or an entirely skipped suite blocks the Apple result. Performance measurements remain opt-in.
 
 ## How to compare
 
-1. Save the commit, route, Actions URL and attempt. The **CI timing report** shows job creation to start, execution, build, boot, test and other time in seconds. Buckets use whole step durations. Combined steps include their internal setup. The Apple summaries show counts, failed names and slow cases. No Mac UI recording or raw result bundle is published.
+1. Save the commit, route, Actions URL and attempt. The **CI timing report** shows job creation to start, execution, build, boot, test and other time in seconds. Each attempt omits carried-forward results. Unassigned cancellations count as queue time only. Buckets use whole step durations. Combined steps include their internal setup. The Apple summaries show counts, failed names and slow cases. No Mac UI recording or raw result bundle is published.
 2. Collect at least ten representative full executions per design, pairing revisions where practical. Count cancelled runs separately. Compare the median and p90 of queue and end-to-end time, longest Apple execution, total Apple minutes, first-pass success and retry causes. Check the union of executed cases and expected skips against the prior run. Investigate missing or duplicate cases before widening the route.
 3. Targets are under 3 minutes for Content, 6 for Quick, 20 for Focused and 55 for the longest Full job with immediately available runners. These are goals. Reject coverage loss and increases in total Apple minutes. The broader suite mapping remains report-only.
 4. For a manual full run, enable **Repeat both snapshot languages** to compare the normal static-frame policy with the two-second baseline against the same references. The widget previews, browser hint and selection toolbar can finish after consecutive equal frames. Sheets, calendars and asynchronous screens retain their existing handling. Each render logs its duration. Keep references and tolerances fixed.
 5. On the same revision, compare Linux with the manual cache input off, then on twice for cold and warm runs. Only dependency repositories use the cache. Check the restore and save cost as well as the build step. There is no shared DerivedData or cross-runner build download. The measured iPhone build took about four minutes, so a transfer experiment must beat that cost including producer queue time.
 
 Main pushes select Full unless the entire diff qualifies as Content. Exclude Content runs from matrix benchmarks. Nightly and manual Full CI runs always select Full. Release CI repeats Full and checks unsigned archives on the same commit. Measure the release run separately, targeting 60–90 minutes including archives. Record the successful Release CI run and remaining device checks before distribution.
+
+## X25519 benchmark
+
+The scheduled Mac and Watch job compiles [the benchmark](../../scripts/ci/x25519/main.swift) with the production Curve25519 source and Swift optimization enabled. Compare the compile time in the log and the three samples in the summary with the same runner’s Debug test. Each sample checks both RFC 7748 vectors. The ordinary package tests still run unchanged on all routes that previously selected them.

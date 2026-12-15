@@ -260,6 +260,14 @@ jobs:
         timeout-minutes: 24
         run: swift test --force-resolved-versions
 
+      - name: Benchmark optimized X25519 on the nightly runner
+        if: github.event_name == 'schedule'
+        timeout-minutes: 3
+        run: |
+          time swiftc -swift-version 6 -O Packages/OpenTodoKit/Sources/OpenTodoCredentials/NaCl/Curve25519.swift \
+            scripts/ci/x25519/main.swift -o "$RUNNER_TEMP/x25519"
+          "$RUNNER_TEMP/x25519" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Resolve packages from Package.resolved (as Xcode Cloud does)
         run: >
           xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -resolvePackageDependencies
@@ -509,7 +517,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [drag, navigation, editing, remaining]
+        group: [navigation, editing, remaining]
     runs-on: xcode-27
     timeout-minutes: 105
     env:
@@ -544,6 +552,7 @@ jobs:
         run: xcrun simctl bootstatus "${DESTINATION##*id=}" -b
 
       - name: Build Dayline tests for iPhone simulator
+        id: build_iphone
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
         run: >
@@ -552,7 +561,6 @@ jobs:
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ios.xcresult"
 
       - name: Test Dayline on iPhone simulator
-        id: compact
         timeout-minutes: 80
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
@@ -560,8 +568,17 @@ jobs:
           NSUnbufferedIO: 'YES'
         run: bash scripts/ci/run-apple-tests.sh
 
+      - name: Test Inbox drag
+        if: ${{ !cancelled() && matrix.group == 'editing' && steps.build_iphone.outcome == 'success' }}
+        id: drag
+        timeout-minutes: 10
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+          GROUP: drag
+        run: bash scripts/ci/run-apple-tests.sh
+
       - name: Test accent persistence
-        if: matrix.group == 'drag'
+        if: ${{ !cancelled() && matrix.group == 'editing' && steps.build_iphone.outcome == 'success' }}
         id: accent
         timeout-minutes: 10
         env:
@@ -570,7 +587,7 @@ jobs:
         run: bash scripts/ci/run-apple-tests.sh
 
       - name: Require isolated drag
-        if: steps.compact.outputs.failed == 'true'
+        if: ${{ !cancelled() && steps.drag.outputs.failed == 'true' }}
         run: exit 1
 
       - name: Require isolated accent
