@@ -120,6 +120,29 @@ struct TaskDetailNoteDraftTests {
         #expect(detail.noteConflict == nil)
     }
 
+    @Test("A failed Keep My Draft still offers both versions after reopening the task")
+    func failedConflictSave() async throws {
+        let repository = makeRepository()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        let (detail, detailRun) = try await openWithBothEdits(repository, lists)
+        let conflict = try #require(detail.noteConflict)
+        await repository.setFailure(.throwingOnce(.offline))
+        await detail.resolveNoteConflict(conflict, keeping: .draft)
+        #expect(detail.noteConflict == conflict)
+        await detail.commitNotes()
+        detailRun.cancel()
+        #expect(await repository.task("note")?.notes == Self.theirs)
+        #expect(await repository.pendingCommands().isEmpty)
+
+        let (again, againRun) = await open("note", lists)
+        defer { againRun.cancel() }
+        #expect(again.noteConflict == conflict)
+        await again.resolveNoteConflict(conflict, keeping: .draft)
+        #expect(await repository.task("note")?.notes == Self.mine)
+        #expect(lists.noteDrafts.draft(of: "note") == nil)
+    }
+
     @Test("Keep Other Version drops the draft and writes nothing; the next edit saves as usual")
     func keepStoredVersion() async throws {
         let repository = makeRepository()

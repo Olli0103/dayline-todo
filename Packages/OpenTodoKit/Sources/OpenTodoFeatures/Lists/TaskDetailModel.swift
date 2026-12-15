@@ -352,12 +352,15 @@ public final class TaskDetailModel {
         await serially { [self] in
             guard let task, conflict == noteConflict else { return }
             defer { shelveNoteDraft() }
-            isNotesDraftHeld = false
-            // The draft is from here on an edit of the version the user saw.
-            notesDraftBase = conflict.storedNotes
             switch version {
-            case .stored: notesDraft = conflict.storedNotes
-            case .draft: await saveNotesDraft(over: task)
+            case .stored:
+                isNotesDraftHeld = false
+                notesDraftBase = conflict.storedNotes
+                notesDraft = conflict.storedNotes
+            case .draft:
+                // followNotes advances the base when the write succeeds. Until then,
+                // keep the conflict so a failed save survives closing the detail.
+                await saveNotesDraft(over: task)
             }
         }
     }
