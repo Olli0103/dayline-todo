@@ -5,9 +5,9 @@
     "SettingsTests", "StatusSurfacesUITests"
   ],
   "editing": [
-    "PhoneShellUITests", "ProjectsTests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
+    "PhoneShellUITests", "ProjectsTests", "ProjectSectionCaptureUITests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
   ],
   "wide": ["WideSidebarUITests"],
-  "remaining": ["SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",
+  "remaining": ["LabsAccessUITests", "SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",
                 "TaskTreesTests", "UpcomingTests", "WhenPickerTests"]
 }

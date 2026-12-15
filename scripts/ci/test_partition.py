@@ -2,7 +2,7 @@ import re
 import unittest
 from pathlib import Path
 from partition import DRAG, load_groups, partition
-from apple_plan import verify
+from apple_plan import selectors, verify
 
 
 class PartitionTests(unittest.TestCase):
@@ -28,6 +28,14 @@ class PartitionTests(unittest.TestCase):
             if suite == "FutureTests":
                 self.assertEqual(locations, ["remaining"])
         self.assertIn("OpenTodoTests", partition("remaining")[1])
+
+    def test_project_capture_is_required_in_full_and_focused_runs(self):
+        phone = "OpenTodoUITests/ProjectSectionCaptureUITests"
+        self.assertIn(phone, partition("editing")[1])
+        self.assertIn("OpenTodoUITests/LabsAccessUITests", partition("remaining")[1])
+        for suite in ("ProjectsTests", "QuickAddTests"):
+            self.assertIn(phone, selectors("iPhone", [suite]))
+            self.assertIn("OpenTodoUITests/MacProjectSectionCaptureUITests", selectors("Mac", [suite]))
 
     def test_drag_runs_once_and_requires_the_exact_method(self):
         self.assertEqual(partition("drag"), (["-only-testing:" + DRAG], [DRAG]))

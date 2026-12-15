@@ -75,6 +75,8 @@ def selectors(platform, suites):
             chosen.add("PhoneShellUITests/testCompleteAndUndoFromAccessory")
     else:
         raise ValueError(platform)
+    if {"ProjectsTests", "QuickAddTests"}.intersection(suites):
+        chosen.add("MacProjectSectionCaptureUITests" if platform == "Mac" else "ProjectSectionCaptureUITests")
     return ["OpenTodoTests"] + ["OpenTodoUITests/" + name for name in sorted(chosen)]
 
 
