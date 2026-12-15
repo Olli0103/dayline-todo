@@ -44,7 +44,7 @@ enum QuickAddLaunchOptions {
 /// once: when the app leaves the foreground or resigns active (`AppAccounts.scenePhaseChanged`,
 /// `OpenTodoApp`) and before it terminates (`OpenTodoApp`). The Quick Entry panel, which
 /// takes typing while the app stays inactive, also writes its draft when it closes or
-/// stops being the key window (`flushQuickEntry()`, `QuickEntryController`).
+/// stops being the key window (`QuickEntrySession.flushDraft()`).
 @MainActor
 enum AppQuickAddDraft {
     private static let windows = QuickAddDraftSlot()
@@ -66,11 +66,6 @@ enum AppQuickAddDraft {
     /// Writes the drafts that are only in memory: the windows' and Quick Entry's.
     static func flush() {
         windows.flush()
-        quickEntry.flush()
-    }
-
-    /// Writes Quick Entry's draft that is only in memory.
-    static func flushQuickEntry() {
         quickEntry.flush()
     }
 
@@ -255,11 +250,14 @@ private struct QuickAddHostModifier: ViewModifier {
     /// user works in, like tasks saved from its own Quick Add: the active window takes
     /// what the panel saved, when the panel saves or once a window becomes active (the
     /// panel may have saved over another app, or with no window open). Only one window
-    /// takes each task (``QuickAddUndoHandoff``).
+    /// takes each task (``QuickAddUndoHandoff``). The steps leave the stack when the panel's
+    /// account changes (``QuickEntrySession/undoScope``).
     private func takeQuickEntrySaves() {
-        guard appearsActive, let undoManager, quickEntrySaves.pendingCount > 0 else { return }
+        guard appearsActive, let undoManager, quickEntrySaves.pendingCount > 0,
+            let scope = QuickEntryController.shared.undoScope
+        else { return }
         for entry in quickEntrySaves.take() {
-            QuickAddUndoTarget(undo: entry.undo, undoManager: undoManager).register(entry.saved.id)
+            QuickAddUndoTarget(undo: entry.undo, undoManager: undoManager, scope: scope).register(entry.saved.id)
         }
     }
     #endif
@@ -339,23 +337,32 @@ struct QuickAddTransitionSource: ViewModifier {
 /// Add Task (⌘Z) removes it and Redo (⇧⌘Z) brings it back. The repository gives
 /// every undo a fresh command ID, so each step waits for the ID of the step before.
 /// Every step reverts through `undo`: ``QuickAddModel/undo(_:)`` of the model that
-/// saved the task (the window's, or the Quick Entry panel's).
+/// saved the task (the window's, or the Quick Entry panel's). With a `scope`, the steps
+/// leave the stack, and a waiting one does nothing, once that scope is invalidated.
 @MainActor
-private final class QuickAddUndoTarget {
+final class QuickAddUndoTarget {
     private let undo: @MainActor @Sendable (CommandID) async -> CommandID?
     private weak var undoManager: UndoManager?
+    private let scope: RepositoryUndoScope?
 
-    init(undo: @escaping @MainActor @Sendable (CommandID) async -> CommandID?, undoManager: UndoManager) {
+    init(
+        undo: @escaping @MainActor @Sendable (CommandID) async -> CommandID?, undoManager: UndoManager,
+        scope: RepositoryUndoScope? = nil
+    ) {
         self.undo = undo
         self.undoManager = undoManager
+        self.scope = scope
     }
+
+    private var isActive: Bool { scope?.isActive ?? true }
 
     func register(_ commandID: CommandID) {
         register(Task<CommandID?, Never> { commandID })
     }
 
     private func register(_ command: Task<CommandID?, Never>) {
-        guard let undoManager else { return }
+        guard isActive, let undoManager else { return }
+        scope?.track(self, in: undoManager)
         // A save is registered after its asynchronous write, outside the event that
         // started it, and the Quick Entry panel's saves can be registered several at
         // once. So each gets an undo group of its own, with event grouping paused while
@@ -385,7 +392,7 @@ private final class QuickAddUndoTarget {
         let undo = undo
         register(
             Task<CommandID?, Never> { @MainActor in
-                guard let id = await command.value else { return nil }
+                guard let id = await command.value, self.isActive else { return nil }
                 return await undo(id)
             })
     }

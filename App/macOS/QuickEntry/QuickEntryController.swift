@@ -22,7 +22,9 @@ import SwiftUI
 ///   Quick Add everywhere). The draft has its own file, so it survives the app being
 ///   terminated without touching the windows' Quick Add draft. Like that one, it belongs
 ///   to the account (``AppQuickAddDraft/quickEntryStore``, in the account's data folder):
-///   sign-out deletes it, and another account never sees it (issue #123). Typing writes
+///   sign-out deletes it, and another account never sees it (issue #123). When the app sets
+///   another repository, the panel closes and its ``QuickEntrySession`` ends at once; the
+///   next one starts on the new account. Typing writes
 ///   it at most twice a second (issue #253); the panel writes what is still only in
 ///   memory when it closes or stops being the key window, and the app when it resigns
 ///   active or terminates (``AppQuickAddDraft/flush()``). The panel takes typing while
@@ -31,7 +33,7 @@ import SwiftUI
 ///   out), since the app writes the drafts before it terminates.
 /// - **Undo** (issue #106): every saved task is handed to a window (``undoHandoff``);
 ///   the active window registers it like its own Quick Add's, so Edit › Undo Add Task
-///   (⌘Z) there removes it and Redo brings it back.
+///   (⌘Z) there removes it and Redo brings it back, until the account changes.
 /// - **The panel** is an `NSPanel` with the `.nonactivatingPanel` style. AppKit:
 ///   "The window is a panel or a subclass of NSPanel that does not activate the owning
 ///   app" (`NSWindow.StyleMask.nonactivatingPanel`). It is made key without
@@ -71,17 +73,44 @@ final class QuickEntryController {
     /// from launch, since the commands hold this controller.
     let shortcut: QuickEntryShortcutModel
 
-    private var panel: NSPanel?
+    /// The open repository's Quick Entry, from the first time the panel shows its form until
+    /// the app sets another repository.
+    private(set) var session: QuickEntrySession?
+    /// What takes the undo steps of ``undoHandoff``'s saves off the windows' stacks again.
+    var undoScope: RepositoryUndoScope? { session?.undoScope }
+
+    private(set) var panel: NSPanel?
     private var resignKeyObserver: (any NSObjectProtocol)?
-    private var session: Session?
+    private let bridge: QuickAddIntentBridge
+    private let draftStore: @MainActor () -> any QuickAddDraftStore
+    private let repositoryAttempts: Int
     private var openedFrom: Source?
     private var openedAt = Date.distantPast
     private let activation = ActivationTracker()
     private let menuBarItem = QuickEntryMenuBarItem()
 
-    private init() {
+    /// - Parameters:
+    ///   - bridge: Says which repository is open, and when it changes.
+    ///   - draftStore: The open account's Quick Entry draft, read when a session starts.
+    ///   - shortcut: The global shortcut's model.
+    ///   - repositoryAttempts: How many times, a tenth of a second apart, the panel looks for
+    ///     a repository before it asks to sign in.
+    init(
+        bridge: QuickAddIntentBridge, draftStore: @escaping @MainActor () -> any QuickAddDraftStore,
+        shortcut: QuickEntryShortcutModel, repositoryAttempts: Int = 30
+    ) {
+        self.bridge = bridge
+        self.draftStore = draftStore
+        self.shortcut = shortcut
+        self.repositoryAttempts = repositoryAttempts
+        bridge.onRepositoryChange = { [weak self] in self?.repositoryDidChange() }
+    }
+
+    private convenience init() {
         let registrar = CarbonShortcutRegistrar()
-        shortcut = QuickEntryShortcutModel(store: UserDefaultsQuickEntryShortcutStore(), registrar: registrar)
+        self.init(
+            bridge: .shared, draftStore: { AppQuickAddDraft.quickEntryStore },
+            shortcut: QuickEntryShortcutModel(store: UserDefaultsQuickEntryShortcutStore(), registrar: registrar))
         activation.start()
         menuBarItem.onOpen = { [weak self] in self?.show(from: .menuBarItem) }
         menuBarItem.start()
@@ -97,13 +126,18 @@ final class QuickEntryController {
 
     // MARK: - Showing and closing
 
-    private func present(from source: Source) async {
+    /// ``show(from:)``, until the panel is on screen.
+    func present(from source: Source) async {
         // Without a repository (signed out, or no window yet) the panel says so and
         // offers to open the app, rather than saving into a placeholder.
         let repository = await currentRepository()
-        let content: Content = repository == nil ? .signIn : .form
+        let content: Content
         if let repository {
-            quickAddModel(for: repository).present(in: .inbox)
+            let session = session ?? makeSession(on: repository)
+            session.model.present(in: .inbox)
+            content = .form
+        } else {
+            content = .signIn
         }
 
         let panel = panel ?? makePanel()
@@ -130,10 +164,8 @@ final class QuickEntryController {
 
     private func close(returningFocus: Bool) {
         guard let panel, panel.isVisible else { return }
-        AppQuickAddDraft.flushQuickEntry()
-        panel.orderOut(nil)
-        panel.contentViewController = nil
-        shownContent = nil
+        session?.flushDraft()
+        removeContent(from: panel)
         if returningFocus, openedFrom == .shortcut || openedFrom == .globalShortcut, NSApp.isActive,
             let previous = activation.appActiveBeforeOpenTodo(activatedAround: openedAt)
         {
@@ -141,6 +173,28 @@ final class QuickEntryController {
             _ = previous.activate(from: NSRunningApplication.current, options: [])
         }
         openedFrom = nil
+    }
+
+    /// The app set another repository, or none: the panel closes and its session ends, so
+    /// opening it again starts on the new account. Also while the panel is hidden with the
+    /// app, since unhiding would bring the old form back. The focus stays where it is: the
+    /// user is signing in or out in OpenTodo.
+    private func repositoryDidChange() {
+        let ended = session
+        session = nil
+        ended?.invalidate()
+        if let panel { removeContent(from: panel) }
+        openedFrom = nil
+    }
+
+    private func removeContent(from panel: NSPanel) {
+        // "Discard this task?" is a sheet of the panel; left attached, it would come back
+        // with the next content.
+        if let sheet = panel.attachedSheet { panel.endSheet(sheet) }
+        panel.orderOut(nil)
+        panel.contentViewController = nil
+        shownContent = nil
+        installation += 1
     }
 
     /// "Open OpenTodo" in the signed-out message: closes the panel and brings the
@@ -157,17 +211,24 @@ final class QuickEntryController {
     // MARK: - Panel
 
     /// What the panel shows.
-    private enum Content {
+    enum Content {
         /// The Quick Add form.
         case form
         /// "Sign in to OpenTodo first" with Open OpenTodo.
         case signIn
     }
 
-    private var shownContent: Content?
+    private(set) var shownContent: Content?
+    /// Counts the contents, so a form that is gone can't close the panel of the next one: a
+    /// form asks to close in a task of its own after its model was saved or discarded.
+    private var installation = 0
 
     private func install(_ content: Content, in panel: NSPanel) {
-        let close: @MainActor () -> Void = { [weak self] in self?.close() }
+        installation += 1
+        let close: @MainActor () -> Void = { [weak self, installation] in
+            guard let self, self.installation == installation else { return }
+            self.close()
+        }
         let hosting: NSViewController
         switch content {
         case .form:
@@ -222,8 +283,8 @@ final class QuickEntryController {
         // typed goes to disk now, as when the app leaves the foreground (issue #253).
         resignKeyObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
-        ) { _ in
-            MainActor.assumeIsolated { AppQuickAddDraft.flushQuickEntry() }
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.session?.flushDraft() }
         }
         return panel
     }
@@ -242,62 +303,24 @@ final class QuickEntryController {
                 y: visible.maxY - visible.height * 0.22 - size.height))
     }
 
-    // MARK: - Repository and model
-
-    /// The Quick Add model and the projects it offers, for one repository.
-    private struct Session {
-        let model: QuickAddModel
-        /// Follows the projects and the team (which projects the user may only view).
-        let projects: Task<Void, Never>
-        /// ``QuickAddIntentBridge/repositoryGeneration`` when the session was built.
-        let generation: Int
-    }
+    // MARK: - Repository and session
 
     /// The account's repository, as the app set it in ``QuickAddIntentBridge``. Waits a
     /// moment for it, since the App Shortcut can launch the app; `nil` while signed out.
     private func currentRepository() async -> (any Repository)? {
-        for _ in 0..<30 {
-            if let repository = QuickAddIntentBridge.shared.repository { return repository }
+        for _ in 0..<repositoryAttempts {
+            if let repository = bridge.repository { return repository }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return QuickAddIntentBridge.shared.repository
+        return bridge.repository
     }
 
-    /// One session per repository: when the app sets another one (sign-out and sign-in,
-    /// an account switch), the old session stops and a new one is built on the new
-    /// account's draft, so the panel never writes into the previous account. The old
-    /// session's draft store is closed by then, so it writes nothing back either.
-    private func quickAddModel(for repository: any Repository) -> QuickAddModel {
-        let generation = QuickAddIntentBridge.shared.repositoryGeneration
-        if let session {
-            if session.generation == generation { return session.model }
-            session.projects.cancel()
-            // Saves of the previous account no window has taken yet are not offered
-            // for undo in the new one.
-            undoHandoff.discardPending()
-        }
-        let projects = ProjectsModel(repository: repository, status: StatusModel(repository: repository))
-        let model = QuickAddModel(
-            repository: repository, projects: projects, store: AppQuickAddDraft.quickEntryStore,
-            parsing: QuickAddRecognition.parser(for: repository),
-            recognitionEnabled: { QuickAddRecognitionPreference.isEnabled() })
-        // Issue #334: the panel offers no project the user may only view, as a window's
-        // Quick Add (``QuickAddModel/projectOptions``).
-        let team = TeamModel(repository: repository)
-        // Nor an archived one (issue #418).
-        team.projects = projects
-        model.team = team
-        undoHandoff.collectSaves(of: model)
-        session = Session(
-            model: model,
-            projects: Task {
-                await withDiscardingTaskGroup { group in
-                    group.addTask { await projects.run() }
-                    group.addTask { await team.run() }
-                }
-            },
-            generation: generation)
-        return model
+    /// One session per repository: ``repositoryDidChange()`` ends it before another one can
+    /// start.
+    private func makeSession(on repository: any Repository) -> QuickEntrySession {
+        let session = QuickEntrySession(repository: repository, draftStore: draftStore(), undoHandoff: undoHandoff)
+        self.session = session
+        return session
     }
 }
 
