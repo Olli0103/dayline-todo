@@ -2,18 +2,28 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
-/// A project, section or label waiting for the delete confirmation (issue #320).
+/// A project, section or label waiting for the delete confirmation (issue #320), or a
+/// project waiting for the archive confirmation (issue #418). Both are asked in the same
+/// place, so every list with a project menu offers both.
 enum StructureDeletion: Identifiable, Hashable {
     case project(Project)
     case section(ProjectSection)
     case label(TaskLabel)
+    /// Archives the project with its sub-projects. Deletes nothing.
+    case archive(Project)
 
     var id: String {
         switch self {
         case let .project(project): "project-" + project.id.rawValue
         case let .section(section): "section-" + section.id.rawValue
         case let .label(label): "label-" + label.id.rawValue
+        case let .archive(project): "archive-" + project.id.rawValue
         }
+    }
+
+    /// The project is archived, not deleted.
+    var isArchive: Bool {
+        if case .archive = self { true } else { false }
     }
 }
 
@@ -21,7 +31,10 @@ extension View {
     /// Asks before deleting what `pending` holds and deletes it with Undo, as the web app
     /// asks (upstream web/src/app/menus/projectMenu.tsx, Sections.tsx and LabelsView.tsx
     /// v1.15.0). A refusal is shown in an alert. `onDeleted` runs after a deletion that was
-    /// made, with what was deleted.
+    /// made, with what was deleted; never after archiving.
+    ///
+    /// A pending ``StructureDeletion/archive(_:)`` asks whether to archive instead, also with
+    /// Undo (issue #418).
     func structureDeletion(
         _ pending: Binding<StructureDeletion?>, structure: StructureModel,
         onDeleted: @escaping (StructureDeletion) -> Void = { _ in }
@@ -62,16 +75,18 @@ private struct StructureDeletionModifier: ViewModifier {
                 titleVisibility: .visible,
                 presenting: pending
             ) { deletion in
-                Button(role: .destructive) {
+                Button(role: deletion.isArchive ? nil : .destructive) {
                     delete(deletion)
                 } label: {
                     switch deletion {
                     case .project: Text("Delete Project", tableName: "Structure")
                     case .section: Text("Delete Section", tableName: "Structure")
                     case .label: Text("Delete Label", tableName: "Structure")
+                    case .archive: Text("Archive Project", tableName: "Structure")
                     }
                 }
-                .accessibilityIdentifier("structure-delete-confirm")
+                .accessibilityIdentifier(
+                    deletion.isArchive ? "structure-archive-confirm" : "structure-delete-confirm")
                 Button(role: .cancel) {
                     pending = nil
                 } label: {
@@ -94,6 +109,11 @@ private struct StructureDeletionModifier: ViewModifier {
                     Text("Its open tasks stay in the project, under No section.", tableName: "Structure")
                 case .label:
                     Text("It is taken off every task that carries it.", tableName: "Structure")
+                case let .archive(project):
+                    Text(
+                        verbatim: StructureText.archiveMessage(
+                            hasSubprojects: structure.archivesSubprojects(with: project.id),
+                            isShared: structure.rights(of: project.id).isShared))
                 }
             }
             .structureFailureAlert($failure)
@@ -104,6 +124,7 @@ private struct StructureDeletionModifier: ViewModifier {
         case let .project(project)?: Text("Delete “\(project.name)”?", tableName: "Structure")
         case let .section(section)?: Text("Delete section “\(section.name)”?", tableName: "Structure")
         case let .label(label)?: Text("Delete label “\(label.name)”?", tableName: "Structure")
+        case let .archive(project)?: Text("Archive “\(project.name)”?", tableName: "Structure")
         case nil: Text(verbatim: "")
         }
     }
@@ -116,9 +137,10 @@ private struct StructureDeletionModifier: ViewModifier {
             case let .project(project): refusal = await structure.deleteProject(project)
             case let .section(section): refusal = await structure.deleteSection(section)
             case let .label(label): refusal = await structure.deleteLabel(label)
+            case let .archive(project): refusal = await structure.archiveProject(project)
             }
             failure = refusal
-            if refusal == nil { onDeleted(deletion) }
+            if refusal == nil, !deletion.isArchive { onDeleted(deletion) }
         }
     }
 }

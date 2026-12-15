@@ -14,7 +14,7 @@ import SwiftUI
 /// `NavigationSplitView`: no custom background or material.
 ///
 /// A project's context menu edits it, adds a sub-project, opens its Sections, moves it
-/// among its siblings and deletes it, as far as the user's role allows (issue #320);
+/// among its siblings, archives it and deletes it, as far as the user's role allows (issue #320);
 /// File › New Project… adds a top-level one. Labels are not listed here: File › Labels…
 /// manages them (the iPhone lists them in the Projects tab).
 ///
@@ -114,7 +114,7 @@ struct MacSidebar: View {
 
             // Archived projects (issue #418): a section of its own below Projects, closed
             // until asked for. A row opens the project read-only; it takes no dropped
-            // task and has no menu to manage it.
+            // task, and its menu only restores it.
             if !lists.projects.archivedRows.isEmpty {
                 Section(isExpanded: $showsArchived) {
                     ForEach(lists.projects.archivedRows) { archived in
@@ -134,6 +134,10 @@ struct MacSidebar: View {
                             ProjectProgressRing.accessibilityValue(lists.counts.counts.progress(for: archived.id))
                         )
                         .help(Text(verbatim: archived.project.name))
+                        .contextMenu {
+                            StructureArchivedProjectMenu(
+                                project: archived.project, structure: lists.structure, failure: $failure)
+                        }
                     }
                 } header: {
                     Text("Archived", tableName: "Mac")

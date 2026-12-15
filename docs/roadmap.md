@@ -95,7 +95,7 @@ Things the OpenTodo web app can do and Dayline can’t yet. Until then, they kee
 
 - Quick Add that recognises everything the web app does, such as reminders and the person a task is for. <!-- OpenTodo v0.10.0, v1.17.0 and v1.18.0; gap analysis: "Quick Add with preview and an editable draft" and "Broader Quick Add grammar" -->
 - Full editing of time reminders, with your account’s default reminder. <!-- OpenTodo v0.17.0; gap analysis: "Time reminders, account defaults and snooze" -->
-- Archiving projects, moving a project under another one and merging labels. <!-- OpenTodo v0.1.0 and v0.2.0; gap analysis: "Project, section and label management" -->
+- Moving a project under another one and merging labels. <!-- OpenTodo v0.1.0 and v0.2.0; gap analysis: "Project, section and label management" -->
 - Replies, edits, mentions and reactions in comments, and one place for your notifications. <!-- OpenTodo v0.1.0; gap analysis: "Comments and team notifications" -->
 - All workspaces together in Today and Upcoming. Needs OpenTodo 1.17 or later to follow the server’s setting. <!-- OpenTodo v1.17.0; gap analysis: "All workspaces in Today, Upcoming and Calendar" -->
 - Sections in the Inbox. Needs OpenTodo 1.17 or later. <!-- OpenTodo v1.17.0; gap analysis: "Inbox sections" -->

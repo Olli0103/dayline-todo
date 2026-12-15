@@ -91,6 +91,8 @@ struct UndoActionTextTests {
         .reopenedTasks(count: 2),
         .deletedTasks(count: 12),
         .assigneeChanged,
+        .projectArchived(name: "Garden"),
+        .projectRestored(name: "Garden"),
     ] + StructureUndo.Kind.allCases.flatMap { kind in
         StructureUndo.Change.allCases.map { UndoAction.structure(StructureUndo(kind, $0, name: "Garden")) }
     }
@@ -136,6 +138,8 @@ struct UndoActionTextTests {
         case .reopenedTasks: ("Marked 2 tasks as not done", "2 Aufgaben als nicht erledigt markiert")
         case .deletedTasks: ("Deleted 12 tasks", "12 Aufgaben gelöscht")
         case let .structure(change): Self.structureTexts(change)
+        case .projectArchived: ("Project archived: Garden", "Projekt archiviert: Garden")
+        case .projectRestored: ("Project restored: Garden", "Projekt wiederhergestellt: Garden")
         case .assigneeChanged: ("Assignee changed", "Zuständige Person geändert")
         }
     }

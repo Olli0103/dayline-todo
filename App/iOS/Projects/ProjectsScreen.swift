@@ -161,14 +161,16 @@ struct ProjectsScreen: View {
                 }
             }
             // Archived projects (issue #418): below the projects and labels, folded away
-            // until asked for. One opens like any project, read-only; none is managed,
-            // ordered or offered as a place for a task.
+            // until asked for. One opens like any project, read-only; it can be
+            // restored, and is not otherwise managed, ordered or offered as a place for a task.
             if !model.archivedItems.isEmpty {
                 Section {
                     ArchivedProjectsToggle(count: model.archivedItems.count, isExpanded: $showsArchived)
                     if showsArchived {
                         ForEach(model.archivedItems) { item in
                             ProjectListRow(item: item)
+                                .contextMenu { restoreAction(item.project) }
+                                .swipeActions(edge: .trailing) { restoreAction(item.project).tint(.blue) }
                         }
                     }
                 }
@@ -212,6 +214,11 @@ struct ProjectsScreen: View {
         .structureDeletion($deletion, structure: lists.structure)
         .structureFailureAlert($failure)
         .task { await model.run() }
+    }
+
+    /// Restore, for an archived project the user may restore (issue #418).
+    private func restoreAction(_ project: Project) -> some View {
+        StructureArchivedProjectMenu(project: project, structure: lists.structure, failure: $failure)
     }
 
     private var trashLink: some View {

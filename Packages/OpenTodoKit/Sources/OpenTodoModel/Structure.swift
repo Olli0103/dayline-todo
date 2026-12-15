@@ -29,6 +29,12 @@ public enum StructureIntent: Hashable, Sendable {
     case deleteProject(ProjectID)
     /// A step among the project's siblings.
     case moveProject(ProjectID, ManualOrder.Step)
+    /// Archives the project and every sub-project below it that is not archived yet (issue
+    /// #418). Nothing else is written: tasks, sections, reminders and the tree stay as they
+    /// are.
+    case archiveProject(ProjectID)
+    /// Restores one archived project. Its sub-projects stay archived until each is restored.
+    case unarchiveProject(ProjectID)
     /// A new section, last in its project.
     case createSection(SectionID, projectID: ProjectID, name: String)
     case renameSection(SectionID, name: String)
@@ -66,7 +72,7 @@ public enum StructureIntent: Hashable, Sendable {
     public var subject: (kind: StructureEntity, id: String) {
         switch self {
         case let .createProject(id, _, _, _, _), let .editProject(id, _, _), let .deleteProject(id),
-            let .moveProject(id, _):
+            let .moveProject(id, _), let .archiveProject(id), let .unarchiveProject(id):
             (.project, id.rawValue)
         case let .createSection(id, _, _), let .renameSection(id, _), let .deleteSection(id), let .moveSection(id, _):
             (.section, id.rawValue)
@@ -182,6 +188,9 @@ public struct ProjectRights: Hashable, Sendable {
 
     /// Rename, recolour, reorder, add a sub-project.
     public var canEditProject: Bool { ["owner", "admin"].contains(effectiveRole) }
+    /// Archive and restore: "In a shared project, only the owner or an admin can restore it,
+    /// the same people who can archive it" (upstream docs/archived-projects.md v1.15.0).
+    public var canArchiveProject: Bool { canEditProject }
     /// Move to the trash: the owner only; a shared project is deleted for every member
     /// (issue #334).
     public var canDeleteProject: Bool { effectiveRole == "owner" }

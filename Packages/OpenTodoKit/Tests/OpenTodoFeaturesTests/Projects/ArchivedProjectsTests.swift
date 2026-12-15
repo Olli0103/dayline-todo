@@ -151,6 +151,88 @@ struct ArchivedProjectsTests {
         #expect(!lists.team.isReadOnly("work"))
     }
 
+    @Test("Archived here with its sub-projects, read-only, with Undo; restored one at a time")
+    func archiveAndRestore() async {
+        let repository = makeArchiveRepository()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        #expect(await eventually { lists.today.hasLoaded && lists.projects.hasLoaded })
+        #expect(await eventually { lists.today.tasks.map(\.id) == ["paint"] })
+        #expect(lists.structure.canArchive("home") && !lists.structure.canRestore("home"))
+        #expect(lists.structure.canRestore("trip") && !lists.structure.canArchive("trip"))
+        #expect(lists.structure.archivesSubprojects(with: "home"))
+        #expect(!lists.structure.archivesSubprojects(with: "work"))
+
+        #expect(await lists.structure.archiveProject(Self.home) == nil)
+        #expect(lists.undo.toast?.action == .projectArchived(name: "Home"))
+        #expect(await eventually { lists.projects.archivedIDs == ["bookings", "trip", "home", "attic"] })
+        #expect(await eventually { lists.today.tasks.isEmpty })
+        #expect(lists.team.isReadOnly(Self.paint))
+        #expect(!lists.structure.rights(of: "home").canDeleteProject)
+        // The project and its task are kept, not in the Trash.
+        #expect(await repository.projectSnapshot("home").map(\.id) == ["paint"])
+        #expect(lists.structure.projectsDeletedHere.isEmpty)
+
+        #expect(await lists.structure.restoreProject(Self.home) == nil)
+        #expect(lists.undo.toast?.action == .projectRestored(name: "Home"))
+        #expect(await eventually { lists.projects.archivedIDs == ["bookings", "trip", "attic"] })
+        #expect(await eventually { lists.today.tasks.map(\.id) == ["paint"] })
+        #expect(!lists.team.isReadOnly(Self.paint))
+
+        await lists.undo.undo()
+        #expect(await eventually { lists.projects.archivedIDs.contains("home") })
+    }
+
+    @Test("Undo restores exactly what was archived")
+    func undoArchive() async {
+        let repository = makeArchiveRepository()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        #expect(await eventually { lists.projects.hasLoaded })
+        await repository.setArchived(false, of: "trip")
+        #expect(await eventually { lists.projects.archivedIDs == ["bookings"] })
+
+        #expect(await lists.structure.archiveProject(Self.trip) == nil)
+        #expect(await eventually { lists.projects.archivedIDs == ["bookings", "trip", "photos"] })
+        await lists.undo.undo()
+        #expect(await eventually { lists.projects.archivedIDs == ["bookings"] }, "Archived before, so it stays")
+    }
+
+    @Test("Archiving an archived project or restoring an active one offers no Undo")
+    func nothingToDo() async {
+        let (lists, run) = makeLists(makeArchiveRepository())
+        defer { run.cancel() }
+        #expect(await eventually { lists.projects.hasLoaded })
+        #expect(await lists.structure.archiveProject(Self.trip) == nil)
+        #expect(await lists.structure.restoreProject(Self.home) == nil)
+        #expect(lists.undo.toast == nil)
+        #expect(lists.projects.archivedIDs == ["bookings", "trip"])
+    }
+
+    @Test("In a shared project only the owner and admins are offered Archive and Restore")
+    func roles() async {
+        let repository = makeArchiveRepository()
+        func share(_ role: String) async {
+            let rights = ProjectRights(role: role, isShared: true)
+            await repository.setProjectRights(["trip": rights, "work": rights])
+        }
+        await share("editor")
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        #expect(await eventually { lists.projects.hasLoaded })
+        let structure = lists.structure
+        #expect(await eventually { structure.rights["trip"]?.role == "editor" })
+        #expect(!structure.canRestore("trip") && !structure.canArchive("work"))
+        #expect(await structure.restoreProject(Self.trip) == .notAllowed)
+        #expect(await structure.archiveProject(Self.work) == .notAllowed)
+        #expect(lists.undo.toast == nil)
+
+        await share("admin")
+        #expect(await eventually { structure.canRestore("trip") && structure.canArchive("work") })
+        #expect(await structure.restoreProject(Self.trip) == nil)
+        #expect(await eventually { !lists.projects.archivedIDs.contains("trip") })
+    }
+
     @Test("Today, Upcoming, the Today count and the badge leave out the tasks of archived projects")
     func dayLists() async {
         let repository = makeArchiveRepository()

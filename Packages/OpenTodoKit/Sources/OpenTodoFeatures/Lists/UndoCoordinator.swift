@@ -73,6 +73,10 @@ public enum UndoAction: Hashable, Sendable {
     case assigneeChanged
     /// A project, section or label added, changed, deleted or moved (issue #320).
     case structure(StructureUndo)
+    /// A project archived with its sub-projects (issue #418).
+    case projectArchived(name: String)
+    /// An archived project restored (issue #418).
+    case projectRestored(name: String)
 }
 
 /// A completed occurrence of a repeating task (``UndoAction/completedOccurrence(_:)``).

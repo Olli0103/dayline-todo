@@ -113,6 +113,54 @@
         }
       }
     },
+    "Archive Project" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt archivieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive Project"
+          }
+        }
+      }
+    },
+    "Archive “%@”?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ archivieren?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive “%@”?"
+          }
+        }
+      }
+    },
+    "Archive…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archivieren …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive…"
+          }
+        }
+      }
+    },
     "Blue" : {
       "localizations" : {
         "de" : {
@@ -481,6 +529,22 @@
         }
       }
     },
+    "It is archived for every member." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wird für alle Mitglieder archiviert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is archived for every member."
+          }
+        }
+      }
+    },
     "It is deleted for every member. Copies of its open tasks go to your Inbox, and its sub-projects move up a level." : {
       "localizations" : {
         "de" : {
@@ -509,6 +573,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "It is taken off every task that carries it."
+          }
+        }
+      }
+    },
+    "It moves to Archived. Its tasks stay as they are and can't be changed until you restore it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es kommt zu den archivierten Projekten. Seine Aufgaben bleiben, wie sie sind, und lassen sich erst wieder ändern, wenn du es wiederherstellst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It moves to Archived. Its tasks stay as they are and can't be changed until you restore it."
           }
         }
       }
@@ -557,6 +637,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Its open tasks stay in the project, under No section."
+          }
+        }
+      }
+    },
+    "Its sub-projects are archived too. You restore each project on its own." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seine Unterprojekte werden mit archiviert. Jedes Projekt stellst du einzeln wieder her."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its sub-projects are archived too. You restore each project on its own."
           }
         }
       }
@@ -977,6 +1073,22 @@
         }
       }
     },
+    "Project archived: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt archiviert: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project archived: %@"
+          }
+        }
+      }
+    },
     "Project changed: %@" : {
       "localizations" : {
         "de" : {
@@ -1041,6 +1153,22 @@
         }
       }
     },
+    "Project restored: %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt wiederhergestellt: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project restored: %@"
+          }
+        }
+      }
+    },
     "Red" : {
       "localizations" : {
         "de" : {
@@ -1085,6 +1213,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Rename Section"
+          }
+        }
+      }
+    },
+    "Restore" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederherstellen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore"
+          }
+        }
+      }
+    },
+    "Restore Project" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt wiederherstellen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore Project"
           }
         }
       }
