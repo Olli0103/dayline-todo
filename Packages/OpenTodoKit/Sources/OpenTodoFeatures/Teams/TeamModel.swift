@@ -182,6 +182,11 @@ public final class TeamModel {
         rows.filter { team.canWriteTasks(in: $0.id) }
     }
 
+    /// The user whose others' tasks ``visible(_:)`` leaves out; `nil` while it leaves out
+    /// none. The same value leaves out the same tasks (``Team/isAssignedToSomeoneElse(_:)``
+    /// compares with the user's ID alone), so a list filtered with it can be kept.
+    var hidesOthersTasksFor: UserID? { showsOthersTasks ? nil : membership.me }
+
     /// `buckets` as Today shows them: without others' tasks unless ``showsOthersTasks``.
     public func visible(_ buckets: TodayBuckets) -> TodayBuckets {
         showsOthersTasks ? buckets : team.withoutOthersTasks(buckets)
