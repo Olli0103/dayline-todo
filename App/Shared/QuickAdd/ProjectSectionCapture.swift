@@ -3,6 +3,15 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
+extension ProjectSectionsModel {
+    func toggle(_ item: ProjectSectionItem, quickAdd: QuickAddModel?) {
+        if isExpanded(item), quickAdd?.inlineHeading == .section(projectID, item.section?.id) {
+            quickAdd?.leaveInlineEditor(in: projectID)
+        }
+        toggle(item)
+    }
+}
+
 struct ProjectSectionHeader: View {
     let model: ProjectSectionsModel
     let item: ProjectSectionItem
@@ -13,10 +22,7 @@ struct ProjectSectionHeader: View {
         let title = item.section.map { Text(verbatim: $0.name) } ?? Text("No section", tableName: "Projects")
         let count = Text("\(item.count) open tasks", tableName: "Projects")
         Button {
-            if expanded, add?.inlineHeading == .section(model.projectID, item.section?.id) {
-                add?.leaveInlineEditor(in: model.projectID)
-            }
-            model.toggle(item)
+            model.toggle(item, quickAdd: add)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: expanded ? "chevron.down" : "chevron.forward")

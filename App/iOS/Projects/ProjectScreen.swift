@@ -305,7 +305,10 @@ struct ProjectScreen: View {
                 if item.showsHeading {
                     ProjectSectionHeader(model: model, item: item)
                     // Rename, Move Up, Move Down and Delete on a long press (issue #389).
-                    .sectionHeadingMenu(isEnabled: item.section != nil && rights.canEditSections) {
+                    .sectionHeadingMenu(
+                        isEnabled: item.section != nil && rights.canEditSections,
+                        toggle: { model.toggle(item, quickAdd: quickAdd) }
+                    ) {
                         if let section = item.section {
                             sectionMenu(section)
                         }
@@ -547,16 +550,19 @@ extension View {
     ///
     /// A `contextMenu` on a list's section header never opens on iPhone: the list offers
     /// context menus for its rows only. So the menu is a `Menu` laid over the heading,
-    /// with nothing to see and no action on a tap: the system shows such a menu on a long
+    /// with the same tap action as the button underneath. The menu opens on a long
     /// press, like a context menu. The overlay is hidden from VoiceOver, where the
     /// heading stays one header element that offers the same items as its actions.
-    func sectionHeadingMenu<Items: View>(isEnabled: Bool, @ViewBuilder items: @escaping () -> Items) -> some View {
-        modifier(SectionHeadingMenu(isEnabled: isEnabled, items: items))
+    func sectionHeadingMenu<Items: View>(
+        isEnabled: Bool, toggle: @escaping () -> Void, @ViewBuilder items: @escaping () -> Items
+    ) -> some View {
+        modifier(SectionHeadingMenu(isEnabled: isEnabled, toggle: toggle, items: items))
     }
 }
 
 private struct SectionHeadingMenu<Items: View>: ViewModifier {
     let isEnabled: Bool
+    let toggle: () -> Void
     @ViewBuilder let items: () -> Items
 
     @ViewBuilder
@@ -571,7 +577,7 @@ private struct SectionHeadingMenu<Items: View>: ViewModifier {
                         Color.clear
                             .contentShape(Rectangle())
                     } primaryAction: {
-                        // A tap on a heading does nothing; the menu opens on a long press.
+                        toggle()
                     }
                     .accessibilityHidden(true)
                 }

@@ -43,7 +43,8 @@ private struct ProjectSections {
         let heading = heading(section)
         test.waitUntil("The heading reads \"\(expected)\"", in: app, file: file, line: line) {
             // The Mac can report a control's name as its title instead of its label.
-            heading.exists && (heading.label == expected || heading.title == expected)
+            guard let state = try? heading.snapshot() else { return false }
+            return state.label == expected || state.title == expected
         }
     }
 
@@ -52,10 +53,14 @@ private struct ProjectSections {
     func press(_ element: XCUIElement, _ name: String, file: StaticString = #filePath, line: UInt = #line) {
         var lastFrame = CGRect.null
         let isReady = test.waitUntil("\(name) can be pressed", in: app, file: file, line: line) {
-            guard element.exists, element.isEnabled, element.isHittable else { return false }
-            let frame = element.frame
-            defer { lastFrame = frame }
-            return frame == lastFrame
+            // One accessibility read for visibility, bounds and enabled state. Only
+            // ask the system to hit-test once the row has stopped moving.
+            guard let state = try? element.snapshot(), state.isEnabled, !state.frame.isEmpty else {
+                lastFrame = .null
+                return false
+            }
+            defer { lastFrame = state.frame }
+            return state.frame == lastFrame && element.isHittable
         }
         guard isReady else { return }
         #if os(macOS)

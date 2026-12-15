@@ -87,12 +87,12 @@ struct MacSidebar: View {
                 }
                 row(.filters, count: 0) {
                     Label { FiltersText.title } icon: {
-                        Image(systemName: "square.grid.2x2").accessibilityHidden(true)
+                        Image(systemName: "tag").accessibilityHidden(true)
                     }
                 }
                 row(.reporting, count: 0) {
                     Label { ReportingText.title } icon: {
-                        Image(systemName: "chart.bar").accessibilityHidden(true)
+                        Image(systemName: "chart.xyaxis.line").accessibilityHidden(true)
                     }
                 }
                 if lists.team.offersAssignedToMe {
@@ -115,7 +115,7 @@ struct MacSidebar: View {
                     Label {
                         Text("Projects", tableName: "Mac")
                     } icon: {
-                        Image(systemName: "rectangle.stack")
+                        Image(systemName: "folder")
                             .accessibilityHidden(true)
                     }
                 }
@@ -186,11 +186,12 @@ struct MacSidebar: View {
                 } icon: {
                     Image(systemName: "questionmark.circle")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .padding()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
             .accessibilityIdentifier("sidebar-help")
         }
     }
@@ -263,6 +264,7 @@ struct MacSidebar: View {
         @ViewBuilder label: () -> Content
     ) -> some View {
         label()
+            .padding(.vertical, 5)
             .badge(count)
             .tag(item)
             .accessibilityIdentifier("sidebar-\(item.rawValue)")

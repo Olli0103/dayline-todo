@@ -37,7 +37,20 @@ struct QuickAddView: View {
     }
 
     @Bindable var model: QuickAddModel
-    var style = Style.sheet
+    let style: Style
+    #if os(macOS)
+    // Keep the outgoing row's value intact when save/discard clears the model.
+    // Replacing an active field's string during removal re-enters AppKit accessibility.
+    @State private var inlineTitle: String
+    #endif
+
+    init(model: QuickAddModel, style: Style = .sheet) {
+        self.model = model
+        self.style = style
+        #if os(macOS)
+        _inlineTitle = State(initialValue: style == .inline ? model.title : "")
+        #endif
+    }
 
     @AppStorage(QuickAddRecognitionPreference.key)
     private var recognitionEnabled = QuickAddRecognitionPreference.defaultValue
@@ -206,11 +219,46 @@ struct QuickAddView: View {
             get: { text },
             set: { edited in
                 text = edited
-                textChanged(edited)
+                textChanged(String(edited.characters))
             })
     }
 
+    @ViewBuilder
     private var titleEditor: some View {
+        #if os(macOS)
+        if style == .inline {
+            // In a selectable NSTableView row, updating an attributed TextEditor's
+            // selection can re-enter layout through the table's accessibility children.
+            // Keep the native field's caret independent of recognition updates.
+            TextField(
+                QuickAddPresentation(locale: locale).placeholder,
+                text: Binding(
+                    get: { inlineTitle },
+                    set: { value in
+                        guard model.inlineHeading != nil else { return }
+                        textChanged(value)
+                        inlineTitle = model.title
+                    })
+            )
+            .onChange(of: model.title) { _, title in
+                if model.inlineHeading != nil, inlineTitle != title { inlineTitle = title }
+            }
+            .textFieldStyle(.plain)
+            .font(.title3.weight(.medium))
+            .focused($isTitleFocused)
+            .onSubmit { submit() }
+            .onExitCommand { model.cancel() }
+            .accessibilityLabel(Text("Task name", tableName: "QuickAdd"))
+            .accessibilityIdentifier("quick-add-title")
+        } else {
+            attributedTitleEditor
+        }
+        #else
+        attributedTitleEditor
+        #endif
+    }
+
+    private var attributedTitleEditor: some View {
         TextEditor(text: editorText, selection: $selection)
             .font(.title3.weight(.medium))
             // Typed characters without attributes of their own take this colour.
@@ -262,8 +310,7 @@ struct QuickAddView: View {
 
     /// The editor's text changed: keep the line in the model, one line only, and save on
     /// Return (``QuickAddLine/input(old:new:)``).
-    private func textChanged(_ new: AttributedString) {
-        let typed = String(new.characters)
+    private func textChanged(_ typed: String) {
         guard typed != model.title else { return }
         // The user typed: focus is where it belongs, never ask for it again.
         titleFocus.userTyped()
@@ -282,6 +329,9 @@ struct QuickAddView: View {
     /// replacing the text because of them would lose the insertion point (issue #191).
     /// When the text is replaced, the insertion point keeps its place in the line.
     private func restyle() {
+        #if os(macOS)
+        guard style != .inline else { return }
+        #endif
         let wanted = QuickAddEditorText(line: model.title, tokens: model.tokens)
         let shownLine = String(text.characters)
         let shown = QuickAddEditorText(line: shownLine, highlights: highlightedRanges(in: text))

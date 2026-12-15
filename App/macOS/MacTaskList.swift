@@ -380,18 +380,21 @@ struct MacTaskListColumn: View {
                     }
                     ForEach(project.sections) { group in
                         Section {
-                            if project.isExpanded(group) {
-                                rows(group.tasks, context: .project(project.projectID),
-                                     drops: .project(project.projectID, group.section?.id))
-                                SectionCapture(model: project, item: group, lists: lists)
-                            }
-                        } header: {
                             if group.showsHeading {
                                 ProjectSectionHeader(model: project, item: group)
+                                    .selectionDisabled()
+                                    .listRowSeparator(.hidden)
                                     .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: project.projectID)) { task in
                                         _ = await lists.drop(task, onHeading: .section(project.projectID, group.section?.id),
                                                              list: group.tasks)
                                     }
+                            }
+                            if project.isExpanded(group) {
+                                rows(group.tasks, context: .project(project.projectID),
+                                     drops: .project(project.projectID, group.section?.id))
+                                SectionCapture(model: project, item: group, lists: lists)
+                                    .selectionDisabled()
+                                    .listRowSeparator(.hidden)
                             }
                         }
                     }

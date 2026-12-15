@@ -118,7 +118,7 @@ struct MacShell: View {
                     }
                 }
                 .focused($focus, equals: .sidebar)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 248, max: 340)
         } detail: {
             MacTaskListColumn(
                 lists: lists,
