@@ -46,6 +46,7 @@ struct WideSidebarLayout: View {
     let account: SignedInAccount?
     /// The Add task and Undo bar, or `nil` where it would cover a task detail.
     let accessory: PhoneAccessory?
+    let onOpenTask: @MainActor (TaskID) -> Void
     let onShowSettings: () -> Void
     /// `false` to start with the sidebar hidden (the system's tab bar), for a snapshot.
     private let prefersSidebar: Bool
@@ -68,6 +69,7 @@ struct WideSidebarLayout: View {
         accessory: PhoneAccessory?,
         overview: ProjectsOverviewModel? = nil,
         prefersSidebar: Bool = true,
+        onOpenTask: @escaping @MainActor (TaskID) -> Void,
         onShowSettings: @escaping () -> Void
     ) {
         self.lists = lists
@@ -77,6 +79,7 @@ struct WideSidebarLayout: View {
         self.prefersSidebar = prefersSidebar
         _showsSidebarRows = State(initialValue: prefersSidebar)
         _model = State(initialValue: overview ?? lists.projectsOverviewModel())
+        self.onOpenTask = onOpenTask
         self.onShowSettings = onShowSettings
     }
 
@@ -355,6 +358,9 @@ struct WideSidebarLayout: View {
         return NavigationStack(path: path(item)) {
             root(item)
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NotificationBell(lists: lists, onOpen: onOpenTask)
+                    }
                     AccountToolbarItem(account: account, hasSyncProblem: lists.status.banner != nil) {
                         onShowSettings()
                     }

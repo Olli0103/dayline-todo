@@ -333,6 +333,36 @@ struct NotificationListModelTests {
         #expect(window.model.hasLoaded && window.model.items.isEmpty)
     }
 
+    @Test("Mark all survives reopening and a stale window cannot mark another account's identical event")
+    func markAllAcrossAccounts() async throws {
+        let window = makeWindow(tasks: [reminderTask("t1"), reminderTask("t2"), reminderTask("t3")])
+        let first = InMemoryNotificationInboxStore()
+        let other = AccountID(rawValue: "local-2")
+        let sameEvent = event(task: "t1")
+        window.inbox.follow(nil)
+        window.inbox.follow(local, store: first)
+        window.inbox.record([sameEvent, event(task: "t2")], for: local)
+        await window.model.refresh()
+        #expect(window.model.unreadCount == 2)
+        window.model.markRead(try #require(window.model.items.first))
+        #expect(window.model.unreadCount == 1)
+        window.model.markAllRead()
+        window.inbox.follow(other, store: InMemoryNotificationInboxStore())
+        window.inbox.record([sameEvent], for: other)
+        window.model.markAllRead()
+        #expect(!window.inbox.isRead(sameEvent.id))
+        window.inbox.follow(local, store: first)
+        await window.model.refresh()
+        #expect(window.model.shownItems.count == 2)
+        #expect(window.model.unreadCount == 0)
+        window.model.markAllRead()
+        window.inbox.record([event(task: "t3")], for: local)
+        await window.model.refresh()
+        let next = try #require(window.model.unreadItems.first)
+        #expect(window.model.unreadCount == 1)
+        #expect(await window.model.open(next) == "t3")
+    }
+
     @Test("Switching the account empties the open list at once")
     func signOut() async {
         let window = makeWindow(tasks: [reminderTask("t1")])

@@ -1142,7 +1142,7 @@ struct ScreenSnapshotTests {
         return WideSidebarLayout(
             lists: lists, navigation: .constant(state), account: .placeholder,
             accessory: PhoneAccessory(context: context, undo: lists.undo), overview: overview,
-            prefersSidebar: prefersSidebar
+            prefersSidebar: prefersSidebar, onOpenTask: { _ in }
         ) {}
         .environment(\.quickAdd, fixture.quickAdd())
     }
@@ -1166,7 +1166,7 @@ struct ScreenSnapshotTests {
         let context = QuickAddContext(destination: state.selection, path: state.path(for: state.selection))
         return PhoneTabs(
             lists: lists, navigation: .constant(state), account: .placeholder,
-            accessory: PhoneAccessory(context: context, undo: lists.undo)
+            accessory: PhoneAccessory(context: context, undo: lists.undo), onOpenTask: { _ in }
         ) {}
         .environment(\.quickAdd, fixture.quickAdd())
     }

@@ -178,14 +178,14 @@ struct PhoneShell: View {
             if horizontalSizeClass == .regular {
                 WideSidebarLayout(
                     lists: lists, navigation: $navigation, account: gate?.account,
-                    accessory: showsAccessory ? accessory : nil
+                    accessory: showsAccessory ? accessory : nil, onOpenTask: openTask
                 ) {
                     isShowingSettings = true
                 }
             } else {
                 PhoneTabs(
                     lists: lists, navigation: $navigation, account: gate?.account,
-                    accessory: accessory, showsAccessory: showsAccessory
+                    accessory: accessory, showsAccessory: showsAccessory, onOpenTask: openTask
                 ) {
                     isShowingSettings = true
                 }

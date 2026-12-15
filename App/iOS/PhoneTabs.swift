@@ -15,17 +15,21 @@ struct PhoneTabs: View {
     let account: SignedInAccount?
     let accessory: PhoneAccessory
     let showsAccessory: Bool
+    let onOpenTask: @MainActor (TaskID) -> Void
     let onShowSettings: () -> Void
 
     init(
         lists: TaskLists, navigation: Binding<NavigationState>, account: SignedInAccount?,
-        accessory: PhoneAccessory, showsAccessory: Bool = true, onShowSettings: @escaping () -> Void
+        accessory: PhoneAccessory, showsAccessory: Bool = true,
+        onOpenTask: @escaping @MainActor (TaskID) -> Void,
+        onShowSettings: @escaping () -> Void
     ) {
         self.lists = lists
         _navigation = navigation
         self.account = account
         self.accessory = accessory
         self.showsAccessory = showsAccessory
+        self.onOpenTask = onOpenTask
         self.onShowSettings = onShowSettings
     }
 
@@ -110,6 +114,9 @@ struct PhoneTabs: View {
         NavigationStack(path: path(destination)) {
             root()
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NotificationBell(lists: lists, onOpen: onOpenTask)
+                    }
                     AccountToolbarItem(account: account, hasSyncProblem: lists.status.banner != nil, action: onShowSettings)
                 }
                 // "Complete the parent too?" on every list, never on a task detail (#148).

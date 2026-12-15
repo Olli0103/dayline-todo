@@ -101,12 +101,22 @@ struct MacShell: View {
         _quickAdd = State(initialValue: .forApp(lists: lists))
     }
 
+    private func openNotificationTask(_ id: TaskID) {
+        selection = [id]
+        showsInspector = true
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             MacSidebar(
                 lists: lists, counts: counts, selection: sidebarBinding,
                 editor: $structureEditor, deletion: $structureDeletion,
                 sectionsProject: $sectionsProject, failure: $structureFailure)
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        NotificationBell(lists: lists, onOpen: openNotificationTask)
+                    }
+                }
                 .focused($focus, equals: .sidebar)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
         } detail: {
@@ -200,10 +210,7 @@ struct MacShell: View {
             if loaded { restorePendingProject() }
         }
         // A tapped reminder notification (issue #156): the task in the inspector.
-        .opensReminderTasks { id in
-            selection = [id]
-            showsInspector = true
-        }
+        .opensReminderTasks(openNotificationTask)
         .onChange(of: undoManager, initial: true) { _, manager in
             undoRegistrar.undoManager = manager
         }
