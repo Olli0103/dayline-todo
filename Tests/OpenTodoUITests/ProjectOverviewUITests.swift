@@ -31,6 +31,21 @@ private func pressOverviewItem(_ id: String, in app: XCUIApplication) {
 }
 
 @MainActor
+private func showArchivedProjects(_ archived: Bool, in app: XCUIApplication) {
+    #if os(iOS)
+    // The accessible switch spans the row. Its centre is the label, outside the thumb.
+    let toggle = app.switches["project-overview-archived"].firstMatch
+    XCTAssertTrue(toggle.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+    let changed = NSPredicate(format: "value == %@", archived ? "1" : "0")
+    let state = XCTNSPredicateExpectation(predicate: changed, object: toggle)
+    XCTAssertEqual(XCTWaiter.wait(for: [state], timeout: 5), .completed)
+    #else
+    pressOverviewItem("project-overview-archived", in: app)
+    #endif
+}
+
+@MainActor
 private func checkArchive(_ app: XCUIApplication) {
     let menu = "project-overview-menu-fixture-en-project-work"
     let row = app.descendants(matching: .any)["project-overview-row-fixture-en-project-work"].firstMatch
@@ -38,11 +53,11 @@ private func checkArchive(_ app: XCUIApplication) {
     pressOverviewItem("structure-archive-project", in: app)
     pressOverviewItem("structure-archive-confirm", in: app)
     XCTAssertTrue(row.waitForNonExistence(timeout: 10))
-    pressOverviewItem("project-overview-archived", in: app)
+    showArchivedProjects(true, in: app)
     pressOverviewItem(menu, in: app)
     pressOverviewItem("structure-restore-project", in: app)
     XCTAssertTrue(row.waitForNonExistence(timeout: 10))
-    pressOverviewItem("project-overview-archived", in: app)
+    showArchivedProjects(false, in: app)
     checkProjectOverview(app)
     let task = app.descendants(matching: .any)["task-row-fixture-en-prepare-slides"].firstMatch
     XCTAssertTrue(task.waitForExistence(timeout: 10))
