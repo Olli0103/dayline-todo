@@ -77,7 +77,7 @@ def selectors(platform, suites):
         raise ValueError(platform)
     if {"ProjectsTests", "QuickAddTests"}.intersection(suites):
         chosen.add("MacProjectSectionCaptureUITests" if platform == "Mac" else "ProjectSectionCaptureUITests")
-    if platform == "Mac" and {"CompletedTests", "TaskTreesTests"}.intersection(suites):
+    if platform == "Mac" and {"CompletedTests", "TaskTreesTests", "ProjectsTests"}.intersection(suites):
         chosen.add("MacFocusTests")
     if "ProjectsTests" in suites:
         chosen.add("MacProjectOverviewUITests" if platform == "Mac" else "ProjectOverviewUITests")
@@ -109,7 +109,11 @@ REQUIRED_FLOWS = {
         "testMovingAnExpandedParentSelectsTheNextSurvivingRow",
         "testDeletingSeveralRowsWithAnExpandedParentSelectsTheNextSurvivingRow",
     ),
+    "PhoneShellUITests": (
+        "testWorkspaceSwitchClosesDetailsInOtherTabs", "testRelaunchInAnotherWorkspaceDropsTheStoredDetail",
+    ),
     "WideSidebarUITests": (
+        "testWorkspaceSwitchClosesDetailsAndKeepsToday", "testWorkspaceSwitchLeavesTheOpenProjectForTheInbox",
         "testSidebarKeepsItsRowsWhileItScrolls", "testHidingTheSidebarKeepsTheListAndBringsTheRowsBack",
         "testRowsStandBesideTheSidebarAndCompleteFromTheCircle", "testCompletionCirclesStayAlignedAcrossLists",
         "testTaskDetailOpensBesideTheSidebar", "testRelaunchKeepsTheLabelChosenInTheSidebar",

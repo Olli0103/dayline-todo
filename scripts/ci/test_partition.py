@@ -49,9 +49,10 @@ class PartitionTests(unittest.TestCase):
 
     def test_focus_and_permissions_are_required(self):
         self.assertIn("OpenTodoUITests/CompletedTests", partition("navigation")[1])
-        for area in ("CompletedTests", "TaskTreesTests"):
+        for area in ("CompletedTests", "TaskTreesTests", "ProjectsTests"):
             self.assertIn("OpenTodoUITests/MacFocusTests", selectors("Mac", [area]))
-        for suite in ("CompletedTests", "MacFocusTests"):
+        self.assertIn("OpenTodoUITests/PhoneShellUITests", partition("editing")[1])
+        for suite in ("CompletedTests", "MacFocusTests", "PhoneShellUITests"):
             source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
             for method in REQUIRED_FLOWS[suite]:
                 self.assertIn("func " + method + "(", source)
