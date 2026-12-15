@@ -75,8 +75,28 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan("pull_request", [name], b"1\t1\t" + name + b"\0")[0], "Full")
         self.assertEqual(plan("pull_request", [])[0], "Full")
 
+    def test_companion_markdown_does_not_consume_the_feature_budget(self):
+        docs = [b"README.md", b"docs/guide.md", b"docs/help/de/index.md"]
+        paths = docs + [self.path]
+        # Modified README plus added/deleted docs (absent from --diff-filter=M).
+        stats = b"240\t20\tREADME.md\0" + b"50\t50\t" + self.path + b"\0"
+        self.assertEqual(plan("pull_request", paths, stats), ("Focused", False, "", "SearchTests"))
+        for invalid in (b"", stats.replace(b"50", b"51", 1)):
+            self.assertEqual(plan("pull_request", paths, invalid)[0], "Full")
+        for extra in (b"website/index.html", b"docs/a.png", b"App/View.swift", b"docs-old/a.md"):
+            self.assertEqual(plan("pull_request", paths + [extra], stats)[0], "Full")
+
+    def test_main_skips_only_content_and_preserves_release_checks(self):
+        self.assertEqual(plan("main_push", [b"docs/guide.md", b"website/index.html"]),
+                         ("Content", False, "", ""))
+        notes = [b"website/changelog.html"]
+        self.assertEqual(plan("main_push", notes), ("Content", True, "", ""))
+        self.assertEqual(plan("main_push", notes + [self.path]), ("Full", True, "", ""))
+        for paths in ([], [self.path], [b".github/workflows/ci.yml"], [b"unknown"]):
+            self.assertEqual(plan("main_push", paths)[0], "Full")
+
     def test_events(self):
-        for event in ("schedule", "workflow_dispatch", "main_push"):
+        for event in ("schedule", "workflow_dispatch"):
             self.assertEqual(plan(event, [b"docs/a.md"])[0], "Full")
         self.assertEqual(plan("push", [self.path], covered=True)[0], "Covered by PR")
         self.assertEqual(plan("push", [self.path]), ("Quick", False, "OpenTodoFeaturesTests", ""))

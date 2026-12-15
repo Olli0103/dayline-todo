@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       private: ${{ steps.route.outputs.private }}
+      content: ${{ steps.classify.outputs.content }}
       code: ${{ steps.classify.outputs.code }}
       full: ${{ steps.classify.outputs.full }}
       suites: ${{ steps.classify.outputs.suites }}
@@ -50,6 +51,8 @@ jobs:
           fetch-depth: 0
           sparse-checkout: |
             .github/workflows/ci.yml
+            .github/workflows/full-ci.yml
+            .github/workflows/release-ci.yml
             scripts/release/changelog.py
             scripts/ci/change_scope.py
             scripts/ci/apple_plan.py
@@ -62,6 +65,26 @@ jobs:
             TestFlight/WhatToTest.*.txt
             TestFlight/known-limits.*.txt
           sparse-checkout-cone-mode: false
+      - name: Check reusable workflow permissions before merge
+        if: github.event_name == 'pull_request'
+        run: |
+          ruby -ryaml <<'RUBY'
+          def workflow(name)
+            YAML.safe_load(File.read(".github/workflows/#{name}.yml"))
+          end
+          # GitHub validates even jobs skipped by the caller's event.
+          ci = workflow("ci")
+          %w[full-ci release-ci].each do |name|
+            caller = workflow(name)
+            granted = caller.fetch("jobs").fetch("full").fetch("permissions", caller.fetch("permissions"))
+            ci.fetch("jobs").each do |job, config|
+              config.fetch("permissions", ci.fetch("permissions")).each do |scope, access|
+                next if granted[scope] == access
+                abort "#{name} must grant #{scope}: #{access} for #{job}"
+              end
+            end
+          end
+          RUBY
       - name: Let an open pull request handle its own pushes
         if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         env:
@@ -672,8 +695,10 @@ jobs:
     if: always() && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     steps:
-      - name: Require every full-suite job
+      - name: Verify the main push or full matrix
         env:
+          CONTENT: ${{ needs.scope.outputs.content }}
+          CODE: ${{ needs.scope.outputs.code }}
           FULL: ${{ needs.scope.outputs.full }}
           SCOPE: ${{ needs.scope.result }}
           LINUX: ${{ needs.linux.result }}
@@ -681,8 +706,14 @@ jobs:
           VISUALS: ${{ needs.visuals.result }}
           IPHONE: ${{ needs.iphone.result }}
         run: |
-          test "$FULL" = true
-          test "$SCOPE/$LINUX/$MAC/$VISUALS/$IPHONE" = success/success/success/success/success
+          test "$SCOPE" = success
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$CONTENT" == true ]]; then
+            test "$CODE/$FULL" = false/false
+            test "$LINUX/$MAC/$VISUALS/$IPHONE" = skipped/skipped/skipped/skipped
+          else
+            test "$CONTENT/$CODE/$FULL" = false/true/true
+            test "$LINUX/$MAC/$VISUALS/$IPHONE" = success/success/success/success
+          fi
 
   timings:
     needs: [scope, linux, apple, visuals, iphone, focused]

@@ -33,7 +33,7 @@ Apple failures keep a test summary and available fixture PNGs from failed iPhone
 | --- | --- |
 | Only `docs/`, `README.md`, `.github/FUNDING.yml`, `website/`, `wrangler.jsonc` or the two roadmap scripts (`scripts/release/roadmap.py` and `scripts/release/test_roadmap.py`) | Scope, roadmap and changelog checks. The Linux and Apple result jobs confirm that no app build was needed. |
 | Topic branch or draft with code | Early Linux feedback. An open PR handles new pushes to its branch. |
-| Review-ready changes to approved features or mapped UI test suites in up to three existing files and 100 lines added and deleted combined | Full Linux tests and lint, Mac feature tests, app unit tests on both platforms and targeted UI tests on two Apple runners. |
+| Review-ready changes to approved features or mapped UI test suites in up to three existing files and 100 lines added and deleted combined (excluding `README.md` and `.md` files under `docs/`) | Full Linux tests and lint, Mac feature tests, app unit tests on both platforms and targeted UI tests on two Apple runners. |
 | Other review-ready code, including sign-in, sync, storage, workflows and reference images | Full Linux and Apple matrix. |
 
 The [CI workflow](../.github/workflows/ci.yml) decides from the diff, including both sides of renames. GitHub-hosted runners handle public contributions. Maintainers review external changes before authorising a run. Keep credentials and signing jobs out of PR workflows.
@@ -106,6 +106,6 @@ No budgets are set yet. They follow the first measurements on real hardware. A r
 
 ## Release decisions
 
-[Full CI](../.github/workflows/full-ci.yml) runs after pushes to `main`, nightly at 01:37 UTC and on request. [Release CI](../.github/workflows/release-ci.yml) runs manually on `main`. It requires the complete matrix and verifies unsigned Release archives before the separate signing process. Record the commit, run, outstanding device checks and known limits in the release checklist.
+[Full CI](../.github/workflows/full-ci.yml) runs after pushes to `main`, nightly at 01:37 UTC and on request. Only pushes containing exclusively the content paths above or localized TestFlight notes skip the Linux and Apple matrix. Empty diffs and unavailable push bases require Full. Nightly and manual runs always require Full. [Release CI](../.github/workflows/release-ci.yml) runs manually on `main`. It requires the complete matrix and verifies unsigned Release archives before the separate signing process. Record the commit, run, outstanding device checks and known limits in the release checklist.
 
 Only a maintainer-approved revision goes to the separate signing process. Keep signing configuration, keys, signed packages and diagnostic logs private. Check the processed iPhone and Mac builds in App Store Connect. Decide separately on internal distribution, an external beta, App Review submission and public release. See the [release notes guide](release.md) and [release checklist](https://github.com/OpenTodoApp/dayline-todo/issues/33).
