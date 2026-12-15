@@ -42,6 +42,12 @@ The [scope planner](../scripts/ci/change_scope.py) chooses Content, Quick, Focus
 
 When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count. The full matrix runs Inbox drag and accent persistence as separate Xcode invocations in the same compact job. The navigation job uses a second simulator for wide sidebar tests and requires a passing case. The compact test run excludes that suite.
 
+### Internal Apple matrix
+
+Public CI is the default. For a reviewed PR authored and pushed by Olli0103 from this repository, include the current main and add the Git trailer `Dayline-CI: private` to the head commit. After pushing, explicitly start the private Apple matrix for that exact revision from the owner’s local controller. The trailer alone never starts a Mac. Use a normal commit without this trailer for public execution. Forks, other authors, bots, branch builds, main, scheduled and release runs cannot select private execution.
+
+Linux, scope, roadmap and changelog checks stay public. The internal route replaces both focused and full public Apple jobs with the complete six-job matrix. The protected macOS result waits up to 292 minutes for the owner-published matrix status and checks the live PR and base revision. Missing, stale, failed and incomplete results block merging. Single tests and snapshot-only runs cannot satisfy this route. On timeout, resume the private report and rerun only the protected macOS result once the exact head has a complete pass.
+
 ### Private confirmation of an isolated failure
 
 For a reviewed same-repository PR by Olli0103, the owner can dispatch a private single-method run against the full PR head SHA with the public PR number. This publishes a separate Dayline Private status. Leave the PR number blank for private-only results. Public PRs never dispatch work on the Mac.

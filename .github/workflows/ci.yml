@@ -38,6 +38,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
+      private: ${{ steps.route.outputs.private }}
       code: ${{ steps.classify.outputs.code }}
       full: ${{ steps.classify.outputs.full }}
       suites: ${{ steps.classify.outputs.suites }}
@@ -52,6 +53,9 @@ jobs:
             scripts/release/changelog.py
             scripts/ci/change_scope.py
             scripts/ci/apple_plan.py
+            scripts/ci/internal_apple.py
+            scripts/ci/private_result.py
+            scripts/ci/partition.py
             wrangler.jsonc
             website/changelog.html
             website/changelog.xml
@@ -74,6 +78,14 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/ci/change_scope.py
+      - name: Select a manually approved internal Apple run
+        id: route
+        if: >-
+          github.event_name == 'pull_request' && github.actor_id == '51629451' &&
+          github.event.pull_request.user.id == 51629451 &&
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          (steps.classify.outputs.full == 'true' || steps.classify.outputs.focus != '')
+        run: python3 scripts/ci/internal_apple.py select
       - name: Check the changelog feed and TestFlight text
         if: steps.classify.outputs.release_text == 'true'
         run: |
@@ -114,6 +126,7 @@ jobs:
           bash -n scripts/ci/run-snapshots.sh
           python3 scripts/ci/test_partition.py
           python3 scripts/ci/test_private_result.py
+          python3 scripts/ci/test_internal_apple.py
           python3 scripts/ci/test_reporting.py
           python3 scripts/ci/test_apple_plan.py
           python3 scripts/ci/test_retry_apple_runner.py
@@ -156,7 +169,7 @@ jobs:
 
   focused:
     needs: scope
-    if: needs.scope.outputs.focus != ''
+    if: needs.scope.outputs.focus != '' && needs.scope.outputs.private != 'true'
     name: Focused ${{ matrix.platform }} tests
     strategy:
       fail-fast: false
@@ -198,7 +211,7 @@ jobs:
 
   apple:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
     name: Mac and Watch
     runs-on: xcode-27
     timeout-minutes: 120
@@ -358,7 +371,7 @@ jobs:
 
   visuals:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
     name: iOS builds and snapshots
     runs-on: xcode-27
     timeout-minutes: 155
@@ -468,7 +481,7 @@ jobs:
 
   iphone:
     needs: scope
-    if: needs.scope.outputs.full == 'true'
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
     name: iPhone (${{ matrix.group }})
     strategy:
       fail-fast: false
@@ -620,15 +633,16 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     name: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && 'macOS (Xcode 27)' || 'Branch Apple result' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 320
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: needs.iphone.result == 'failure' && github.event.pull_request.user.id == 51629451
+        if: (needs.iphone.result == 'failure' || needs.scope.outputs.private == 'true') && github.event.pull_request.user.id == 51629451
         with:
           persist-credentials: false
           sparse-checkout: scripts/ci
       - name: Require every applicable Apple job
         env:
+          PRIVATE: ${{ needs.scope.outputs.private }}
           SCOPE: ${{ needs.scope.result }}
           CODE: ${{ needs.scope.outputs.code }}
           FULL: ${{ needs.scope.outputs.full }}
@@ -640,6 +654,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$SCOPE" = success
+          if [[ "$PRIVATE" == true ]]; then
+            test "$CODE/$APPLE/$VISUALS/$IPHONE/$FOCUSED" = true/skipped/skipped/skipped/skipped
+            python3 scripts/ci/internal_apple.py
+            exit 0
+          fi
           case "$CODE/$FULL/$APPLE/$VISUALS/$IPHONE/$FOCUSED/$FOCUS" in
             true/true/success/success/failure/skipped/) python3 scripts/ci/private_result.py ;;
             true/true/success/success/success/skipped/) echo "All Apple suites passed" ;;
