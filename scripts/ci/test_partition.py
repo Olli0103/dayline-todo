@@ -2,7 +2,7 @@ import re
 import unittest
 from pathlib import Path
 from partition import DRAG, load_groups, partition
-from apple_plan import selectors, verify
+from apple_plan import REQUIRED_FLOWS, selectors, verify
 
 
 class PartitionTests(unittest.TestCase):
@@ -59,14 +59,19 @@ class PartitionTests(unittest.TestCase):
         case["name"] = DRAG.split("/")[-1] + "()"
         self.assertEqual(verify(report, partition("drag")[1]), 1)
 
-    def test_wide_requires_a_real_pass(self):
-        case = dict(nodeType="Test Case", name="testSidebar()", result="Skipped")
+    def test_wide_requires_each_flow_on_each_destination(self):
+        methods = REQUIRED_FLOWS["WideSidebarUITests"]
+        source = Path("Tests/OpenTodoUITests/WideSidebarUITests.swift").read_text()
+        self.assertEqual(set(methods), set(re.findall(r"func (test\w+)\(", source)))
+        cases = [dict(nodeType="Test Case", name=name + "()", result="Passed") for name in methods]
         report = {"testNodes": [dict(name="OpenTodoUITests", children=[
-            dict(name="WideSidebarUITests", children=[case])])]}
-        with self.assertRaises(ValueError):
-            verify(report, partition("wide")[1])
-        case["result"] = "Passed"
-        self.assertEqual(verify(report, partition("wide")[1]), 1)
+            dict(name="WideSidebarUITests", children=cases)])]}
+        self.assertEqual(verify(report, partition("wide")[1]), len(methods))
+        for case in cases:
+            case["result"] = "Skipped"
+            with self.assertRaises(ValueError):
+                verify(report, partition("wide")[1])
+            case["result"] = "Passed"
 
 
 if __name__ == "__main__":

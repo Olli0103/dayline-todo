@@ -98,6 +98,11 @@ SECTION_FLOWS = ("testSectionsFoldIndependently", "testInlineAddLandsInPlanningA
 OVERVIEW_FLOWS = ("testOpenWorkFromOverview", "testArchiveAndRestoreWork", "testFiltersAndBack",
                   "testReportingOpensWithFilters")
 REQUIRED_FLOWS = {
+    "WideSidebarUITests": (
+        "testSidebarKeepsItsRowsWhileItScrolls", "testHidingTheSidebarKeepsTheListAndBringsTheRowsBack",
+        "testRowsStandBesideTheSidebarAndCompleteFromTheCircle", "testCompletionCirclesStayAlignedAcrossLists",
+        "testTaskDetailOpensBesideTheSidebar", "testRelaunchKeepsTheLabelChosenInTheSidebar",
+    ),
     "ProjectOverviewUITests": OVERVIEW_FLOWS,
     "MacProjectOverviewUITests": OVERVIEW_FLOWS,
     "ProjectSectionCaptureUITests": SECTION_FLOWS,
