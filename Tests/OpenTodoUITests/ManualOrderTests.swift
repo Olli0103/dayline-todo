@@ -151,7 +151,11 @@ final class ManualOrderTests: XCTestCase {
 
         // Read all three rows together. A lifted row can briefly float above
         // another one, so require two settled, non-overlapping layouts.
-        func settled(_ order: [String], _ description: String, requiresUndo: Bool = false) -> [CGRect] {
+        func settled(
+            _ order: [String], _ description: String, requiresUndo: Bool = false, retryIfUnchanged: [CGRect]? = nil
+        ) -> [CGRect] {
+            var unchangedSince: TimeInterval?
+            var mayRetry = retryIfUnchanged != nil
             var previous: [CGRect] = []
             var lastState = ""
             waitForScreen(description, in: app) { screen in
@@ -163,6 +167,20 @@ final class ManualOrderTests: XCTestCase {
                 if state != lastState {
                     XCTContext.runActivity(named: state) { _ in }
                     lastState = state
+                }
+                // Only repeat a missed lift. Never drag again after a move, menu or Undo.
+                if mayRetry, let original = retryIfUnchanged {
+                    let untouched = initial.compactMap { screen[$0]?.frame } == original && !undo && actions.isEmpty
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if untouched {
+                        if unchangedSince == nil { unchangedSince = now }
+                        if let since = unchangedSince, now - since >= 2 {
+                            previous = []
+                            return true
+                        }
+                    } else {
+                        mayRetry = false
+                    }
                 }
                 guard frames.count == order.count, frames.allSatisfy({ !$0.isEmpty }),
                     zip(frames, frames.dropFirst()).allSatisfy({ $0.maxY <= $1.minY })
@@ -194,7 +212,12 @@ final class ManualOrderTests: XCTestCase {
         screen.lifetime = .keepAlways
         add(screen)
 
-        _ = settled(moved, "Milk moves below photos and Undo appears", requiresUndo: true)
+        let result = settled(
+            moved, "The drag moves milk or leaves the Inbox untouched", requiresUndo: true, retryIfUnchanged: frames)
+        if result.isEmpty {
+            start.press(forDuration: 0.6, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 1.0)
+            _ = settled(moved, "Milk moves below photos and Undo appears", requiresUndo: true)
+        }
         let undo = app.buttons["undo-button"].firstMatch
         XCTAssertFalse(app.buttons["row-action-complete"].exists, "The drag opened no swipe action")
         XCTAssertFalse(app.buttons["row-action-schedule"].exists, "The drag opened no swipe action")
