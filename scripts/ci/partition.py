@@ -11,14 +11,22 @@ def load_groups():
     return groups
 
 
+DRAG = "OpenTodoUITests/ManualOrderTests/testDragReordersInboxWithoutSwipeAction"
+
+
 def partition(group):
+    if group == "drag":
+        return ["-only-testing:" + DRAG], [DRAG]
     groups = load_groups()
     required = ["OpenTodoUITests/" + name for name in groups[group] if name != "PerformanceTests"]
     if group == "remaining":
         # The complement picks up new classes and app unit tests without a manifest edit.
         excluded = [suite for key, suites in groups.items() if key != group for suite in suites]
         return ["-skip-testing:OpenTodoUITests/" + name for name in excluded], ["OpenTodoTests", *required]
-    return ["-only-testing:OpenTodoUITests/" + name for name in groups[group]], required
+    filters = ["-only-testing:OpenTodoUITests/" + name for name in groups[group]]
+    if group == "navigation":
+        filters.append("-skip-testing:" + DRAG)
+    return filters, required
 
 
 if __name__ == "__main__":

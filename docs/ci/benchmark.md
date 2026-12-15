@@ -2,12 +2,13 @@
 
 The [December baseline](baseline-20261214.csv) covers 12 selected PR runs on several workflow revisions. It excludes cancelled jobs and carried-forward results. First-attempt median execution was 5.4 minutes for Linux, 82.9 for Mac with Watch and snapshots, and 32.5–37.7 for the four iPhone jobs. Only five Mac samples completed. An iPhone job waited 157.9 minutes before starting. Compare queue and execution separately.
 
-## Five Apple runners
+## Six Apple jobs
 
 | Job | Work |
 | --- | --- |
 | Mac and Watch | SwiftPM, Mac app tests and UI, macOS Design Lab, Watch build, tests and English and German snapshots |
 | iOS builds and snapshots | iOS simulator and Design Lab builds, design system, app snapshots in English and German |
+| iPhone (drag) | Inbox drag and Undo on a fresh compact simulator. This costs one extra build but permits a separate retry. |
 | iPhone (navigation) | Navigation, settings, row actions and status, then a separate wide simulator run |
 | iPhone (editing) | Editing, projects, Quick Add, repeats and sign-in flow |
 | iPhone (remaining) | App unit tests and the complement of the other UI filters, including future suites |

@@ -1,7 +1,7 @@
 import re
 import unittest
 from pathlib import Path
-from partition import load_groups, partition
+from partition import DRAG, load_groups, partition
 from apple_plan import verify
 
 
@@ -28,6 +28,18 @@ class PartitionTests(unittest.TestCase):
             if suite == "FutureTests":
                 self.assertEqual(locations, ["remaining"])
         self.assertIn("OpenTodoTests", partition("remaining")[1])
+
+    def test_drag_runs_once_and_requires_the_exact_method(self):
+        self.assertEqual(partition("drag"), (["-only-testing:" + DRAG], [DRAG]))
+        self.assertIn("-skip-testing:" + DRAG, partition("navigation")[0])
+        self.assertIn("-skip-testing:OpenTodoUITests/ManualOrderTests", partition("remaining")[0])
+        case = dict(nodeType="Test Case", name="testOther()", result="Passed")
+        report = {"testNodes": [dict(name="OpenTodoUITests", children=[
+            dict(name="ManualOrderTests", children=[case])])]}
+        with self.assertRaises(ValueError):
+            verify(report, partition("drag")[1])
+        case["name"] = DRAG.split("/")[-1] + "()"
+        self.assertEqual(verify(report, partition("drag")[1]), 1)
 
     def test_wide_requires_a_real_pass(self):
         case = dict(nodeType="Test Case", name="testSidebar()", result="Skipped")

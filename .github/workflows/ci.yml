@@ -472,7 +472,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [navigation, editing, remaining]
+        group: [drag, navigation, editing, remaining]
     runs-on: xcode-27
     timeout-minutes: 105
     env:
