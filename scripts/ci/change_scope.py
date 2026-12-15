@@ -22,11 +22,17 @@ def classify(paths: list[bytes]) -> tuple[bool, bool]:
     return build, release_text
 
 
+def companion_doc(path):
+    return path == b"README.md" or (path.startswith(b"docs/") and path.endswith(b".md"))
+
+
 def bounded_focus(paths, stats):
     """Only approved existing files, up to three suites and 100 changed lines."""
+    paths = [path for path in paths if not companion_doc(path)]
     if not 1 <= len(paths) <= 3:
         return ""
     rows = [row.split(b"\t", 2) for row in stats.split(b"\0") if row]
+    rows = [row for row in rows if not companion_doc(row[2])]
     if [row[2] for row in rows] != paths or not all(a.isdigit() and d.isdigit() for a, d, _ in rows):
         return ""
     if sum(int(a) + int(d) for a, d, _ in rows) > 100:
@@ -56,13 +62,15 @@ def bounded_focus(paths, stats):
 
 
 def plan(event, paths, stats=b"", draft=False, covered=False):
-    if event in ("schedule", "workflow_dispatch", "main_push"):
+    if event in ("schedule", "workflow_dispatch"):
         return "Full", False, "", ""
     if event == "push" and covered:
         return "Covered by PR", False, "", ""
     code, text = classify(paths)
     if not code:
         return "Content", text, "", ""
+    if event == "main_push":
+        return "Full", text, "", ""
     if event == "push" or draft:
         for target in ("OpenTodoFeatures", "OpenTodoDesignSystem", "OpenTodoWatchBridge", "OpenTodoExtensionBridge"):
             roots = (f"Packages/OpenTodoKit/Sources/{target}/".encode(),
@@ -94,18 +102,19 @@ def main():
     event = "main_push" if env.get("MAIN_PUSH") == "true" else env["GITHUB_EVENT_NAME"]
     covered = event == "push" and env.get("PR_HANDLES_PUSH") == "yes"
     paths, stats = [], b""
-    if event in ("pull_request", "push") and not covered:
+    if event in ("pull_request", "push", "main_push") and not covered:
         base = env["BASE"]
         sep = "..." if event == "pull_request" else ".."
-        if event == "push" and (not base.strip("0") or subprocess.call(
+        if event in ("push", "main_push") and (not base.strip("0") or subprocess.call(
             ["git", "cat-file", "-e", base + "^{commit}"], stderr=subprocess.DEVNULL
         )):
-            base, sep = "origin/main", "..."
+            # An unknown main baseline must force Full via an empty diff.
+            base, sep = (env["HEAD"], "..") if event == "main_push" else ("origin/main", "...")
         revision = base + sep + env["HEAD"]
         diff = ["git", "diff", "--no-renames", "-z"]
         names = subprocess.check_output(diff + ["--name-only", revision, "--"])
         paths = names.rstrip(b"\0").split(b"\0") if names else []
-        if event == "pull_request" and 1 <= len(paths) <= 3:
+        if event == "pull_request" and 1 <= sum(not companion_doc(p) for p in paths) <= 3:
             stats = subprocess.check_output(diff + ["--diff-filter=M", "--numstat", revision, "--"])
         if b"wrangler.jsonc" in paths:
             check_site_config(Path("wrangler.jsonc").read_text(encoding="utf-8"))
@@ -121,6 +130,7 @@ def main():
         print(summary, file=out)
     with open(env["GITHUB_OUTPUT"], "a") as out:
         print("release_text=" + str(text).lower(), file=out)
+        print("content=" + str(route == "Content").lower(), file=out)
         print("code=" + str(route in ("Full", "Quick", "Focused")).lower(), file=out)
         print("full=" + str(route == "Full").lower(), file=out)
         print("suites=" + suites, file=out)
