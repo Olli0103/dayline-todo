@@ -31,7 +31,9 @@ import OpenTodoRepository
 ///   ``QuickAddStagedParsing`` the device's reading is applied as soon as typing pauses;
 ///   the server's answer replaces it when it arrives, at most one request a second. An
 ///   answer later than ``serverBudget`` is dropped when the user chose an option by hand
-///   meanwhile; one for a line that has changed is always dropped. Saving never waits.
+///   meanwhile; one for a line that has changed is always dropped. Saving never waits for
+///   the server: a line that was not read yet (Return right after typing or pasting) is
+///   read on the device first (issue #4).
 ///   What the server read stays while its words stay: the device's reading at the next
 ///   pause does not take it away, so an option does not come and go while the user types.
 /// - **Why a `#project` was not applied:** ``projectHint``.
@@ -105,6 +107,12 @@ public final class QuickAddModel {
     /// The value of ``handEdits`` when each option was last chosen by hand, so an answer
     /// can tell which options were chosen after its line was read.
     @ObservationIgnored private var handEditOfOption: [QuickAddOption: Int] = [:]
+    /// The line when each option was last chosen by hand. Its words for that option are
+    /// text, also when they are only read after the choice.
+    @ObservationIgnored private var lineAtHandEdit: [QuickAddOption: String] = [:]
+    /// The line the options and tokens were last read from; `nil` once it was edited, or
+    /// when nothing was read yet.
+    @ObservationIgnored private var readLine: String?
     /// What the server's last answer read that the device did not read the same way (words
     /// only the server knows, or words it reads otherwise). While those words stay in the
     /// line, the device's reading at the next pause keeps them (``keepingServerWords(_:)``).
@@ -159,6 +167,7 @@ public final class QuickAddModel {
                 draft.keptAsText.removeAll { !newValue.contains($0.text) }
             }
             hints.removeAll { !newValue.contains($0.text) }
+            readLine = nil
             scheduleParse()
         }
     }
@@ -173,7 +182,10 @@ public final class QuickAddModel {
     /// The user chose `options` by hand: a chip's menu or picker, or its ×.
     private func choseByHand(_ options: QuickAddOption...) {
         handEdits += 1
-        for option in options { handEditOfOption[option] = handEdits }
+        for option in options {
+            handEditOfOption[option] = handEdits
+            lineAtHandEdit[option] = draft.title
+        }
     }
 
     /// Why a `#name` of the line set no project; `nil` when there is nothing to say. It
@@ -306,7 +318,8 @@ public final class QuickAddModel {
     /// × on a chip: removes the option (no date, no priority, no project). Words that
     /// set it stay in the title as plain text and aren't recognised again.
     public func clear(_ option: QuickAddOption) {
-        choseByHand(option)
+        // Without a date there is no rule either (below).
+        if option == .due { choseByHand(.due, .recurrence) } else { choseByHand(option) }
         edit { draft in
             draft.keepWordsAsText(for: option)
             switch option {
@@ -434,6 +447,7 @@ public final class QuickAddModel {
         store.retry()
         guard !draft.isEdited, let earlier = store.load() else { return }
         draft = earlier
+        readLine = nil
         scheduleParse()
     }
 
@@ -447,6 +461,7 @@ public final class QuickAddModel {
     /// Reconcile an open or restored draft with the device's current choice.
     public func recognitionPreferenceChanged() {
         parseTask?.cancel()
+        readLine = nil
         if recognitionEnabled() {
             if !title.isEmpty { scheduleParse() }
         } else {
@@ -458,6 +473,7 @@ public final class QuickAddModel {
         serverTokens = []
         guard !draft.optionsFromWords.isEmpty || !draft.tokens.isEmpty || !hints.isEmpty else { return }
         apply(nil, to: title)
+        readLine = nil
     }
 
     /// Parses the line after typing pauses (``parseDelay``). The device's reading needs no
@@ -517,7 +533,7 @@ public final class QuickAddModel {
                 return
             }
             guard isCurrent() else { return }
-            apply(result, to: line)
+            apply(keepingChoicesByHand(result, since: editsAtStart, in: line), to: line)
             return
         }
         let preview = await staged.preview(line)
@@ -542,22 +558,44 @@ public final class QuickAddModel {
         apply(keepingChoicesByHand(refined, since: editsAtStart, in: line), to: line)
     }
 
+    /// Reads the line on the device when that has not happened since the last change, so
+    /// that a task saved at once is the same as one saved after a pause (issue #4). The
+    /// server is not asked. A line that was read is left alone: what its chips show, the
+    /// server's reading included, is what is saved.
+    private func readBeforeSaving() async {
+        let device = parsing as? any QuickAddDeviceReading
+        while let device, recognitionEnabled(), readLine != draft.title, !Task.isCancelled {
+            let line = draft.title
+            let edits = handEdits
+            let reading = await device.preview(line)
+            // Typed on, switched off or cancelled meanwhile: look again.
+            guard recognitionEnabled(), draft.title == line, !Task.isCancelled else { continue }
+            apply(keepingChoicesByHand(keepingServerWords(reading), since: edits, in: line), to: line)
+        }
+        if !recognitionEnabled() { clearRecognisedOptions() }
+    }
+
     /// `result` without the words for an option the user chose by hand after `edits`, that
-    /// is, after the line was read. Choosing an option by hand keeps its recognised words
-    /// as text; these words are the same case, only that their recognition arrives after
-    /// the choice. They are kept as text too, so the next parse does not bring them back.
+    /// is, after the line was read, and without the words that were already in the line when
+    /// the user chose their option (picked before typing paused). Choosing an option by hand
+    /// keeps its recognised words as text; these words are the same case, only that their
+    /// recognition arrives after the choice. They are kept as text too, so the next parse
+    /// does not bring them back.
     ///
     /// A late answer is dropped whole before it gets here (``serverBudget``). This applies
     /// to an answer in time, and to the device's own reading.
     private func keepingChoicesByHand(_ result: QuickAddParseResult?, since edits: Int, in line: String)
         -> QuickAddParseResult?
     {
-        let chosen = Set(handEditOfOption.filter { $0.value > edits }.keys)
-        guard !chosen.isEmpty, var result else { return result }
-        let late = result.tokens.filter { chosen.contains($0.option) }
+        guard !handEditOfOption.isEmpty, var result else { return result }
+        func isText(_ token: QuickAddToken) -> Bool {
+            (handEditOfOption[token.option] ?? 0) > edits
+                || lineAtHandEdit[token.option]?.contains(token.text) == true
+        }
+        let late = result.tokens.filter(isText)
             .compactMap { QuickAddToken(value: $0.value, range: $0.range, in: line) }
         guard !late.isEmpty else { return result }
-        result.tokens.removeAll { chosen.contains($0.option) }
+        result.tokens.removeAll(where: isText)
         edit { draft in
             for token in late
             where !draft.keptAsText.contains(where: { $0.option == token.option && $0.text == token.text }) {
@@ -595,6 +633,7 @@ public final class QuickAddModel {
     }
 
     private func apply(_ result: QuickAddParseResult?, to line: String) {
+        readLine = line
         let team = team
         let found = result?.tokens ?? []
         var hints = result?.hints ?? []
@@ -654,15 +693,21 @@ public final class QuickAddModel {
     /// Saves the draft as a new task in one step and closes capture.
     ///
     /// The draft is kept until the task is stored, and stays when the save fails, so
-    /// the user's text is never lost.
+    /// the user's text is never lost. A line typed or pasted just before is read on the
+    /// device first (``readBeforeSaving()``); the server is never waited for.
     /// - Returns: `true` when the task was created.
     @discardableResult
     public func save() async -> Bool {
         guard canSave else { return false }
         parseTask?.cancel()
-        if !recognitionEnabled() { clearRecognisedOptions() }
-        let saving = draft
+        // From here on no parse that is still running changes the draft.
         phase = .saving
+        await readBeforeSaving()
+        guard !Task.isCancelled, draft.taskDraft.canSave else {
+            phase = .editing
+            return false
+        }
+        let saving = draft
         let task = saving.task(createdAt: now())
         do {
             let id = try await repository.perform(.create(id: saving.commandID, task: task))
@@ -778,6 +823,8 @@ public final class QuickAddModel {
         hints = []
         serverTokens = []
         handEditOfOption = [:]
+        lineAtHandEdit = [:]
+        readLine = nil
         draft = .new(for: draft.context, today: today)
         phase = .editing
         store.save(nil)

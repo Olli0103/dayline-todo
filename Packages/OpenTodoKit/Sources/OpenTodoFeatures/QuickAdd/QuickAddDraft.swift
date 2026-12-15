@@ -250,11 +250,18 @@ public struct QuickAddSavedTask: Identifiable, Hashable, Sendable {
 }
 
 /// Recognises dates and tokens typed into the title (docs/design.md, "Capture").
-/// ``QuickAddRecognition`` selects how the app parses. Saving uses the tokens
-/// already available and never waits for a parse.
+/// ``QuickAddRecognition`` selects how the app parses. Saving never waits for the server;
+/// a line that was not read yet is read on the device first (``QuickAddDeviceReading``).
 public protocol QuickAddParsing: Sendable {
     /// What was recognised in `line`, or `nil` for nothing.
     func parse(_ line: String) async throws -> QuickAddParseResult?
+}
+
+/// A parser that can read a line on the device alone (issue #4), so that a task saved
+/// before typing paused is read without waiting for the network.
+public protocol QuickAddDeviceReading: QuickAddParsing {
+    /// What the device reads in `line`, without the network; `nil` for nothing.
+    func preview(_ line: String) async -> QuickAddParseResult?
 }
 
 /// What a ``QuickAddParsing`` recognised in one line, mapped to Quick Add's own shape.
