@@ -56,7 +56,11 @@ struct SectionCaptureTests {
         #expect(await add.save() == false)
         #expect(add.failure == .sectionUnavailable)
         #expect(add.title == "Do not send")
+        // The inline editor is gone with the right to write: the sheet has the draft at once.
+        #expect(add.showsModal && add.title == "Do not send")
         add.leaveInlineEditor(in: project)
+        #expect(add.showsModal, "Leaving the project's screen doesn't close the sheet")
+        add.isPresented = false
         add.presentInline(in: project, section: section)
         #expect(!add.isPresented)
         #expect(add.presentRestoredDraft())

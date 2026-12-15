@@ -1,6 +1,38 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Project unavailable" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projekt nicht verfügbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project unavailable"
+          }
+        }
+      }
+    },
+    "This project is unavailable. Choose another project or Inbox." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Projekt ist nicht verfügbar. Wähle ein anderes Projekt oder den Eingang."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This project is unavailable. Choose another project or Inbox."
+          }
+        }
+      }
+    },
     "This section is unavailable. Choose another project or Inbox." : {
       "localizations" : {
         "de" : {
@@ -957,6 +989,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your earlier draft can be read again. It opens after this task."
+          }
+        }
+      }
+    },
+    "Your text is kept." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Text bleibt erhalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your text is kept."
           }
         }
       }

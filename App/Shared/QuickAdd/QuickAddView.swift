@@ -112,7 +112,8 @@ struct QuickAddView: View {
                 if String(text.characters) != model.title { restyle() }
             }
             .onChange(of: model.tokens) { _, _ in restyle() }
-            .onChange(of: model.failure) { _, failure in
+            // Also when the form opens with one: a draft whose inline editor lost its heading.
+            .onChange(of: model.failure, initial: true) { _, failure in
                 guard let failure else { return }
                 AccessibilityNotification.Announcement(failureText(failure)).post()
             }
@@ -570,6 +571,12 @@ struct QuickAddView: View {
 
     /// The chosen project's name, or "Inbox".
     private var targetName: String {
+        // A project that is gone (deleted, or no longer shared) is not the Inbox.
+        // One that only the server's reading names may still arrive with the next sync.
+        let isGone =
+            model.projectID != nil && model.projectName == nil && model.projects.hasLoaded
+            && !model.isRecognised(.project)
+        guard !isGone else { return String(localized: "Project unavailable", table: "QuickAdd", locale: locale) }
         let project = model.projectName ?? projectFallbackName
         guard let section = model.draft.section else { return project }
         return project + " › " + section.name
@@ -587,14 +594,23 @@ struct QuickAddView: View {
     private func failureMessage(_ failure: QuickAddModel.Failure) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Couldn't save the task", tableName: "QuickAdd")
-                    .font(.subheadline.weight(.semibold))
-                Text(verbatim: failureDetail(failure))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondaryText)
-                Text("Your text is kept. Add tries again.", tableName: "QuickAdd")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondaryText)
+                if failure.needsAnotherTarget {
+                    // Also shown before any save, so it doesn't say that one failed.
+                    Text(verbatim: failureDetail(failure))
+                        .font(.subheadline.weight(.semibold))
+                    Text("Your text is kept.", tableName: "QuickAdd")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                } else {
+                    Text("Couldn't save the task", tableName: "QuickAdd")
+                        .font(.subheadline.weight(.semibold))
+                    Text(verbatim: failureDetail(failure))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                    Text("Your text is kept. Add tries again.", tableName: "QuickAdd")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -733,13 +749,16 @@ struct QuickAddView: View {
             ErrorPresentation(error, locale: locale).title
         case .sectionUnavailable:
             String(localized: "This section is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
+        case .projectUnavailable:
+            String(localized: "This project is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
         case .conflict:
             String(localized: "The task can't be saved as it is.", table: "QuickAdd", locale: locale)
         }
     }
 
     private func failureText(_ failure: QuickAddModel.Failure) -> String {
-        String(localized: "Couldn't save the task", table: "QuickAdd", locale: locale) + ". "
+        guard !failure.needsAnotherTarget else { return failureDetail(failure) }
+        return String(localized: "Couldn't save the task", table: "QuickAdd", locale: locale) + ". "
             + failureDetail(failure)
     }
 

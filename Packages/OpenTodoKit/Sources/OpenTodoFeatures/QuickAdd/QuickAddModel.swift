@@ -56,7 +56,14 @@ public final class QuickAddModel {
         /// The change doesn't fit the local state (for example the task already
         /// exists or was already undone). Retrying won't help.
         case conflict
+        /// The draft's section was deleted, or its project takes no tasks any more. Another
+        /// target is needed; nothing is redirected without the user.
         case sectionUnavailable
+        /// The draft's project is gone, archived or view-only. Another target is needed.
+        case projectUnavailable
+
+        /// `true` when choosing another target is the way on, not trying again.
+        public var needsAnotherTarget: Bool { self == .sectionUnavailable || self == .projectUnavailable }
     }
 
     /// The task being captured.
@@ -67,7 +74,16 @@ public final class QuickAddModel {
     public var isPresented = false {
         didSet { if !isPresented { inlineHeading = nil } }
     }
-    public private(set) var inlineHeading: TaskListHeading?
+    /// The heading whose inline editor is open; `nil` for the sheet or popover. While it is
+    /// set, the model follows the heading: when its section is deleted or its project takes
+    /// no tasks any more, an edited draft moves to the sheet (``leaveLostHeading()``).
+    public private(set) var inlineHeading: TaskListHeading? {
+        didSet {
+            guard inlineHeading != oldValue else { return }
+            leavesInlineAfterSave = false
+            followInlineHeading()
+        }
+    }
 
     public var showsModal: Bool {
         get { isPresented && inlineHeading == nil }
@@ -76,7 +92,7 @@ public final class QuickAddModel {
 
     /// Share the window's draft, recognition and undo. Never redirect an earlier edit.
     public func presentInline(in project: ProjectID, section: ProjectSection?) {
-        guard !isPresented, team?.canWriteTasks(in: project) != false,
+        guard !isPresented, acceptsTasks(project),
               section == nil || (section?.projectID == project && section?.deletedAt == nil) else { return }
         if draftProblem != nil { retryDraft() }
         if draft.isEdited && (draft.projectID != project || draft.section?.id != section?.id) {
@@ -87,17 +103,82 @@ public final class QuickAddModel {
             adopt(.project(project))
             draft.initialSection = section
         }
+        // The heading takes tasks again (restored, or access given back).
+        if failure?.needsAnotherTarget == true { phase = .editing }
         inlineHeading = .section(project, section?.id)
         sourceID = nil
         isConfirmingDiscard = false
         isPresented = true
     }
 
+    /// The inline editor's heading was folded or its screen left: closes it and keeps the
+    /// draft. While a save runs it closes with the save; when that fails, the draft opens in
+    /// the sheet, since the editor that would say so is gone.
     public func leaveInlineEditor(in project: ProjectID) {
-        guard case let .section(id, _) = inlineHeading, id == project, !isSaving else { return }
+        guard case let .section(id, _) = inlineHeading, id == project else { return }
+        guard !isSaving else {
+            leavesInlineAfterSave = true
+            return
+        }
         isConfirmingDiscard = false
         isPresented = false
     }
+
+    /// Whether the window's own lists let the user add tasks to `project`. A project they
+    /// have not loaded yet counts as writable; ``save()`` checks the stored data.
+    private func acceptsTasks(_ project: ProjectID) -> Bool {
+        guard team?.canWriteTasks(in: project) != false else { return false }
+        guard projects.hasLoaded else { return true }
+        return projects.project(project)?.isArchived == false
+    }
+
+    /// Watches the inline editor's heading while it is open.
+    private func followInlineHeading() {
+        for follower in inlineFollowers { follower.cancel() }
+        inlineFollowers = []
+        guard case let .section(project, section) = inlineHeading else { return }
+        let accepting = Observations { @MainActor [weak self] in self?.acceptsTasks(project) ?? true }
+        inlineFollowers.append(
+            Task { [weak self] in
+                for await accepts in accepting where !accepts {
+                    guard !Task.isCancelled else { return }
+                    self?.leaveLostHeading()
+                }
+            })
+        guard let section else { return }
+        let snapshots = repository.sections(project)
+        inlineFollowers.append(
+            Task { [weak self] in
+                for await current in snapshots
+                where !current.contains(where: { $0.id == section && $0.deletedAt == nil }) {
+                    guard !Task.isCancelled else { return }
+                    self?.leaveLostHeading()
+                }
+            })
+    }
+
+    /// The inline editor's heading is gone from the list, and the editor with it. An edited
+    /// draft opens in the sheet, with its text and options, so that the user sees it and picks
+    /// another target; an unedited one closes. A running save is left to finish first.
+    private func leaveLostHeading() {
+        guard case let .section(project, section) = inlineHeading else { return }
+        guard !isSaving else {
+            leavesInlineAfterSave = true
+            return
+        }
+        isConfirmingDiscard = false
+        guard draft.isEdited else {
+            isPresented = false
+            return
+        }
+        // Words such as "#Home" may have given the draft another target, which still stands.
+        if draft.projectID == project, draft.section?.id == section {
+            phase = .failed(Self.unavailableTarget(of: draft))
+        }
+        sourceID = nil
+        inlineHeading = nil
+    }
+
     /// Whether "Discard this task?" is shown. Bind the confirmation dialog to it.
     public var isConfirmingDiscard = false
     /// The task created by the most recent save, until it is undone or the
@@ -134,6 +215,9 @@ public final class QuickAddModel {
     @ObservationIgnored private let serverBudget: Duration
     @ObservationIgnored private let serverInterval: Duration
     @ObservationIgnored private var parseTask: Task<Void, Never>?
+    @ObservationIgnored private var inlineFollowers: [Task<Void, Never>] = []
+    /// The inline editor went away while a save ran (``leaveInlineEditor(in:)``).
+    @ObservationIgnored private var leavesInlineAfterSave = false
     /// When the last request that may reach the server started.
     @ObservationIgnored private var lastParseStart: ContinuousClock.Instant?
     /// Counts the options chosen by hand, so a late server answer can tell that one was.
@@ -186,6 +270,10 @@ public final class QuickAddModel {
         self.calendar = calendar
         self.now = now
         draft = store.load() ?? .new(for: .inbox, today: CalendarDay(now(), in: calendar))
+    }
+
+    deinit {
+        for follower in inlineFollowers { follower.cancel() }
     }
 
     // MARK: - Editing
@@ -246,14 +334,16 @@ public final class QuickAddModel {
     }
 
     /// The chosen project; `nil` for none (the Inbox, unless there is a due date).
-    /// Choosing one keeps recognised project words as text.
+    /// Choosing one keeps recognised project words as text. Choosing a project leaves the
+    /// section, also the same project again once its section is gone.
     public var projectID: ProjectID? {
         get { draft.projectID }
         set {
             choseByHand(.project)
+            let lostSection = failure == .sectionUnavailable
             edit {
                 $0.keepWordsAsText(for: .project)
-                if newValue != $0.projectID { $0.initialSection = nil }
+                if newValue != $0.projectID || lostSection { $0.initialSection = nil }
                 $0.projectID = newValue
             }
         }
@@ -740,23 +830,12 @@ public final class QuickAddModel {
         // From here on no parse that is still running changes the draft.
         phase = .saving
         await readBeforeSaving()
-        guard !Task.isCancelled, draft.taskDraft.canSave else {
-            phase = .editing
-            return false
-        }
+        guard !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
         let saving = draft
-        // An offline draft can outlive a section. Check the current local snapshot
-        // before writing, without waiting for a network request.
-        if let section = saving.section {
-            var snapshots = repository.sections(section.projectID).makeAsyncIterator()
-            let current = await snapshots.next()
-            guard current?.contains(where: {
-                $0.id == section.id && $0.projectID == section.projectID && $0.deletedAt == nil
-            }) == true, team?.canWriteTasks(in: section.projectID) != false else {
-                phase = .failed(.sectionUnavailable)
-                return false
-            }
-        }
+        // A draft can outlive its section, its project or the right to write there.
+        let isAvailable = await isTargetAvailable(of: saving)
+        guard !Task.isCancelled else { return endSave(nil) }
+        guard isAvailable else { return endSave(Self.unavailableTarget(of: saving)) }
         let task = saving.task(createdAt: now())
         do {
             let id = try await repository.perform(.create(id: saving.commandID, task: task))
@@ -768,12 +847,58 @@ public final class QuickAddModel {
             onSave?(saved)
             return true
         } catch is CancellationError {
-            phase = .editing
-            return false
+            return endSave(nil)
+        } catch CommandError.unsupported(_, .readOnlyProject) {
+            // The repository knows of a lost role before the window's team does.
+            return endSave(Self.unavailableTarget(of: saving))
         } catch {
-            phase = .failed(Self.failure(for: error))
-            return false
+            return endSave(Self.failure(for: error))
         }
+    }
+
+    /// Ends a save that created nothing. The draft stays, and stays in sight: when the inline
+    /// editor is gone, or its heading takes no tasks any more, it opens in the sheet.
+    /// - Returns: `false`, for ``save()``.
+    private func endSave(_ failure: Failure?) -> Bool {
+        phase = failure.map(Phase.failed) ?? .editing
+        let target = draft.projectID.map { TaskListHeading.section($0, draft.section?.id) }
+        let lostHeading = failure?.needsAnotherTarget == true && target == inlineHeading
+        if leavesInlineAfterSave || lostHeading {
+            isConfirmingDiscard = false
+            sourceID = nil
+            inlineHeading = nil
+        }
+        return false
+    }
+
+    /// Whether `draft` can be saved where it points, from the data stored on the device,
+    /// without a network request. The project is read last, and the window's own lists after
+    /// it, so as little as possible can change before the write.
+    private func isTargetAvailable(of draft: QuickAddDraft) async -> Bool {
+        guard let projectID = draft.projectID else { return true }
+        if let section = draft.section {
+            var snapshots = repository.sections(projectID).makeAsyncIterator()
+            let current = await snapshots.next() ?? []
+            guard
+                current.contains(where: {
+                    $0.id == section.id && $0.projectID == projectID && $0.deletedAt == nil
+                })
+            else { return false }
+        }
+        var snapshots = repository.projects().makeAsyncIterator()
+        let current = await snapshots.next() ?? []
+        if let project = current.first(where: { $0.id == projectID }) {
+            guard !project.isArchived else { return false }
+        } else {
+            // Gone from the device. Only words of the line may name a project that is not here
+            // yet: the server reads `#name` against its own list, which can be ahead of sync.
+            guard draft.optionsFromWords.contains(.project), projectID != draft.initialProjectID else { return false }
+        }
+        return team?.canWriteTasks(in: projectID) != false
+    }
+
+    private static func unavailableTarget(of draft: QuickAddDraft) -> Failure {
+        draft.section == nil ? .projectUnavailable : .sectionUnavailable
     }
 
     // MARK: - Closing
@@ -861,7 +986,12 @@ public final class QuickAddModel {
     /// Changes the draft and stores it: an edited draft is kept, an unedited one
     /// removed.
     private func edit(_ change: (inout QuickAddDraft) -> Void) {
+        let (project, section) = (draft.projectID, draft.section?.id)
         change(&draft)
+        // Another target was chosen: what was wrong with the last one no longer applies.
+        if failure?.needsAnotherTarget == true, (project, section) != (draft.projectID, draft.section?.id) {
+            phase = .editing
+        }
         store.save(draft.isEdited ? draft : nil)
     }
 
