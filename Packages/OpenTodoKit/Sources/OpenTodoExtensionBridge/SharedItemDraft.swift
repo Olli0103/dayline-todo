@@ -197,6 +197,9 @@ public enum ShareSaveResult: Hashable, Sendable {
     case openAppFirst
     /// Nothing was queued: the title is blank.
     case titleMissing
+    /// Nothing was queued: another account is signed in now than the one the share sheet
+    /// opened for (issue #60). A task written for one account's Inbox never goes to another's.
+    case accountChanged
 }
 
 extension SharedContainer {
@@ -212,8 +215,11 @@ extension SharedContainer {
     /// Queues `draft` as a new Inbox task for the account signed in now (read again here: the
     /// user may have signed out while the share sheet was open). The task's and the command's
     /// IDs are generated here, so the app's intake recognises a repeat.
+    /// - Parameter shownFor: the account the share sheet opened for (``shareDestination()``
+    ///   then); when another one is signed in by now, nothing is queued. `nil` skips the check.
     public func queueSharedTask(
-        _ draft: SharedTaskDraft, at date: Date, taskID: TaskID = .generate(), commandID: CommandID = .generate()
+        _ draft: SharedTaskDraft, at date: Date, shownFor: SharedAccount? = nil, taskID: TaskID = .generate(),
+        commandID: CommandID = .generate()
     ) throws -> ShareSaveResult {
         let account: SharedAccount
         switch shareDestination() {
@@ -221,6 +227,7 @@ extension SharedContainer {
         case .signedOut: return .notSignedIn
         case .openAppFirst: return .openAppFirst
         }
+        if let shownFor, shownFor != account { return .accountChanged }
         let task = draft.taskDraft
         guard task.canSave else { return .titleMissing }
         let command = ExtensionCommand(

@@ -1,0 +1,89 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Labs": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labs"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labs"
+          }
+        }
+      }
+    },
+    "Multi-Server Lab": {
+      "comment": "Labs: the switch and the name of the experimental feature for several servers.",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-Server-Lab"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-Server Lab"
+          }
+        }
+      }
+    },
+    "Open Multi-Server Lab": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-Server-Lab öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Multi-Server Lab"
+          }
+        }
+      }
+    },
+    "Hide Labs": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Labs ausblenden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide Labs"
+          }
+        }
+      }
+    },
+    "Hiding Labs turns off experiments and keeps your test accounts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Ausblenden werden die Experimente deaktiviert. Deine Testkonten bleiben erhalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hiding Labs turns off experiments and keeps your test accounts."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

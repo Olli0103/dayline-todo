@@ -570,15 +570,29 @@ jobs:
           # Each job owns a fresh device. Wait for it to boot and run on that exact
           # device so XCTest does not start a cold clone before accessibility is ready.
           xcrun simctl bootstatus "${DESTINATION##*id=}" -b
-          xcodebuild -project OpenTodo.xcodeproj test-without-building \
-            -scheme OpenTodo -destination "$DESTINATION" \
-            -parallel-testing-enabled NO \
-            "${filters[@]}" \
-            -test-timeouts-enabled YES \
-            -collect-test-diagnostics never \
-            -default-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
-            -maximum-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
-            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-ios.xcresult"
+          run_iphone_tests() {
+            local bundle="$1"
+            shift
+            xcodebuild -project OpenTodo.xcodeproj test-without-building \
+              -scheme OpenTodo -destination "$DESTINATION" \
+              -parallel-testing-enabled NO "$@" \
+              -test-timeouts-enabled YES -collect-test-diagnostics never \
+              -default-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
+              -maximum-test-execution-time-allowance "$TEST_TIME_ALLOWANCE" \
+              -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/$bundle.xcresult"
+          }
+          status=0
+          if [[ "$GROUP" == navigation ]]; then
+            # Run the gesture once on the fresh simulator before any accessibility audits.
+            # Still run the other tests and propagate either failure.
+            drag=OpenTodoUITests/ManualOrderTests/testDragReordersInboxWithoutSwipeAction
+            run_iphone_tests test-inbox-drag "-only-testing:$drag" || status=1
+            xcrun xcresulttool get test-results summary --path "$RESULTS/test-inbox-drag.xcresult" |
+              python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin).get("passedTests") == 1 else 1)' || status=1
+            filters+=("-skip-testing:$drag")
+          fi
+          run_iphone_tests test-ios "${filters[@]}" || status=1
+          exit "$status"
 
       - name: iPhone test timeline
         if: ${{ !cancelled() }}

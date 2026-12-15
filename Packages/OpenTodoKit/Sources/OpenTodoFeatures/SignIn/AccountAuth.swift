@@ -35,6 +35,7 @@ public struct AccountCredentialsUnavailable: Error, Hashable, Sendable {
 /// origin (docs/cloudflare.md, "No credentials to the wrong host").
 public final class AccountAuth: AuthProvider {
     struct State {
+        var revoked = false
         var token: String?
         var access: String?
         var tokenAccepted: Bool
@@ -117,6 +118,7 @@ public final class AccountAuth: AuthProvider {
     public func authorization() async throws -> Authorization {
         if !reloadIfNeeded(), let error = readError { throw AccountCredentialsUnavailable(error) }
         let current = state.withLock { $0 }
+        guard !current.revoked else { throw CancellationError() }
         var headers = HTTPHeaders()
         if let token = current.token { headers["Authorization"] = "Bearer \(token)" }
         if let access = current.access { headers["cf-access-token"] = access }
@@ -152,9 +154,17 @@ public final class AccountAuth: AuthProvider {
         }
     }
 
+    /// Invalidate clients that still retain this provider after removal.
+    func revoke() {
+        state.withLock { state in
+            state = State(revoked: true, token: nil, access: nil, tokenAccepted: false, accessAccepted: false)
+        }
+    }
+
     /// Replaces the credentials in memory (after a sign-in).
     func update(token: StoredCredential?, access: StoredCredential?) {
         state.withLock { state in
+            guard !state.revoked else { return }
             state = State(
                 token: token?.value, access: access?.value, tokenAccepted: token?.wasAccepted ?? false,
                 accessAccepted: access?.wasAccepted ?? false)
@@ -177,6 +187,7 @@ public final class AccountAuth: AuthProvider {
     /// could not be read when the provider was made).
     func updateAccess(_ access: StoredCredential?, adopting token: (value: String, wasAccepted: Bool)? = nil) {
         state.withLock { state in
+            guard !state.revoked else { return }
             if state.token == nil, let token {
                 state.token = token.value
                 state.tokenAccepted = token.wasAccepted

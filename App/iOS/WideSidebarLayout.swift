@@ -30,13 +30,10 @@ import SwiftUI
 ///
 /// No content under the sidebar (issue #382, owner decision of 2026-12-12). Each tab's
 /// list is a navigation stack in the tab's content area, which the system insets by the
-/// sidebar's width; no list here ignores the safe area or sets insets of its own, so rows,
-/// headings, the large title and its subtitle, the bar buttons and the Add Task bar stay
-/// beside the sidebar, with the system's margin before them. The column is not clipped
-/// or wrapped at the sidebar's edge: a wrapper took the sidebar's inset away from the
-/// list, and on the iPhone Duo (iOS 27.2) its rows then stood flush against the sidebar
-/// (owner video of 2026-12-13). As Apple's guidance has it, the list's background
-/// extends under the floating sidebar; only a row being swiped passes under its glass.
+/// sidebar's width. On the open Duo (iOS 27.2) plain lists can lose the remaining
+/// margin between that edge and their content. Give those lists the title's 20 pt
+/// margin while the sidebar is visible. Leave grouped lists and the bars to the system.
+/// The list background still extends under the floating sidebar during a swipe.
 ///
 /// Both layouts read and write the same ``NavigationState``, so changing the width
 /// (folding and unfolding, resizing the window) keeps the list, the open task, the
@@ -366,6 +363,7 @@ struct WideSidebarLayout: View {
                 .wideCaptureBar(bar)
                 .phoneListRoutes(lists: lists, anchor: anchor, captureBar: bar)
         }
+        .environment(\.taskListLeadingMargin, showsSidebarRows ? 20 : nil)
         .taskRowActionsHost(lists: lists)
         // Rows that scroll under the title or the Add Task bar are covered, not only
         // softened: they stayed readable behind "Today" and its date (issue #382) and

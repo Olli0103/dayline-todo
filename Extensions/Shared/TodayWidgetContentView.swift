@@ -83,7 +83,7 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
             header
             ForEach(content.rows.prefix(count)) { row in
                 TodayWidgetRow(
-                    row: row, date: date, compact: size == .small, bundle: bundle, calendar: calendar,
+                    row: row, link: content.link(to: row), date: date, compact: size == .small, bundle: bundle, calendar: calendar,
                     completeButton: completeButton)
             }
             if more > 0 {
@@ -149,6 +149,8 @@ private struct TodayWidgetHeader: View {
 /// the task).
 private struct TodayWidgetRow<CompleteButton: View>: View {
     let row: WidgetTodayContent.Row
+    /// The row's task in the account the list was drawn for (``WidgetTodayContent/link(to:)``).
+    let link: ExtensionLink
     let date: Date
     let compact: Bool
     let bundle: Bundle
@@ -160,7 +162,7 @@ private struct TodayWidgetRow<CompleteButton: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             circle
-            Link(destination: ExtensionLink.task(row.id).url) {
+            Link(destination: link.url) {
                 VStack(alignment: .leading, spacing: 1) {
                     // Never the stored value of an encrypted title (``TaskTitlePresentation``).
                     Text(taskTitle: row.title, locale: locale)

@@ -255,6 +255,18 @@ struct ModelValueTests {
         #expect(!SyncState.rejected(reason: "forbidden").isPending)
     }
 
+    @Test("Calendar dates respect month lengths and Gregorian century rules")
+    func calendarDateParsing() {
+        for text in ["1900-02-29", "2100-02-29", "2026-04-31", "2026-00-01", "2026-13-01",
+                     "2026-01-00", "2026-01-32", "2026/01/01", "2026-0x-01", "2026-01-010"] {
+            #expect(CalendarDay(text) == nil)
+        }
+        for text in ["2000-02-29", "2026-04-30", "2026-12-31", "9999-12-31"] {
+            #expect(CalendarDay(text)?.description == text)
+        }
+        #expect(CalendarDay("2026-+1-+2") == CalendarDay(year: 2026, month: 1, day: 2))
+    }
+
     @Test("Calendar days and wall times")
     func calendarDayAndTime() {
         #expect(day("2026-12-31").adding(days: 1) == day("2027-01-01"))

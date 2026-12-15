@@ -404,6 +404,7 @@ struct BackgroundSyncTests {
     func pausedSendsNothing() async {
         let scheduler = SyncScheduler(clock: sleeper.clock)
         scheduler.attach(log.target)
+        await scheduler.waitUntilTriggersSent()
         scheduler.setPaused(true)
         let lifecycle = BackgroundSyncLifecycle(sync: scheduler, live: nil) {}
         #expect(!scheduler.backgroundPoll())
@@ -422,6 +423,7 @@ struct BackgroundSyncTests {
     func detachedSendsNothing() async {
         let scheduler = SyncScheduler(clock: sleeper.clock)
         scheduler.attach(log.target)
+        await scheduler.waitUntilTriggersSent()
         scheduler.detach()
         let lifecycle = BackgroundSyncLifecycle(sync: scheduler, live: nil) {}
         lifecycle.pollTimerFired()

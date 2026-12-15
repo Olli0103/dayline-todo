@@ -10,6 +10,13 @@ import UserNotifications
 // is in front. Reading the identifiers and user info is tested on Linux
 // (WatchReminderResponseTests).
 
+extension WatchReminderRouter {
+    /// A response of a notification that names no account, as these tests' router accepts it.
+    fileprivate func handle(_ response: WatchReminderResponse) {
+        handle(response, accountKey: nil)
+    }
+}
+
 @Suite("Watch reminder router")
 @MainActor
 struct WatchReminderRouterTests {
@@ -30,7 +37,7 @@ struct WatchReminderRouterTests {
     func followUpOpensTheTask() throws {
         let router = WatchReminderRouter()
         var completed: [TaskID] = []
-        router.start { completed.append($0) }
+        router.start(opens: { _, _ in true }, complete: { id, _ in completed.append(id) })
 
         router.handle(try #require(response("opentodo.followup.series", userInfo: followUpInfo)))
         #expect(router.pendingTaskID == "series")
@@ -57,7 +64,7 @@ struct WatchReminderRouterTests {
     func locationOpensTheTask() throws {
         let router = WatchReminderRouter()
         var completed: [TaskID] = []
-        router.start { completed.append($0) }
+        router.start(opens: { _, _ in true }, complete: { id, _ in completed.append(id) })
         let id = "opentodo.location.arrive-water.1796724000000"
         let info: [AnyHashable: Any] = [
             "opentodo.taskID": "water", "opentodo.reminderID": "arrive-water", "opentodo.direction": "arrive",
@@ -82,7 +89,7 @@ struct WatchReminderRouterTests {
     func reminderStillWorks() throws {
         let router = WatchReminderRouter()
         var completed: [TaskID] = []
-        router.start { completed.append($0) }
+        router.start(opens: { _, _ in true }, complete: { id, _ in completed.append(id) })
         let info: [AnyHashable: Any] = ["opentodo.taskID": "t1"]
 
         router.handle(try #require(response("opentodo.reminder.r.1796724000000", userInfo: info)))
@@ -94,6 +101,33 @@ struct WatchReminderRouterTests {
                     tapped: false, userInfo: info)))
         #expect(completed == ["t1"])
         #expect(router.pendingTaskID == nil)
+    }
+
+    @Test("A notification of another account than the one on the Watch opens and completes nothing")
+    func otherAccountIsDropped() throws {
+        let store = WatchTodayStore.inMemory(
+            snapshot: TodaySnapshot(generatedAt: Date(), items: [], accountKey: "b"), calendar: .current)
+        let router = WatchReminderRouter()
+        var completed: [TaskID] = []
+        router.start(
+            opens: { store.opensReminderTask($0, accountKey: $1) },
+            complete: { id, account in if store.completeFromReminder(id, accountKey: account) { completed.append(id) } })
+        let id = "opentodo.reminder.r.1796724000000"
+        let info: [AnyHashable: Any] = ["opentodo.taskID": "t1", "opentodo.accountID": "a"]
+        #expect(WatchReminderResponse.accountKey(fromUserInfo: info) == "a")
+
+        // Account A's reminder, still on the Watch after the iPhone opened account B.
+        router.handle(try #require(response(id, userInfo: info)), accountKey: "a")
+        #expect(router.pendingTaskID == nil)
+        router.handle(
+            try #require(response(id, action: WatchReminderResponse.completeAction, tapped: false, userInfo: info)),
+            accountKey: "a")
+        #expect(completed.isEmpty)
+        #expect(store.queue.changes.isEmpty)
+
+        // The open account's own notification still shows its task.
+        router.handle(try #require(response(id, userInfo: info)), accountKey: "b")
+        #expect(router.take() == "t1")
     }
 
     @Test("In front, a reminder or location notification has its sound, a follow-up none, anything else is not shown")
