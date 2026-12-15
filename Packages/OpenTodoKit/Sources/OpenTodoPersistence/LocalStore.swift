@@ -237,6 +237,8 @@ public protocol LocalStoreTransaction {
     func reminders(ofTask taskID: TaskID) throws -> [Reminder]
     /// The comment with `id`, deleted or not (issue #159).
     func comment(_ id: CommentID) throws -> TaskComment?
+    /// Stored comments, including local drafts without confirmed registers.
+    func comments(ofTask taskID: TaskID) throws -> [TaskComment]
     /// The server ID of the account that created a task, as the `actor` of its pulled
     /// `created_at` op named it (issue #159); `nil` when no such op was pulled since
     /// version 12 of the store (for example a task created on this device).

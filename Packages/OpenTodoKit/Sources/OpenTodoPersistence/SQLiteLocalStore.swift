@@ -512,6 +512,10 @@ final class SQLiteTransaction: LocalStoreTransaction, SendableOutboxPaging {
             .map(SQLiteQueries.decodeComment)
     }
 
+    func comments(ofTask taskID: TaskID) throws -> [TaskComment] {
+        try SQLiteQueries.comments(db, taskID: taskID)
+    }
+
     func taskAuthor(_ id: TaskID) throws -> String? {
         try String.fetchOne(db, sql: "SELECT account_id FROM task_authors WHERE task_id = ?", arguments: [id.rawValue])
     }

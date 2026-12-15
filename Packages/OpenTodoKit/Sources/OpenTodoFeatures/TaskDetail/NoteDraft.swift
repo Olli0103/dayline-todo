@@ -1,5 +1,6 @@
 import Foundation
 import OpenTodoModel
+import OpenTodoRepository
 
 /// A note that changed under the user's edit (issue #27): another device saved a
 /// revision of the same text, or the user undid an earlier save while typing on. Both
@@ -47,7 +48,16 @@ public struct HeldNoteDraft: Hashable, Sendable {
 public final class NoteDraftShelf {
     private var drafts: [TaskID: HeldNoteDraft] = [:]
 
-    public init() {}
+    private let repository: (any Repository)?
+    private var observations: [TaskID: Task<Void, Never>] = [:]
+
+    public init(repository: (any Repository)? = nil) {
+        self.repository = repository
+    }
+
+    deinit {
+        for observation in observations.values { observation.cancel() }
+    }
 
     /// What is kept for `taskID`, `nil` for nothing.
     public func draft(of taskID: TaskID) -> HeldNoteDraft? { drafts[taskID] }
@@ -55,5 +65,23 @@ public final class NoteDraftShelf {
     /// Keeps `draft` for `taskID`, or nothing any more (`nil`).
     func hold(_ draft: HeldNoteDraft?, for taskID: TaskID) {
         drafts[taskID] = draft
+        guard draft != nil else {
+            observations.removeValue(forKey: taskID)?.cancel()
+            return
+        }
+        // The detail stops observing when dismissed. Watch only tasks with a draft
+        // so a purge while the window shows another task also removes sensitive text.
+        guard let repository, observations[taskID] == nil else { return }
+        observations[taskID] = Task { [weak self] in
+            for await task in repository.task(taskID) where task == nil {
+                let copy = await repository.replacement(of: taskID)
+                guard !Task.isCancelled, let self else { return }
+                if let copy, copy != taskID, drafts[copy] == nil {
+                    hold(drafts[taskID], for: copy)
+                }
+                hold(nil, for: taskID)
+                return
+            }
+        }
     }
 }

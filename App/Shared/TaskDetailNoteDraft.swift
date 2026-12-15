@@ -64,6 +64,12 @@ struct NoteDraftNotice: View {
                     .accessibilityIdentifier("note-draft-unsaved-discard")
                 }
             }
+            Text(
+                "This draft is only available in this window. Copy it before closing the window or quitting the app.",
+                tableName: "SignIn"
+            )
+            .foregroundStyle(.secondaryText)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .font(.subheadline)
         .typesettingLanguage(locale.language)

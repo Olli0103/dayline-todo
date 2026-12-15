@@ -59,7 +59,7 @@ public final class TaskLists {
         self.repository = repository
         self.owner = owner
         self.now = now
-        noteDrafts = NoteDraftShelf()
+        noteDrafts = NoteDraftShelf(repository: repository)
         status = StatusModel(repository: repository)
         let undo = UndoCoordinator(repository: repository, toastDuration: toastDuration, now: now)
         let parentOffer = ParentCompletionOffer(repository: repository, undo: undo, now: now)

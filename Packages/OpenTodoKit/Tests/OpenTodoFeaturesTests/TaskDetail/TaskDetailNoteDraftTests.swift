@@ -392,6 +392,20 @@ struct TaskDetailNoteDraftTests {
         #expect(await repository.allTasks().contains { $0.id == "note" } == false)
     }
 
+    @Test("Access loss removes a conflicted draft even after leaving the detail")
+    func purgeAfterDismissal() async throws {
+        let repository = makeRepository()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        let (detail, observation) = try await openWithBothEdits(repository, lists)
+        await detail.commitNotes()
+        observation.cancel()
+        await observation.value
+        #expect(lists.noteDrafts.draft(of: "note")?.draft == Self.mine)
+        await repository.simulatePurge(of: "note")
+        #expect(await eventually { lists.noteDrafts.draft(of: "note") == nil })
+    }
+
     // MARK: Another task, another account
 
     @Test("Selecting another task neither saves nor loses an unsettled draft, and never shows it on the other task")

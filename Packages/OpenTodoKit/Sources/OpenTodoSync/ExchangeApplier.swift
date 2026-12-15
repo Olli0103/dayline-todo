@@ -154,8 +154,9 @@ enum ExchangeApplier {
         // "Purging a task purges its comments" (docs/sync.md, "Comments"), here also for the
         // tasks of a shared project this account left (issue #159).
         let markedComments = Set(purged.filter { $0.kind == .comment })
-        purged += try comments(ofTasks: Set(purged.filter { $0.kind == .task }.map(\.id)), in: tx)
-            .filter { !markedComments.contains($0) }
+        purged += try comments(
+            ofTasks: Set(purged.filter { $0.kind == .task }.map(\.id)), pulled: response.ops, in: tx
+        ).filter { !markedComments.contains($0) }
         let purgedSet = Set(purged)
 
         let received = response.ops.map { op in
@@ -297,14 +298,34 @@ enum ExchangeApplier {
         return tasks.sorted().map { EntityRef(kind: .task, id: $0) }
     }
 
-    /// The comments of purged tasks, found by their confirmed `task_id` (issue #159).
-    private static func comments(ofTasks tasks: Set<String>, in tx: any LocalStoreTransaction) throws -> [EntityRef] {
+    /// Comment ownership is immutable. A local edit made during the exchange may have
+    /// only a row or queued association, and the reply may introduce a new comment.
+    private static func comments(
+        ofTasks tasks: Set<String>, pulled: [SyncOp], in tx: any LocalStoreTransaction
+    ) throws -> [EntityRef] {
         guard !tasks.isEmpty else { return [] }
-        var comments: [EntityRef] = []
-        for register in try tx.fieldRegisters()
-        where register.entity.kind == .comment && register.field == CommentField.taskID.rawValue {
-            if let task = (try? JSONDecoder().decode(String?.self, from: register.value)) ?? nil, tasks.contains(task) {
-                comments.append(register.entity)
+        var comments = Set<EntityRef>()
+        for task in tasks {
+            for row in try tx.comments(ofTask: TaskID(task)) {
+                comments.insert(.comment(row.id))
+            }
+        }
+        let field = CommentField.taskID.rawValue
+        let decoder = JSONDecoder()
+        func collect(_ entity: EntityRef, _ value: Data) {
+            if let task = try? decoder.decode(String.self, from: value), tasks.contains(task) {
+                comments.insert(entity)
+            }
+        }
+        for register in try tx.fieldRegisters() where register.entity.kind == .comment && register.field == field {
+            collect(register.entity, register.value)
+        }
+        for op in try tx.pendingOps(.all, limit: nil) where op.entity.kind == .comment && op.field == field {
+            collect(op.entity, op.value)
+        }
+        for op in pulled where op.entity == EntityKind.comment.rawValue && op.field == field {
+            if case let .string(task) = op.value, tasks.contains(task) {
+                comments.insert(.comment(CommentID(op.entityId)))
             }
         }
         return comments.sorted()

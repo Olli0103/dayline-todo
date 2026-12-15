@@ -1,7 +1,7 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "%lld changes haven't been sent to your server yet. If you sign out now, they're lost.": {
+    "%lld changes haven't been sent to your server yet. If you sign out now, they're lost. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {
           "variations": {
@@ -9,13 +9,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du dich jetzt abmeldest, geht sie verloren."
+                  "value": "%lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du dich jetzt abmeldest, geht sie verloren. Ungespeicherte Notizentwürfe gehen verloren."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du dich jetzt abmeldest, gehen sie verloren."
+                  "value": "%lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du dich jetzt abmeldest, gehen sie verloren. Ungespeicherte Notizentwürfe gehen verloren."
                 }
               }
             }
@@ -27,13 +27,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld change hasn't been sent to your server yet. If you sign out now, it's lost."
+                  "value": "%lld change hasn't been sent to your server yet. If you sign out now, it's lost. Any unsaved note drafts will be lost."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "%lld changes haven't been sent to your server yet. If you sign out now, they're lost."
+                  "value": "%lld changes haven't been sent to your server yet. If you sign out now, they're lost. Any unsaved note drafts will be lost."
                 }
               }
             }
@@ -953,18 +953,18 @@
         }
       }
     },
-    "This device's copy of your tasks couldn't be read, so it may hold changes that haven't been sent to your server yet. If you sign out now, they're lost.": {
+    "This device's copy of your tasks couldn't be read, so it may hold changes that haven't been sent to your server yet. If you sign out now, they're lost. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Die Kopie deiner Aufgaben auf diesem Gerät konnte nicht gelesen werden. Sie kann Änderungen enthalten, die noch nicht an deinen Server gesendet wurden. Wenn du dich jetzt abmeldest, gehen sie verloren."
+            "value": "Die Kopie deiner Aufgaben auf diesem Gerät konnte nicht gelesen werden. Sie kann Änderungen enthalten, die noch nicht an deinen Server gesendet wurden. Wenn du dich jetzt abmeldest, gehen sie verloren. Ungespeicherte Notizentwürfe gehen verloren."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This device's copy of your tasks couldn't be read, so it may hold changes that haven't been sent to your server yet. If you sign out now, they're lost."
+            "value": "This device's copy of your tasks couldn't be read, so it may hold changes that haven't been sent to your server yet. If you sign out now, they're lost. Any unsaved note drafts will be lost."
           }
         }
       }
@@ -1001,39 +1001,55 @@
         }
       }
     },
-    "This token belongs to another OpenTodo account. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes.": {
+    "This draft is only available in this window. Copy it before closing the window or quitting the app.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Die lokale Kopie deiner Aufgaben konnte nicht gelesen werden. Beim Kontowechsel werden diese Kopie und alle noch nicht gesendeten Änderungen gelöscht."
+            "value": "Dieser Entwurf ist nur in diesem Fenster verfügbar. Kopiere ihn, bevor du das Fenster schließt oder die App beendest."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This token belongs to another OpenTodo account. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes."
+            "value": "This draft is only available in this window. Copy it before closing the window or quitting the app."
           }
         }
       }
     },
-    "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server.": {
+    "This token belongs to another OpenTodo account. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab und löscht dessen lokale Kopie. Seine Aufgaben bleiben auf deinem Server."
+            "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Die lokale Kopie deiner Aufgaben konnte nicht gelesen werden. Beim Kontowechsel werden diese Kopie und alle noch nicht gesendeten Änderungen gelöscht. Ungespeicherte Notizentwürfe gehen verloren."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server."
+            "value": "This token belongs to another OpenTodo account. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes. Any unsaved note drafts will be lost."
           }
         }
       }
     },
-    "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost.": {
+    "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server. Any unsaved note drafts will be lost.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab und löscht dessen lokale Kopie. Seine Aufgaben bleiben auf deinem Server. Ungespeicherte Notizentwürfe gehen verloren."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server. Any unsaved note drafts will be lost."
+          }
+        }
+      }
+    },
+    "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {
           "variations": {
@@ -1041,13 +1057,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, geht sie verloren."
+                  "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, geht sie verloren. Ungespeicherte Notizentwürfe gehen verloren."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, gehen sie verloren."
+                  "value": "Dieses Token gehört zu einem anderen OpenTodo-Konto. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, gehen sie verloren. Ungespeicherte Notizentwürfe gehen verloren."
                 }
               }
             }
@@ -1059,13 +1075,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld change hasn't been sent to your server yet. If you switch now, it's lost."
+                  "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld change hasn't been sent to your server yet. If you switch now, it's lost. Any unsaved note drafts will be lost."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost."
+                  "value": "This token belongs to another OpenTodo account. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost. Any unsaved note drafts will be lost."
                 }
               }
             }
@@ -1089,39 +1105,39 @@
         }
       }
     },
-    "This token couldn't be confirmed as the account signed in on this device. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes.": {
+    "This token couldn't be confirmed as the account signed in on this device. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Es konnte nicht bestätigt werden, dass dieses Token zum angemeldeten Konto gehört. Die lokale Kopie deiner Aufgaben konnte nicht gelesen werden. Beim Kontowechsel werden diese Kopie und alle noch nicht gesendeten Änderungen gelöscht."
+            "value": "Es konnte nicht bestätigt werden, dass dieses Token zum angemeldeten Konto gehört. Die lokale Kopie deiner Aufgaben konnte nicht gelesen werden. Beim Kontowechsel werden diese Kopie und alle noch nicht gesendeten Änderungen gelöscht. Ungespeicherte Notizentwürfe gehen verloren."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This token couldn't be confirmed as the account signed in on this device. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes."
+            "value": "This token couldn't be confirmed as the account signed in on this device. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes. Any unsaved note drafts will be lost."
           }
         }
       }
     },
-    "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server.": {
+    "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab und löscht dessen lokale Kopie. Seine Aufgaben bleiben auf deinem Server."
+            "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab und löscht dessen lokale Kopie. Seine Aufgaben bleiben auf deinem Server. Ungespeicherte Notizentwürfe gehen verloren."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server."
+            "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server. Any unsaved note drafts will be lost."
           }
         }
       }
     },
-    "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost.": {
+    "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {
           "variations": {
@@ -1129,13 +1145,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, geht sie verloren."
+                  "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderung wurde noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, geht sie verloren. Ungespeicherte Notizentwürfe gehen verloren."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, gehen sie verloren."
+                  "value": "Dieses Token konnte nicht als das auf diesem Gerät angemeldete Konto bestätigt werden. Beim Wechsel meldet sich dieses Gerät vom aktuellen Konto ab. %lld Änderungen wurden noch nicht an deinen Server gesendet. Wenn du jetzt wechselst, gehen sie verloren. Ungespeicherte Notizentwürfe gehen verloren."
                 }
               }
             }
@@ -1147,13 +1163,13 @@
               "one": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld change hasn't been sent to your server yet. If you switch now, it's lost."
+                  "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld change hasn't been sent to your server yet. If you switch now, it's lost. Any unsaved note drafts will be lost."
                 }
               },
               "other": {
                 "stringUnit": {
                   "state": "translated",
-                  "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost."
+                  "value": "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. %lld changes haven't been sent to your server yet. If you switch now, they're lost. Any unsaved note drafts will be lost."
                 }
               }
             }
@@ -1289,18 +1305,18 @@
         }
       }
     },
-    "Your tasks stay on your server. This device forgets your sign-in and its local copy.": {
+    "Your tasks stay on your server. This device forgets your sign-in and its local copy. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Aufgaben bleiben auf deinem Server. Dieses Gerät vergisst deine Anmeldung und seine lokale Kopie."
+            "value": "Deine Aufgaben bleiben auf deinem Server. Dieses Gerät vergisst deine Anmeldung und seine lokale Kopie. Ungespeicherte Notizentwürfe gehen verloren."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your tasks stay on your server. This device forgets your sign-in and its local copy."
+            "value": "Your tasks stay on your server. This device forgets your sign-in and its local copy. Any unsaved note drafts will be lost."
           }
         }
       }
