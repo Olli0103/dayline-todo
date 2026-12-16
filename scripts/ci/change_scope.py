@@ -26,10 +26,18 @@ def companion_doc(path):
     return path == b"README.md" or (path.startswith(b"docs/") and path.endswith(b".md"))
 
 
+def ci_file(path):
+    return (path == b".github/dependabot.yml"
+            or re.fullmatch(rb"\.github/workflows/[a-zA-Z0-9_-]+\.ya?ml", path)
+            or re.fullmatch(rb"scripts/ci/[a-zA-Z0-9_-]+\.(py|sh)", path)
+            or path in (b"scripts/ci/test_manifest.json", b"scripts/ci/xcode-cloud-usage.mjs",
+                        b"scripts/ci/xcode-cloud-usage.test.mjs"))
+
+
 def bounded_focus(paths, stats):
     """Only approved existing files, up to three suites and 100 changed lines."""
     paths = [path for path in paths if not companion_doc(path)]
-    if not 1 <= len(paths) <= 3:
+    if not 1 <= len(paths) <= 6:
         return ""
     rows = [row.split(b"\t", 2) for row in stats.split(b"\0") if row]
     rows = [row for row in rows if not companion_doc(row[2])]
@@ -58,7 +66,8 @@ def bounded_focus(paths, stats):
         by_path.update(dict.fromkeys(allowed, suite))
     if not all(path in by_path for path in paths):
         return ""
-    return " ".join(sorted({by_path[path] for path in paths}))
+    suites = sorted({by_path[path] for path in paths})
+    return " ".join(suites) if len(suites) <= 3 else ""
 
 
 def plan(event, paths, stats=b"", draft=False, covered=False):
@@ -69,6 +78,9 @@ def plan(event, paths, stats=b"", draft=False, covered=False):
     code, text = classify(paths)
     if not code:
         return "Content", text, "", ""
+    if any(ci_file(p) for p in paths) and all(
+            ci_file(p) or companion_doc(p) or p == b"CONTRIBUTING.md" for p in paths):
+        return "CI", False, "", ""
     if event == "main_push":
         return "Full", text, "", ""
     if event == "push" or draft:
@@ -114,12 +126,16 @@ def main():
         diff = ["git", "diff", "--no-renames", "-z"]
         names = subprocess.check_output(diff + ["--name-only", revision, "--"])
         paths = names.rstrip(b"\0").split(b"\0") if names else []
-        if event == "pull_request" and 1 <= sum(not companion_doc(p) for p in paths) <= 3:
+        if event == "pull_request" and 1 <= sum(not companion_doc(p) for p in paths) <= 6:
             stats = subprocess.check_output(diff + ["--diff-filter=M", "--numstat", revision, "--"])
         if b"wrangler.jsonc" in paths:
             check_site_config(Path("wrangler.jsonc").read_text(encoding="utf-8"))
 
     route, text, suites, focus = plan(event, paths, stats, env.get("DRAFT") == "true", covered)
+    if event == "main_push" and route == "Full" and paths:
+        from merge_coverage import covered as merge_covered
+        if merge_covered(env["BASE"], env["HEAD"]):
+            route = "Verified merge"
     summary = f"### Test selection\n\n{route} {focus or suites}".rstrip()
     if event == "pull_request" and route == "Full":
         candidate = focused_suites(paths)
@@ -130,7 +146,7 @@ def main():
         print(summary, file=out)
     with open(env["GITHUB_OUTPUT"], "a") as out:
         print("release_text=" + str(text).lower(), file=out)
-        print("content=" + str(route == "Content").lower(), file=out)
+        print("route=" + route, file=out)
         print("code=" + str(route in ("Full", "Quick", "Focused")).lower(), file=out)
         print("full=" + str(route == "Full").lower(), file=out)
         print("suites=" + suites, file=out)

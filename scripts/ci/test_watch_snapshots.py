@@ -35,6 +35,11 @@ case "$3" in
             echo 'xcodebuild: error: Unable to find a device matching the provided destination specifier:' >&2
             exit 70
         fi
+        if [[ "$FAILURE" == busy* && "$*" == *en_US* && "$*" == *"id=1 "* ]]; then
+            echo 'Failed to install or launch the test runner. Busy ("Application has termination assertions")'
+            if [[ "$FAILURE" == busy_assertion ]]; then echo 'Test Case example failed'; fi
+            exit 65
+        fi
         if [[ "$FAILURE" == snapshot && "$*" == *en_US* ]]; then exit 65; fi ;;
 esac
 """,
@@ -67,6 +72,14 @@ esac
                 self.assertEqual(calls.count("-testLanguage " + language), 2)
                 self.assertEqual(calls.count("simctl delete"), 2)
                 self.assertIn(f"test-watch-{language}_{'US' if language == 'en' else 'DE'}-2.xcresult", calls)
+
+    def test_busy_launch_only(self):
+        for failure, expected, attempts in [("busy", 0, 2), ("busy_assertion", 1, 1)]:
+            code, calls = self.simulate(failure)
+            self.assertEqual(code, expected)
+            self.assertEqual(calls.count("simctl create"), attempts)
+            self.assertEqual(calls.count("build-for-testing"), 1)
+            self.assertEqual(calls.count("-testLanguage en"), attempts)
 
     def test_build_and_tests_share_one_retry(self):
         code, calls = self.simulate("both")

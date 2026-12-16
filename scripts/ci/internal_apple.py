@@ -23,7 +23,11 @@ def selected(event, git=subprocess.check_output):
     pr = event["pull_request"]
     sha, base = pr["head"]["sha"], pr["base"]["sha"]
     marker = git(["git", "log", "-1", "--format=%(trailers:key=Dayline-CI,valueonly)", sha], text=True)
-    return marker.strip() == "private" and git(["git", "merge-base", base, sha], text=True).strip() == base
+    if marker.strip() == "public":
+        return False
+    if marker.strip() not in ("", "private") or git(["git", "merge-base", base, sha], text=True).strip() != base:
+        raise ValueError("Update main and use a single Dayline-CI trailer before dispatch")
+    return True
 
 
 def result(statuses, number, sha):

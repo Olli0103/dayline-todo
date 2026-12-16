@@ -20,11 +20,14 @@ class InternalAppleTests(unittest.TestCase):
     def check(self):
         verify(self.event, get=self.responses.__getitem__, attempts=1)
 
-    def test_owner_opt_in_only(self):
+    def test_owner_private_default(self):
         for marker, base, expected in [("private", self.base, True), ("public", self.base, False),
-                                       ("", self.base, False), ("private", "old", False)]:
+                                       ("", self.base, True)]:
             git = Mock(side_effect=[marker+"\n", base])
             self.assertEqual(selected(self.event, git), expected)
+        for marker, base in [("private", "old"), ("invalid", self.base), ("private\npublic", self.base)]:
+            with self.assertRaises(ValueError):
+                selected(self.event, Mock(side_effect=[marker, base]))
         for obj, key, value in [(self.event["sender"], "id", 1), (self.pr["user"], "id", 49699333),
                                 (self.pr, "draft", True), (self.pr["base"], "ref", "other"),
                                 (self.pr["head"]["repo"], "full_name", "fork"),
