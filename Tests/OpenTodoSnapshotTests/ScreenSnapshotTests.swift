@@ -747,7 +747,7 @@ struct ScreenSnapshotTests {
             }, fixture, variant,
             when: {
                 overview.hasLoadedEverything && lists.team.team.sharesProjects && !lists.assigned.tasks.isEmpty
-            })
+            }, redrawsUntilStable: variant == .ax5)
     }
 
     @Test("Shared project with assignees", arguments: ScreenVariant.allCases)
@@ -1084,7 +1084,8 @@ struct ScreenSnapshotTests {
         defer { observing.cancel() }
         try await snapshot(
             wideSidebar(fixture, NavigationState(selection: .today), overview), fixture, variant, on: display,
-            when: { !lists.today.tasks.isEmpty && overview.hasLoadedEverything })
+            when: { !lists.today.tasks.isEmpty && overview.hasLoadedEverything },
+            redrawsUntilStable: true)
     }
 
     @Test(
@@ -1133,7 +1134,9 @@ struct ScreenSnapshotTests {
             wideSidebar(fixture, state, overview), fixture, variant, on: .duoOpen,
             when: {
                 !lists.assigned.tasks.isEmpty && lists.team.team.sharesProjects && overview.hasLoadedEverything
-            })
+            },
+            // Let the list separators settle after the assigned rows arrive.
+            redrawsUntilStable: true)
     }
 
     /// The shell's regular-width layout on the fixtures, at `state`, its sidebar on

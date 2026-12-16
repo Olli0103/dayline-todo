@@ -33,7 +33,9 @@ final class MacAccessibilityAuditTests: XCTestCase {
         guard waitUntil("Today shows its tasks after the launch", in: app, { today.exists }) else { return }
         try audit(app, "Mac: Today", for: Self.types, outcome: .reported)
 
-        app.pressKey("1", modifierFlags: .command)  // View › Inbox, focuses the list
+        // Restore the window's focus after the system accessibility audit.
+        app.activate()
+        app.pressKey("1", modifierFlags: .command)
         let milk = app.descendants(matching: .any)[language.row("buy-milk")].firstMatch
         guard waitUntil("The Inbox shows its tasks", in: app, { milk.exists }) else { return }
         app.pressKey(.downArrow, modifierFlags: [])

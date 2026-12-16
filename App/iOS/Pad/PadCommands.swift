@@ -64,12 +64,10 @@ struct PadCommands: Commands {
             .keyboardShortcut("n", modifiers: [.command, .shift])
         }
 
-        CommandGroup(replacing: .textEditing) {
+        CommandGroup(before: .sidebar) {
             item(Text("Find…", tableName: "Mac"), window?.find)
                 .keyboardShortcut("f")
-        }
 
-        CommandGroup(before: .sidebar) {
             list(Text("Inbox", tableName: "Mac"), .inbox)
                 .keyboardShortcut("1")
             list(Text("Today", tableName: "Mac"), .today)
@@ -114,7 +112,7 @@ private struct PadTaskMenu: View {
 
     var body: some View {
         item(completeTitle, task?.toggleCompletion)
-            .keyboardShortcut(.return, modifiers: .command)
+            .keyboardShortcut("d", modifiers: .command)
         item(Text("Skip", tableName: "Mac"), task?.skip)
 
         Divider()

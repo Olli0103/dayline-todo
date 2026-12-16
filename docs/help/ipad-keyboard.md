@@ -16,7 +16,7 @@ shared with the Mac, and `App/iOS/Pad/Pad.xcstrings`.
 | Find… | Suchen … | ⌘F | Opens Search with the cursor in its field. |
 | Inbox, Today, Upcoming, Completed, Projects | Eingang, Heute, Demnächst, Erledigt, Projekte | ⌘1 to ⌘5 | Shows the list. |
 | Close Task | Aufgabe schließen | ⌥⌘I | Closes the task beside its list. |
-| Complete | Erledigen | ⌘↩ | Completes the open task, or marks it as not done. The next row opens. |
+| Complete | Erledigen | ⌘D | Completes the open task, or marks it as not done. The next row opens. |
 | Skip | Überspringen | – | Skips the current occurrence of a repeating task. |
 | When… | Wann … | ⌘S | Opens the When picker. |
 | Move to Project… | In Projekt verschieben … | ⇧⌘M | Opens the list of projects. |

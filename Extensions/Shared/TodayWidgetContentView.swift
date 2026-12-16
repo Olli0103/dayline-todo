@@ -96,6 +96,7 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
                     .font(.caption)
                     .foregroundStyle(.secondaryText)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
         }
     }
@@ -154,8 +155,14 @@ private struct TodayWidgetHeader: View {
     let showsAdd: Bool
     let bundle: Bundle
 
+    @Environment(\.dynamicTypeSize) private var typeSize
+
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        let stack =
+            !showsAdd && typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+        stack {
             Text("Today", tableName: "Widgets", bundle: bundle)
                 .font(.headline)
                 .foregroundStyle(.tint)
@@ -168,7 +175,7 @@ private struct TodayWidgetHeader: View {
                     .lineLimit(1)
                     .contentTransition(.numericText())
             }
-            Spacer(minLength: 0)
+            if showsAdd || !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             if showsAdd, content.status == .ready {
                 Link(destination: ExtensionLink.quickAdd.url) {
                     Image(systemName: "plus.circle.fill")
@@ -179,6 +186,8 @@ private struct TodayWidgetHeader: View {
                 .accessibilityLabel(Text("Add Task", tableName: "Widgets", bundle: bundle))
             }
         }
+        // Keep the day and count readable together even on a small widget at AX sizes.
+        .minimumScaleFactor(0.5)
         .accessibilityElement(children: .contain)
     }
 }

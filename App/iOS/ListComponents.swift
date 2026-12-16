@@ -280,7 +280,7 @@ private struct PlainTaskListStyle: ViewModifier {
             .contentMargins(.leading, hasLeadingInset ? margin : nil, for: .scrollContent)
             // The compact-height sidebar leaves just 8 pt of visible list inset.
             // Reserve the remaining space for the heading and completion circle together.
-            .safeAreaPadding(.leading, verticalSizeClass == .compact && margin != nil ? 12 : 0)
+            .safeAreaPadding(.leading, margin == nil ? 0 : (verticalSizeClass == .compact ? 12 : 8))
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.safeAreaInsets.leading > 0
             } action: {

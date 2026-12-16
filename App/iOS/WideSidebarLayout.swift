@@ -70,10 +70,16 @@ struct WideSidebarLayout: View {
                 .navigationSplitViewColumnWidth(min: 240, ideal: sidebarWidth, max: max(360, sidebarWidth))
         } detail: {
             let item = shownItem
-            // A container that outlives the list: choosing another one never rebuilds the
-            // inspector's column.
-            ZStack { column(item).id(item) }
-                .inspector(isPresented: showsInspector) { inspector }
+            // The system inspector can cover the list even when both columns fit.
+            // Keep the list interactive so a tap selects the next task directly.
+            HStack(spacing: 0) {
+                column(item).id(item)
+                if let task = navigation.openTask {
+                    Divider()
+                    inspector(task)
+                        .frame(width: WideSidebarVisibility.inspectorWidth)
+                }
+            }
         }
         .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: CGSize.self) { proxy in
@@ -466,43 +472,28 @@ struct WideSidebarLayout: View {
 
     // MARK: - The inspector
 
-    private var showsInspector: Binding<Bool> {
-        Binding {
-            navigation.openTask != nil
-        } set: { isShown in
-            if !isShown { navigation.inspectWideTask(nil) }
-        }
-    }
-
-    /// The open task beside its list. The detail saves every edit by itself, so closing it or
-    /// choosing another task needs no question.
-    private var inspector: some View {
-        Group {
-            if let task = navigation.openTask {
-                NavigationStack {
-                    TaskDetailScreen(
-                        lists: lists, taskID: task, initialTask: lists.knownTask(task), continuity: continuity
-                    )
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                navigation.inspectWideTask(nil)
-                            } label: {
-                                Label {
-                                    Text("Close Task", tableName: "Pad")
-                                } icon: {
-                                    Image(systemName: "xmark")
-                                }
-                            }
-                            .accessibilityIdentifier("wide-inspector-close")
+    private func inspector(_ task: TaskID) -> some View {
+        NavigationStack {
+            TaskDetailScreen(
+                lists: lists, taskID: task, initialTask: lists.knownTask(task), continuity: continuity
+            )
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        navigation.inspectWideTask(nil)
+                    } label: {
+                        Label {
+                            Text("Close Task", tableName: "Pad")
+                        } icon: {
+                            Image(systemName: "xmark")
                         }
                     }
+                    .accessibilityIdentifier("wide-inspector-close")
                 }
-                .id(task)
             }
         }
+        .id(task)
         .environment(\.closeTaskDetail) { navigation.inspectWideTask(nil) }
-        .inspectorColumnWidth(min: 300, ideal: WideSidebarVisibility.inspectorWidth, max: 520)
     }
 }
 

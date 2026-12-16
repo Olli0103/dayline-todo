@@ -159,7 +159,7 @@ final class WideSidebarUITests: XCTestCase {
         let other = element("task-row-fixture-en-call-plumber", in: app)
         other.staticTexts.firstMatch.tap()
         waitUntil("Another row replaces the open task", in: app) {
-            (title.value as? String)?.contains("plumber") == true
+            title.exists && (title.value as? String)?.contains("plumber") == true
         }
 
         closeTask(in: app)
@@ -169,7 +169,7 @@ final class WideSidebarUITests: XCTestCase {
     }
 
     /// The iPad's menu commands (``PadCommands``): ⌘1 and ⌘2 show lists, ⌘F puts the cursor
-    /// into the search field, ⌘↩ completes the open task and the next row opens, ⌥⌘I closes
+    /// into the search field, ⌘D completes the open task and the next row opens, ⌥⌘I closes
     /// it. An iPhone has none of them, also at regular width: ⌘1 leaves its list alone.
     @MainActor
     func testKeyboardCommandsActOnTheListAndTheOpenTask() throws {
@@ -190,7 +190,7 @@ final class WideSidebarUITests: XCTestCase {
         row.staticTexts["Pay the electricity bill"].firstMatch.tap()
         let title = element("task-title-field", in: app)
         waitUntil("The detail opens", in: app) { title.exists }
-        app.typeKey(.return, modifierFlags: .command)
+        app.typeKey("d", modifierFlags: .command)
         waitUntil("The completed task leaves Today and the next one opens", in: app) {
             !row.exists && title.exists && (title.value as? String)?.contains("electricity") == false
         }
