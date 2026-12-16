@@ -3,6 +3,7 @@ import AppKit
 import OpenTodoFeatures
 import OpenTodoModel
 import OpenTodoRepository
+import Synchronization
 import Testing
 @testable import OpenTodo
 
@@ -57,6 +58,26 @@ struct QuickEntryAccountChangeTests {
         open(first)
         #expect(second.draft.draft?.title == "Second draft")
         #expect(try await presentForm().title == "First draft")
+        controller.close()
+    }
+
+    /// The panel is outside the app's scenes, so the form only has the account's repository
+    /// when the panel gives it to it: the When picker read the placeholder's week start.
+    @Test("The form's When picker reads the account's repository, after a switch the new one")
+    func formReadsTheAccount() async throws {
+        let (one, two) = (WeekStartReads(first.repository), WeekStartReads(second.repository))
+        bridge.follow(one)
+        drafts.use(first.draft)
+        _ = try await presentForm()
+        #expect(await eventually { one.count > 0 })
+        #expect(two.count == 0)
+
+        bridge.follow(two)
+        drafts.use(second.draft)
+        let before = one.count
+        _ = try await presentForm()
+        #expect(await eventually { two.count > 0 })
+        #expect(one.count == before)
         controller.close()
     }
 
@@ -197,6 +218,55 @@ private struct Account {
     func inboxTitles() async -> [String] {
         var lists = repository.inbox().makeAsyncIterator()
         return (await lists.next() ?? []).map(\.title).sorted()
+    }
+}
+
+/// `base`, counting who asks for the account's week start: of what Quick Entry holds, only
+/// the form's When picker does.
+private final class WeekStartReads: Repository {
+    private let base: FixtureRepository
+    private let reads = Mutex(0)
+
+    init(_ base: FixtureRepository) { self.base = base }
+
+    var count: Int { reads.withLock { $0 } }
+
+    func weekStart() -> AsyncStream<WeekStart> {
+        reads.withLock { $0 += 1 }
+        return base.weekStart()
+    }
+
+    func projects() -> AsyncStream<[Project]> { base.projects() }
+    func project(_ id: ProjectID) -> AsyncStream<[TaskItem]> { base.project(id) }
+    func perform(_ command: Command) async throws -> CommandID { try await base.perform(command) }
+    func undo(_ commandID: CommandID) async throws -> CommandID { try await base.undo(commandID) }
+    func retryFailed() async { await base.retryFailed() }
+    func today() -> AsyncStream<TodayBuckets> { base.today() }
+    func upcoming() -> AsyncStream<[UpcomingDay]> { base.upcoming() }
+    func openTaskCounts() -> AsyncStream<OpenTaskCounts> { base.openTaskCounts() }
+    func inbox() -> AsyncStream<[TaskItem]> { base.inbox() }
+    func planned() -> AsyncStream<[TaskItem]> { base.planned() }
+    func sections(_ projectID: ProjectID) -> AsyncStream<[ProjectSection]> { base.sections(projectID) }
+    func groupedProject(_ id: ProjectID) -> AsyncStream<[SectionGroup]> { base.groupedProject(id) }
+    func labels() -> AsyncStream<[TaskLabel]> { base.labels() }
+    func labelTasks(_ id: LabelID) -> AsyncStream<[TaskItem]> { base.labelTasks(id) }
+    func places() -> AsyncStream<[Place]> { base.places() }
+    func reminders(of taskID: TaskID) -> AsyncStream<[Reminder]> { base.reminders(of: taskID) }
+    func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> { base.subtasks(of: taskID) }
+    func task(_ id: TaskID) -> AsyncStream<TaskItem?> { base.task(id) }
+    func keepsOpenSubtasks() -> AsyncStream<Bool> { base.keepsOpenSubtasks() }
+    func setKeepsOpenSubtasks(_ keeps: Bool) async throws { await base.setKeepsOpenSubtasks(keeps) }
+    func groupsTodayByDayPart() -> AsyncStream<Bool> { base.groupsTodayByDayPart() }
+    func offersTimeSectors() -> AsyncStream<Bool> { base.offersTimeSectors() }
+    func completed(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage> {
+        base.completed(scope, limit: limit)
+    }
+    func search(_ text: String) -> AsyncStream<[TaskItem]> { base.search(text) }
+    func status() -> AsyncStream<RepositoryStatus> { base.status() }
+    func completedToday() -> AsyncStream<[TaskItem]> { base.completedToday() }
+    func commandSyncState(_ id: CommandID) -> AsyncStream<CommandSyncState> { base.commandSyncState(id) }
+    func commandSyncStateSnapshot(_ id: CommandID) async throws -> CommandSyncState {
+        await base.commandSyncStateSnapshot(id)
     }
 }
 

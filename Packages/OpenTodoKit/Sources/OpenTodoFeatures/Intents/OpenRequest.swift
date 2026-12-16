@@ -78,4 +78,30 @@ extension SidebarItem {
         if TodayBucketing.todayGroup(for: task, now: now, calendar: calendar) != nil { return .today }
         return .upcoming
     }
+
+    /// Whether the Mac window shows the inspector next to this list. The Trash and the
+    /// project overview list no task to inspect, so a task opened there would stay
+    /// invisible.
+    public var hasInspector: Bool {
+        switch self {
+        case .trash, .projects: false
+        case .inbox, .today, .upcoming, .filters, .reporting, .project, .completed, .assigned: true
+        }
+    }
+
+    /// The list the Mac window shows to open a task from outside it: a reminder, the
+    /// notification bell, Spotlight. Whatever list is selected, the inspector is beside the
+    /// result (``hasInspector``).
+    ///
+    /// - Parameters:
+    ///   - task: The stored task; `nil` when this device has none (deleted, not shared any
+    ///     more). The inspector then says that it isn't available.
+    ///   - selected: The list the window shows now.
+    public static func destination(
+        opening task: TaskItem?, from selected: SidebarItem?, now: Date, calendar: Calendar
+    ) -> SidebarItem {
+        if let task { return home(of: task, now: now, calendar: calendar) }
+        guard let selected, selected.hasInspector else { return .today }
+        return selected
+    }
 }

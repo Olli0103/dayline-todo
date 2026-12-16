@@ -43,6 +43,16 @@ public struct BulkSelection: Hashable, Sendable {
         !tasks.isEmpty && !tasks.contains(where: team.isReadOnly)
     }
 
+    /// The tasks the menu bar's commands act on: the selection, or `nil` when there is
+    /// none, a task in it may only be viewed, or the list is covered.
+    ///
+    /// A menu shortcut reaches the window whatever is in front of the list. Under Quick Add
+    /// or a sheet nobody sees the selection, so ⌘↩, ⌥⌘1–⌥⌘4, ⇧⌘M and ⌘S must not change it.
+    /// - Parameter isCovered: Quick Add, a sheet or a dialog is in front of the list.
+    public func menuTasks(in team: Team, isCovered: Bool) -> [TaskItem]? {
+        !isCovered && isWritable(in: team) ? tasks : nil
+    }
+
     /// `true` for two or more tasks: the bulk actions apply. One task keeps the
     /// single-task commands (Skip, Edit Title, Pick Date…).
     public var isMultiple: Bool { tasks.count > 1 }

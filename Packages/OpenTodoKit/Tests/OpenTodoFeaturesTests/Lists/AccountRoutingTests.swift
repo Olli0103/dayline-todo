@@ -223,6 +223,12 @@ struct AccountRoutingTests {
         // The first task is the window's own, a later one is not: nothing is moved.
         #expect(DropRouting.task(of: [a, b], droppedInto: ownerA) == .failure(.mixedOwners))
         #expect(DropRouting.task(of: [b, a], droppedInto: ownerA) == .failure(.mixedOwners))
+        // The Mac's selection: every task once, or nothing at all.
+        let i = TaskRef("i", owner: ownerA)
+        #expect(DropRouting.tasks(of: [a, i, a], droppedInto: ownerA) == .success(["t", "i"]))
+        #expect(DropRouting.tasks(of: [], droppedInto: ownerA) == .failure(.empty))
+        #expect(DropRouting.tasks(of: [a, i], droppedInto: ownerB) == .failure(.otherOwner))
+        #expect(DropRouting.tasks(of: [a, i, b], droppedInto: ownerA) == .failure(.mixedOwners))
     }
 
     @Test("A task dragged from another server's window is not looked up: the same ID there stays untouched")
@@ -242,6 +248,8 @@ struct AccountRoutingTests {
         #expect(await listsB.storedTask("t") != nil)
         #expect(await listsB.droppedTask([dragged]) == nil)
         #expect(await listsB.droppedTask([listsB.ref("i"), dragged]) == nil, "A mixed drag moves nothing")
+        #expect(await listsB.droppedTasks([listsB.ref("i"), dragged]).isEmpty)
+        #expect(await listsB.droppedTasks([dragged]).isEmpty)
         #expect(listsB.undo.toast == nil)
         #expect(await serverB.task("t")?.projectID == "p")
 

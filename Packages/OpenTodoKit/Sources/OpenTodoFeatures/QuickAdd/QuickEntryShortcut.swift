@@ -193,6 +193,8 @@ public enum GlobalShortcutRules {
         Entry([.option, .command], "2"),  // Priority 2
         Entry([.option, .command], "3"),  // Priority 3
         Entry([.option, .command], "4"),  // No Priority
+        Entry([.option, .command], "↑"),  // Task › Move Up
+        Entry([.option, .command], "↓"),  // Task › Move Down
         Entry([.control, .command], "S"),  // View › Show Sidebar
         Entry([.option, .command], "T"),  // View › Show Toolbar
         Entry([.option, .command], "M"),  // Window › Minimize All

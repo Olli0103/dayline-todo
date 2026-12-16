@@ -58,6 +58,8 @@ final class QuickEntryController {
         case shortcut
         /// The menu bar item.
         case menuBarItem
+        /// New Task in the Dock menu (``MacDockMenu``).
+        case dockMenu
         /// The global keyboard shortcut from Settings (issue #309), pressed in any app.
         case globalShortcut
     }
@@ -203,6 +205,12 @@ final class QuickEntryController {
     /// the user can sign in.
     private func openApp() {
         close(returningFocus: false)
+        Self.reopenApp()
+    }
+
+    /// Brings the app forward, with a window if none is left, as a click on its Dock icon
+    /// does.
+    static func reopenApp() {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSWorkspace.shared.openApplication(
@@ -233,8 +241,12 @@ final class QuickEntryController {
         let hosting: NSViewController
         switch content {
         case .form:
-            guard let model = session?.model else { return }
-            hosting = hostingController(QuickEntryView(model: model, onClose: close))
+            guard let session else { return }
+            hosting = hostingController(
+                // Outside the app's scenes nothing else sets it, and the When picker would
+                // read the placeholder's week start and tasks instead of the account's.
+                QuickEntryView(model: session.model, onClose: close)
+                    .environment(\.repository, session.repository))
         case .signIn:
             let openApp: @MainActor () -> Void = { [weak self] in self?.openApp() }
             hosting = hostingController(QuickEntrySignInView(openApp: openApp, onClose: close))

@@ -10,6 +10,10 @@ import AppKit
 
 @main
 struct OpenTodoApp: App {
+    #if os(macOS)
+    /// For the Dock menu, which SwiftUI has no scene for.
+    @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
+    #endif
     /// The accounts, the sign-in gate, the repository and the sync triggers for this launch
     /// (``AppLaunchMode``): the live account by default (the sign-in flow without one),
     /// fixture data in UI tests and Debug demos (`--fixtures`).
