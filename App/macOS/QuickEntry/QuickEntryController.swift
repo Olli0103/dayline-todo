@@ -46,7 +46,7 @@ import SwiftUI
 ///   switched off: the panel is shown while another app is active.
 @MainActor
 final class QuickEntryController {
-    static let shared = QuickEntryController()
+    static let shared = QuickEntryController(bridge: .shared) { AppQuickAddDraft.quickEntryStore }
 
     /// What opened the panel.
     enum Source {
@@ -79,9 +79,18 @@ final class QuickEntryController {
     private let activation = ActivationTracker()
     private let menuBarItem = QuickEntryMenuBarItem()
 
-    private init() {
+    private let bridge: QuickAddIntentBridge
+    private let draftStore: @MainActor () -> any QuickAddDraftStore
+    var activeModel: QuickAddModel? { session?.model }
+    var isVisible: Bool { panel?.isVisible == true }
+
+    init(bridge: QuickAddIntentBridge, draftStore: @escaping @MainActor () -> any QuickAddDraftStore) {
+        self.bridge = bridge
+        self.draftStore = draftStore
         let registrar = CarbonShortcutRegistrar()
         shortcut = QuickEntryShortcutModel(store: UserDefaultsQuickEntryShortcutStore(), registrar: registrar)
+        bridge.onRepositoryChange = { [weak self] in self?.invalidateSession() }
+        guard bridge === QuickAddIntentBridge.shared else { return }
         activation.start()
         menuBarItem.onOpen = { [weak self] in self?.show(from: .menuBarItem) }
         menuBarItem.start()
@@ -97,10 +106,11 @@ final class QuickEntryController {
 
     // MARK: - Showing and closing
 
-    private func present(from source: Source) async {
+    func present(from source: Source) async {
         // Without a repository (signed out, or no window yet) the panel says so and
         // offers to open the app, rather than saving into a placeholder.
-        let repository = await currentRepository()
+        await waitForRepository()
+        let repository = bridge.repository
         let content: Content = repository == nil ? .signIn : .form
         if let repository {
             quickAddModel(for: repository).present(in: .inbox)
@@ -167,7 +177,11 @@ final class QuickEntryController {
     private var shownContent: Content?
 
     private func install(_ content: Content, in panel: NSPanel) {
-        let close: @MainActor () -> Void = { [weak self] in self?.close() }
+        let generation = bridge.repositoryGeneration
+        let close: @MainActor () -> Void = { [weak self] in
+            guard self?.bridge.repositoryGeneration == generation else { return }
+            self?.close()
+        }
         let hosting: NSViewController
         switch content {
         case .form:
@@ -249,36 +263,31 @@ final class QuickEntryController {
         let model: QuickAddModel
         /// Follows the projects and the team (which projects the user may only view).
         let projects: Task<Void, Never>
-        /// ``QuickAddIntentBridge/repositoryGeneration`` when the session was built.
-        let generation: Int
     }
 
     /// The account's repository, as the app set it in ``QuickAddIntentBridge``. Waits a
     /// moment for it, since the App Shortcut can launch the app; `nil` while signed out.
-    private func currentRepository() async -> (any Repository)? {
+    private func waitForRepository() async {
         for _ in 0..<30 {
-            if let repository = QuickAddIntentBridge.shared.repository { return repository }
+            if bridge.repository != nil { return }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return QuickAddIntentBridge.shared.repository
     }
 
-    /// One session per repository: when the app sets another one (sign-out and sign-in,
-    /// an account switch), the old session stops and a new one is built on the new
-    /// account's draft, so the panel never writes into the previous account. The old
-    /// session's draft store is closed by then, so it writes nothing back either.
+    /// Synchronous with follow(), including sign-out while the panel is still open.
+    private func invalidateSession() {
+        session?.model.invalidate()
+        session?.projects.cancel()
+        session = nil
+        undoHandoff.discardPending()
+        close(returningFocus: false)
+    }
+
     private func quickAddModel(for repository: any Repository) -> QuickAddModel {
-        let generation = QuickAddIntentBridge.shared.repositoryGeneration
-        if let session {
-            if session.generation == generation { return session.model }
-            session.projects.cancel()
-            // Saves of the previous account no window has taken yet are not offered
-            // for undo in the new one.
-            undoHandoff.discardPending()
-        }
+        if let session { return session.model }
         let projects = ProjectsModel(repository: repository, status: StatusModel(repository: repository))
         let model = QuickAddModel(
-            repository: repository, projects: projects, store: AppQuickAddDraft.quickEntryStore,
+            repository: repository, projects: projects, store: draftStore(),
             parsing: QuickAddRecognition.parser(for: repository),
             recognitionEnabled: { QuickAddRecognitionPreference.isEnabled() })
         // Issue #334: the panel offers no project the user may only view, as a window's
@@ -295,8 +304,7 @@ final class QuickEntryController {
                     group.addTask { await projects.run() }
                     group.addTask { await team.run() }
                 }
-            },
-            generation: generation)
+            })
         return model
     }
 }

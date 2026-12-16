@@ -2,7 +2,7 @@
 
 What the OpenTodo server actually provides, taken from upstream documentation and source, so that client code depends on facts and not on assumptions. Owner of this document: WP-04 (issue #4).
 
-**Status.** Researched from upstream at release **v1.16.0** (the latest published release on 2026-12-07). The owner's installed server version is **v1.15.0** (owner, 2026-12-07). The OpenAPI schema of that release is pinned in `Packages/OpenTodoKit/Sources/OpenTodoAPI/openapi.yaml`; see [Pinning procedure](#pinning-procedure). Facts below cite v1.16.0 where they were researched there; the only difference that matters to this client is that 1.16.0 adds `billable`, `billing_text` and `no_next_action`, which a v1.15.0 server does not send. Every fact names its source. Anything not verified says **unknown** and who can answer: **owner** (the person running our server), **server** (a check against the owner's server or the test account, WP-05), or **upstream** (the OpenTodo maintainers).
+**Status.** Researched from upstream at release **v1.16.0** (the latest published release on 2026-12-07). The owner's installed server version is **v1.15.0** (owner, 2026-12-07). The OpenAPI schema of that release is pinned in `Packages/OpenTodoKit/Sources/OpenTodoAPI/openapi.yaml`; see [Pinning procedure](#pinning-procedure). Facts below cite v1.16.0 where they were researched there; the only difference that matters to this client is that 1.16.0 adds `billable`, `billing_text` and `no_next_action`, which a v1.15.0 server does not send. A comparison of v1.15.0 with **v1.20.0** (issue #25, 2026-12-14) is recorded in [OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25); it changes neither the pinned schema nor the tested version. Every fact names its source. Anything not verified says **unknown** and who can answer: **owner** (the person running our server), **server** (a check against the owner's server or the test account, WP-05), or **upstream** (the OpenTodo maintainers).
 
 **Within 1.x everything below only grows.** Routes, fields, error codes and op fields are added, never removed or changed; clients must ignore unknown fields and unknown values of open enumerations [STAB]. A field documented here can be missing on an older 1.x server.
 
@@ -31,6 +31,7 @@ All upstream files are cited at tag `v1.16.0` = commit `ad5aee2d689bd4cb83c6b071
 | [TAGS] | https://github.com/OpenTodoApp/OpenTodo/tags and `/releases` (read 2026-12-07), plus raw fetches per tag |
 | [DEV] | https://open-todo.app/developers/build/ (retrieved 2026-12-07; footer "OpenTodo v1.15.0") |
 | [CLONE] | Read-only clone of the upstream repository at `v1.17.0` (`cb359c32`), used for the full tag list and the v1.16.0 → v1.17.0 diff |
+| [V120] | Read-only clone of the public upstream repository at `v1.20.0` (commit `2d73ff89ad5b97f15e5a04057fdcf37ff2cc4600`) and at `v1.15.0`, plus the release assets `openapi.json` of both tags, read 2026-12-14 for the [OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25). Not the source of the pinned schema. |
 | [DEMO] | Live `GET https://demo.open-todo.app/api/v1/health` and an unauthenticated `GET /api/v1/tasks` against the public upstream demo, 2026-12-07. Not our server. |
 
 ---
@@ -59,8 +60,12 @@ Tags are named `vX.Y.Z` (a fetch by `X.Y.Z` without `v` returns 404) [TAGS].
 
 | Version | Date | Notes [CL], [TAGS] | `docs/openapi.json` in tag |
 |---|---|---|---|
+| v1.20.0 | 2026-12-12 | Commit `2d73ff89ad5b97f15e5a04057fdcf37ff2cc4600`. "A security release: please upgrade": removing someone from a workspace also ends their access to its sub-projects; a deactivated account stops writing. Additive: comment `note_id`, `anchor`, `resolved_at`; note `shelved_at`; the personal `resurface` record; the `presence` event on the live stream. "No migration, no new setting or variable" [CL 1.20.0]. Compared with v1.15.0 in [OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25) [V120]. | yes |
+| v1.19.0 | 2026-12-12 | Tagged (commit `973a43a07df4c207c5cb08083a4317e90320ac21`, "Prepare 1.19.0") and not published: no release asset, and the CHANGELOG at `v1.20.0` has no 1.19.0 section (the one at this tag became 1.20.0's) [V120]. | yes |
+| v1.18.0 | 2026-12-10 | Commit `d7d46dcfac423f43acce8ed7cc0421d5f45e7d15`. Goals (entities `goal`, `goal_link`, `goal_metric_entry`); agent accounts (a member's `kind` is `"agent"`); `time_format` on `GET /api/v1/me` [CL 1.18.0], [V120]. | yes |
+| v1.17.2 | 2026-12-07 | Commit `3e627c7865341bb4361f71cee3c61be1213b22fb`. The first published 1.17: "1.17.0 and 1.17.1 were tagged but never published" [CL 1.17.2]. `v1.17.1` names the same commit as `v1.17.0` [V120]. | yes |
 | v1.17.0 | 2026-12-07 | Tagged today (commit `cb359c322e0dd0b34288ae7feefcf126c144c80c`, = `main`); no release notes and no CHANGELOG section yet (changes sit in `changelog.d/`). Not "Latest" when checked. Additive: task `request_status`, `requester`; project `desk`; label `hidden_props`; new entity `form` (service desks); Inbox sections; sharing with sub-projects. `docs/sync.md` unchanged from v1.16.0 [CLONE]. | yes |
-| v1.16.0 | 2026-12-04 | **Latest release.** Billable tasks (`billable`, `billing_text`; project `billable`, `no_next_action`). | yes |
+| v1.16.0 | 2026-12-04 | **Latest release** on 2026-12-07. Billable tasks (`billable`, `billing_text`; project `billable`, `no_next_action`). | yes |
 | v1.15.0 | 2026-12-04 | UI simplification, "nothing stored changes". | yes |
 | v1.14.0 | 2026-12-03 | REST/MCP note replacement refused with `note_ahead`. | yes |
 | v1.13.3 | 2026-12-02 | First published 1.13; 1.13.0–1.13.2 tagged, never published. | yes |
@@ -76,7 +81,7 @@ Tags are named `vX.Y.Z` (a fetch by `X.Y.Z` without `v` returns 404) [TAGS].
 | v1.0.0 | 2026-11-07 | Stability promise starts [STAB]. Also `v1.0.0-rc.1`. | no |
 | 0.1.0 … 0.24.0 | 2026-10-11 … 11-06 | Pre-1.0 (also `0.3.1-rc.1`). | no |
 
-The website's developer page still says the OpenAPI file is served "from the next release … not in a release yet" [DEV]; that is stale: [API] and [CL 1.6.0] say it is served, and release assets exist for v1.6.0, v1.11.0, v1.13.3, v1.14.0, v1.15.0 and v1.16.0 (each with `info.version` equal to the tag without `v`).
+The website's developer page still says the OpenAPI file is served "from the next release … not in a release yet" [DEV]; that is stale: [API] and [CL 1.6.0] say it is served, and release assets exist for v1.6.0, v1.11.0, v1.13.3, v1.14.0, v1.15.0 and v1.16.0 (each with `info.version` equal to the tag without `v`). Checked 2026-12-14: v1.17.2, v1.18.0 and v1.20.0 have the asset as well; v1.17.0, v1.17.1 and v1.19.0 have none (404) [V120].
 
 ### Proposed minimum supported version
 
@@ -88,6 +93,8 @@ The website's developer page still says the OpenAPI file is served "from the nex
 - Because 1.x only grows, a client built against version N works with any server ≥ N; against a server between the floor and N it must tolerate missing fields [STAB, OAS info.description].
 
 **Decided:** installed version is **v1.15.0** (owner); it is the tested baseline. The floor stays **1.6.0** (lead).
+
+**Checked against v1.20.0 (issue #25, 2026-12-14):** both stay as they are. The comparison found nothing the client needs that a server from 1.6.0 on lacks, and nothing was run against a 1.20.0 server, so 1.20.0 is not a tested version; a server that reports it is still "newer than tested". The floor and the tested version are separate decisions: a later tested version would not move the floor ([OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25), "Result").
 
 ### Pinning procedure
 
@@ -1167,6 +1174,75 @@ Each served op carries `actor`, "the author's account id" (`U:docs/sync.md#L31`)
 - **Names:** upstream says "Ben assigned you a task" (`#L20`; its push titles `{name} assigned you a task`, `{name} completed a task`, `{name} reopened a task`, `U:web/src/locales/messages.json`). This client says the same with the name the memberships give for the op's `actor` (any shared project; issue #334), and "Ben commented" for a comment, which upstream does not push; without a name it says "Assigned to you", "Completed by a team member", "Reopened by a team member" or "New comment".
 - **Task authors:** a task's creator is known only from a `created_at` op pulled with `actor` since migration v12, or from this device; older tasks of others count as not created by the user.
 
+## OpenTodo 1.20.0 compatibility check (issue #25)
+
+> **Status:** compared on 2026-12-14 for issue #25; related checks in issues #13 and #16. This is a comparison of public upstream sources plus fixture tests. **Nothing was run against a 1.20.0 server.** The tested version stays **1.15.0**, the minimum stays **1.6.0**, and the pinned schema is unchanged. Citations `U:<path>#L<n>` in this section are upstream `OpenTodoApp/OpenTodo` at tag **`v1.20.0`** (commit `2d73ff89`), from a read-only clone [V120]. The comparison is with release 1.20.0; it says nothing about the pre-1.0 release 0.20.0, which is below the minimum.
+
+### What was compared
+
+| | v1.15.0 (installed, pinned) | v1.20.0 |
+|---|---|---|
+| Tag commit | `6a91a05adae766ba8caebf2f60a56ced726b0f70` | `2d73ff89ad5b97f15e5a04057fdcf37ff2cc4600` ("Prepare 1.20.0 (#2843)", 2026-12-12) |
+| Release asset `openapi.json`, SHA-256 | `46e1099ba72e7d3d27e6ec48f6dbc0eba6656ac7236f2d4b9b52f7062029024d` | `256695df6881b57f912c270d8872b8dd0e000f2832dacfa1571983c56a99eb05` |
+| Size, `openapi`, `info.version` | 1,815,570 bytes, `3.1.1`, `1.15.0` | 1,953,339 bytes, `3.1.1`, `1.20.0` |
+| Paths, operations, schemas | 311, 438, 14 | 334, 480, 17 (new: `Goal`, `GoalLink`, `GoalMetricEntry`) |
+| Recorded v1 surface: routes, error codes | 443, 171 | 485, 180 |
+
+- **Source of the 1.20.0 schema:** `https://github.com/OpenTodoApp/OpenTodo/releases/download/v1.20.0/openapi.json`, read 2026-12-14. It was read for this comparison only and is **not** committed. `openapi.yaml` still holds the v1.15.0 asset; a fresh download of that asset had the checksum in the file's header.
+- **Recorded v1 surface** (`U:internal/httpapi/testdata/v1_surface.json` at both tags, compared entry by entry): 0 entries removed, 0 changed, 281 added. Upstream's own test keeps it so: it "adds new entries and never removes or changes one".
+- **OpenAPI operations:** 0 removed, 42 added.
+- **Operations this client calls**, compared field by field: `GET /api/v1/health`, `GET /api/v1/me`, `GET` and `POST /api/v1/tasks`, `PATCH` and `DELETE /api/v1/tasks/{id}`, `GET /api/v1/projects`, `POST /api/v1/sync`, `GET /api/v1/sync/events`, `POST /api/v1/quick-add/parse`. Nothing was removed; what differs was added (`time_format` on `me`; four task fields on `POST` and `PATCH`; `kind` on the members of `memberships` and `workspaces` in the sync answer). The client's other routes (labels, sections, place search, profile, profile pictures) were checked for existence only.
+- **`docs/sync.md`:** the only differences are three comment rows (`note_id`, `anchor`, `resolved_at`), a paragraph about the web app's tabs and the Presence bullet. It does not list `note.shelved_at`, `resurface` or `comment.visibility`; those are in the recorded surface, in `U:internal/sync/ops.go` and in the CHANGELOG. It still says: "A client that receives an op for an entity it does not know (an older build talking to a newer server) ignores it without failing the batch; the cursor still advances" (`U:docs/sync.md#L186`).
+
+Not compared: how the route handlers behave beyond what these files say, and anything only a running server shows (Q15).
+
+### What a 1.20.0 server adds, and what this client does with it
+
+Since v1.15.0 the op schema gained fields on comments, notes, tasks, projects, labels, saved locations and preferences, and the entities `resurface`, `form`, `goal`, `goal_link` and `goal_metric_entry` (recorded surface, `ops`). This client keeps a register for every pulled op, whatever its entity or field, and derives rows only from the fields it models (`RowMaterializer`, OpenTodoSync); it never writes a field it does not model, and after a server restore it sends every register back as it was.
+
+| Addition | Upstream | This client |
+|---|---|---|
+| Comments on a passage of a note: `comment.note_id`, `anchor`, `resolved_at` (1.20.0) | `note_id`: "string or null: the standalone note a passage comment is on, instead of `task_id` (exactly one of the two; fixed at creation)"; `anchor`: "the commented passage on a thread's first comment, JSON `{quote, before, after}` (content: encrypted for an encrypted account)"; `resolved_at`: "when the thread was resolved; anyone who can see the comment may set or clear it" (`U:docs/sync.md#L125-L127`). The web app writes `note_id, author_id, body, parent_id`, `anchor` on a thread's first comment, `mentions, created_at, edited_at, deleted_at`, and no `task_id` op (`U:web/src/lib/noteComments.ts#L79-L88`); the schema default of `task_id` is `""` (`U:internal/sync/ops.go#L453`). "Comments on a note don't notify anyone yet and stay out of the project's activity" (`U:docs/write-together.md#L30`). | **Never a task comment.** A comment row exists only with a known `author_id` and a `task_id` that is not empty (`SyncedRows.comment`), so a comment on a note has no row: no task's conversation shows it, and it gives no "New comment" signal ([Team notifications](#team-notifications-issue-159-t5)) and no diagnostic. Its fields stay registers. Not shown: standalone notes are out of scope ([Notes](#notes)). |
+| `comment.visibility` (1.17) | "`""` (an internal note) or `"public"` (a reply the requester sees). Written once when the comment is created and never changed; on any other task it has no effect" (`U:internal/sync/ops.go#L465-L469`). | Kept as a register, not read. A comment this client writes carries no `visibility`, so on a desk request it is an internal note (the default). |
+| `note.shelved_at` (1.20.0) | Number or null (`U:internal/sync/ops.go#L341`); a shelved note "leaves the Notes list, the Stream, the graph and the sidebar, and search still finds it" [CL 1.20.0]. | Kept as a register. |
+| `resurface` (1.20.0) | "One row per note the user has decided on, entityId = the note's id"; personal scope, "also for a note of a shared project"; `next_day` (`YYYY-MM-DD`), `step` (0 to 3 in the intervals 3, 7, 30, 90 days), `seen_day` (`U:internal/sync/ops.go#L1121-L1132`). | An entity kind this client does not know: kept as registers, no row, no diagnostic. |
+| `presence` event on `GET /api/v1/sync/events` (1.20.0) | "A `presence` event `{"note": id, "clients": [{client, user_id, name, state}]}` says who else has a note open …; the server sends it only to the people in that note …. It is held in memory only and never in the op log" (`U:docs/sync.md#L501`). Sent by `PUT`/`DELETE /api/v1/notes/{id}/presence` (`U:docs/api.md#L238`). | Skipped: only `ops` events are read (`SyncEvent`, OpenTodoAPI; [Endpoints](#endpoints)), whatever the payload. The client never calls the presence routes, so it is never listed as present. |
+| Task `billable`, `billing_text` (1.16.0), `request_status`, `requester` (1.17) | Recorded surface, `ops.task`. | Registers; unknown keys of REST answers are ignored. Never written, so an edit of another field leaves them as they are. |
+| Project `billable`, `desk`; label and project preference `hidden_props`; saved location `managed_by`; eleven `user_prefs` fields (among them `notes_per_day`, `today_hidden_props`, `goals`) | Recorded surface, `ops`. | Registers. |
+| Entities `form` (1.17), `goal`, `goal_link`, `goal_metric_entry` (1.18.0) | Recorded surface, `ops`. | Registers, like `resurface`. |
+| `kind` on a member (1.18.0) | `"agent"` for an agent account, left out otherwise (`U:internal/sync/members.go#L55`). | Not decoded: an agent account is listed like any other member ([Teams](#teams-issue-159)). |
+| `time_format` on `GET /api/v1/me` (1.18.0) | [CL 1.18.0]. | Ignored. |
+| Sharing with sub-projects (1.17) | `"subprojects": true` on the member and grant routes, answered with `subprojects: {changed, skipped}`; "Each sub-project stays a separately shared project" (`U:docs/api.md#L1546-L1548`). | The routes are not called. A sub-project shared along is its own `memberships` entry and is handled like any shared project. |
+| Nine error codes: `a2a_disabled`, `confirmation_invalid`, `confirmation_unavailable`, `desk_unavailable`, `form_expired`, `form_invalid`, `form_unavailable`, `member_limit`, `own_key_missing` | Recorded surface, `errors`. | Error codes are an open set here (`OpenTodoErrorCode`); an unknown one is classified by its HTTP status. |
+
+Found while comparing: the recorded surface at v1.15.0 already lists `project.no_next_action`, so of the fields the Status paragraph and the release table give to 1.16.0 only `billable` and `billing_text` are new there.
+
+### Access changes (evidence for issue #16)
+
+- **Removal from a workspace (1.20.0, security).** "Removing someone from a workspace also ends their access to its sub-projects. A sub-project that is in the workspace through its parent kept a direct share with the removed person" [CL 1.20.0]. So a server before 1.20.0 keeps listing such a sub-project in the removed person's `memberships`, and a 1.20.0 server does not.
+- **What this client does.** It has no access rule of its own. Every exchange's `memberships` and `workspaces` replace the stored copies, and a project it knew as shared that is no longer listed is purged with its tasks and their comments ([Teams](#teams-issue-159), [Workspaces](#workspaces-issue-196)). Against 1.20.0 the project and its sub-project leave together; against an earlier server the sub-project and its tasks stay for as long as that server lists it, and leave on the first exchange after the upgrade. Nothing is written in either case.
+- **Deactivated accounts (1.20.0).** "Nothing writes in a deactivated account's name any more": this is about server-side writes (routines, reminders, connections) [CL 1.20.0]. What a device of a deactivated account is answered is **unknown → server**.
+- **Agent accounts (1.18.0, 1.20.0).** "Only an agent account's owner can add it to a project or a workspace, also by its address" [CL 1.20.0]. Server side; this client adds no members.
+
+### Fixtures and tests
+
+Everything is invented: the fictional accounts Ada, Bela and the agent account "Chore manager", `example.com` addresses, made-up IDs. Nothing was recorded from a server. The tests run on GitHub-hosted CI with the package's other tests.
+
+| Question of issue #25 | Evidence |
+|---|---|
+| A 1.20.0 server's answers are read | `OpenTodoAPITests/Server120CompatibilityTests` with `Fixtures/synthetic-v1.20.0-health-200`, `-tasks-200`, `-sync-200` and `-sync-events-200`: the version reads as newer than tested; the task list and a sync answer with 46 ops of nine entity kinds, both directories and an unknown top-level key decode; `presence` events are skipped while `ops` events and pings arrive |
+| Comments on a note stay out of task conversations | `OpenTodoSyncTests/Server120CompatibilityTests`, `noteCommentsStayOutOfTaskConversations`: a thread on a note (with `anchor`, a reply, `resolved_at`, and one comment carrying the default `task_id` `""`) beside a task comment; only the task comment is a row and only it is signalled |
+| Unfamiliar entities, fields and events do not break sync | Same suite, `unfamiliarEntitiesAndFields` (over several pages, cursor at the end, registers equal to the server's, nothing written); for events, `presenceEvents` in the API suite |
+| Unsupported fields survive unrelated edits | Same suite, `unmodelledFieldsSurviveUnrelatedEdits`: after a new title, a priority and a completion only those three fields are sent, every other register on the server is unchanged, and a restored server gets them all back |
+| Workspace access changes, sub-projects included | Same suite, `agentMembersAndSubProjects` (no e-mail address stored), `workspaceRemovalEndsSubProjectAccess` (1.20.0) and `earlierServersKeepTheSubProjectShare` (before 1.20.0, then upgraded) |
+
+### Result
+
+- **Tested version: unchanged, 1.15.0.** The comparison found only additions, and the fixture tests show that this client reads them. That is not a run against a 1.20.0 server, so `ServerVersion.testedBaseline` stays 1.15.0 and a server reporting 1.20.0 is "newer than tested" (`ServerCompatibility`). Raising it needs the compatibility checks to pass against a real 1.20.0 server (Q15) and, with it, the 1.20.0 schema pinned by the [Pinning procedure](#pinning-procedure).
+- **Minimum: unchanged, 1.6.0, and independent of the tested version.** Nothing found here is needed from a server; every addition is ignored or kept. A later tested version would not move the minimum.
+- **Pinned schema: unchanged.**
+- **Existing baseline:** the package's tests against the v1.15.0 contract are unchanged and run in the same CI job.
+
 ---
 
 ## 10. Open questions
@@ -1187,5 +1263,7 @@ Each served op carries `actor`, "the author's account id" (`U:docs/sync.md#L31`)
 | Q12 | Why is there no `v1.12.0` tag although 1.12.0 is in the CHANGELOG as released? | Only matters if the owner runs 1.12.0: pin from the server's `/api/v1/openapi.json` instead. | upstream |
 | Q13 | With Access mode B (D4), will the owner bypass `/api/v1/health`, `/healthz` and `/api/v1/openapi.json` in Access, or must the app sign in to Access before it can even read the version? | Order of the sign-in probe (cloudflare.md). | owner / WP-05 |
 | Q14 | Is `OPENTODO_PUSH` on and is the Apple relay switch on? | WP-06. | owner |
+| Q15 | Does the client behave against a real 1.20.0 server as the fixtures say ([OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25))? | Until a run against such a server passes, the tested version stays 1.15.0 and a 1.20.0 server reads as "newer than tested". | server (owner, after an upgrade; test account, WP-05) |
+| Q16 | Does a 1.20.0 server ever serve a `comment.task_id` op for a comment on a note (its schema default is `""`), and does it purge a note's comments with the note? | The client shows a comment only under a task ID that is not empty, so either answer keeps such comments out of task conversations; the fixtures cover both forms. | upstream / server |
 
 **On Ramble open question 8 (addressed to WP-04):** per WP-07, a change set's `patch` holds sync op-schema field values. Those field names and value kinds are the op schema in section 3 (authoritative list: [SURF] `ops.task`, `ops.project`, `ops.label`, `ops.section`). How they enter this app's outbox depends on Q4 (full sync engine or hybrid).

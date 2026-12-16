@@ -353,7 +353,7 @@ public final class QuickAddModel {
     }
 
     /// `true` when Save is offered: the title isn't blank and no save is running.
-    public var canSave: Bool { draft.taskDraft.canSave && phase != .saving }
+    public var canSave: Bool { !invalidated && draft.taskDraft.canSave && phase != .saving }
 
     /// `true` while a save runs.
     public var isSaving: Bool { phase == .saving }
@@ -642,6 +642,7 @@ public final class QuickAddModel {
         let task = saving.task(createdAt: now())
         do {
             let id = try await repository.perform(.create(id: saving.commandID, task: task))
+            guard !invalidated else { return false }
             let saved = QuickAddSavedTask(id: id, task: task)
             lastSaved = saved
             undoFailure = nil
@@ -656,6 +657,17 @@ public final class QuickAddModel {
             phase = .failed(Self.failure(for: error))
             return false
         }
+    }
+
+    private var invalidated = false
+
+    /// A detached Quick Entry view may still deliver a queued action after an account switch.
+    public func invalidate() {
+        invalidated = true
+        parseTask?.cancel()
+        onSave = nil
+        lastSaved = nil
+        isPresented = false
     }
 
     // MARK: - Closing
@@ -719,6 +731,7 @@ public final class QuickAddModel {
     ///   undo failed (``undoFailure``).
     @discardableResult
     public func undo(_ commandID: CommandID) async -> CommandID? {
+        guard !invalidated else { return nil }
         do {
             let inverse = try await repository.undo(commandID)
             if lastSaved?.id == commandID { lastSaved = nil }

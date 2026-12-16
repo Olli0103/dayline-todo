@@ -41,7 +41,10 @@ final class QuickAddIntentBridge {
     func follow(_ repository: (any Repository)?, owner: RouteOwner = .fixtures) {
         target.follow(repository, owner: owner)
         repositoryGeneration += 1
+        onRepositoryChange?()
     }
+
+    @ObservationIgnored var onRepositoryChange: (@MainActor () -> Void)?
 
     /// Increases every time the app sets the repository (sign-in, sign-out, account
     /// switch), so a holder of a model built on the old one knows to rebuild it (the Mac's

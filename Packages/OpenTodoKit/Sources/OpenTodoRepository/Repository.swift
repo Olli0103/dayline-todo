@@ -389,6 +389,18 @@ public protocol Repository: Sendable {
     /// Dismisses the notice of ``purgedUnsentChanges()``, which then yields 0 until the
     /// next such purge. The default implementation does nothing.
     func dismissPurgedUnsentChanges() async
+
+    /// The changes to projects, sections and labels that the server refused for good, with
+    /// what the user entered, oldest first (issue #26). The lists show the server's version
+    /// again and nothing is sent a second time. A change is listed only in the account that
+    /// made it and only while its item is still in that account. Yields the current value
+    /// right away and again whenever it changes, without repeats. The default
+    /// implementation yields none once.
+    func refusedStructureChanges() -> AsyncStream<[RefusedStructureChange]>
+
+    /// Discards what the user entered for the refused change of command `id`: its notice
+    /// goes. The default implementation does nothing.
+    func dismissRefusedStructureChange(_ id: CommandID) async
 }
 
 /// Sync status of a repository.
@@ -575,6 +587,16 @@ extension Repository {
 
     /// No notice to dismiss.
     public func dismissPurgedUnsentChanges() async {}
+
+    public func refusedStructureChanges() -> AsyncStream<[RefusedStructureChange]> {
+        AsyncStream { continuation in
+            continuation.yield([])
+            continuation.finish()
+        }
+    }
+
+    /// No notice to dismiss.
+    public func dismissRefusedStructureChange(_ id: CommandID) async {}
 
     /// No server to ask.
     public func searchPlaces(_ query: String, language: String) async throws(PlaceSearchError)

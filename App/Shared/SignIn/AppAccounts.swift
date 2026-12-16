@@ -299,7 +299,12 @@ final class AppAccounts {
         // Watch keeps its copy and its changes. All of them follow the account again when the
         // list is read and the account opens (`recoverSignIn()`). Only capture is told that
         // there is no repository to capture into right now.
-        if session?.isWaitingForAccountStore == true {
+        //
+        // The same holds while the signed-in account's database cannot be used (issue #28):
+        // the account is still signed in and its data is still on this device, so nothing
+        // that follows it is taken away. It follows the account again when the database
+        // opens (Retry), or is told that the account is gone when it signs out.
+        if session?.isWaitingForAccountStore == true || session?.databaseUnavailable != nil {
             QuickAddIntentBridge.shared.follow(nil)
             AppQuickAddDraft.use(windows: quickAddDraftStore, quickEntry: quickEntryDraftStore)
             return

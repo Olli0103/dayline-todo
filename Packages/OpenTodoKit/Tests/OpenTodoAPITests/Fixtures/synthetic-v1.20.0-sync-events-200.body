@@ -1,0 +1,14 @@
+event: presence
+data: {"note":"00000000-0000-4000-8000-0000000000b1","clients":[{"client":"web-7f3a9c2e","user_id":"00000000-0000-4000-8000-0000000000a2","name":"Bela","state":{"anchor":12,"head":12}}]}
+
+event: ops
+data: {"cursor":4127}
+
+: ping
+
+event: presence
+data: {"note":"00000000-0000-4000-8000-0000000000b1","clients":[]}
+
+event: ops
+data: {}
+

@@ -33,6 +33,8 @@ struct CountStringsTests {
         "Move %lld tasks to", "Overdue for %lld days", "Passed %lld days ago", "Restored %lld tasks",
         // 20 of more than 20 places.
         "On. Watching the %lld nearest of %lld places; they are picked again when you travel.",
+        // An unavailable database's unsent changes (issue #28); 1 has "1 change on this device …".
+        "%lld changes on this device haven't been sent to your server yet. They're kept.",
     ]
 
     /// The catalogs of what ships: the app, the Watch, the extensions and the design

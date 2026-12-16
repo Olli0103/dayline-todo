@@ -341,6 +341,168 @@ struct LiveStructureTests {
         #expect(try await h.repository.commandSyncStateSnapshot(id) == .rejected(reason: "forbidden"))
         #expect(try #require(await firstValue(from: h.repository.sections("work"))).last?.name == "Done")
     }
+
+    // MARK: - Refused changes keep what was entered (issue #26)
+
+    private static let structureKinds = ["project", "section", "label"]
+
+    private static func membership(_ project: String, role: String) -> JSONValue {
+        .object(["projectId": .string(project), "role": .string(role), "ownerId": .string("u-alex")])
+    }
+
+    @Test("A refused project, section and label edit keeps what was entered, shows the server's value and is sent once",
+          arguments: StoreKind.allCases)
+    func refusedEditsAreListed(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.update { $0.refuse = { Self.structureKinds.contains($0.entity) ? "forbidden" : nil } }
+        let project = try await h.repository.perform(
+            StructureCommand(.editProject("work", name: "Office", color: "#22c55e")))
+        let section = try await h.repository.perform(StructureCommand(.renameSection("done", name: "Finished")))
+        let label = try await h.repository.perform(StructureCommand(.editLabel("red", name: "now", color: nil)))
+        // Another queued change, which the server accepts.
+        let (task, _) = try await h.create("Water the plants")
+        await h.repository.flush()
+
+        let changes = await firstValue(from: h.repository.refusedStructureChanges()) { $0.count == 3 }
+        #expect(changes == [
+            RefusedStructureChange(
+                id: project, kind: .project, entityID: "work", currentName: "Work", projectID: "work",
+                reason: "forbidden", name: "Office", color: "#22c55e"),
+            RefusedStructureChange(
+                id: section, kind: .section, entityID: "done", currentName: "Done", projectID: "work",
+                reason: "forbidden", name: "Finished"),
+            RefusedStructureChange(
+                id: label, kind: .label, entityID: "red", currentName: "urgent", reason: "forbidden", name: "now"),
+        ])
+        // The confirmed state is back, nothing waits to be sent, the other change is stored.
+        #expect(try await h.outbox().isEmpty)
+        #expect(try await h.repository.unsentChangeCount() == 0)
+        #expect(try #require(await firstValue(from: h.repository.sections("work"))).last?.name == "Done")
+        #expect(h.server.entity("project", "work")?["name"] == .string("Work"))
+        #expect(h.server.task(task)?["title"] == .string("Water the plants"))
+
+        // Later runs send none of the refused ops again.
+        await h.repository.refresh()
+        await h.repository.flush()
+        let sent = h.server.syncCalls.flatMap(\.ops).filter { Self.structureKinds.contains($0.entity) }
+        #expect(sent.map(\.field).sorted() == ["color", "name", "name", "name"])
+        #expect(Set(sent.map(\.id)).count == 4)
+    }
+
+    @Test("A change refused after reconnecting is still listed by a repository opened later on the same store",
+          arguments: StoreKind.allCases)
+    func refusalAfterReconnect(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.update {
+            $0.network = .offline
+            $0.refuse = { $0.entity == "section" ? "forbidden" : nil }
+        }
+        let id = try await h.repository.perform(StructureCommand(.renameSection("done", name: "Finished")))
+        let (task, _) = try await h.create("Queued offline")
+        await h.repository.flush()
+        #expect(await firstValue(from: h.repository.refusedStructureChanges()) == [])
+        #expect(try await h.outbox().isEmpty == false)
+
+        h.server.update { $0.network = .up }
+        await h.repository.retryFailed()
+        await h.repository.flush()
+        #expect(try await h.outbox().isEmpty)
+        #expect(h.server.task(task)?["title"] == .string("Queued offline"))
+
+        // As after a restart: a new repository on the account's store.
+        let later = LiveRepository(
+            store: h.store, client: h.client, clock: h.clock.clock, calendar: Fixtures.referenceCalendar,
+            options: LiveRepository.Options(autoSync: false, jitter: { 0.5 }), dayChanges: .never, userID: nil)
+        let listed = await firstValue(from: later.refusedStructureChanges()) { !$0.isEmpty }
+        #expect(listed?.map(\.id) == [id])
+        #expect(listed?.first?.name == "Finished")
+
+        // Another account has its own store: nothing of this one shows there.
+        let other = try await harness(kind)
+        #expect(await firstValue(from: other.repository.refusedStructureChanges()) == [])
+    }
+
+    @Test("What was entered goes for good when the shared project leaves the account", arguments: StoreKind.allCases)
+    func refusalGoesWithLostAccess(kind: StoreKind) async throws {
+        let h = try await harness(kind, extraProjects: [Project(id: "shared", name: "Shared", position: 4_000)])
+        h.server.write("section", "plan", "name", .string("Plan"), ts: 1)
+        h.server.write("section", "plan", "project_id", .string("shared"), ts: 1)
+        h.server.write("section", "plan", "position", .number(1_000), ts: 1)
+        h.server.update { $0.memberships = [Self.membership("shared", role: "admin")] }
+        await h.repository.refresh()
+        #expect(await firstValue(from: h.repository.team()) { $0.isShared("shared") } != nil)
+
+        h.server.update { $0.refuse = { Self.structureKinds.contains($0.entity) ? "forbidden" : nil } }
+        _ = try await h.repository.perform(StructureCommand(.editProject("shared", name: "Ours", color: nil)))
+        _ = try await h.repository.perform(StructureCommand(.renameSection("plan", name: "Roadmap")))
+        await h.repository.flush()
+        let listed = await firstValue(from: h.repository.refusedStructureChanges()) { $0.count == 2 }
+        #expect(listed?.map(\.name) == ["Ours", "Roadmap"])
+
+        // The account is no longer a member: the project is purged, and with it what was entered.
+        h.server.update { $0.memberships = [] }
+        await h.repository.refresh()
+        #expect(await firstValue(from: h.repository.refusedStructureChanges()) { $0.isEmpty } == [])
+        let stored = try await h.store.write { tx in try tx.syncMetadata("refused_structure_changes") }
+        #expect(stored == nil, "Removed, not only hidden")
+    }
+
+    @Test("A refused new section is listed as new, and discarding the notice keeps the other changes",
+          arguments: StoreKind.allCases)
+    func refusedCreateAndDiscard(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.update { $0.refuse = { $0.entity == "section" ? "forbidden" : nil } }
+        let id = try await h.repository.perform(StructureCommand(.createSection("later", projectID: "work", name: "Later")))
+        await h.repository.flush()
+        let change = try #require(await firstValue(from: h.repository.refusedStructureChanges()) { !$0.isEmpty }?.first)
+        #expect(change.id == id)
+        #expect(change.isNew)
+        #expect(change.name == "Later")
+        #expect(!change.canCorrect(with: .personal), "An item the server does not have is not edited")
+
+        // A change queued in the meantime is not touched by discarding the notice.
+        h.server.update { $0.network = .offline }
+        let (task, _) = try await h.create("Still queued")
+        await h.repository.dismissRefusedStructureChange(id)
+        #expect(await firstValue(from: h.repository.refusedStructureChanges()) { $0.isEmpty } == [])
+        let queued = try await h.outbox()
+        #expect(!queued.isEmpty)
+        #expect(queued.allSatisfy { $0.entity == .task(task) })
+    }
+
+    @Test("A refused deletion restores a section with no prior tombstone", arguments: StoreKind.allCases)
+    func refusedDeletion(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.update { $0.refuse = { $0.entity == "section" ? "forbidden" : nil } }
+        let id = try await h.repository.perform(StructureCommand(.deleteSection("done")))
+        await h.repository.flush()
+        let sections = try #require(await firstValue(from: h.repository.sections("work")))
+        #expect(sections.contains { $0.id == "done" && $0.deletedAt == nil })
+        let notices = await firstValue(from: h.repository.refusedStructureChanges())
+        #expect(notices?.map(\.id) == [id])
+        #expect(try await h.outbox().isEmpty)
+    }
+
+    @Test("Undoing a refused change sends nothing: the server already took it back", arguments: StoreKind.allCases)
+    func undoAfterRefusal(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.update { $0.refuse = { $0.entity == "section" ? "forbidden" : nil } }
+        let id = try await h.repository.perform(StructureCommand(.renameSection("done", name: "Finished")))
+        await h.repository.flush()
+        // Also once the notice and its entered value were discarded.
+        await h.repository.dismissRefusedStructureChange(id)
+        let stored = try await h.store.write { tx in try tx.syncMetadata("refused_structure_changes") }
+        #expect(stored == nil)
+        await #expect(throws: CommandError.alreadyUndone(id)) { _ = try await h.repository.undo(id) }
+        #expect(try await h.outbox().isEmpty)
+
+        // A change the server accepted is undone as before.
+        h.server.update { $0.refuse = { _ in nil } }
+        let accepted = try await h.repository.perform(StructureCommand(.renameSection("done", name: "Finished")))
+        await h.repository.flush()
+        _ = try await h.repository.undo(accepted)
+        #expect(try await outbox(h) == ["section done name = \"Done\""])
+    }
 }
 
 /// "Add to note" on ``LiveRepository`` (issue #321): one `appends.<id>` op, as upstream
