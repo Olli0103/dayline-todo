@@ -16,17 +16,20 @@ final class MacFocusTests: XCTestCase {
     @MainActor
     func testCancelNoteComparisonPreservesBothVersions() {
         let app = XCUIApplication.launchMac(flags: ["--fixture-note-conflict"])
-        let row = element("task-row-fixture-en-call-plumber", in: app)
+        // Avoid inspecting the system Recent Items menu during a whole-app AX query.
+        let window = app.windows.firstMatch
+        let row = window.descendants(matching: .any)
+            .matching(identifier: "task-row-fixture-en-call-plumber").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 12))
         row.click()
-        let compare = app.buttons["note-draft-compare"].firstMatch
+        let compare = window.buttons["note-draft-compare"].firstMatch
         for action in ["note-draft-cancel", "note-draft-keep-stored"] {
             XCTAssertTrue(compare.waitForExistence(timeout: 10))
             compare.click()
-            let button = app.buttons[action].firstMatch
+            let button = window.buttons[action].firstMatch
             XCTAssertTrue(button.waitForExistence(timeout: 10))
-            XCTAssertTrue(app.staticTexts["Water before breakfast"].firstMatch.exists)
-            XCTAssertTrue(app.staticTexts["Water after sunset"].firstMatch.exists)
+            XCTAssertTrue(window.staticTexts["Water before breakfast"].firstMatch.exists)
+            XCTAssertTrue(window.staticTexts["Water after sunset"].firstMatch.exists)
             button.click()
             XCTAssertTrue(button.waitForNonExistence(timeout: 10))
         }

@@ -12,14 +12,15 @@ final class MacSignInBannerTests: XCTestCase {
     @MainActor
     func testDatabaseRetryRestoresTasks() {
         let app = XCUIApplication.launchMac(flags: ["--fixture-database-retry"])
-        let retry = app.buttons["Retry"].firstMatch
+        let window = app.windows.firstMatch
+        let retry = window.buttons["Retry"].firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: 12))
-        let rows = app.descendants(matching: .any)
+        let rows = window.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'task-row-'")).firstMatch
         XCTAssertFalse(rows.exists)
         let changes = "3 changes on this device"
         let message = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", changes, changes)
-        XCTAssertTrue(app.staticTexts.matching(message).firstMatch.exists)
+        XCTAssertTrue(window.staticTexts.matching(message).firstMatch.exists)
         retry.click()
         XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
         XCTAssertTrue(rows.waitForExistence(timeout: 12))
