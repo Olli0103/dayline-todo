@@ -30,6 +30,10 @@ struct LabSidebar: View {
     #endif
     private static let rowInset: CGFloat = 2
 
+    #if os(macOS)
+    private struct FavoriteID: Hashable { let ref: ProjectRef }
+    #endif
+
     private enum Naming: Equatable {
         case new
         case rename(String)
@@ -52,6 +56,10 @@ struct LabSidebar: View {
             Section {
                 ForEach(content.pinned) { row in
                     projectRow(row, in: .favorites, rows: content.pinned, move: move)
+                        #if os(macOS)
+                        // Mac lists flatten sections. A pinned row also occurs in the tree.
+                        .id(FavoriteID(ref: row.ref))
+                        #endif
                 }
                 .onMove(perform: move)
             } header: {

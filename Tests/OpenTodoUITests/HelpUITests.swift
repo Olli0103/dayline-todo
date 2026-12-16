@@ -52,18 +52,18 @@ final class MacHelpUITests: XCTestCase {
         XCTAssertTrue(command.waitForExistence(timeout: 5), "The Help menu has Dayline Help")
         command.click()
 
-        let window = app.windows["Dayline Help"].firstMatch
+        let window = app.windows["help"].firstMatch
         XCTAssertTrue(window.waitForExistence(timeout: 5), "The help has its own window")
         moveClearOfSystemAlert(window, in: app)
-        let title = window.staticTexts["help-article-title"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
-        let first = title.value as? String
-        XCTAssertFalse(window.buttons["help-back"].firstMatch.isEnabled, "Nothing to go back to yet")
+        let first = window.scrollViews["help-article-first-steps"].firstMatch
+        let server = window.scrollViews["help-article-connect-server"].firstMatch
+        let back = window.buttons["help-back"].firstMatch
+        waitUntil("First steps opens without history", in: app) { first.exists && back.exists && !back.isEnabled }
 
         window.descendants(matching: .any)["help-row-connect-server"].firstMatch.click()
-        waitUntil("The chosen article is shown", in: app) { title.exists && title.value as? String != first }
-        window.buttons["help-back"].firstMatch.click()
-        waitUntil("Back shows the first article again", in: app) { title.exists && title.value as? String == first }
+        waitUntil("Connect your server opens", in: app) { server.exists && back.isEnabled }
+        back.click()
+        waitUntil("Back shows First steps again", in: app) { first.exists && !server.exists && !back.isEnabled }
     }
 }
 #endif

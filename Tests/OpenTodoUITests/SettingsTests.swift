@@ -447,7 +447,9 @@ final class MacSettingsTests: XCTestCase {
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertEqual(picker.value as? String, "Saturday", "Weekend is Saturday by default")
         picker.click()
-        app.menuItems["Sunday"].firstMatch.click()
+        let sunday = app.menuItems["Sunday"].firstMatch
+        guard waitUntil("Weekend menu offers Sunday", in: app, { sunday.exists && sunday.isHittable }) else { return }
+        sunday.click()
         XCTAssertEqual(picker.value as? String, "Sunday")
 
         app.terminate()

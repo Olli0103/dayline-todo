@@ -363,6 +363,10 @@ private struct LabTaskSection: View {
                 if rows.isEmpty { lab("No tasks").foregroundStyle(.secondary) }
                 ForEach(rows) { item in
                     Text(taskTitle: item.title, locale: .current)
+                        #if os(macOS)
+                        // Mac lists flatten sections, and servers may share task IDs.
+                        .id(TaskRef(item.id, owner: server.id))
+                        #endif
                 }
             } else {
                 ProgressView()
