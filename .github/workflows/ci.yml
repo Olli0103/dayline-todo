@@ -147,6 +147,8 @@ jobs:
           bash -n scripts/ci/pr-apple.sh
           bash -n scripts/ci/run-apple-tests.sh
           bash -n scripts/ci/run-snapshots.sh
+          bash -n scripts/ci/run-watch-snapshots.sh
+          python3 scripts/ci/test_watch_snapshots.py
           python3 scripts/ci/test_partition.py
           python3 scripts/ci/test_private_result.py
           python3 scripts/ci/test_internal_apple.py
@@ -260,6 +262,14 @@ jobs:
         timeout-minutes: 24
         run: swift test --force-resolved-versions
 
+      - name: Benchmark optimized X25519 on the nightly runner
+        if: github.event_name == 'schedule'
+        timeout-minutes: 3
+        run: |
+          time swiftc -swift-version 6 -O Packages/OpenTodoKit/Sources/OpenTodoCredentials/NaCl/Curve25519.swift \
+            scripts/ci/x25519/main.swift -o "$RUNNER_TEMP/x25519"
+          "$RUNNER_TEMP/x25519" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Resolve packages from Package.resolved (as Xcode Cloud does)
         run: >
           xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -resolvePackageDependencies
@@ -315,26 +325,7 @@ jobs:
         continue-on-error: true
         env:
           TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
-        run: |
-          if ! xcrun simctl list runtimes -j | python3 -c 'import json,sys; sys.exit(not any(r["identifier"].endswith(".watchOS-27-0") and r["isAvailable"] for r in json.load(sys.stdin)["runtimes"]))'; then
-            xcodebuild -downloadPlatform watchOS -buildVersion 27.0
-          fi
-          # Newly installed runtimes may not have any devices yet.
-          watch_type="$(xcrun simctl list devicetypes -j | python3 -c 'import json,sys; print(next(d["identifier"] for d in json.load(sys.stdin)["devicetypes"] if d["name"] == "Apple Watch Series 12 (46mm)"))')"
-          udid="$(xcrun simctl create "CI Watch snapshots" "$watch_type" com.apple.CoreSimulator.SimRuntime.watchOS-27-0)"
-          DESTINATION="platform=watchOS Simulator,id=$udid"
-          xcrun simctl bootstatus "${DESTINATION##*id=}" -b
-          trap 'xcrun simctl shutdown "${DESTINATION##*id=}" 2>/dev/null || true' EXIT
-          mkdir -p "$TEST_RUNNER_SNAPSHOT_ARTIFACTS"
-          scripts/ci/xcodebuild.sh build-for-testing -scheme OpenTodoWatchSnapshots -destination "$DESTINATION" \
-            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-watch-snapshots.xcresult"
-          status=0
-          for region in en_US de_DE; do
-            xcodebuild -project OpenTodo.xcodeproj test-without-building -scheme OpenTodoWatchSnapshots -destination "$DESTINATION" \
-              -testLanguage "${region%_*}" -testRegion "$region" -collect-test-diagnostics never \
-              -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/test-watch-$region.xcresult" || status=1
-          done
-          exit "$status"
+        run: bash scripts/ci/run-watch-snapshots.sh
 
       - name: Build Dayline Design Lab for macOS
         run: |
@@ -481,7 +472,8 @@ jobs:
 
       - name: Summarize test results
         if: ${{ !cancelled() }}
-        run: python3 scripts/ci/report_timings.py results >> "$GITHUB_STEP_SUMMARY"
+        # Keep sanitized test names available even if the artifact upload times out.
+        run: python3 scripts/ci/report_timings.py results | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check package locks after SwiftPM and Xcode builds
         if: ${{ !cancelled() }}
@@ -509,7 +501,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [drag, navigation, editing, remaining]
+        group: [navigation, editing, remaining]
     runs-on: xcode-27
     timeout-minutes: 105
     env:
@@ -544,6 +536,7 @@ jobs:
         run: xcrun simctl bootstatus "${DESTINATION##*id=}" -b
 
       - name: Build Dayline tests for iPhone simulator
+        id: build_iphone
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
         run: >
@@ -552,7 +545,6 @@ jobs:
           -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ios.xcresult"
 
       - name: Test Dayline on iPhone simulator
-        id: compact
         timeout-minutes: 80
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
@@ -560,8 +552,17 @@ jobs:
           NSUnbufferedIO: 'YES'
         run: bash scripts/ci/run-apple-tests.sh
 
+      - name: Test Inbox drag
+        if: ${{ !cancelled() && matrix.group == 'editing' && steps.build_iphone.outcome == 'success' }}
+        id: drag
+        timeout-minutes: 10
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+          GROUP: drag
+        run: bash scripts/ci/run-apple-tests.sh
+
       - name: Test accent persistence
-        if: matrix.group == 'drag'
+        if: ${{ !cancelled() && matrix.group == 'editing' && steps.build_iphone.outcome == 'success' }}
         id: accent
         timeout-minutes: 10
         env:
@@ -570,7 +571,7 @@ jobs:
         run: bash scripts/ci/run-apple-tests.sh
 
       - name: Require isolated drag
-        if: steps.compact.outputs.failed == 'true'
+        if: ${{ !cancelled() && steps.drag.outputs.failed == 'true' }}
         run: exit 1
 
       - name: Require isolated accent

@@ -9,9 +9,9 @@ class PrivateResultTests(unittest.TestCase):
         self.pr = dict(number=65, user=dict(id=OWNER), state="open", draft=False,
                        head=dict(sha=self.sha, repo=dict(full_name=REPO)), base=dict(sha="b"*40, ref="main"))
         self.jobs = [dict(name=f"iPhone ({name})", conclusion="success")
-                     for name in ("drag", "navigation", "editing", "remaining")]
+                     for name in ("editing", "navigation", "remaining")]
         self.steps = [dict(name=name, conclusion="success") for name in [
-            "Test Dayline on iPhone simulator", "Test accent persistence",
+            "Test Dayline on iPhone simulator", "Test Inbox drag", "Test accent persistence",
             "Check package locks after SwiftPM and Xcode builds"]]
         self.steps.append(dict(name="Require isolated accent", conclusion="failure",
                                completed_at="2026-12-15T10:00:00Z"))
@@ -21,7 +21,7 @@ class PrivateResultTests(unittest.TestCase):
                            description="Clawmac single on aaaaaaaaaaaa (private run 42)")
         self.statuses = [self.status]
         self.responses = {"pulls/65": self.pr, "compare/"+"b"*40+"..."+self.sha: dict(merge_base_commit=dict(sha="b"*40)),
-                          "actions/runs/42/jobs?filter=latest&per_page=100": dict(total_count=4, jobs=self.jobs),
+                          "actions/runs/42/jobs?filter=latest&per_page=100": dict(total_count=3, jobs=self.jobs),
                           f"commits/{self.sha}/statuses?per_page=100": self.statuses}
 
     def check(self):
@@ -55,12 +55,21 @@ class PrivateResultTests(unittest.TestCase):
                                 (self.pr["head"]["repo"], "full_name", "fork"),
                                 (self.jobs[1], "conclusion", "cancelled"), (self.jobs[2], "conclusion", "failure"),
                                 (self.steps[0], "conclusion", "failure"), (self.steps[1], "conclusion", "skipped"),
+                                (self.steps[2], "conclusion", "skipped"), (self.steps[3], "conclusion", "failure"),
                                 (self.steps[-1], "name", "Require isolated drag")]:
             old = obj[key]
             obj[key] = value
             with self.assertRaises(ValueError):
                 self.check()
             obj[key] = old
+
+    def test_drag_rerun_cannot_cover_a_second_failure(self):
+        self.steps[-1]["name"] = "Require isolated drag"
+        self.status["context"] = "Dayline Private / PR 65 / " + ISOLATED["drag"].split("/", 1)[1]
+        self.check()
+        self.steps.append(dict(self.steps[-1], name="Require isolated accent"))
+        with self.assertRaises(ValueError):
+            self.check()
 
     def test_latest_failure_wins(self):
         self.statuses.insert(0, dict(self.status, state="failure"))
