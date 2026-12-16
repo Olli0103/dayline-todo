@@ -101,8 +101,12 @@ public final class ProjectsModel {
     /// Projects depth-first: each project followed by its sub-projects, siblings in
     /// list order. Projects with an unknown parent, or caught in a parent cycle, are
     /// treated as top-level.
-    public static func hierarchy(of projects: [Project]) -> [ProjectRow] {
-        let ordered = projects.sortedForList()
+    public nonisolated static func hierarchy(of projects: [Project]) -> [ProjectRow] {
+        hierarchy(inOrder: projects.sortedForList())
+    }
+
+    /// ``hierarchy(of:)`` with siblings in the order of `ordered`, for a custom order.
+    nonisolated static func hierarchy(inOrder ordered: [Project]) -> [ProjectRow] {
         let ids = Set(ordered.map(\.id))
         var children: [ProjectID: [Project]] = [:]
         var roots: [Project] = []

@@ -338,6 +338,9 @@ enum MacUndoText {
         case .deletedTasks: String(localized: "Delete", table: "TaskTrees")
         // Managing projects, sections and labels (issue #320): "Undo Add Project".
         case let .structure(change): StructureText.actionName(change)
+        // Archiving projects (issue #418): "Undo Archive Project".
+        case .projectArchived: String(localized: "Archive Project", table: "Structure")
+        case .projectRestored: String(localized: "Restore Project", table: "Structure")
         // Issue #159: the inspector's Assignee.
         case .assigneeChanged: String(localized: "Assign", table: "Teams")
         }

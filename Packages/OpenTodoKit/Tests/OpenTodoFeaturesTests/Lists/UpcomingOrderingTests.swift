@@ -68,8 +68,10 @@ struct UpcomingOrderingTests {
         #expect(ids(tomorrow, in: lists) == ["w1", "w2", "w3"], "Upcoming is in its due order")
         #expect(lists.today.buckets.today.map(\.id) == ["t2", "t1"], "Today is in the day order")
 
-        await repository.setDayOrder(
-            DayOrderSettings(order: ["w3", "t2", "g"], upcomingSortBy: "position", upcomingSortDirection: "asc"))
+        let updated = DayOrderSettings(order: ["w3", "t2", "g"], upcomingSortBy: "position", upcomingSortDirection: "asc")
+        await repository.setDayOrder(updated)
+        // Each list observes the settings independently.
+        try #require(await eventually { lists.today.dayOrder == updated && lists.upcoming.dayOrder == updated.page(.upcoming) })
         #expect(await eventually { ids(tomorrow, in: lists) == ["w3", "w1", "w2"] }, "Placed first, the others in the due order")
         #expect(ids(thursday, in: lists) == ["g", "h"])
         #expect(lists.today.buckets.today.map(\.id) == ["t1", "t2"], "Today keeps its own sort")

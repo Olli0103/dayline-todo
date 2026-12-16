@@ -291,8 +291,8 @@ public actor FixtureRepository: Repository {
         notify()
     }
 
-    /// Archives or restores a project, as if another device had (issue #418): this client
-    /// writes no `archived` itself.
+    /// Archives or restores one project, as if another device had (issue #418). The app's
+    /// own change is ``StructureIntent/archiveProject(_:)``, with the sub-projects.
     public func setArchived(_ isArchived: Bool, of projectID: ProjectID) {
         guard let index = projectList.firstIndex(where: { $0.id == projectID }) else { return }
         projectList[index].isArchived = isArchived
@@ -559,6 +559,7 @@ public actor FixtureRepository: Repository {
         case let ("position", .number(position)): project.position = position
         case let ("parent_id", .string(parent)): project.parentID = ProjectID(parent)
         case ("parent_id", .null): project.parentID = nil
+        case let ("archived", .bool(isArchived)): project.isArchived = isArchived
         case let ("workspace_id", .string(workspace)): project.workspaceID = WorkspaceID(workspace)
         default: break
         }

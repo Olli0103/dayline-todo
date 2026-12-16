@@ -21,29 +21,28 @@ final class WideSidebarUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    /// The sidebar's sections scroll under its header. The rows that only the sidebar has
-    /// (projects, labels, Completed, Trash) stay while it does: they once followed the
-    /// header's visibility and went away as soon as it scrolled off.
+    /// The footer is pinned independently of the groups and their open state.
     @MainActor
     func testSidebarKeepsItsRowsWhileItScrolls() throws {
         let app = try launchWide()
         let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
-        XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
-        let inbox = element("wide-sidebar-inbox", in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
         let trash = element("wide-sidebar-trash", in: app)
-        let sidebar = sidebarPoint(in: app)
-
-        // Up until Trash, the last row, is on screen, then back to the top, twice: the
-        // header leaves and comes back each time.
-        for round in 1...2 {
-            for _ in 0..<8 where !isOnScreen(trash, in: app) { drag(from: sidebar, by: -160) }
-            XCTAssertTrue(isOnScreen(trash, in: app), "The sidebar scrolls to Trash, its last row (round \(round))")
-            XCTAssertTrue(
-                element("wide-sidebar-completed", in: app).exists, "Completed is above Trash (round \(round))")
-            for _ in 0..<8 where !isOnScreen(inbox, in: app) { drag(from: sidebar, by: 160) }
-            XCTAssertTrue(isOnScreen(inbox, in: app), "The sidebar scrolls back to the Inbox (round \(round))")
-            XCTAssertTrue(home.waitForExistence(timeout: 5), "The projects are still in the sidebar (round \(round))")
-        }
+        XCTAssertTrue(trash.isHittable)
+        let bottom = trash.frame.midY
+        let point = sidebarPoint(in: app)
+        let archive = element("wide-group-archived", in: app)
+        let inbox = element("wide-sidebar-inbox", in: app)
+        for _ in 0..<8 where !archive.isHittable { drag(from: point, by: -160) }
+        XCTAssertTrue(archive.exists)
+        XCTAssertTrue(element("wide-sidebar-completed", in: app).isHittable)
+        XCTAssertTrue(element("sidebar-help", in: app).isHittable)
+        XCTAssertEqual(trash.frame.midY, bottom, accuracy: 1)
+        for _ in 0..<8 where !inbox.isHittable { drag(from: point, by: 160) }
+        XCTAssertTrue(inbox.isHittable)
+        XCTAssertTrue(home.exists)
+        trash.tap()
+        waitUntil("Trash opens", in: app) { trash.isSelected }
     }
 
     /// With the sidebar hidden, its rows are gone and the list stays; where the system
@@ -192,7 +191,14 @@ final class WideSidebarUITests: XCTestCase {
         let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
         XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
         let sidebar = sidebarPoint(in: app)
-        for _ in 0..<8 where !isOnScreen(label, in: app) { drag(from: sidebar, by: -160) }
+        let group = element("wide-group-labels", in: app)
+        for _ in 0..<8 where !group.isHittable { drag(from: sidebar, by: -160) }
+        XCTAssertTrue(group.isHittable)
+        XCTAssertFalse(label.exists)
+        group.tap()
+        XCTAssertTrue(label.waitForExistence(timeout: 5))
+        XCTAssertTrue(home.exists)
+        for _ in 0..<8 where !label.isHittable { drag(from: sidebar, by: -160) }
         XCTAssertTrue(isOnScreen(label, in: app), "The sidebar lists the labels")
         label.tap()
         let title = app.navigationBars["Errands"].firstMatch
@@ -218,12 +224,80 @@ final class WideSidebarUITests: XCTestCase {
             "The label's list is restored, not Today")
     }
 
+    /// Switching the workspace beside an open detail closes it and keeps Today; the Inbox's
+    /// detail, out of sight, closes too, and switching back reopens neither.
+    @MainActor
+    func testWorkspaceSwitchClosesDetailsAndKeepsToday() throws {
+        let app = try launchWide(defaults: ["OpenTodoFixtureScenario": "workspaces"])
+        let title = element("task-title-field", in: app)
+        let today = element("wide-sidebar-today", in: app)
+        let inbox = element("wide-sidebar-inbox", in: app)
+        let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
+        let work = element("wide-sidebar-project-fixture-en-project-work", in: app)
+        for (list, task) in [(inbox, "buy-milk"), (today, "electricity-bill")] {
+            waitUntil("The sidebar row above \(task) is ready", in: app) { list.isHittable }
+            list.tap()
+            let row = element("task-row-fixture-en-\(task)", in: app)
+            waitUntil("The list shows \(task)", in: app) { row.exists && row.isHittable }
+            row.staticTexts.firstMatch.tap()
+            waitUntil("The detail of \(task) opens", in: app) { title.exists && !row.exists }
+        }
+        XCTAssertTrue(home.exists)
+
+        switchWorkspace(to: "team", named: "Team", in: app)
+        let report = element("task-row-fixture-en-expense-report", in: app)
+        waitUntil("Today stays, at its root and with Team's tasks", in: app) {
+            report.exists && !title.exists && work.exists && !home.exists
+        }
+        XCTAssertTrue(today.isSelected, "Every workspace has Today")
+        inbox.tap()
+        let offsite = element("task-row-fixture-en-plan-offsite", in: app)
+        waitUntil("The Inbox is Team's", in: app) { offsite.exists }
+        XCTAssertFalse(title.exists, "The Inbox doesn't reopen the previous workspace's detail")
+
+        switchWorkspace(to: "personal", named: "Personal", in: app)
+        for (list, task) in [(inbox, "buy-milk"), (today, "electricity-bill")] {
+            list.tap()
+            let row = element("task-row-fixture-en-\(task)", in: app)
+            waitUntil("The list shows \(task) again", in: app) { row.exists }
+            XCTAssertFalse(title.exists, "Switching back doesn't reopen \(task)")
+        }
+    }
+
+    /// A project belongs to one workspace: switching away from it opens the Inbox, and the
+    /// Projects row then starts at its own list.
+    @MainActor
+    func testWorkspaceSwitchLeavesTheOpenProjectForTheInbox() throws {
+        let app = try launchWide(defaults: ["OpenTodoFixtureScenario": "workspaces"])
+        let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
+        let inbox = element("wide-sidebar-inbox", in: app)
+        let sidebar = sidebarPoint(in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
+        for _ in 0..<8 where !home.isHittable { drag(from: sidebar, by: -160) }
+        home.tap()
+        waitUntil("Home is open", in: app) { home.isSelected }
+        let switcher = element("workspace-switcher", in: app)
+        for _ in 0..<8 where !switcher.isHittable { drag(from: sidebar, by: 160) }
+
+        switchWorkspace(to: "team", named: "Team", in: app)
+        let offsite = element("task-row-fixture-en-plan-offsite", in: app)
+        waitUntil("The Inbox opens with Team's task", in: app) { offsite.exists && inbox.isSelected }
+        XCTAssertFalse(home.exists, "Home isn't in Team")
+
+        let projects = element("wide-sidebar-projects", in: app)
+        for _ in 0..<8 where !projects.isHittable { drag(from: sidebar, by: -160) }
+        projects.tap()
+        waitUntil("Projects starts at its own list", in: app) {
+            projects.isSelected && element("project-row-fixture-en-project-work", in: app).exists
+        }
+    }
+
     // MARK: - Helpers
 
     /// Launches on the fixtures and skips the test unless the regular-width layout shows.
     @MainActor
-    private func launchWide() throws -> XCUIApplication {
-        let app = XCUIApplication.launchWithFixtures()
+    private func launchWide(defaults: KeyValuePairs<String, String> = [:]) throws -> XCUIApplication {
+        let app = XCUIApplication.launchWithFixtures(defaults: defaults)
         XCTAssertTrue(
             element("task-row-fixture-en-call-plumber", in: app).waitForExistence(timeout: 15),
             "Today shows its tasks after the launch")
@@ -237,16 +311,10 @@ final class WideSidebarUITests: XCTestCase {
         return app
     }
 
-    /// The system's control that shows and hides the sidebar.
     @MainActor
     private func sidebarToggle(in app: XCUIApplication) throws -> XCUIElement {
-        let named = NSPredicate(
-            format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@", "sidebar", "Sidebar")
-        let toggle = app.buttons.matching(named).firstMatch
-        guard toggle.waitForExistence(timeout: 5) else {
-            attachScreen(of: app)
-            throw XCTSkip("This system offers no control to hide the sidebar")
-        }
+        let toggle = app.buttons["wide-sidebar-toggle"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         return toggle
     }
 
@@ -290,6 +358,29 @@ final class WideSidebarUITests: XCTestCase {
     @MainActor
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
+    }
+}
+
+extension XCTestCase {
+    /// Chooses a workspace of the `workspaces` fixtures in the switcher on screen (the
+    /// sidebar's, or the Projects tab's) and waits for the menu to close. The caller checks
+    /// the lists, which show whether the switch happened.
+    @MainActor
+    func switchWorkspace(
+        to id: String, named name: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let switcher = app.descendants(matching: .any).matching(identifier: "workspace-switcher").firstMatch
+        waitUntil("The workspace switcher can be tapped", in: app, file: file, line: line) {
+            switcher.exists && switcher.isHittable
+        }
+        switcher.tap()
+        let item = app.buttons.matching(
+            NSPredicate(
+                format: "identifier == %@ OR label BEGINSWITH %@", "workspace-fixture-en-workspace-\(id)", "\(name),")
+        ).firstMatch
+        waitUntil("The menu lists \(name)", in: app, file: file, line: line) { item.exists && item.isHittable }
+        item.tap()
+        waitUntil("The menu closes after choosing \(name)", in: app, file: file, line: line) { !item.exists }
     }
 }
 #endif

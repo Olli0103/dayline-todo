@@ -155,7 +155,26 @@ public final class ProjectSectionsModel {
         ProjectSectionLayout.items(groups, sort: sort, calendar: calendar)
     }
 
-    /// Every task in display order, for the scroll position.
+    /// Folding belongs to this project in this window. It never changes server order.
+    private var folded: Set<SectionID?> = []
+
+    public func isExpanded(_ item: ProjectSectionItem) -> Bool {
+        !item.showsHeading || !folded.contains(item.section?.id)
+    }
+
+    public func toggle(_ item: ProjectSectionItem) {
+        guard item.showsHeading else { return }
+        if !folded.insert(item.section?.id).inserted { folded.remove(item.section?.id) }
+    }
+
+    /// Keep hidden rows reserved so expanding a parent cannot pull in a folded child.
+    public func visibleTasks(in tree: TaskTree) -> [TaskItem] {
+        let ids = Set(tasks.map(\.id))
+        return sections.filter { isExpanded($0) }.flatMap { item in
+            tree.rows(item.tasks, reserving: ids).map(\.task)
+        }
+    }
+
     public var tasks: [TaskItem] { sections.flatMap(\.tasks) }
 
     /// The project's sub-projects at every depth, with their depth below it.
@@ -164,7 +183,7 @@ public final class ProjectSectionsModel {
     }
 
     public var phase: ListPhase {
-        ListPhase(hasLoaded: hasLoaded, isEmpty: tasks.isEmpty && subprojects.isEmpty, status: status.status)
+        ListPhase(hasLoaded: hasLoaded, isEmpty: groups.isEmpty && subprojects.isEmpty, status: status.status)
     }
 
     /// Observes the project's grouped tasks until the calling task is cancelled.

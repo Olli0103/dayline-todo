@@ -208,7 +208,7 @@ Push, not a sheet (rows are not cards). Edits save immediately (design.md). "⋯
 ```
 - Sidebar destinations carry **tinted symbols** (Inbox Iris, Today orange sun, Upcoming red calendar), like Mail and Reminders; projects show the progress ring.
 - Toolbar: title + subtitle (date · open count), **New Task** (`.glassProminent`) → popover, fixed spacer, inspector toggle, search field.
-- Managing (issue #320): a project's context menu in the sidebar (Edit…, New Sub-project…, Sections…, Move Up, Move Down, Delete…), File › New Project… and File › Labels… (a sheet with the labels, as the sidebar has no Labels section yet; once it has, its context menu does the same).
+- Managing (issue #320): a project's context menu in the sidebar (Edit…, New Sub-project…, Sections…, Move Up, Move Down, Archive…, Delete…; an archived project only Restore), File › New Project… and File › Labels… (a sheet with the labels, as the sidebar has no Labels section yet; once it has, its context menu does the same).
 - Keyboard: ⌘N new task, ⌘1/⌘2/⌘3 Inbox/Today/Upcoming, Space complete, ⌘S When…, ⇧⌘M Move to Project…, ⌘F find, ⌘Z/⇧⌘Z, ⌥⌘I inspector, ⌘, Settings. Every command is in the menu bar (Task menu).
 
 **Quick Entry** — `--screen=mac-quickentry`: a floating glass panel (560 pt) over whatever app is in front: `Window` scene with `.windowStyle(.plain)`, `.windowLevel(.floating)`, `.restorationBehavior(.disabled)`, content in `.glassEffect(.regular, in: .rect(cornerRadius: 24))`. Return saves, Esc closes, focus returns to the previous app. It opens from the **New Task** App Shortcut (“Neue Aufgabe”; `OpenQuickAddIntent`, runs in the background on the Mac), which the user adds to a shortcut in the Shortcuts app and gives a keyboard shortcut (Shortcut Details › Add Keyboard Shortcut; docs/help/mac-quick-entry.md); the app registers no global hotkey (design.md). Optional menu bar item (Q6).
@@ -323,8 +323,22 @@ Project icons: the server's `project.icon` is "an icon name from the app's set, 
 
 1. Tap: the circle becomes `checkmark.circle.fill` (Iris, or the priority colour) with `.symbolEffect(.bounce)`; **success haptic**.
 2. The title strikes through and fades to secondary.
-3. After about 0.8 s the row leaves the list (`.snappy`); the accessory turns into "Completed: … · Undo" for 5 s (not timed under VoiceOver).
+3. The filled circle stays for 350 ms before the row submits the completion. The accessory offers Undo once the change is saved.
 4. Reduce Motion: no bounce, a cross-fade instead of the slide. Every step also has text.
+
+**Settings › Appearance › Feedback** controls app sounds and haptics independently on iPhone, iPad and Mac. Both start enabled. The completion tone defaults to Iris. Selecting Cork or Pearl previews the new tone. The Watch keeps its system feedback.
+
+| Local action | Sound | Visual feedback |
+|---|---|---|
+| Complete one task or a selection | Selected tone once | Checkmark and strike-through |
+| Complete the last open task in Today, including Overdue and This Evening | Feierabend | A sun opens around the checkmark in the chosen accent. Calendar events stay visible. |
+| Complete the last open task of the displayed project | Feierabend | Stars around a folder. Today takes precedence if both lists finish together. |
+| Reopen or undo completion | Zurück | Restore the row or open circle |
+| Save in Quick Add or Quick Entry | Plus | The new row slides into place |
+| Schedule for tomorrow | Morgen | Brief calendar flip |
+| Empty the Inbox | No extra sound | The tray moves once |
+
+Only a successful local action triggers a sound. Opening an empty list or receiving a sync update stays silent. The finale replaces the normal completion tone. Reduce Motion keeps the checkmark, sun and text and omits the moving rays and particles.
 
 ### 4.6 Empty states
 

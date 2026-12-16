@@ -244,12 +244,21 @@ public enum DayOrder {
     /// drop (``ManualOrder/Step/index(_:)`` and the anchored steps, which the caller
     /// resolves itself).
     public static func placement(of id: String, in group: [String], _ step: ManualOrder.Step) -> Placement? {
-        guard let index = group.firstIndex(of: id), let last = group.indices.last else { return nil }
+        guard let index = group.firstIndex(of: id) else { return nil }
+        return placement(at: index, count: group.count, step) { group[$0] }
+    }
+
+    /// ``placement(of:in:_:)`` for the row at `index` of a group of `count` rows, whose IDs
+    /// `id` gives: for a caller that knows the place and need not search the group.
+    public static func placement(
+        at index: Int, count: Int, _ step: ManualOrder.Step, id: (Int) -> String
+    ) -> Placement? {
+        let last = count - 1
         switch step {
-        case .up: return index > 0 ? .before(group[index - 1]) : nil
-        case .down: return index < last ? .after(group[index + 1]) : nil
-        case .top: return index > 0 ? .before(group[0]) : nil
-        case .bottom: return index < last ? .after(group[last]) : nil
+        case .up: return index > 0 ? .before(id(index - 1)) : nil
+        case .down: return index < last ? .after(id(index + 1)) : nil
+        case .top: return index > 0 ? .before(id(0)) : nil
+        case .bottom: return index < last ? .after(id(last)) : nil
         case .index, .before, .after: return nil
         }
     }

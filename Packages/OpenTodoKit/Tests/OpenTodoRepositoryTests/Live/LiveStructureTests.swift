@@ -64,6 +64,32 @@ struct LiveStructureTests {
         return h
     }
 
+    @Test("A stale create or reopen cannot write into an archived project or removed section", arguments: StoreKind.allCases)
+    func staleTarget(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        let closed = try #require(try await h.task("closed"))
+        let reopen = try #require(Command.uncomplete(closed))
+        var newTask = TaskItem(id: "new", title: "Draft", projectID: "work", sectionID: "doing", createdAt: h.clock.now)
+        try await h.repository.perform(StructureCommand(.deleteSection("doing")))
+        let afterDelete = try await outbox(h)
+        await #expect(throws: CommandError.unsupported("new", .readOnlyProject)) {
+            try await h.repository.perform(.create(id: .generate(), task: newTask))
+        }
+        #expect(try await outbox(h) == afterDelete)
+        try await h.repository.perform(StructureCommand(.archiveProject("work")))
+        newTask.sectionID = nil
+        let afterArchive = try await outbox(h)
+        await #expect(throws: CommandError.unsupported("new", .readOnlyProject)) {
+            try await h.repository.perform(.create(id: .generate(), task: newTask))
+        }
+        await #expect(throws: CommandError.unsupported("closed", .readOnlyProject)) {
+            try await h.repository.perform(reopen)
+        }
+        #expect(try await outbox(h) == afterArchive)
+        #expect(try await h.task("new") == nil)
+        #expect(try await h.task("closed")?.isCompleted == true)
+    }
+
     private func milliseconds(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1_000).rounded() }
 
     /// The outbox as `entity id field = value`, in order.
@@ -218,6 +244,79 @@ struct LiveStructureTests {
         await h.repository.retryFailed()
         await h.repository.flush()
         #expect(h.server.entity("section", "done")?["name"] == .string("Finished"))
+    }
+
+    @Test("Archive writes `archived` on the project and its sub-projects only; restore on the one; undo takes back both",
+          arguments: StoreKind.allCases)
+    func archivesProject(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        let before = try await h.task("open")
+        let id = try await h.repository.perform(StructureCommand(.archiveProject("work")))
+        #expect(try await outbox(h) == ["project work archived = true", "project report archived = true"])
+        #expect(Set(try await h.outbox().compactMap(\.commandID)).count == 1, "One command")
+        let archived = try #require(await firstValue(from: h.repository.projects()) { $0.contains(where: \.isArchived) })
+        #expect(archived.filter(\.isArchived).map(\.id).sorted() == ["report", "work"])
+        #expect(archived.first { $0.id == "report" }?.parentID == "work", "The tree stays")
+        #expect(try await h.task("open") == before, "Tasks are kept as they are")
+
+        try await h.repository.perform(StructureCommand(.unarchiveProject("work")))
+        #expect(try await outbox(h).last == "project work archived = false")
+        let restored = try #require(
+            await firstValue(from: h.repository.projects()) { $0.first { $0.id == "work" }?.isArchived == false })
+        #expect(restored.filter(\.isArchived).map(\.id) == ["report"], "Restoring does not cascade")
+
+        try await h.repository.undo(id)
+        #expect(try await outbox(h).suffix(2) == ["project report archived = false", "project work archived = false"])
+        let back = try #require(await firstValue(from: h.repository.projects()) { !$0.contains(where: \.isArchived) })
+        #expect(back.count == 3)
+    }
+
+    @Test("Archiving and restoring work offline and reach the server once it is back", arguments: StoreKind.allCases)
+    func archivesOffline(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.update { $0.network = .offline }
+        try await h.repository.perform(StructureCommand(.archiveProject("work")))
+        try await h.repository.perform(StructureCommand(.unarchiveProject("report")))
+        await h.repository.flush()
+        let local = try #require(await firstValue(from: h.repository.projects()))
+        #expect(local.filter(\.isArchived).map(\.id) == ["work"])
+        #expect(h.server.entity("project", "work")?["archived"] == nil, "Nothing reached the server")
+
+        h.server.update { $0.network = .up }
+        await h.repository.retryFailed()
+        await h.repository.flush()
+        #expect(h.server.entity("project", "work")?["archived"] == .bool(true))
+        #expect(h.server.entity("project", "report")?["archived"] == .bool(false))
+        #expect(h.server.entity("project", "work")?["deleted_at"] == nil, "Never deleted")
+        #expect(try await h.outbox().isEmpty)
+    }
+
+    @Test("An editor neither archives nor restores a shared project; an admin does both", arguments: StoreKind.allCases)
+    func archiveRoles(kind: StoreKind) async throws {
+        let h = try await harness(kind)
+        h.server.write("project", "home", "archived", .bool(true), ts: 1)
+        func setRole(_ role: String) async {
+            h.server.update {
+                $0.memberships = ["work", "home"].map {
+                    .object(["projectId": .string($0), "role": .string(role)])
+                }
+            }
+            await h.repository.refresh()
+        }
+        await setRole("editor")
+        for intent in [StructureIntent.archiveProject("work"), .unarchiveProject("home")] {
+            await #expect(throws: StructureError.notAllowed) {
+                try await h.repository.perform(StructureCommand(intent))
+            }
+        }
+        #expect(try await h.outbox().isEmpty)
+
+        await setRole("admin")
+        try await h.repository.perform(StructureCommand(.archiveProject("work")))
+        try await h.repository.perform(StructureCommand(.unarchiveProject("home")))
+        let projects = try #require(
+            await firstValue(from: h.repository.projects()) { $0.first { $0.id == "home" }?.isArchived == false })
+        #expect(projects.first { $0.id == "work" }?.isArchived == true)
     }
 
     @Test("A viewer cannot manage a shared project; roles come from the stored memberships",

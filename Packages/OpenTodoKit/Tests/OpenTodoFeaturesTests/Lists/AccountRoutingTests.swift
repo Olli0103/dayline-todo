@@ -62,7 +62,7 @@ struct AccountRoutingTests {
 
     @Test("Every sidebar item is restored for the owner that stored it")
     func sidebarRoundTrip() {
-        let items: [SidebarItem] = [.inbox, .today, .upcoming, .project("p"), .completed, .trash, .assigned]
+        let items: [SidebarItem] = [.inbox, .today, .upcoming, .projects, .project("p"), .completed, .trash, .assigned]
         for item in items {
             for owner in [ownerA, .demo, .fixtures] {
                 #expect(
@@ -102,7 +102,7 @@ struct AccountRoutingTests {
 
     @Test("Lists every owner has are restored whoever stored them")
     func sharedLists() {
-        for item in [SidebarItem.inbox, .today, .upcoming, .completed, .trash, .assigned] {
+        for item in [SidebarItem.inbox, .today, .upcoming, .projects, .completed, .trash, .assigned] {
             #expect(!item.namesObject)
             #expect(
                 SidebarItem.restoring(item.stored(for: ownerA), for: ownerB)

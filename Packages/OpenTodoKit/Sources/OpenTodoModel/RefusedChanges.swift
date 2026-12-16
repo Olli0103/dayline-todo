@@ -115,10 +115,17 @@ public struct RefusedStructureChange: Hashable, Sendable, Identifiable {
     public var color: String?
     /// The server refused to create the item: it exists on this device only.
     public var isNew: Bool
+    /// What the server refused to do with the project: `true` to archive it, `false` to
+    /// restore it; `nil` for any other change (issue #418).
+    public var archived: Bool?
+    /// The names of the other projects the same archive was refused for. A project that is
+    /// not listed was archived.
+    public var otherNames: [String]
 
     public init(
         id: CommandID, kind: Kind, entityID: String, currentName: String, projectID: ProjectID? = nil,
-        reason: String, name: String? = nil, color: String? = nil, isNew: Bool = false
+        reason: String, name: String? = nil, color: String? = nil, isNew: Bool = false, archived: Bool? = nil,
+        otherNames: [String] = []
     ) {
         self.id = id
         self.kind = kind
@@ -129,6 +136,8 @@ public struct RefusedStructureChange: Hashable, Sendable, Identifiable {
         self.name = name
         self.color = color
         self.isNew = isNew
+        self.archived = archived
+        self.otherNames = otherNames
     }
 
     /// `true` when the user may enter the value again: there is a name or a colour to

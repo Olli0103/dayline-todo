@@ -59,6 +59,8 @@ public final class TodayModel {
     @ObservationIgnored private let calendar: Calendar
     /// The repository's latest buckets, before the order by part of the day.
     @ObservationIgnored private var latest = TodayBuckets()
+    /// The day order's places in the rows as shown, built on first use (``dayOrderIndex``).
+    @ObservationIgnored private var storedDayOrderIndex: DayOrderIndex?
 
     /// - Parameter calendar: The user's calendar: a due time is placed in a part of the day
     ///   in its zone.
@@ -116,10 +118,29 @@ public final class TodayModel {
     /// the same part of the day ("It moves within its group", same document; a keyboard
     /// step stops at the group's edge). `nil` for a task in Overdue or not in Today.
     public func dayOrderGroup(of task: TaskItem) -> [TaskItem]? {
-        for rows in [buckets.today, buckets.evening] where rows.contains(where: { $0.id == task.id }) {
-            return dayOrderRuns(rows).first { run in run.contains { $0.id == task.id } }
-        }
-        return nil
+        dayOrderIndex.group(of: task.id)
+    }
+
+    /// The place `step` takes `task` to among its ``dayOrderGroup(of:)``, `nil` when it
+    /// stays.
+    func dayOrderPlacement(of task: TaskItem, _ step: ManualOrder.Step) -> DayOrder.Placement? {
+        dayOrderIndex.placement(of: task.id, step)
+    }
+
+    /// One index per list state: ``show()`` drops it, and so do others' tasks shown or
+    /// hidden and another time zone.
+    private var dayOrderIndex: DayOrderIndex {
+        // Read also when the index is there, so that a row that asks follows the list.
+        _ = ordered
+        let conditions = DayOrderIndex.Conditions(
+            hidesOthersTasksFor: team?.hidesOthersTasksFor,
+            dayPartTimeZone: usesDayParts ? calendar.timeZone.identifier : nil)
+        if let storedDayOrderIndex, storedDayOrderIndex.conditions == conditions { return storedDayOrderIndex }
+        let buckets = buckets
+        let index = DayOrderIndex(
+            runs: dayOrderRuns(buckets.today) + dayOrderRuns(buckets.evening), conditions: conditions)
+        storedDayOrderIndex = index
+        return index
     }
 
     /// Observes Today, the day parts setting and the day order until the calling task is
@@ -159,6 +180,7 @@ public final class TodayModel {
         shown.today = arranged(shown.today)
         shown.evening = arranged(shown.evening)
         ordered = shown
+        storedDayOrderIndex = nil
     }
 
     /// `rows` (in the due order) in the account's order, each run of

@@ -222,18 +222,18 @@
         }
       }
     },
-    "This project is archived. Restore it in the OpenTodo web app to change it." : {
+    "This project is archived. Restore it to change it." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses Projekt ist archiviert. Stelle es in der OpenTodo-Web-App wieder her, um es zu ändern."
+            "value" : "Dieses Projekt ist archiviert. Stelle es wieder her, um es zu ändern."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This project is archived. Restore it in the OpenTodo web app to change it."
+            "value" : "This project is archived. Restore it to change it."
           }
         }
       }

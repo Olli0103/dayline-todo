@@ -10,12 +10,27 @@ import OpenTodoPersistence
 /// of the account's own store, written in the same transaction, until the user discards
 /// it. It is listed only while the item is still in the account (``changes(in:)``) and
 /// is never part of a diagnostic.
+///
+/// Which items a command was refused for outlives that notice, as IDs only: Undo of a
+/// partly refused change (an archive the server took for some of the sub-projects) must
+/// still tell the refused items from the accepted ones once the notice is gone.
 package enum RefusedStructureChanges {
     /// The `sync_meta` key.
     static let key = "refused_structure_changes"
     /// How many refusals are kept, newest last.
     static let limit = 20
     static let kinds: Set<EntityKind> = [.project, .section, .label]
+    /// The `sync_meta` key of the refused items by command (``RefusedItems``).
+    static let itemsKey = "refused_structure_items"
+    /// How many commands' refused items are kept, newest last: more than a window offers
+    /// to undo.
+    static let itemsLimit = 200
+
+    /// The items the server refused ops of one command for, without anything entered.
+    struct RefusedItems: Codable, Hashable, Sendable {
+        var command: String
+        var items: [EntityRef]
+    }
 
     /// One refused command.
     struct Record: Codable, Hashable, Sendable {
@@ -27,8 +42,7 @@ package enum RefusedStructureChanges {
         var reason: String
         /// That item's refused fields with the user's values, as wire JSON.
         var values: [String: String]
-        /// Every project, section and label the command's refused ops were about: Undo
-        /// leaves them alone (``LocalStructure/withoutRefused(_:of:in:)``).
+        /// Every project, section and label the command's refused ops were about.
         var refused: [EntityRef]
     }
 
@@ -55,6 +69,7 @@ package enum RefusedStructureChanges {
             byCommand[command, default: []].append(refusal)
         }
         guard !order.isEmpty else { return }
+        try recordItems(order.map { ($0, (byCommand[$0] ?? []).map(\.op.entity)) }, in: tx)
         var records = try read(tx)
         for command in order {
             let ops = (byCommand[command] ?? []).sorted { $0.op.sequence < $1.op.sequence }
@@ -70,7 +85,8 @@ package enum RefusedStructureChanges {
             var reason = first.reason
             for refusal in ops where refusal.op.entity == subject {
                 switch refusal.op.field {
-                case "name", "color": values[refusal.op.field] = String(decoding: refusal.op.value, as: UTF8.self)
+                case "name", "color", "archived":
+                    values[refusal.op.field] = String(decoding: refusal.op.value, as: UTF8.self)
                 case "created_at": values["created_at"] = "true"
                 default: break
                 }
@@ -105,17 +121,21 @@ package enum RefusedStructureChanges {
                 let item = try storedItem(of: record, in: tx)
             else { continue }
             kept.append(record)
+            let isNew = record.values["created_at"] != nil
+            // Creating a project writes `archived` too; that is not an archive or a restore.
+            let archived = isNew ? nil : record.values["archived"].flatMap { Bool($0) }
             changes.append(
                 RefusedStructureChange(
                     id: CommandID(record.command), kind: kind, entityID: record.entity, currentName: item.name,
                     projectID: item.projectID, reason: record.reason, name: string(record.values["name"]),
-                    color: string(record.values["color"]), isNew: record.values["created_at"] != nil))
+                    color: string(record.values["color"]), isNew: isNew, archived: archived,
+                    otherNames: archived == nil ? [] : try otherNames(of: record, in: tx)))
         }
         if kept != records { try write(kept, in: tx) }
         return changes
     }
 
-    /// Discard the entered values. Undo can still consult the command outcome.
+    /// Discard the entered values. Undo still knows the refused items (``refusedEntities(of:in:)``).
     package static func dismiss(_ command: CommandID, in tx: any LocalStoreTransaction) throws {
         let records = try read(tx)
         let remaining = records.filter { $0.command != command.rawValue }
@@ -124,7 +144,35 @@ package enum RefusedStructureChanges {
 
     /// The projects, sections and labels for which the server refused ops of `command`.
     static func refusedEntities(of command: CommandID, in tx: any LocalStoreTransaction) throws -> Set<EntityRef> {
-        Set(try read(tx).filter { $0.command == command.rawValue }.flatMap { $0.refused })
+        Set(try readItems(tx).filter { $0.command == command.rawValue }.flatMap(\.items))
+    }
+
+    private static func readItems(_ tx: any LocalStoreTransaction) throws -> [RefusedItems] {
+        guard let data = try tx.syncMetadata(itemsKey) else { return [] }
+        return (try? JSONDecoder().decode([RefusedItems].self, from: data)) ?? []
+    }
+
+    /// Adds the refused items of each command; a command can be refused over two answers.
+    private static func recordItems(
+        _ refusals: [(command: CommandID, items: [EntityRef])], in tx: any LocalStoreTransaction
+    ) throws {
+        var all = try readItems(tx)
+        for (command, items) in refusals {
+            let known = all.first { $0.command == command.rawValue }?.items ?? []
+            all.removeAll { $0.command == command.rawValue }
+            all.append(RefusedItems(command: command.rawValue, items: Set(known + items).sorted()))
+        }
+        if all.count > itemsLimit { all.removeFirst(all.count - itemsLimit) }
+        try tx.setSyncMetadata(JSONEncoder().encode(all), for: itemsKey)
+    }
+
+    /// The names of the other projects `record`'s command was refused for, as stored.
+    private static func otherNames(of record: Record, in tx: any LocalStoreTransaction) throws -> [String] {
+        try record.refused.filter { $0.kind == .project && $0.id != record.entity }.compactMap { entity in
+            let id = ProjectID(entity.id)
+            guard try tx.projectDeletedAt(id) == nil else { return nil }
+            return try tx.project(id)?.name
+        }
     }
 
     /// The record's item as stored, with the project whose role decides about it; `nil`

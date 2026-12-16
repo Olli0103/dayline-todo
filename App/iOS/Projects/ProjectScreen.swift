@@ -24,6 +24,8 @@ import SwiftUI
 ///
 /// Not here yet: "n done" in the subtitle.
 struct ProjectScreen: View {
+    @Environment(\.quickAdd) private var quickAdd
+    @Environment(\.rowFocus) private var rowFocus
     let lists: TaskLists
     @Binding var scrollAnchor: String?
     @State private var model: ProjectSectionsModel
@@ -158,7 +160,9 @@ struct ProjectScreen: View {
             if case let .project(project) = deleted, project.id == model.projectID, isPresented { dismiss() }
         }
         .structureFailureAlert($failure)
+        .onAppear { lists.undo.feedback.project = model }
         .task { await model.run() }
+        .onDisappear { quickAdd?.leaveInlineEditor(in: model.projectID) }
         .task(id: showsCompleted) {
             // Observed only while shown.
             if showsCompleted { await completed.run() }
@@ -198,10 +202,7 @@ struct ProjectScreen: View {
     }
 
     private var openRows: [TaskItem] {
-        let ids = Set(model.tasks.map(\.id))
-        return model.sections.flatMap { item in
-            lists.tree.rows(item.tasks, reserving: ids).map(\.task)
-        }
+        model.visibleTasks(in: lists.tree)
     }
 
     /// The completed tasks the screen shows: none while Show Completed is off.
@@ -266,15 +267,7 @@ struct ProjectScreen: View {
 
         ForEach(model.sections) { item in
             Section {
-                if item.tasks.isEmpty {
-                    Text("No open tasks", tableName: "Projects")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondaryText)
-                        .accessibilityIdentifier("section-empty-\(item.id)")
-                        .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: model.projectID)) { task in
-                            await dropOnHeading(task, item)
-                        }
-                } else {
+                if model.isExpanded(item) {
                     let outline = lists.tree.rows(item.tasks, reserving: Set(model.tasks.map(\.id)))
                     ForEach(outline) { entry in
                         let task = entry.task
@@ -305,17 +298,19 @@ struct ProjectScreen: View {
                     .taskMove(outline.map(\.task), isEnabled: model.sort == .manual) { task, index in
                         await drop(task, at: outline.insertionIndex(index, in: item.tasks), in: item)
                     }
+                    SectionCapture(model: model, item: item, lists: lists)
+                        .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: model.projectID)) { task in
+                            await dropOnHeading(task, item)
+                        }
                 }
             } header: {
                 if item.showsHeading {
-                    SectionHeading(
-                        title: item.section.map { Text(verbatim: $0.name) }
-                            ?? Text("No section", tableName: "Projects"),
-                        count: item.count
-                    )
-                    .accessibilityIdentifier("section-heading-\(item.id)")
+                    ProjectSectionHeader(model: model, item: item)
                     // Rename, Move Up, Move Down and Delete on a long press (issue #389).
-                    .sectionHeadingMenu(isEnabled: item.section != nil && rights.canEditSections) {
+                    .sectionHeadingMenu(
+                        isEnabled: item.section != nil && rights.canEditSections,
+                        toggle: { model.toggle(item, quickAdd: quickAdd) }
+                    ) {
                         if let section = item.section {
                             sectionMenu(section)
                         }
@@ -345,7 +340,7 @@ struct ProjectScreen: View {
                 ForEach(completed.tasks) { task in
                     CompletedTaskRow(
                         lists: lists, task: task, context: .project(model.projectID),
-                        onReopen: { _ = await completed.reopen(task) })
+                        onReopen: { _ = await completed.reopen(task, focus: rowFocus) })
                 }
                 // A page at a time (issue #168).
                 if completed.hasMore {
@@ -475,6 +470,21 @@ struct ProjectScreen: View {
                     }
                 }
             }
+            if rights.canArchiveProject {
+                Divider()
+                Button {
+                    deletion = .archive(project)
+                } label: {
+                    Label {
+                        Text("Archive…", tableName: "Structure")
+                    } icon: {
+                        Image(systemName: "archivebox")
+                    }
+                }
+                .accessibilityIdentifier("structure-archive-project")
+            } else if lists.structure.canRestore(project.id) {
+                StructureArchivedProjectMenu(project: project, structure: lists.structure, failure: $failure)
+            }
             if rights.canDeleteProject {
                 Button(role: .destructive) {
                     deletion = .project(project)
@@ -536,54 +546,25 @@ struct ProjectScreen: View {
     }
 }
 
-/// A section heading inside a project (docs/ux-concept.md §4.1): title3 semibold, its
-/// open count, a hairline under it. VoiceOver reads "Meetings, 3 open tasks" as a
-/// heading.
-struct SectionHeading: View {
-    let title: Text
-    let count: Int
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                title
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(DesignColor.headingText)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Text(count, format: .number)
-                    .font(.subheadline)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondaryText)
-            }
-            Rectangle()
-                .fill(.separator)
-                .frame(height: 1)
-        }
-        .padding(.top, 8)
-        .textCase(nil)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("\(title), \(ProjectsText.openTasks(count))", tableName: "Projects"))
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
 extension View {
     /// A section heading's menu on a long press, and its items as VoiceOver actions (issue
     /// #389).
     ///
     /// A `contextMenu` on a list's section header never opens on iPhone: the list offers
     /// context menus for its rows only. So the menu is a `Menu` laid over the heading,
-    /// with nothing to see and no action on a tap: the system shows such a menu on a long
+    /// with the same tap action as the button underneath. The menu opens on a long
     /// press, like a context menu. The overlay is hidden from VoiceOver, where the
     /// heading stays one header element that offers the same items as its actions.
-    func sectionHeadingMenu<Items: View>(isEnabled: Bool, @ViewBuilder items: @escaping () -> Items) -> some View {
-        modifier(SectionHeadingMenu(isEnabled: isEnabled, items: items))
+    func sectionHeadingMenu<Items: View>(
+        isEnabled: Bool, toggle: @escaping () -> Void, @ViewBuilder items: @escaping () -> Items
+    ) -> some View {
+        modifier(SectionHeadingMenu(isEnabled: isEnabled, toggle: toggle, items: items))
     }
 }
 
 private struct SectionHeadingMenu<Items: View>: ViewModifier {
     let isEnabled: Bool
+    let toggle: () -> Void
     @ViewBuilder let items: () -> Items
 
     @ViewBuilder
@@ -598,7 +579,7 @@ private struct SectionHeadingMenu<Items: View>: ViewModifier {
                         Color.clear
                             .contentShape(Rectangle())
                     } primaryAction: {
-                        // A tap on a heading does nothing; the menu opens on a long press.
+                        toggle()
                     }
                     .accessibilityHidden(true)
                 }

@@ -47,7 +47,7 @@ struct MacShell: View {
     @State private var counts: ProjectCountsModel
     @State private var undoRegistrar: MacUndoRegistrar
     /// The open project's list, while a project is selected.
-    @State private var project: ProjectModel?
+    @State private var project: ProjectSectionsModel?
     /// The Completed list, while it is selected (#89).
     @State private var completed: CompletedModel?
     /// The open project's completed tasks, while its Show Completed is on (#168).
@@ -101,21 +101,36 @@ struct MacShell: View {
         _quickAdd = State(initialValue: .forApp(lists: lists))
     }
 
+    private func openNotificationTask(_ id: TaskID) {
+        selection = [id]
+        showsInspector = true
+    }
+
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             MacSidebar(
                 lists: lists, counts: counts, selection: sidebarBinding,
                 editor: $structureEditor, deletion: $structureDeletion,
                 sectionsProject: $sectionsProject, failure: $structureFailure)
+                .toolbar {
+                    ToolbarItem(placement: .navigation) {
+                        NotificationBell(lists: lists, onOpen: openNotificationTask)
+                    }
+                }
                 .focused($focus, equals: .sidebar)
-                .navigationSplitViewColumnWidth(min: 180, ideal: 220, max: 320)
+                .navigationSplitViewColumnWidth(min: 180, ideal: 248, max: 340)
         } detail: {
             MacTaskListColumn(
                 lists: lists,
                 item: sidebarSelection,
+                onOpenTask: openNotificationTask,
                 project: project,
                 projectCompleted: shownProjectCompleted,
                 completed: completed,
+                projectOverview: ProjectOverviewScreen(
+                    lists: lists, editor: $structureEditor, deletion: $structureDeletion,
+                    sectionsProject: $sectionsProject, failure: $structureFailure,
+                    onOpen: { select(.project($0)) }),
                 isSearching: isSearching,
                 selection: $selection,
                 focus: $focus,
@@ -179,6 +194,7 @@ struct MacShell: View {
         }
         // Quick Add (WP-12): draft restore, Edit ▸ Undo Add Task, Ramble and Shortcuts.
         .quickAddHost(quickAdd)
+        .taskFeedback(lists)
         .task { await lists.run() }
         .endsLaunchSignpost(when: lists.today.hasLoaded)
         // Task rows name time sectors ("This week") from the account's first day of
@@ -200,10 +216,7 @@ struct MacShell: View {
             if loaded { restorePendingProject() }
         }
         // A tapped reminder notification (issue #156): the task in the inspector.
-        .opensReminderTasks { id in
-            selection = [id]
-            showsInspector = true
-        }
+        .opensReminderTasks(openNotificationTask)
         .onChange(of: undoManager, initial: true) { _, manager in
             undoRegistrar.undoManager = manager
         }
@@ -267,7 +280,7 @@ struct MacShell: View {
             }
             .help(inspectorHelp)
             .accessibilityIdentifier("toolbar-inspector")
-            .disabled(sidebarSelection == .trash && !isSearching)
+            .disabled(!offersInspector)
         }
     }
 
@@ -278,10 +291,15 @@ struct MacShell: View {
 
     private var inspectorPresentation: Binding<Bool> {
         Binding {
-            showsInspector && (sidebarSelection != .trash || isSearching)
+            showsInspector && offersInspector
         } set: { shown in
-            if sidebarSelection != .trash || isSearching { showsInspector = shown }
+            if offersInspector { showsInspector = shown }
         }
+    }
+
+    /// The Trash and the project overview list no task to inspect; search results do.
+    private var offersInspector: Bool {
+        isSearching || (sidebarSelection != .trash && sidebarSelection != .projects)
     }
 
     private var inspectorHelp: Text {
@@ -301,6 +319,9 @@ struct MacShell: View {
         case .today, nil: return Text("Today", tableName: "Mac")
         case .upcoming: return Text("Upcoming", tableName: "Mac")
         case .assigned: return TeamText.assignedToMe
+        case .filters: return FiltersText.title
+        case .reporting: return ReportingText.title
+        case .projects: return Text("Projects", tableName: "Mac")
         case let .project(id):
             return lists.projects.name(for: id).map { Text(verbatim: $0) } ?? Text("Project", tableName: "Mac")
         case .completed: return CompletedText.title
@@ -320,7 +341,7 @@ struct MacShell: View {
         case .assigned: isLoaded = lists.assigned.hasLoaded
         case .project: isLoaded = project?.hasLoaded ?? false
         case .completed: isLoaded = completed?.hasLoaded ?? false
-        case .trash, nil: isLoaded = false
+        case .filters, .reporting, .projects, .trash, nil: isLoaded = false
         }
         guard isLoaded, !isSearching else { return Text(verbatim: "") }
         // All of them, those after Show More included (#168).
@@ -347,9 +368,9 @@ struct MacShell: View {
         case .inbox: return lists.inboxRows
         case .upcoming: return lists.upcomingRows
         case .assigned: return lists.assigned.tasks
-        case .project: return lists.tree.rows(project?.tasks ?? []).map(\.task) + (shownProjectCompleted?.tasks ?? [])
+        case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .trash, nil: return []
+        case .filters, .reporting, .projects, .trash, nil: return []
         }
     }
 
@@ -454,8 +475,9 @@ struct MacShell: View {
             project = nil
             return
         }
-        let model = lists.projectModel(id)
+        let model = lists.projectSectionsModel(id)
         project = model
+        lists.undo.feedback.project = model
         await model.run()
     }
 
@@ -535,7 +557,7 @@ struct MacShell: View {
         case .upcoming: return .day(upcomingCaptureDay)
         // Not into a project the user may only view (issue #159, Q6).
         case let .project(id): return lists.team.isReadOnly(id) ? .inbox : .project(id)
-        case .inbox, .assigned, .completed, .trash, nil: return .inbox
+        case .inbox, .assigned, .filters, .reporting, .projects, .completed, .trash, nil: return .inbox
         }
     }
 
@@ -688,22 +710,33 @@ struct MacShell: View {
 
     /// Moves one task, or several as one undo step (issue #194), to a project or out of
     /// every project. When they leave the list (the Inbox, or their project), the
-    /// selection moves to the row below them and the keyboard stays in the list, as after
+    /// selection moves to the next surviving row and the keyboard stays in the list, as after
     /// Delete (issue #411).
     private func move(_ tasks: [TaskItem], toProject projectID: ProjectID?) {
-        let ids = Set(tasks.map(\.id))
         let leavesList = !isSearching && sidebarSelection?.losesTask(movedTo: projectID) == true
-        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
+            let removed = leavesList ? await lists.tasksRemoved(byMoving: tasks) : []
             let moved: Bool
             if tasks.count == 1, let task = tasks.first {
                 moved = await lists.move(task, toProject: projectID)
             } else {
                 moved = await lists.moveAll(tasks, toProject: projectID).succeeded
             }
-            if moved, leavesList, selection == ids {
-                selectNext(neighbour)
-            }
+            if moved { handOverSelection(from: removed, in: rows) }
+        }
+    }
+
+    /// `removed` left the list, which showed `rows` before: a selection that went with them
+    /// moves to the next surviving row (``TaskSelection/afterRemoval(of:from:in:)``). Any
+    /// other selection, and the keyboard focus with it, stays.
+    private func handOverSelection(from removed: Set<TaskID>, in rows: [TaskID]) {
+        let next = TaskSelection.afterRemoval(of: removed, from: selection, in: rows)
+        guard next != selection else { return }
+        if next.isDisjoint(with: selection) {
+            selectNext(next.first)
+        } else {
+            selection = next
         }
     }
 
@@ -740,15 +773,12 @@ struct MacShell: View {
     }
 
     /// Deletes several selected tasks, each with its subtree, as one undo step (issue
-    /// #194). The selection moves to the row below them, as after one.
+    /// #194). The selection moves to the next surviving row, as after one.
     private func delete(_ selected: BulkSelection) {
-        let ids = Set(selected.tasks.map(\.id))
-        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
-            let outcome = await lists.deleteAll(selected.tasks)
-            if outcome.succeeded, selection == ids {
-                selectNext(neighbour)
-            }
+            let removed = await lists.tasksRemoved(byDeleting: selected.tasks)
+            if await lists.deleteAll(selected.tasks).succeeded { handOverSelection(from: removed, in: rows) }
         }
     }
 
@@ -756,52 +786,56 @@ struct MacShell: View {
     /// completed (issue #194), as one undo step. When they leave the list, the selection
     /// moves to the row below them, so Space can be pressed again.
     private func toggleCompletion(of selected: BulkSelection) {
+        // A menu can be older than the user's role or the project's archive state.
+        guard selected.isWritable(in: lists.team.team) else { return }
         let reopening = selected.isAllCompleted
         let inCompleted = sidebarSelection == .completed && !isSearching
         let keepsBoth = shownProjectCompleted != nil && !isSearching
-        let leavesList = !keepsBoth && (inCompleted ? reopening : !reopening && !isSearching)
+        let leavesList = reopening ? inCompleted || keepsBoth : !keepsBoth && !inCompleted && !isSearching
         let ids = Set(selected.tasks.map(\.id))
-        let neighbour = TaskSelection.neighbour(ofAll: ids, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
-            let outcome = reopening ? await lists.reopenAll(selected.tasks) : await lists.completeAll(selected.tasks)
+            var removed = ids
+            let outcome = reopening
+                ? await lists.reopenAll(selected.tasks)
+                : await lists.completeAll(selected.tasks) { removed = $0 }
             if outcome.succeeded, outcome.changed > 0, leavesList, selection == ids {
-                selectNext(neighbour)
+                handOverSelection(from: removed, in: rows)
             }
         }
     }
 
     /// Deletes a task with its subtree (issue #148): no confirmation, Edit › Undo Delete
-    /// restores it. The selection moves to the neighbour, as after completing.
+    /// restores it. The selection moves to the next surviving row, not to a subtask that is
+    /// deleted with it.
     private func delete(_ task: TaskItem) {
-        let neighbour = TaskSelection.neighbour(of: task.id, in: visibleTasks.map(\.id))
+        let rows = visibleTasks.map(\.id)
         Task {
-            let stored = await lists.delete(task)
-            if stored, selection == [task.id] {
-                selectNext(neighbour)
-            }
+            let removed = await lists.tasksRemoved(byDeleting: [task])
+            if await lists.delete(task) { handOverSelection(from: removed, in: rows) }
         }
     }
 
     /// Completes (or reopens) a task. When the selected task leaves the list, the
     /// selection moves to its neighbour, so Space can be pressed again.
     private func toggleCompletion(of task: TaskItem) {
-        // Not in a project the user may only view (issue #159, Q6).
-        guard !lists.team.isReadOnly(task) else { return }
+        // Not in a project the user may only view (issue #159, Q6) or an archived one. The
+        // write decides again from what is stored then (``ReopenDecision``).
+        let reopening = task.isCompleted
+        guard reopening ? lists.team.reopenDecision(for: task).isAllowed : !lists.team.isReadOnly(task) else { return }
         let inCompleted = sidebarSelection == .completed && !isSearching
         // A project with Show Completed on keeps both kinds of rows (#168).
         let keepsBoth = shownProjectCompleted != nil && !isSearching
-        // Should a reopening be refused, the Completed list and a project's completed rows
-        // say why under the row (#89); nothing is written. Since #221 every completed task
-        // can be reopened.
-        if inCompleted || keepsBoth, task.isCompleted, CompletedModel.reopenRefusal(for: task) != nil { return }
-        // Search and a project with Show Completed keep the task (in its other part);
-        // Completed drops reopened ones, every other list completed ones.
-        let leavesList = !keepsBoth && (inCompleted ? task.isCompleted : !task.isCompleted && !isSearching)
-        let neighbour = TaskSelection.neighbour(of: task.id, in: visibleTasks.map(\.id))
+        // Completed and a project's completed rows drop a reopened task: the next completed
+        // row is selected, also when the heading the task went back to is folded. Every
+        // other list drops a completed one, except Search and a project that shows it below.
+        let leavesList = reopening ? inCompleted || keepsBoth : !keepsBoth && !inCompleted && !isSearching
+        let rows = visibleTasks.map(\.id)
         Task {
-            let stored = await lists.undo.toggleCompletion(of: task, playsFeedback: false)
+            var removed: Set<TaskID> = [task.id]
+            let stored = await lists.undo.toggleCompletion(of: task, playsFeedback: false) { removed = $0 }
             if stored, leavesList, selection == [task.id] {
-                selectNext(neighbour)
+                handOverSelection(from: removed, in: rows)
             }
         }
     }

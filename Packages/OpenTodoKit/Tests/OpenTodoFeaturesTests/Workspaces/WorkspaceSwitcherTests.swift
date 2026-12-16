@@ -83,6 +83,35 @@ struct WorkspaceSwitcherTests {
         #expect(!lists.workspaces.choose("ws-unknown"))
     }
 
+    @Test("A real switch closes the open detail and project of the previous workspace")
+    func switchInvalidatesNavigation() async {
+        let (lists, _, run) = makeWindow(makeData())
+        defer { run.cancel() }
+        #expect(lists.workspaces.scopeID == nil, "Not known yet")
+        #expect(await eventually { lists.workspaces.isVisible })
+
+        var open = NavigationState().entering(lists.workspaces.scopeID)
+        open.setPath([.task("garden-today")], for: .today)
+        open.setPath([.project("garden")], for: .projects)
+        #expect(open.entering(lists.workspaces.scopeID) == open)
+
+        #expect(lists.workspaces.choose("ws-work"))
+        let switched = open.entering(lists.workspaces.scopeID)
+        #expect(switched.workspace == "ws-work", "Known at once, before the lists follow")
+        #expect(switched.selection == .today)
+        #expect(switched.paths.isEmpty)
+        #expect(await eventually { lists.today.tasks.map(\.id) == ["launch-today"] })
+        #expect(lists.workspaces.scopeID == "ws-work")
+    }
+
+    @Test("An account's only workspace is its scope, so a second one is no switch")
+    func singleWorkspaceScope() async {
+        let (lists, _, run) = makeWindow(makeData(workspaces: [personal]))
+        defer { run.cancel() }
+        #expect(await eventually { lists.workspaces.scopeID == "ws-personal" })
+        #expect(lists.workspaces.current == nil)
+    }
+
     @Test("Search and the Completed list are the chosen workspace's")
     func searchAndCompleted() async throws {
         let base = makeData()

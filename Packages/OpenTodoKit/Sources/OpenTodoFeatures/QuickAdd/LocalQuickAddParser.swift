@@ -3,7 +3,7 @@ import OpenTodoModel
 import OpenTodoRepository
 
 /// Reads English and German Quick Add phrases using the device's clock and local projects.
-public struct LocalQuickAddParser: QuickAddParsing {
+public struct LocalQuickAddParser: QuickAddDeviceReading {
     private let calendar: Calendar
     private let now: @Sendable () -> Date
     private let dayStartMinutes: @Sendable () -> Int
@@ -31,6 +31,10 @@ public struct LocalQuickAddParser: QuickAddParsing {
         self.now = now
         self.dayStartMinutes = dayStartMinutes
         self.projects = projects
+    }
+
+    public func preview(_ line: String) async -> QuickAddParseResult? {
+        try? await parse(line)
     }
 
     public func parse(_ line: String) async throws -> QuickAddParseResult? {

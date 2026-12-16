@@ -6,7 +6,8 @@ import XCTest
 /// - the Task menu's Delete (⌘⌫) acts on the selection wherever the keyboard focus is in
 ///   the window, and leaves ⌘⌫ to a text field with the insertion point (issue #422);
 /// - closing the inspector puts the keyboard back in the list on the selected row, and a
-///   deleted or moved selection hands over to the next row (issue #411);
+///   deleted or moved selection hands over to the next surviving row (issue #411), past
+///   the subtasks that go with an expanded parent;
 /// - File › Labels… offers New Label… (issue #402).
 ///
 /// The macOS CI job runs these on the Mac's screen (`scripts/ci/mac-ui-tests.sh`,
@@ -112,6 +113,132 @@ final class MacFocusTests: XCTestCase {
         waitUntil("Space completes the next row: the keyboard is in the list", in: app) { !ideas.exists }
     }
 
+    /// Space on a completed row reopens it and selects the completed row below, with the
+    /// keyboard still in the list.
+    @MainActor
+    func testReopeningSelectsTheNextCompletedRow() {
+        let app = XCUIApplication.launchMac()
+        let plants = element("task-row-fixture-en-water-plants", in: app)
+        let flights = element("task-row-fixture-en-book-flights", in: app)
+        let title = element("task-title-field", in: app)
+        app.pressKey("4", modifierFlags: .command)  // View › Completed
+        waitUntil("Completed lists its tasks", in: app) { plants.exists && flights.exists }
+        plants.click()
+        XCTAssertTrue(wait(for: title, value: "Water the plants"))
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("Space reopens the selected task", in: app) { !plants.exists }
+        XCTAssertTrue(wait(for: title, value: "Book conference flights"), "The next completed row is selected")
+
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("The keyboard is still in the list", in: app) { !flights.exists }
+        XCTAssertTrue(wait(for: title, value: "Fix my bike light"))
+    }
+
+    /// A completed task of an archived project: Space changes nothing, and the inspector
+    /// still shows it.
+    @MainActor
+    func testArchivedProjectsCompletedTaskStaysCompleted() {
+        let app = XCUIApplication.launchMac(defaults: ["OpenTodoResetWorkCompleted": "YES"])
+        for id in [
+            "sidebar-projects", "project-overview-menu-fixture-en-project-work", "structure-archive-project",
+            "structure-archive-confirm",
+        ] {
+            let item = element(id, in: app)
+            waitUntil("\(id) can be clicked", in: app) { item.exists && item.isHittable }
+            item.click()
+        }
+        let archived = element("project-overview-row-fixture-en-project-work", in: app)
+        XCTAssertTrue(archived.waitForNonExistence(timeout: 10), "Work is archived")
+
+        let flights = element("task-row-fixture-en-book-flights", in: app)
+        showArchivedProjects(true, in: app)
+        checkProjectOverview(app)
+        app.pressKey("h", modifierFlags: [.command, .shift])
+        waitUntil("Work lists its archived history", in: app) { flights.exists }
+        flights.click()
+        XCTAssertTrue(
+            wait(for: element("task-title-field", in: app), value: "Book conference flights"), "Its detail opens")
+        app.pressKey(.space, modifierFlags: [])
+        XCTAssertFalse(flights.waitForNonExistence(timeout: 2), "Space reopens nothing")
+    }
+
+    @MainActor
+    func testCompletingAnExpandedParentSelectsTheNextSurvivingRow() {
+        let app = XCUIApplication.launchMac()
+        let (parent, child) = openExpandedHome(in: app)
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("Space completes the parent and its subtask", in: app) { !parent.exists && !child.exists }
+        XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Renew passport"))
+    }
+
+    /// ⌘⌫ on an expanded parent deletes its subtask with it: the selection goes past the
+    /// subtask to the next surviving row, and Space completes that one.
+    @MainActor
+    func testDeletingAnExpandedParentSelectsTheNextSurvivingRow() {
+        let app = XCUIApplication.launchMac()
+        let (parent, child) = openExpandedHome(in: app)
+        let passport = element("task-row-fixture-en-renew-passport", in: app)
+
+        app.pressKey(.delete, modifierFlags: .command)
+        waitUntil("⌘⌫ deletes the task with its subtask", in: app) { !parent.exists && !child.exists }
+        XCTAssertTrue(
+            wait(for: element("task-title-field", in: app), value: "Renew passport"), "The next surviving row is selected")
+
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("Space completes the next surviving row", in: app) { !passport.exists }
+        XCTAssertTrue(element("task-row-fixture-en-pack-gym-bag", in: app).exists, "Only that row is completed")
+    }
+
+    /// Move to Project… takes the subtask along: the same for an expanded parent that leaves
+    /// its project.
+    @MainActor
+    func testMovingAnExpandedParentSelectsTheNextSurvivingRow() {
+        let app = XCUIApplication.launchMac()
+        let (parent, child) = openExpandedHome(in: app)
+        let passport = element("task-row-fixture-en-renew-passport", in: app)
+
+        app.pressKey("m", modifierFlags: [.command, .shift])  // Task › Move to Project…
+        XCTAssertTrue(element("move-filter", in: app).waitForExistence(timeout: 5))
+        app.typeText("Work")
+        app.pressKey(.return, modifierFlags: [])
+        waitUntil("The task left Home with its subtask", in: app) { !parent.exists && !child.exists }
+        XCTAssertTrue(
+            wait(for: element("task-title-field", in: app), value: "Renew passport"), "The next surviving row is selected")
+
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("Space completes the next surviving row", in: app) { !passport.exists }
+    }
+
+    /// Two rows selected with the keyboard, the last one an expanded parent: ⌘⌫ deletes
+    /// both with the subtask, and Space completes the row below them.
+    @MainActor
+    func testDeletingSeveralRowsWithAnExpandedParentSelectsTheNextSurvivingRow() {
+        let app = XCUIApplication.launchMac()
+        let notes = element("task-row-fixture-en-stand-up-notes", in: app)
+        let parent = element("task-row-fixture-en-long-title", in: app)
+        let child = element("task-row-fixture-en-label-boxes", in: app)
+        let call = element("task-row-fixture-en-tokyo-call", in: app)
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        waitUntil("Today lists its tasks", in: app) { notes.exists && toggle.exists && call.exists }
+        toggle.click()
+        waitUntil("The parent shows its subtask", in: app) { child.exists }
+
+        notes.click()
+        XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Write stand-up notes"))
+        app.pressKey(.downArrow, modifierFlags: .shift)
+        XCTAssertTrue(
+            app.staticTexts["2 Tasks Selected"].firstMatch.waitForExistence(timeout: 5), "Shift-↓ adds the parent to the selection")
+
+        app.pressKey(.delete, modifierFlags: .command)
+        waitUntil("⌘⌫ deletes both tasks and the subtask", in: app) { !notes.exists && !parent.exists && !child.exists }
+        XCTAssertTrue(
+            wait(for: element("task-title-field", in: app), value: "Call with the Tokyo office"),
+            "The next surviving row is selected")
+
+        app.pressKey(.space, modifierFlags: [])
+        waitUntil("Space completes the next surviving row", in: app) { !call.exists }
+    }
+
     /// File › Labels…: New Label… is in the sheet and opens the editor.
     @MainActor
     func testLabelsSheetOffersNewLabel() {
@@ -134,6 +261,30 @@ final class MacFocusTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// Opens the Home project, expands "Sort through the boxes…" to show its only subtask,
+    /// and selects it. The row below the two is "Renew passport".
+    @MainActor
+    private func openExpandedHome(in app: XCUIApplication) -> (parent: XCUIElement, child: XCUIElement) {
+        let home = element("sidebar-project:fixture-en-project-home", in: app)
+        waitUntil("The sidebar lists Home", in: app) { home.exists }
+        home.click()
+        let parent = element("task-row-fixture-en-long-title", in: app)
+        let child = element("task-row-fixture-en-label-boxes", in: app)
+        let passport = element("task-row-fixture-en-renew-passport", in: app)
+        let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
+        // Home has tasks Today doesn't: the shed is planned for later.
+        let shed = element("task-row-fixture-en-paint-shed", in: app)
+        waitUntil("Home lists its tasks", in: app) { shed.exists && toggle.exists && passport.exists }
+        toggle.click()
+        waitUntil("The parent shows its subtask", in: app) { child.exists }
+        parent.click()
+        let title = element("task-title-field", in: app)
+        let selected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value BEGINSWITH %@", "Sort through the boxes"), object: title)
+        XCTAssertEqual(XCTWaiter.wait(for: [selected], timeout: 5), .completed, "The parent is selected")
+        return (parent, child)
+    }
 
     @MainActor
     private func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {

@@ -3,6 +3,8 @@ import SwiftUI
 
 /// A sibling of the navigation link so disclosure never opens the inspector or editor.
 struct TaskOutlineRow<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var direction
     let entry: TaskTree.Row
     let tree: TaskTree
     @ViewBuilder let content: () -> Content
@@ -30,11 +32,12 @@ struct TaskOutlineRow<Content: View>: View {
                     .fixedSize()
                 if entry.done < entry.total {
                     Button {
-                        tree.toggle(entry.id)
+                        withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { tree.toggle(entry.id) }
                     } label: {
                         HStack(spacing: 5) {
                             progress
-                            Image(systemName: entry.expanded ? "chevron.down" : "chevron.forward")
+                            Image(systemName: "chevron.forward")
+                                .rotationEffect(.degrees(entry.expanded ? (direction == .rightToLeft ? -90 : 90) : 0))
                                 .font(.caption.bold())
                                 .frame(width: 12)
                         }

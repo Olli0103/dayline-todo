@@ -21,7 +21,9 @@ struct QuickEntryAccountTests {
         let first = FixtureRepository(projects: [Project(id: "a", name: "First")], tasks: [task])
         let second = FixtureRepository(projects: [Project(id: "b", name: "Second")], tasks: [task])
         let bridge = QuickAddIntentBridge()
-        let controller = QuickEntryController(bridge: bridge) { InMemoryQuickAddDraftStore() }
+        let controller = QuickEntryController(
+            bridge: bridge, draftStore: { InMemoryQuickAddDraftStore() },
+            shortcut: QuickEntryShortcutModel(store: InMemoryQuickEntryShortcutStore(), registrar: NoRegistrar()))
         defer { bridge.follow(nil) }
         bridge.follow(first)
         let lists = TaskLists(repository: first)
@@ -37,18 +39,18 @@ struct QuickEntryAccountTests {
         await detail.commitNotes()
 
         await controller.present(from: .menu)
-        let old = try #require(controller.activeModel)
+        let old = try #require(controller.session?.model)
         try await waitFor { old.projectOptions.map(\.id) == ["a"] }
         old.title = "First draft"
-        #expect(controller.isVisible)
+        #expect(controller.panel?.isVisible == true)
         bridge.follow(second)
-        #expect(!controller.isVisible)
-        #expect(controller.activeModel == nil)
+        #expect(controller.panel?.isVisible != true)
+        #expect(controller.session?.model == nil)
         #expect(await !old.save())
         #expect(TaskLists(repository: second).noteDrafts.draft(of: "note") == nil)
 
         await controller.present(from: .menu)
-        let current = try #require(controller.activeModel)
+        let current = try #require(controller.session?.model)
         try await waitFor { current.projectOptions.map(\.id) == ["b"] }
         #expect(current.title.isEmpty)
         current.title = "Second task"
@@ -61,7 +63,7 @@ struct QuickEntryAccountTests {
         await controller.present(from: .menu)
         current.title = "Before sign-out"
         bridge.follow(nil)
-        #expect(!controller.isVisible)
+        #expect(controller.panel?.isVisible != true)
         #expect(controller.undoHandoff.pendingCount == 0)
         #expect(await !current.save())
         #expect(await second.allTasks().map(\.title).sorted() == ["Second task", "Test"])

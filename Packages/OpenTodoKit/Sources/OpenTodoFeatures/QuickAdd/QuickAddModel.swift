@@ -21,7 +21,9 @@ import OpenTodoRepository
 /// - **Drafts survive termination:** every change of an edited draft is written to the
 ///   ``QuickAddDraftStore``; a new model starts from the stored draft. The app's store
 ///   puts the file write off by up to half a second (``CoalescingQuickAddDraftStore``),
-///   so typing never waits for the disk.
+///   so typing never waits for the disk. A draft that could not be written, read or
+///   removed is reported in ``draftProblem`` (issue #39) with ``retryDraft()`` and
+///   ``discardEarlierDraft()``; typing and saving go on.
 /// - **Recognised words:** with a ``QuickAddParsing``, the line is parsed while the user types; recognised words set their
 ///   option, are highlighted (``tokens``) and are left out of the saved title. Choosing
 ///   an option by hand, or ``clear(_:)``, keeps the words as text.
@@ -29,7 +31,9 @@ import OpenTodoRepository
 ///   ``QuickAddStagedParsing`` the device's reading is applied as soon as typing pauses;
 ///   the server's answer replaces it when it arrives, at most one request a second. An
 ///   answer later than ``serverBudget`` is dropped when the user chose an option by hand
-///   meanwhile; one for a line that has changed is always dropped. Saving never waits.
+///   meanwhile; one for a line that has changed is always dropped. Saving never waits for
+///   the server: a line that was not read yet (Return right after typing or pasting) is
+///   read on the device first (issue #4).
 ///   What the server read stays while its words stay: the device's reading at the next
 ///   pause does not take it away, so an option does not come and go while the user types.
 /// - **Why a `#project` was not applied:** ``projectHint``.
@@ -52,6 +56,14 @@ public final class QuickAddModel {
         /// The change doesn't fit the local state (for example the task already
         /// exists or was already undone). Retrying won't help.
         case conflict
+        /// The draft's section was deleted, or its project takes no tasks any more. Another
+        /// target is needed; nothing is redirected without the user.
+        case sectionUnavailable
+        /// The draft's project is gone, archived or view-only. Another target is needed.
+        case projectUnavailable
+
+        /// `true` when choosing another target is the way on, not trying again.
+        public var needsAnotherTarget: Bool { self == .sectionUnavailable || self == .projectUnavailable }
     }
 
     /// The task being captured.
@@ -59,7 +71,114 @@ public final class QuickAddModel {
     public private(set) var phase: Phase = .editing
     /// Whether the capture sheet is shown. Set by ``present(in:)``, cleared by a
     /// successful save or a discard; bind the sheet to it.
-    public var isPresented = false
+    public var isPresented = false {
+        didSet { if !isPresented { inlineHeading = nil } }
+    }
+    /// The heading whose inline editor is open; `nil` for the sheet or popover. While it is
+    /// set, the model follows the heading: when its section is deleted or its project takes
+    /// no tasks any more, an edited draft moves to the sheet (``leaveLostHeading()``).
+    public private(set) var inlineHeading: TaskListHeading? {
+        didSet {
+            guard inlineHeading != oldValue else { return }
+            leavesInlineAfterSave = false
+            followInlineHeading()
+        }
+    }
+
+    public var showsModal: Bool {
+        get { isPresented && inlineHeading == nil }
+        set { if inlineHeading == nil { isPresented = newValue } }
+    }
+
+    /// Share the window's draft, recognition and undo. Never redirect an earlier edit.
+    public func presentInline(in project: ProjectID, section: ProjectSection?) {
+        guard !isPresented, acceptsTasks(project),
+              section == nil || (section?.projectID == project && section?.deletedAt == nil) else { return }
+        if draftProblem != nil { retryDraft() }
+        if draft.isEdited && (draft.projectID != project || draft.section?.id != section?.id) {
+            presentRestoredDraft()
+            return
+        }
+        if !draft.isEdited {
+            adopt(.project(project))
+            draft.initialSection = section
+        }
+        // The heading takes tasks again (restored, or access given back).
+        if failure?.needsAnotherTarget == true { phase = .editing }
+        inlineHeading = .section(project, section?.id)
+        sourceID = nil
+        isConfirmingDiscard = false
+        isPresented = true
+    }
+
+    /// The inline editor's heading was folded or its screen left: closes it and keeps the
+    /// draft. While a save runs it closes with the save; when that fails, the draft opens in
+    /// the sheet, since the editor that would say so is gone.
+    public func leaveInlineEditor(in project: ProjectID) {
+        guard case let .section(id, _) = inlineHeading, id == project else { return }
+        guard !isSaving else {
+            leavesInlineAfterSave = true
+            return
+        }
+        isConfirmingDiscard = false
+        isPresented = false
+    }
+
+    /// Whether the window's own lists let the user add tasks to `project`. A project they
+    /// have not loaded yet counts as writable; ``save()`` checks the stored data.
+    private func acceptsTasks(_ project: ProjectID) -> Bool {
+        guard team?.canWriteTasks(in: project) != false else { return false }
+        guard projects.hasLoaded else { return true }
+        return projects.project(project)?.isArchived == false
+    }
+
+    /// Watches the inline editor's heading while it is open.
+    private func followInlineHeading() {
+        for follower in inlineFollowers { follower.cancel() }
+        inlineFollowers = []
+        guard case let .section(project, section) = inlineHeading else { return }
+        let accepting = Observations { @MainActor [weak self] in self?.acceptsTasks(project) ?? true }
+        inlineFollowers.append(
+            Task { [weak self] in
+                for await accepts in accepting where !accepts {
+                    guard !Task.isCancelled else { return }
+                    self?.leaveLostHeading()
+                }
+            })
+        guard let section else { return }
+        let snapshots = repository.sections(project)
+        inlineFollowers.append(
+            Task { [weak self] in
+                for await current in snapshots
+                where !current.contains(where: { $0.id == section && $0.deletedAt == nil }) {
+                    guard !Task.isCancelled else { return }
+                    self?.leaveLostHeading()
+                }
+            })
+    }
+
+    /// The inline editor's heading is gone from the list, and the editor with it. An edited
+    /// draft opens in the sheet, with its text and options, so that the user sees it and picks
+    /// another target; an unedited one closes. A running save is left to finish first.
+    private func leaveLostHeading() {
+        guard case let .section(project, section) = inlineHeading else { return }
+        guard !isSaving else {
+            leavesInlineAfterSave = true
+            return
+        }
+        isConfirmingDiscard = false
+        guard draft.isEdited else {
+            isPresented = false
+            return
+        }
+        // Words such as "#Home" may have given the draft another target, which still stands.
+        if draft.projectID == project, draft.section?.id == section {
+            phase = .failed(Self.unavailableTarget(of: draft))
+        }
+        sourceID = nil
+        inlineHeading = nil
+    }
+
     /// Whether "Discard this task?" is shown. Bind the confirmation dialog to it.
     public var isConfirmingDiscard = false
     /// The task created by the most recent save, until it is undone or the
@@ -96,6 +215,9 @@ public final class QuickAddModel {
     @ObservationIgnored private let serverBudget: Duration
     @ObservationIgnored private let serverInterval: Duration
     @ObservationIgnored private var parseTask: Task<Void, Never>?
+    @ObservationIgnored private var inlineFollowers: [Task<Void, Never>] = []
+    /// The inline editor went away while a save ran (``leaveInlineEditor(in:)``).
+    @ObservationIgnored private var leavesInlineAfterSave = false
     /// When the last request that may reach the server started.
     @ObservationIgnored private var lastParseStart: ContinuousClock.Instant?
     /// Counts the options chosen by hand, so a late server answer can tell that one was.
@@ -103,6 +225,12 @@ public final class QuickAddModel {
     /// The value of ``handEdits`` when each option was last chosen by hand, so an answer
     /// can tell which options were chosen after its line was read.
     @ObservationIgnored private var handEditOfOption: [QuickAddOption: Int] = [:]
+    /// The line when each option was last chosen by hand. Its words for that option are
+    /// text, also when they are only read after the choice.
+    @ObservationIgnored private var lineAtHandEdit: [QuickAddOption: String] = [:]
+    /// The line the options and tokens were last read from; `nil` once it was edited, or
+    /// when nothing was read yet.
+    @ObservationIgnored private var readLine: String?
     /// What the server's last answer read that the device did not read the same way (words
     /// only the server knows, or words it reads otherwise). While those words stay in the
     /// line, the device's reading at the next pause keeps them (``keepingServerWords(_:)``).
@@ -144,6 +272,10 @@ public final class QuickAddModel {
         draft = store.load() ?? .new(for: .inbox, today: CalendarDay(now(), in: calendar))
     }
 
+    deinit {
+        for follower in inlineFollowers { follower.cancel() }
+    }
+
     // MARK: - Editing
 
     /// The line being typed, recognised words included (see ``savedTitle``).
@@ -157,6 +289,7 @@ public final class QuickAddModel {
                 draft.keptAsText.removeAll { !newValue.contains($0.text) }
             }
             hints.removeAll { !newValue.contains($0.text) }
+            readLine = nil
             scheduleParse()
         }
     }
@@ -171,7 +304,10 @@ public final class QuickAddModel {
     /// The user chose `options` by hand: a chip's menu or picker, or its ×.
     private func choseByHand(_ options: QuickAddOption...) {
         handEdits += 1
-        for option in options { handEditOfOption[option] = handEdits }
+        for option in options {
+            handEditOfOption[option] = handEdits
+            lineAtHandEdit[option] = draft.title
+        }
     }
 
     /// Why a `#name` of the line set no project; `nil` when there is nothing to say. It
@@ -198,13 +334,16 @@ public final class QuickAddModel {
     }
 
     /// The chosen project; `nil` for none (the Inbox, unless there is a due date).
-    /// Choosing one keeps recognised project words as text.
+    /// Choosing one keeps recognised project words as text. Choosing a project leaves the
+    /// section, also the same project again once its section is gone.
     public var projectID: ProjectID? {
         get { draft.projectID }
         set {
             choseByHand(.project)
+            let lostSection = failure == .sectionUnavailable
             edit {
                 $0.keepWordsAsText(for: .project)
+                if newValue != $0.projectID || lostSection { $0.initialSection = nil }
                 $0.projectID = newValue
             }
         }
@@ -304,7 +443,8 @@ public final class QuickAddModel {
     /// × on a chip: removes the option (no date, no priority, no project). Words that
     /// set it stay in the title as plain text and aren't recognised again.
     public func clear(_ option: QuickAddOption) {
-        choseByHand(option)
+        // Without a date there is no rule either (below).
+        if option == .due { choseByHand(.due, .recurrence) } else { choseByHand(option) }
         edit { draft in
             draft.keepWordsAsText(for: option)
             switch option {
@@ -382,7 +522,9 @@ public final class QuickAddModel {
     /// Opens capture in `context` (see ``adopt(_:)``).
     /// - Parameter sourceID: The control that opened it, for the sheet's transition.
     public func present(in context: QuickAddContext, from sourceID: String? = nil) {
-        adopt(context)
+        if draftProblem != nil { retryDraft() }
+        inlineHeading = nil
+        if !draft.isEdited || draft.initialSection == nil { adopt(context) }
         self.sourceID = sourceID
         isConfirmingDiscard = false
         isPresented = true
@@ -392,7 +534,8 @@ public final class QuickAddModel {
     /// due date unless the user already chose a project or date; a typed title is
     /// always kept. So an unsaved draft is never changed behind the user's back.
     public func adopt(_ context: QuickAddContext) {
-        guard !draft.hasChangedOptions else { return }
+        guard !draft.hasChangedOptions, draft.initialSection == nil || !draft.isEdited else { return }
+        draft.initialSection = nil
         let fresh = QuickAddDraft.new(for: context, today: today)
         let unchanged =
             draft.context == context && draft.initialProjectID == fresh.initialProjectID
@@ -418,11 +561,34 @@ public final class QuickAddModel {
         return true
     }
 
+    // MARK: - The stored draft
+
+    /// What is wrong with the draft kept on the device; `nil` when nothing is (issue #39).
+    public var draftProblem: QuickAddDraftProblem? { store.problem }
+
+    /// Tries again to store the current draft and to read an earlier one. The earlier draft
+    /// opens when nothing has been typed; typed text is never replaced.
+    public func retryDraft() {
+        guard !isSaving else { return }
+        if draft.isEdited { store.save(draft) }
+        store.retry()
+        guard !draft.isEdited, let earlier = store.load() else { return }
+        draft = earlier
+        readLine = nil
+        scheduleParse()
+    }
+
+    /// Deletes the earlier draft that can't be read. What is being typed stays.
+    public func discardEarlierDraft() {
+        store.discardEarlier()
+    }
+
     // MARK: - Recognising
 
     /// Reconcile an open or restored draft with the device's current choice.
     public func recognitionPreferenceChanged() {
         parseTask?.cancel()
+        readLine = nil
         if recognitionEnabled() {
             if !title.isEmpty { scheduleParse() }
         } else {
@@ -434,6 +600,7 @@ public final class QuickAddModel {
         serverTokens = []
         guard !draft.optionsFromWords.isEmpty || !draft.tokens.isEmpty || !hints.isEmpty else { return }
         apply(nil, to: title)
+        readLine = nil
     }
 
     /// Parses the line after typing pauses (``parseDelay``). The device's reading needs no
@@ -493,7 +660,7 @@ public final class QuickAddModel {
                 return
             }
             guard isCurrent() else { return }
-            apply(result, to: line)
+            apply(keepingChoicesByHand(result, since: editsAtStart, in: line), to: line)
             return
         }
         let preview = await staged.preview(line)
@@ -518,22 +685,44 @@ public final class QuickAddModel {
         apply(keepingChoicesByHand(refined, since: editsAtStart, in: line), to: line)
     }
 
+    /// Reads the line on the device when that has not happened since the last change, so
+    /// that a task saved at once is the same as one saved after a pause (issue #4). The
+    /// server is not asked. A line that was read is left alone: what its chips show, the
+    /// server's reading included, is what is saved.
+    private func readBeforeSaving() async {
+        let device = parsing as? any QuickAddDeviceReading
+        while let device, recognitionEnabled(), readLine != draft.title, !Task.isCancelled {
+            let line = draft.title
+            let edits = handEdits
+            let reading = await device.preview(line)
+            // Typed on, switched off or cancelled meanwhile: look again.
+            guard recognitionEnabled(), draft.title == line, !Task.isCancelled else { continue }
+            apply(keepingChoicesByHand(keepingServerWords(reading), since: edits, in: line), to: line)
+        }
+        if !recognitionEnabled() { clearRecognisedOptions() }
+    }
+
     /// `result` without the words for an option the user chose by hand after `edits`, that
-    /// is, after the line was read. Choosing an option by hand keeps its recognised words
-    /// as text; these words are the same case, only that their recognition arrives after
-    /// the choice. They are kept as text too, so the next parse does not bring them back.
+    /// is, after the line was read, and without the words that were already in the line when
+    /// the user chose their option (picked before typing paused). Choosing an option by hand
+    /// keeps its recognised words as text; these words are the same case, only that their
+    /// recognition arrives after the choice. They are kept as text too, so the next parse
+    /// does not bring them back.
     ///
     /// A late answer is dropped whole before it gets here (``serverBudget``). This applies
     /// to an answer in time, and to the device's own reading.
     private func keepingChoicesByHand(_ result: QuickAddParseResult?, since edits: Int, in line: String)
         -> QuickAddParseResult?
     {
-        let chosen = Set(handEditOfOption.filter { $0.value > edits }.keys)
-        guard !chosen.isEmpty, var result else { return result }
-        let late = result.tokens.filter { chosen.contains($0.option) }
+        guard !handEditOfOption.isEmpty, var result else { return result }
+        func isText(_ token: QuickAddToken) -> Bool {
+            (handEditOfOption[token.option] ?? 0) > edits
+                || lineAtHandEdit[token.option]?.contains(token.text) == true
+        }
+        let late = result.tokens.filter(isText)
             .compactMap { QuickAddToken(value: $0.value, range: $0.range, in: line) }
         guard !late.isEmpty else { return result }
-        result.tokens.removeAll { chosen.contains($0.option) }
+        result.tokens.removeAll(where: isText)
         edit { draft in
             for token in late
             where !draft.keptAsText.contains(where: { $0.option == token.option && $0.text == token.text }) {
@@ -571,6 +760,7 @@ public final class QuickAddModel {
     }
 
     private func apply(_ result: QuickAddParseResult?, to line: String) {
+        readLine = line
         let team = team
         let found = result?.tokens ?? []
         var hints = result?.hints ?? []
@@ -630,15 +820,23 @@ public final class QuickAddModel {
     /// Saves the draft as a new task in one step and closes capture.
     ///
     /// The draft is kept until the task is stored, and stays when the save fails, so
-    /// the user's text is never lost.
+    /// the user's text is never lost. A line typed or pasted just before is read on the
+    /// device first (``readBeforeSaving()``); the server is never waited for.
     /// - Returns: `true` when the task was created.
     @discardableResult
     public func save() async -> Bool {
         guard canSave else { return false }
         parseTask?.cancel()
-        if !recognitionEnabled() { clearRecognisedOptions() }
-        let saving = draft
+        // From here on no parse that is still running changes the draft.
         phase = .saving
+        await readBeforeSaving()
+        guard !invalidated, !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
+        let saving = draft
+        // A draft can outlive its section, its project or the right to write there.
+        let isAvailable = await isTargetAvailable(of: saving)
+        // Quick Entry may have ended its account session during the lookup.
+        guard !invalidated, !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
+        guard isAvailable else { return endSave(Self.unavailableTarget(of: saving)) }
         let task = saving.task(createdAt: now())
         do {
             let id = try await repository.perform(.create(id: saving.commandID, task: task))
@@ -651,12 +849,58 @@ public final class QuickAddModel {
             onSave?(saved)
             return true
         } catch is CancellationError {
-            phase = .editing
-            return false
+            return endSave(nil)
+        } catch CommandError.unsupported(_, .readOnlyProject) {
+            // The repository knows of a lost role before the window's team does.
+            return endSave(Self.unavailableTarget(of: saving))
         } catch {
-            phase = .failed(Self.failure(for: error))
-            return false
+            return endSave(Self.failure(for: error))
         }
+    }
+
+    /// Ends a save that created nothing. The draft stays, and stays in sight: when the inline
+    /// editor is gone, or its heading takes no tasks any more, it opens in the sheet.
+    /// - Returns: `false`, for ``save()``.
+    private func endSave(_ failure: Failure?) -> Bool {
+        phase = failure.map(Phase.failed) ?? .editing
+        let target = draft.projectID.map { TaskListHeading.section($0, draft.section?.id) }
+        let lostHeading = failure?.needsAnotherTarget == true && target == inlineHeading
+        if leavesInlineAfterSave || lostHeading {
+            isConfirmingDiscard = false
+            sourceID = nil
+            inlineHeading = nil
+        }
+        return false
+    }
+
+    /// Whether `draft` can be saved where it points, from the data stored on the device,
+    /// without a network request. The project is read last, and the window's own lists after
+    /// it, so as little as possible can change before the write.
+    private func isTargetAvailable(of draft: QuickAddDraft) async -> Bool {
+        guard let projectID = draft.projectID else { return true }
+        if let section = draft.section {
+            var snapshots = repository.sections(projectID).makeAsyncIterator()
+            let current = await snapshots.next() ?? []
+            guard
+                current.contains(where: {
+                    $0.id == section.id && $0.projectID == projectID && $0.deletedAt == nil
+                })
+            else { return false }
+        }
+        var snapshots = repository.projects().makeAsyncIterator()
+        let current = await snapshots.next() ?? []
+        if let project = current.first(where: { $0.id == projectID }) {
+            guard !project.isArchived else { return false }
+        } else {
+            // Gone from the device. Only words of the line may name a project that is not here
+            // yet: the server reads `#name` against its own list, which can be ahead of sync.
+            guard draft.optionsFromWords.contains(.project), projectID != draft.initialProjectID else { return false }
+        }
+        return team?.canWriteTasks(in: projectID) != false
+    }
+
+    private static func unavailableTarget(of draft: QuickAddDraft) -> Failure {
+        draft.section == nil ? .projectUnavailable : .sectionUnavailable
     }
 
     private var invalidated = false
@@ -756,19 +1000,28 @@ public final class QuickAddModel {
     /// Changes the draft and stores it: an edited draft is kept, an unedited one
     /// removed.
     private func edit(_ change: (inout QuickAddDraft) -> Void) {
+        let (project, section) = (draft.projectID, draft.section?.id)
         change(&draft)
+        // Another target was chosen: what was wrong with the last one no longer applies.
+        if failure?.needsAnotherTarget == true, (project, section) != (draft.projectID, draft.section?.id) {
+            phase = .editing
+        }
         store.save(draft.isEdited ? draft : nil)
     }
 
-    /// A fresh draft in the same context, with new IDs.
+    /// A fresh draft in the same context, with new IDs; or the earlier draft that waited for
+    /// this one to be finished (``QuickAddDraftProblem/earlierWaiting``).
     private func reset() {
         parseTask?.cancel()
         hints = []
         serverTokens = []
         handEditOfOption = [:]
+        lineAtHandEdit = [:]
+        readLine = nil
         draft = .new(for: draft.context, today: today)
         phase = .editing
         store.save(nil)
+        if let earlier = store.load() { draft = earlier }
     }
 
     private static func failure(for error: any Error) -> Failure {

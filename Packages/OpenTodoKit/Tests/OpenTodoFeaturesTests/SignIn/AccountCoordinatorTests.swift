@@ -11,7 +11,7 @@ struct AccountCoordinatorTests {
         let coordinator = try AccountCoordinator.samples()
         let servers = coordinator.servers
         try #require(servers.count == 2)
-        try await waitUntil { servers.allSatisfy { $0.projects.count == 2 && $0.workspaces.count == 2 } }
+        try await waitUntil { servers.allSatisfy { $0.projects.count == 3 && $0.workspaces.count == 2 } }
         let a = servers[0]
         let b = servers[1]
         let ref = ProjectRef("shared", owner: a.id)

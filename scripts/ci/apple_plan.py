@@ -75,6 +75,14 @@ def selectors(platform, suites):
             chosen.add("PhoneShellUITests/testCompleteAndUndoFromAccessory")
     else:
         raise ValueError(platform)
+    if {"ProjectsTests", "QuickAddTests"}.intersection(suites):
+        chosen.add("MacProjectSectionCaptureUITests" if platform == "Mac" else "ProjectSectionCaptureUITests")
+    if platform == "Mac" and {"CompletedTests", "TaskTreesTests", "ProjectsTests"}.intersection(suites):
+        chosen.add("MacFocusTests")
+    if "ProjectsTests" in suites:
+        chosen.add("MacProjectOverviewUITests" if platform == "Mac" else "ProjectOverviewUITests")
+    if "SettingsTests" in suites:
+        chosen.add("MacHelpUITests" if platform == "Mac" else "HelpUITests")
     return ["OpenTodoTests"] + ["OpenTodoUITests/" + name for name in sorted(chosen)]
 
 
@@ -86,12 +94,48 @@ def passed_paths(node, ancestors=()):
         yield from passed_paths(child, path)
 
 
+# One passing method must not mask a skipped flow in these small, deterministic suites.
+SECTION_FLOWS = ("testSectionsFoldIndependently", "testInlineAddLandsInPlanningAndCanBeUndone",
+                 "testCancelledInlineAddLeavesPlanningEmpty")
+OVERVIEW_FLOWS = ("testOpenWorkFromOverview", "testArchiveAndRestoreWork", "testFiltersAndBack",
+                  "testReportingOpensWithFilters")
+REQUIRED_FLOWS = {
+    "CompletedTests": ("testBackFromTheDetailReturnsToTheCompletedRowOrItsNeighbour",
+                       "testArchivedProjectsTaskCannotBeReopened"),
+    "MacFocusTests": (
+        "testReopeningSelectsTheNextCompletedRow", "testArchivedProjectsCompletedTaskStaysCompleted",
+        "testCompletingAnExpandedParentSelectsTheNextSurvivingRow",
+        "testDeletingAnExpandedParentSelectsTheNextSurvivingRow",
+        "testMovingAnExpandedParentSelectsTheNextSurvivingRow",
+        "testDeletingSeveralRowsWithAnExpandedParentSelectsTheNextSurvivingRow",
+    ),
+    "PhoneShellUITests": (
+        "testWorkspaceSwitchClosesDetailsInOtherTabs", "testRelaunchInAnotherWorkspaceDropsTheStoredDetail",
+    ),
+    "WideSidebarUITests": (
+        "testWorkspaceSwitchClosesDetailsAndKeepsToday", "testWorkspaceSwitchLeavesTheOpenProjectForTheInbox",
+        "testSidebarKeepsItsRowsWhileItScrolls", "testHidingTheSidebarKeepsTheListAndBringsTheRowsBack",
+        "testRowsStandBesideTheSidebarAndCompleteFromTheCircle", "testCompletionCirclesStayAlignedAcrossLists",
+        "testTaskDetailOpensBesideTheSidebar", "testRelaunchKeepsTheLabelChosenInTheSidebar",
+    ),
+    "ProjectOverviewUITests": OVERVIEW_FLOWS,
+    "MacProjectOverviewUITests": OVERVIEW_FLOWS,
+    "ProjectSectionCaptureUITests": SECTION_FLOWS,
+    "MacProjectSectionCaptureUITests": SECTION_FLOWS,
+    "LabSidebarUITests": ("testFavoritesAndFoldingSurviveRelaunch", "testWorkspaceFilterLeavesTodayAndInboxAlone"),
+    "MacLabSidebarUITests": ("testFavoritesAndFoldingSurviveRelaunch", "testWorkspaceFilterLeavesTodayAlone"),
+}
+
+
 def verify(report, required):
     passed = [path for root in report["testNodes"] for path in passed_paths(root)]
     for selector in required:
         parts = selector.split("/")
-        if not any(all(part in path for part in parts) for path in passed):
-            raise ValueError("No passing cases for " + selector)
+        methods = REQUIRED_FLOWS.get(parts[1], ()) if len(parts) == 2 and parts[0] == "OpenTodoUITests" else ()
+        for method in methods or (None,):
+            target = parts + [method] if method else parts
+            if not any(all(part in path for part in target) for path in passed):
+                raise ValueError("No passing cases for " + "/".join(target))
     return len(passed)
 
 

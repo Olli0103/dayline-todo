@@ -4,18 +4,15 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
-/// The sidebar: Inbox, Today and Upcoming with tinted symbols, like Mail and Reminders
-/// (docs/ux-concept.md §3.3 and §4.4: Inbox in the accent colour, Today an orange sun,
-/// Upcoming a red calendar), Inbox and Today with their open-task counts; then every
-/// project with its progress ring and count, sub-projects under a disclosure triangle; then
-/// Completed with a green check (#89). With two or more workspaces the workspace switcher
-/// sits above them all (issue #196). It is the system's floating glass sidebar of
+/// The sidebar uses the icon family and density selected in Appearance. Projects
+/// keeps its progress rings and open counts in every style.
+/// The workspace switcher sits above them all (issue #196). It is the system's floating glass sidebar of
 /// `NavigationSplitView`: no custom background or material.
 ///
 /// A project's context menu edits it, adds a sub-project, opens its Sections, moves it
-/// among its siblings and deletes it, as far as the user's role allows (issue #320);
-/// File › New Project… adds a top-level one. Labels are not listed here: File › Labels…
-/// manages them (the iPhone lists them in the Projects tab).
+/// among its siblings, archives it and deletes it, as far as the user's role allows (issue #320);
+/// File › New Project… adds a top-level one. Filters & Labels opens the workspace’s filters
+/// and label management.
 ///
 /// With a shared project (issue #159): Assigned to me under Upcoming (owner decision Q3)
 /// and the people symbol after a shared project's name (Q5). Today's count leaves out
@@ -27,6 +24,8 @@ import SwiftUI
 /// each names the list, and the Accessibility Inspector otherwise reports an image
 /// without a description, or reads the symbol's name ("tray") before the title (#413).
 struct MacSidebar: View {
+    @AppStorage(SidebarStyle.key) private var sidebarStyle = SidebarStyle.clear
+    @Environment(\.openWindow) private var openWindow
     let lists: TaskLists
     let counts: ProjectCountsModel
     @Binding var selection: SidebarItem?
@@ -56,9 +55,7 @@ struct MacSidebar: View {
                     Label {
                         Text("Inbox", tableName: "Mac")
                     } icon: {
-                        Image(systemName: "tray")
-                            .foregroundStyle(.accentText)
-                            .accessibilityHidden(true)
+                        SidebarGlyph(icon: .inbox, style: sidebarStyle)
                     }
                 }
                 // A task dropped here leaves its project (issue #336).
@@ -67,9 +64,7 @@ struct MacSidebar: View {
                     Label {
                         Text("Today", tableName: "Mac")
                     } icon: {
-                        Image(systemName: "sun.max.fill")
-                            .foregroundStyle(.orange)
-                            .accessibilityHidden(true)
+                        SidebarGlyph(icon: .today, style: sidebarStyle)
                     }
                 }
                 // No count, as in the concept (docs/ux-concept.md §3.3): Upcoming has
@@ -78,9 +73,17 @@ struct MacSidebar: View {
                     Label {
                         Text("Upcoming", tableName: "Mac")
                     } icon: {
-                        Image(systemName: "calendar")
-                            .foregroundStyle(.red)
-                            .accessibilityHidden(true)
+                        SidebarGlyph(icon: .upcoming, style: sidebarStyle)
+                    }
+                }
+                row(.filters, count: 0) {
+                    Label { FiltersText.title } icon: {
+                        SidebarGlyph(icon: .filters, style: sidebarStyle)
+                    }
+                }
+                row(.reporting, count: 0) {
+                    Label { ReportingText.title } icon: {
+                        SidebarGlyph(icon: .reporting, style: sidebarStyle)
                     }
                 }
                 if lists.team.offersAssignedToMe {
@@ -97,14 +100,21 @@ struct MacSidebar: View {
             }
 
             Section {
+                // The projects' root stands in for the section's heading, and opens the
+                // overview of every project.
+                row(.projects, count: 0) {
+                    Label {
+                        Text("Projects", tableName: "Mac")
+                    } icon: {
+                        SidebarGlyph(icon: .projects, style: sidebarStyle)
+                    }
+                }
                 projects
-            } header: {
-                Text("Projects", tableName: "Mac")
             }
 
             // Archived projects (issue #418): a section of its own below Projects, closed
             // until asked for. A row opens the project read-only; it takes no dropped
-            // task and has no menu to manage it.
+            // task, and its menu only restores it.
             if !lists.projects.archivedRows.isEmpty {
                 Section(isExpanded: $showsArchived) {
                     ForEach(lists.projects.archivedRows) { archived in
@@ -124,6 +134,10 @@ struct MacSidebar: View {
                             ProjectProgressRing.accessibilityValue(lists.counts.counts.progress(for: archived.id))
                         )
                         .help(Text(verbatim: archived.project.name))
+                        .contextMenu {
+                            StructureArchivedProjectMenu(
+                                project: archived.project, structure: lists.structure, failure: $failure)
+                        }
                     }
                 } header: {
                     Text("Archived", tableName: "Mac")
@@ -136,23 +150,37 @@ struct MacSidebar: View {
                     Label {
                         CompletedText.title
                     } icon: {
-                        Image(systemName: "checkmark.circle")
-                            .foregroundStyle(.green)
-                            .accessibilityHidden(true)
+                        SidebarGlyph(icon: .completed, style: sidebarStyle)
                     }
                 }
                 row(.trash, count: 0) {
                     Label {
                         Text("Trash", tableName: "Trash")
                     } icon: {
-                        Image(systemName: "trash")
-                            .accessibilityHidden(true)
+                        SidebarGlyph(icon: .trash, style: sidebarStyle)
                     }
                 }
             }
         }
         .listStyle(.sidebar)
         .accessibilityIdentifier("sidebar")
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            Button {
+                openWindow(id: MacHelpScene.id)
+            } label: {
+                Label {
+                    Text("Help", tableName: "Help")
+                } icon: {
+                    SidebarGlyph(icon: .help, style: sidebarStyle)
+                }
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .accessibilityIdentifier("sidebar-help")
+        }
     }
 
     @ViewBuilder
@@ -223,6 +251,7 @@ struct MacSidebar: View {
         @ViewBuilder label: () -> Content
     ) -> some View {
         label()
+            .padding(.vertical, sidebarStyle.rowPadding)
             .badge(count)
             .tag(item)
             .accessibilityIdentifier("sidebar-\(item.rawValue)")

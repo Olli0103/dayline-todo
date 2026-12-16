@@ -190,7 +190,8 @@ struct StructureLabelMenu: View {
 
 /// A project's actions (context menu), as far as the user's role allows (upstream
 /// web/src/lib/sharing.ts v1.15.0): Edit…, New Sub-project…, Sections…, Move Up, Move
-/// Down, Delete…. Nothing for a viewer.
+/// Down, Archive… (issue #418), Delete…. Nothing for a viewer, and nothing in an archived
+/// project, which has ``StructureArchivedProjectMenu``.
 struct StructureProjectMenu: View {
     let project: Project
     let rights: ProjectRights
@@ -250,6 +251,19 @@ struct StructureProjectMenu: View {
                 }
             }
         }
+        if rights.canArchiveProject {
+            Divider()
+            Button {
+                deletion = .archive(project)
+            } label: {
+                Label {
+                    Text("Archive…", tableName: "Structure")
+                } icon: {
+                    Image(systemName: "archivebox")
+                }
+            }
+            .accessibilityIdentifier("structure-archive-project")
+        }
         if rights.canDeleteProject {
             Divider()
             Button(role: .destructive) {
@@ -261,6 +275,29 @@ struct StructureProjectMenu: View {
                     Image(systemName: "trash")
                 }
             }
+        }
+    }
+}
+
+/// The one action of an archived project (context menu or swipe, issue #418): Restore, for
+/// the people who may archive it (``StructureModel/canRestore(_:)``). Empty for anyone else.
+struct StructureArchivedProjectMenu: View {
+    let project: Project
+    let structure: StructureModel
+    @Binding var failure: StructureFailure?
+
+    var body: some View {
+        if structure.canRestore(project.id) {
+            Button {
+                Task { failure = await structure.restoreProject(project) }
+            } label: {
+                Label {
+                    Text("Restore", tableName: "Structure")
+                } icon: {
+                    Image(systemName: "arrow.uturn.backward")
+                }
+            }
+            .accessibilityIdentifier("structure-restore-project")
         }
     }
 }

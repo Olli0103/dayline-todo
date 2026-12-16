@@ -384,8 +384,17 @@ enum ExchangeApplier {
                 let id = ProjectID(entity.id)
                 let current = try tx.project(id)
                 let currentDeletedAt = try tx.projectDeletedAt(id)
-                let (row, deletedAt, skipped) = RowMaterializer.project(
+                var (row, deletedAt, skipped) = RowMaterializer.project(
                     id, current: current, currentDeletedAt: currentDeletedAt, winners: winners)
+                // `archived` is optional: a project the server never had a value for is
+                // active. Without this, an archive the server refused would stay in the row
+                // once its op is gone (issue #418). A project without any register exists on
+                // this device only and keeps its row.
+                if row?.isArchived == true, winners[ProjectField.archived.rawValue] == nil,
+                    try !tx.fieldRegisters(of: entity).isEmpty
+                {
+                    row?.isArchived = false
+                }
                 diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
                 guard let row else { continue }
                 if row != current { try tx.upsertProject(row) }

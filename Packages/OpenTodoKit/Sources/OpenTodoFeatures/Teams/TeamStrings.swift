@@ -17,7 +17,7 @@ public enum TeamStrings {
         // A project the user may only view (Q6), and the people symbol of a shared one (Q5).
         "You can view this project", "Shared project",
         // An archived project, read-only until it is restored (issue #418).
-        "This project is archived. Restore it in the OpenTodo web app to change it.",
+        "This project is archived. Restore it to change it.",
         // The Assignee row, the member picker and the task rows (T3, T4).
         "Assignee", "Unassigned", "You", "Someone else",
         "In a personal project only you can be assigned.",

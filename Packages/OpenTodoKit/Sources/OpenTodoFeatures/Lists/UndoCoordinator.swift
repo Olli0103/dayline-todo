@@ -73,6 +73,10 @@ public enum UndoAction: Hashable, Sendable {
     case assigneeChanged
     /// A project, section or label added, changed, deleted or moved (issue #320).
     case structure(StructureUndo)
+    /// A project archived with its sub-projects (issue #418).
+    case projectArchived(name: String)
+    /// An archived project restored (issue #418).
+    case projectRestored(name: String)
 }
 
 /// A completed occurrence of a repeating task (``UndoAction/completedOccurrence(_:)``).
@@ -312,6 +316,7 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
 @Observable
 @MainActor
 public final class UndoCoordinator {
+    public let feedback = TaskFeedback()
     /// The toast for the most recent command, until it is undone, dismissed or times out.
     public private(set) var toast: UndoToast?
     /// The latest offered Undo stays reachable after its status text expires.
@@ -409,10 +414,12 @@ public final class UndoCoordinator {
         action: UndoAction,
         playsCompletionFeedback: Bool = false
     ) async -> Bool {
+        let before = feedback.snapshot([command])
         do {
-            let id = try await repository.perform(command)
+            let id = try await store(command)
             clearFailure(ifPerformed: command)
             if playsCompletionFeedback { completionFeedbackCount += 1 }
+            feedback.stored(action, [command], before: before)
             await offer(id, action)
             return true
         } catch is CancellationError {
@@ -421,6 +428,16 @@ public final class UndoCoordinator {
             failure = WriteFailure(reason: Self.reason(for: error), operation: .perform(command, action))
             return false
         }
+    }
+
+    /// Stores `command`. One that reopens a task is decided again first, from the role and
+    /// the archive state stored now (``ReopenDecision/check(_:in:)``): the row, the menu or
+    /// the Retry it comes from may be older. This covers one task, a bulk action and Retry.
+    private func store(_ command: Command) async throws -> CommandID {
+        if command.kind == .uncomplete {
+            try await ReopenDecision.check(command.taskID, in: repository)
+        }
+        return try await repository.perform(command)
     }
 
     /// Performs several commands as one undo step (one toast, one Edit › Undo entry),
@@ -523,6 +540,8 @@ public final class UndoCoordinator {
             if stored { outcome.stored = 1 } else { outcome.failed = 1 }
             return outcome
         }
+        let before = feedback.snapshot(units.flatMap { $0 })
+        var successful: [Command] = []
         var stored: [CommandID] = []
         var storedUnits: [Int] = []
         var failures: [Failed] = []
@@ -530,7 +549,8 @@ public final class UndoCoordinator {
             var unitFailed = false
             for (index, command) in unit.enumerated() {
                 do {
-                    stored.append(try await repository.perform(command))
+                    stored.append(try await store(command))
+                    successful.append(command)
                     if storedUnits.last != unitIndex { storedUnits.append(unitIndex) }
                     clearFailure(ifPerformed: command)
                 } catch is CancellationError {
@@ -552,7 +572,9 @@ public final class UndoCoordinator {
         guard let first = stored.first else { return outcome }
         if stored.count > 1 { groups[first] = stored }
         if playsCompletionFeedback { completionFeedbackCount += 1 }
-        await offer(first, action(storedUnits))
+        let result = action(storedUnits)
+        feedback.stored(result, successful, before: before)
+        await offer(first, result)
         return outcome
     }
 
@@ -606,12 +628,14 @@ public final class UndoCoordinator {
     ///   (``completionFeedbackCount``). Detail screens keep the checkmark on screen,
     ///   which plays its own.
     @discardableResult
-    public func toggleCompletion(of task: TaskItem, playsFeedback: Bool) async -> Bool {
+    public func toggleCompletion(
+        of task: TaskItem, playsFeedback: Bool, onCompleted: ((Set<TaskID>) -> Void)? = nil
+    ) async -> Bool {
         if task.isCompleted {
             guard let command = Command.uncomplete(task) else { return false }
             return await perform(command, action: .reopened(title: task.title))
         }
-        let stored = await complete(task, at: now(), playsFeedback: playsFeedback)
+        let stored = await complete(task, at: now(), playsFeedback: playsFeedback, onCompleted: onCompleted)
         if stored { await onCompletedFromList?(task) }
         return stored
     }
@@ -624,15 +648,19 @@ public final class UndoCoordinator {
     /// row share one toast (see the type's notes).
     /// - Returns: `true` when every completion was stored.
     @discardableResult
-    public func complete(_ task: TaskItem, at date: Date, playsFeedback: Bool = false) async -> Bool {
+    public func complete(
+        _ task: TaskItem, at date: Date, playsFeedback: Bool = false, onCompleted: ((Set<TaskID>) -> Void)? = nil
+    ) async -> Bool {
         guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
         else { return false }
         if let occurrence = task.currentOccurrence, let first = commands.first {
             occurrences[first.id] = CompletedOccurrence(seriesID: task.id, date: occurrence)
         }
-        return await perform(
+        let stored = await perform(
             commands, action: .completed(title: task.title), playsCompletionFeedback: playsFeedback,
             dependsOnFirst: true)
+        if stored { onCompleted?(Set(commands.map(\.taskID))) }
+        return stored
     }
 
     /// Skips the current occurrence of a repeating task through the server (issue #221,
@@ -780,6 +808,7 @@ public final class UndoCoordinator {
             if isRedo, latestUndo == previousUndo {
                 show(UndoToast(id: inverseID, action: action))
             }
+            feedback.reversed(action, isRedo: isRedo)
             onRevert?(action, isRedo)
         }
         return inverseID
@@ -890,6 +919,7 @@ public final class UndoCoordinator {
     /// - Returns: `true` when the task command was stored.
     @discardableResult
     public func perform(_ command: Command, then structure: StructureCommand, action: UndoAction) async -> Bool {
+        let before = feedback.snapshot([command])
         let first: CommandID
         do {
             first = try await repository.perform(command)
@@ -901,6 +931,7 @@ public final class UndoCoordinator {
             return false
         }
         if let second = try? await repository.perform(structure) { groups[first] = [first, second] }
+        feedback.stored(action, [command], before: before)
         await offer(first, action)
         return true
     }

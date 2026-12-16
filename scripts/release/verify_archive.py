@@ -61,7 +61,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-APP_NAME = "OpenTodo.app"
+APP_NAME = "Dayline.app"
 WATCH_APP_NAME = "OpenTodoWatch.app"
 WIDGETS_NAME = "OpenTodoWidgets.appex"
 SHARE_NAME = "OpenTodoShare.appex"
@@ -151,6 +151,13 @@ def files_containing(root: Path, needles: list[bytes]) -> list[Path]:
         if any(needle in data or needle.lower() in lowered for needle in needles):
             hits.append(path.relative_to(root))
     return hits
+
+
+def check_universal_ios(report: Report, info: dict, label: str) -> None:
+    families = info.get("UIDeviceFamily")
+    report.check(
+        isinstance(families, list) and 1 in families and 2 in families,
+        f"ios: {label} supports iPhone and iPad", f"UIDeviceFamily is {families!r}")
 
 
 def check_local_networking(report: Report, info: dict, label: str) -> None:
@@ -317,6 +324,8 @@ def check_extension(
     extension_resources = extension_contents / "Resources" if is_mac else extension
     info = load_plist(extension_contents / "Info.plist")
     if report.check(info is not None, f"{platform}: {label} Info.plist readable"):
+        if platform == "ios" and container_label == "app":
+            check_universal_ios(report, info, label)
         point = (info.get("NSExtension") or {}).get("NSExtensionPointIdentifier")
         report.check(
             point == extension_point,
@@ -401,6 +410,11 @@ def verify(
     if not report.check(info is not None, f"{platform}: app Info.plist readable"):
         return report.failures
 
+    for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"):
+        report.check(info.get(key) == "Dayline", f"{platform}: {key} is Dayline")
+
+    if platform == "ios":
+        check_universal_ios(report, info, "app")
     check_local_networking(report, info, platform)
 
     server = info.get("OpenTodoDefaultServerURL", "")

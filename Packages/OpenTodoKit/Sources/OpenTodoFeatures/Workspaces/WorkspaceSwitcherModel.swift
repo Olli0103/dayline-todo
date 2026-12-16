@@ -36,6 +36,11 @@ public final class WorkspaceSwitcherModel {
     /// `true` when the account has two or more workspaces.
     public var isVisible: Bool { workspaces.count > 1 && current != nil }
 
+    /// The workspace the open projects, tasks and labels belong to: the current one, or an
+    /// account's only one, so that adding a second does not count as a switch. `nil` until
+    /// known and on a server without workspaces.
+    public var scopeID: WorkspaceID? { current ?? workspaces.first?.id }
+
     /// The current workspace, `nil` while the switcher is hidden.
     public var currentWorkspace: Workspace? {
         guard let current else { return nil }

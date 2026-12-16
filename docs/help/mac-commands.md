@@ -68,6 +68,12 @@ On Today, the Overdue heading has a Reschedule menu (Neu planen): Move All to To
 auf heute legen) and Reschedule All… (Alle neu planen …), which opens the When popover
 for every overdue task. Each task can be undone on its own with ⌘Z.
 
+## Help (Hilfe)
+
+| Command (EN) | Befehl (DE) | Shortcut | What it does |
+|---|---|---|---|
+| Dayline Help | Dayline-Hilfe | ⌘? | Opens the [user guide](README.md) in its own window. It is built in and works offline. |
+
 ## In the task list
 
 These keys act on the selected task while the list has the keyboard focus. They are
@@ -95,7 +101,7 @@ The context menu of a project (Control-click) has Edit… (Bearbeiten …: name 
 Sub-project… (Neues Unterprojekt …), Sections… (Abschnitte …: add, rename, delete and drag
 the project's sections), Move Up (Nach oben), Move Down (Nach unten) and Delete… (Löschen …).
 Deleting moves the project to the Trash with its tasks and moves its sub-projects up a level;
-it is restored from the Trash in the OpenTodo web app. In a project shared with you, only what
+it can be restored from the Trash (Papierkorb) at the end of the sidebar. In a project shared with you, only what
 your role allows is offered, and a shared project is deleted in the web app. Every change can
 be undone with ⌘Z.
 

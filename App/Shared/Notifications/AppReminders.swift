@@ -31,6 +31,8 @@ final class AppReminders {
     /// Team notifications (issue #159); Settings › Notifications › Shared Tasks binds to
     /// its settings (``TeamNotificationSettingsSection``).
     let team: TeamNotificationCoordinator
+    /// The notifications bell's entries and read marks (``NotificationBell``).
+    let inbox: NotificationInbox
     /// The task a tapped notification asks to show.
     var router: ReminderTaskRouter { responses.router }
     #if os(iOS)
@@ -59,9 +61,11 @@ final class AppReminders {
             followUps: UserNotificationFollowUpPoster(), showsTitles: { settings.preferences.showsTitles })
         self.responses = responses
         let teamStore = UserDefaultsTeamNotificationStore()
+        let inbox = NotificationInbox()
+        self.inbox = inbox
         team = TeamNotificationCoordinator(
             settings: TeamNotificationSettingsModel(store: teamStore, center: center),
-            poster: UserNotificationTeamPoster(), logs: teamStore)
+            poster: UserNotificationTeamPoster(), logs: teamStore, inbox: inbox)
         #if os(iOS)
         let access = CoreLocationAccess()
         let regions = CoreLocationRegionMonitor()
@@ -75,9 +79,9 @@ final class AppReminders {
         self.location = location
         self.regions = regions
         locationAccess = access
-        delegate = ReminderNotificationDelegate(responses: responses, location: location)
+        delegate = ReminderNotificationDelegate(responses: responses, inbox: inbox, location: location)
         #else
-        delegate = ReminderNotificationDelegate(responses: responses)
+        delegate = ReminderNotificationDelegate(responses: responses, inbox: inbox)
         #endif
     }
 
@@ -170,6 +174,11 @@ final class AppReminders {
             repository.map { RepositoryReminderSource(repository: $0) },
             account: repository == nil ? nil : session?.account?.id)
         responses.follow(session: repository == nil ? nil : session)
+        // Before the team notifications, which write into it. Its file goes with the
+        // account's data folder at sign-out.
+        inbox.follow(
+            repository == nil ? nil : session?.account?.id,
+            store: session?.dataFolder.map { FileNotificationInboxStore(url: $0.notificationInbox) })
         // Team notifications come only from a live account's sync runs, and only once the
         // server has reported the account's ID ("never for your own changes").
         team.follow(
@@ -232,16 +241,19 @@ final class AppReminders {
 /// tap on a follow-up (issue #239), or its Open, opens its task too.
 final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
     private let responses: ReminderResponseHandler
+    private let inbox: NotificationInbox
     #if os(iOS)
     private let location: LocationReminderCoordinator
 
-    init(responses: ReminderResponseHandler, location: LocationReminderCoordinator) {
+    init(responses: ReminderResponseHandler, inbox: NotificationInbox, location: LocationReminderCoordinator) {
         self.responses = responses
+        self.inbox = inbox
         self.location = location
     }
     #else
-    init(responses: ReminderResponseHandler) {
+    init(responses: ReminderResponseHandler, inbox: NotificationInbox) {
         self.responses = responses
+        self.inbox = inbox
     }
     #endif
 
@@ -262,6 +274,8 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
     ) async {
         let request = response.notification.request
         let userInfo = request.content.userInfo
+        // Read in the bell too, once the open account is known (after a cold start).
+        let opened = NotificationInbox.Opened(identifier: request.identifier, userInfo: userInfo)
         if ReminderFollowUpRequest.isFollowUpIdentifier(request.identifier) {
             // A tap or Open shows the task; dismissing it does nothing.
             guard
@@ -280,6 +294,7 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
             await responses.openTeamNotification(
                 identifier: request.identifier, taskID: TeamNotificationRequest.taskID(fromUserInfo: userInfo),
                 accountID: TeamNotificationRequest.accountID(fromUserInfo: userInfo))
+            if let opened { await inbox.markRead(opened) }
             return
         }
         if LocationNotificationRequest.isLocationIdentifier(request.identifier) {
@@ -319,6 +334,7 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
             identifier: request.identifier, action: action,
             request: ReminderNotificationRequest(userInfo: userInfo))
         await responses.handle(reminderResponse)
+        if let opened { await inbox.markRead(opened) }
     }
 }
 

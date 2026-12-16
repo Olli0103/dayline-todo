@@ -104,6 +104,34 @@ final class SettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testSidebarStylePersistsAcrossRelaunch() {
+        func appearance(reset: Bool) -> XCUIApplication {
+            let app = launch(resettingSettings: reset)
+            openSettings(in: app)
+            open(page: "appearance", in: app)
+            let compact = app.buttons["settings-sidebar-compact"].firstMatch
+            if !compact.isHittable { app.buttons["settings-accent-ocean"].firstMatch.swipeUp() }
+            return app
+        }
+
+        let app = appearance(reset: true)
+        let original = app.buttons["settings-sidebar-clear"].firstMatch
+        XCTAssertTrue(wait(forSelected: original))
+        for name in ["color", "compact"] {
+            let option = app.buttons["settings-sidebar-\(name)"].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.tap()
+            XCTAssertTrue(wait(forSelected: option))
+            XCTAssertFalse(original.isSelected)
+        }
+        app.terminate()
+        let again = appearance(reset: false)
+        XCTAssertTrue(wait(forSelected: again.buttons["settings-sidebar-compact"].firstMatch))
+        again.buttons["settings-sidebar-clear"].firstMatch.tap()
+        XCTAssertTrue(wait(forSelected: again.buttons["settings-sidebar-clear"].firstMatch))
+    }
+
+    @MainActor
     func testWeekendDayPersistsAcrossRelaunch() {
         let app = launch(resettingSettings: true)
         openSettings(in: app)
@@ -384,16 +412,46 @@ final class MacSettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testSidebarStylePersistsAcrossRelaunch() {
+        func appearance(reset: Bool) -> XCUIApplication {
+            let app = launch(resettingSettings: reset)
+            openSettings(in: app)
+            app.toolbars.buttons["Appearance"].click()
+            return app
+        }
+
+        let app = appearance(reset: true)
+        let original = app.buttons["settings-sidebar-clear"].firstMatch
+        XCTAssertTrue(wait(forSelected: original))
+        for name in ["color", "compact"] {
+            let option = app.buttons["settings-sidebar-\(name)"].firstMatch
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            if app.state != .runningForeground { app.activate() }
+            option.click()
+            XCTAssertTrue(wait(forSelected: option))
+            XCTAssertFalse(original.isSelected)
+        }
+        app.terminate()
+        let again = appearance(reset: false)
+        XCTAssertTrue(wait(forSelected: again.buttons["settings-sidebar-compact"].firstMatch))
+        again.buttons["settings-sidebar-clear"].firstMatch.click()
+        XCTAssertTrue(wait(forSelected: again.buttons["settings-sidebar-clear"].firstMatch))
+    }
+
+    @MainActor
     func testWeekendDayPersistsAcrossRelaunch() {
         let app = launch(resettingSettings: true)
         openSettings(in: app)
+        if app.state != .runningForeground { app.activate() }
         app.toolbars.buttons["Today & Upcoming"].click()
 
         let picker = app.popUpButtons["settings-weekend"].firstMatch
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertEqual(picker.value as? String, "Saturday", "Weekend is Saturday by default")
         picker.click()
-        app.menuItems["Sunday"].firstMatch.click()
+        let sunday = app.menuItems["Sunday"].firstMatch
+        guard waitUntil("Weekend menu offers Sunday", in: app, { sunday.exists && sunday.isHittable }) else { return }
+        sunday.click()
         XCTAssertEqual(picker.value as? String, "Sunday")
 
         app.terminate()

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Archives OpenTodo for TestFlight and uploads it to App Store Connect: the iPhone app (with
+# Archives OpenTodo for TestFlight and uploads it to App Store Connect: the universal iPhone and iPad app (with
 # the Watch app embedded) and the Mac app. Owner checklist and first-time setup:
 # docs/release.md.
 #
@@ -7,12 +7,12 @@
 #   scripts/release/archive.sh [--build-number <n>] [--platform ios|macos|all]
 #                              [--expect-bundle-id <id>] [--no-upload | --upload-only]
 #
-#   --build-number      CFBundleVersion of this build, for the iPhone, Watch and Mac app alike.
+#   --build-number      CFBundleVersion of this build, for iPhone, iPad, Watch and Mac alike.
 #                       Default: the UTC time, <yyyymmdd>.<hhmm without leading zeros>, which
 #                       always grows. Never committed: project.yml keeps 1.
 #   --platform          ios, macos or all (default all).
 #   --expect-bundle-id  The app's bundle ID in App Store Connect (default: the environment
-#                       variable OPENTODO_EXPECT_BUNDLE_ID). The iPhone and Mac app must have
+#                       variable OPENTODO_EXPECT_BUNDLE_ID). The iOS and Mac apps must have
 #                       <id>, the Watch app <id>.watchkitapp: checked before archiving and
 #                       in the archives. A mismatch stops the script before any upload.
 #   --no-upload         Export the signed builds into the output folder instead of uploading.
@@ -276,7 +276,7 @@ for p in "${platforms[@]}"; do
     fi
 
     echo "[$p] Checking the archive..."
-    app="$archive/Products/Applications/OpenTodo.app"
+    app="$archive/Products/Applications/Dayline.app"
     verify_args=(--archive "$archive" --platform "$p" --build-number "$build_number")
     verify_args+=(--export-method "$export_method")
     if [[ -n "$expected_bundle_id" ]]; then

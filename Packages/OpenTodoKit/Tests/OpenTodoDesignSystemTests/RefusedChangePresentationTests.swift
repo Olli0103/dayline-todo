@@ -173,6 +173,27 @@ struct RefusedChangePresentationTests {
                 .reason == "Der Server hat diesen Wert nicht akzeptiert.")
     }
 
+    @Test("A refused archive or restore says so, and names the sub-projects refused with it")
+    func refusedArchive() {
+        func noValueText(archived: Bool?, others: [String] = [], _ locale: Locale) -> String {
+            let change = RefusedStructureChange(
+                id: "c1", kind: .project, entityID: "report", currentName: "Report", projectID: "report",
+                reason: "forbidden", archived: archived, otherNames: others)
+            return RefusedStructurePresentation(change, canCorrect: false, locale: locale).noValueText
+        }
+        #expect(noValueText(archived: true, Self.english) == "The server didn't archive this project.")
+        #expect(
+            noValueText(archived: true, others: ["Travel", "Trips"], Self.english)
+                == "The server didn't archive this project. Also not archived: Travel, Trips.")
+        #expect(
+            noValueText(archived: true, others: ["Travel"], Self.german)
+                == "Der Server hat dieses Projekt nicht archiviert. Ebenfalls nicht archiviert: Travel.")
+        #expect(noValueText(archived: false, Self.english) == "The server didn't restore this project.")
+        #expect(
+            noValueText(archived: false, Self.german) == "Der Server hat dieses Projekt nicht wiederhergestellt.")
+        #expect(noValueText(archived: nil, Self.english) == "What you changed can't be shown here.")
+    }
+
     @Test("Without the right to change it, the sheet says why the value can't be entered again")
     func refusedStructureWithoutRights() {
         let english = RefusedStructurePresentation(refused(.project), canCorrect: false, locale: Self.english)

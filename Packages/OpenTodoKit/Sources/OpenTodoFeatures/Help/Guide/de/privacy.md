@@ -1,0 +1,31 @@
+<!-- keywords: daten, tracking, analyse, sicherheit, standort, kalender, verschlüsselung, dsgvo, datenschutz, wer sieht -->
+
+# Was dein Gerät verlässt
+
+Dayline spricht mit dem Server, den du verbindest, und mit keinem eigenen Dienst. Es gibt kein Dayline-Konto, keine Werbung und keine Analyse.
+
+## Wo deine Daten sind
+
+| Daten | Wohin sie gehen |
+| --- | --- |
+| Aufgaben, Projekte und Kommentare | Dein Server und dieses Gerät |
+| Wonach du suchst | Bleibt auf diesem Gerät |
+| Text in der Schnelleingabe, während du schreibst | Dein Server, wenn die Erkennung an ist und du online bist |
+| Adresssuche | Dein Server und sein Kartendienst |
+| Dein Standort | Bleibt auf diesem iPhone |
+| Kalendertermine | Bleiben auf diesem Gerät |
+| Anmeldedaten | Schlüsselbund dieses Geräts und dein Server |
+
+Steht dein Server hinter Cloudflare, läuft die Verbindung über Cloudflare. Wer deinen Server betreibt, kann Zugriff auf das haben, was dort gespeichert ist.
+
+## Text der Schnelleingabe auf dem Gerät behalten
+
+Schalte **Daten, Prioritäten und #Projekte erkennen** unter **Einstellungen** › **Schnelleingabe** aus. Dein Text wird dann erst gesendet, wenn du die Aufgabe sicherst.
+
+## Wann sonst etwas weitergegeben wird
+
+- **In Karten öffnen** gibt diesen einen Ort an Apple Karten.
+- **Problem melden** öffnet GitHub in deinem Browser. App-Version, Art des Geräts und Systemversion sind schon eingetragen.
+- **Diagnosedaten kopieren** kopiert technische Angaben, die du selbst einfügst. Sie enthalten keinen Aufgabentext, keine Tokens und keine Serveradresse.
+
+Dieselbe Übersicht findest du unter **Einstellungen** › **Datenschutz**. Diese Hilfe ist Teil der App und funktioniert ohne Verbindung.

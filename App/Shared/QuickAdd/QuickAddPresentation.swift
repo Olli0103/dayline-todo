@@ -44,7 +44,7 @@ enum QuickAddLaunchOptions {
 /// once: when the app leaves the foreground or resigns active (`AppAccounts.scenePhaseChanged`,
 /// `OpenTodoApp`) and before it terminates (`OpenTodoApp`). The Quick Entry panel, which
 /// takes typing while the app stays inactive, also writes its draft when it closes or
-/// stops being the key window (`flushQuickEntry()`, `QuickEntryController`).
+/// stops being the key window (`QuickEntrySession.flushDraft()`).
 @MainActor
 enum AppQuickAddDraft {
     private static let windows = QuickAddDraftSlot()
@@ -69,11 +69,6 @@ enum AppQuickAddDraft {
         quickEntry.flush()
     }
 
-    /// Writes Quick Entry's draft that is only in memory.
-    static func flushQuickEntry() {
-        quickEntry.flush()
-    }
-
     /// Where the app kept its one draft before issue #123, outside any account.
     static var unscopedFile: URL { applicationSupport.appendingPathComponent("QuickAdd/draft.json") }
     /// Where the Mac kept Quick Entry's draft before it followed the account, outside any
@@ -95,7 +90,10 @@ extension FileQuickAddDraftStore {
     static let fixtures: FileQuickAddDraftStore = {
         let store = FileQuickAddDraftStore(
             url: AppQuickAddDraft.applicationSupport.appendingPathComponent("OpenTodo/Fixtures/QuickAdd/draft.json"))
-        if QuickAddLaunchOptions.resetsDraft { store.save(nil) }
+        if QuickAddLaunchOptions.resetsDraft {
+            store.save(nil)
+            store.discardEarlier()
+        }
         return store
     }()
 
@@ -105,7 +103,10 @@ extension FileQuickAddDraftStore {
         let store = FileQuickAddDraftStore(
             url: AppQuickAddDraft.applicationSupport.appendingPathComponent(
                 "OpenTodo/Fixtures/QuickAdd/quick-entry-draft.json"))
-        if QuickAddLaunchOptions.resetsDraft { store.save(nil) }
+        if QuickAddLaunchOptions.resetsDraft {
+            store.save(nil)
+            store.discardEarlier()
+        }
         return store
     }()
 }
@@ -182,6 +183,7 @@ private struct QuickAddHostModifier: ViewModifier {
     @Environment(\.repository) private var repository
     #if os(macOS)
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.repositoryUndoScope) private var repositoryUndoScope
     @Environment(\.appearsActive) private var appearsActive
     private let quickEntrySaves = QuickEntryController.shared.undoHandoff
     #endif
@@ -240,7 +242,9 @@ private struct QuickAddHostModifier: ViewModifier {
     private func registerUndo(_ old: QuickAddSavedTask?, _ saved: QuickAddSavedTask?) {
         #if os(macOS)
         guard let saved, let undoManager else { return }
-        QuickAddUndoTarget(undo: { [model] in await model.undo($0) }, undoManager: undoManager).register(saved.id)
+        QuickAddUndoTarget(
+            undo: { [model] in await model.undo($0) }, undoManager: undoManager, scope: repositoryUndoScope
+        ).register(saved.id)
         #endif
     }
 
@@ -249,11 +253,14 @@ private struct QuickAddHostModifier: ViewModifier {
     /// user works in, like tasks saved from its own Quick Add: the active window takes
     /// what the panel saved, when the panel saves or once a window becomes active (the
     /// panel may have saved over another app, or with no window open). Only one window
-    /// takes each task (``QuickAddUndoHandoff``).
+    /// takes each task (``QuickAddUndoHandoff``). The steps leave the stack when the panel's
+    /// account changes (``QuickEntrySession/undoScope``).
     private func takeQuickEntrySaves() {
-        guard appearsActive, let undoManager, quickEntrySaves.pendingCount > 0 else { return }
+        guard appearsActive, let undoManager, quickEntrySaves.pendingCount > 0,
+            let scope = QuickEntryController.shared.undoScope
+        else { return }
         for entry in quickEntrySaves.take() {
-            QuickAddUndoTarget(undo: entry.undo, undoManager: undoManager).register(entry.saved.id)
+            QuickAddUndoTarget(undo: entry.undo, undoManager: undoManager, scope: scope).register(entry.saved.id)
         }
     }
     #endif
@@ -268,7 +275,7 @@ private struct QuickAddSheetModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: $model.isPresented) {
+            .sheet(isPresented: $model.showsModal) {
                 QuickAddView(model: model, style: .sheet)
                     .interactiveDismissDisabled(model.isEdited || model.isSaving)
                     .modifier(ZoomTransition(sourceID: model.sourceID, namespace: namespace))
@@ -283,7 +290,7 @@ private struct QuickAddPopoverModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .popover(isPresented: $model.isPresented, arrowEdge: .bottom) {
+            .popover(isPresented: $model.showsModal, arrowEdge: .bottom) {
                 QuickAddView(model: model, style: .popover)
                     .frame(width: 440)
                     .interactiveDismissDisabled(model.isEdited || model.isSaving)
@@ -333,23 +340,32 @@ struct QuickAddTransitionSource: ViewModifier {
 /// Add Task (⌘Z) removes it and Redo (⇧⌘Z) brings it back. The repository gives
 /// every undo a fresh command ID, so each step waits for the ID of the step before.
 /// Every step reverts through `undo`: ``QuickAddModel/undo(_:)`` of the model that
-/// saved the task (the window's, or the Quick Entry panel's).
+/// saved the task (the window's, or the Quick Entry panel's). With a `scope`, the steps
+/// leave the stack, and a waiting one does nothing, once that scope is invalidated.
 @MainActor
-private final class QuickAddUndoTarget {
+final class QuickAddUndoTarget {
     private let undo: @MainActor @Sendable (CommandID) async -> CommandID?
     private weak var undoManager: UndoManager?
+    private let scope: RepositoryUndoScope?
 
-    init(undo: @escaping @MainActor @Sendable (CommandID) async -> CommandID?, undoManager: UndoManager) {
+    init(
+        undo: @escaping @MainActor @Sendable (CommandID) async -> CommandID?, undoManager: UndoManager,
+        scope: RepositoryUndoScope?
+    ) {
         self.undo = undo
         self.undoManager = undoManager
+        self.scope = scope
     }
+
+    private var isActive: Bool { scope?.isActive ?? true }
 
     func register(_ commandID: CommandID) {
         register(Task<CommandID?, Never> { commandID })
     }
 
     private func register(_ command: Task<CommandID?, Never>) {
-        guard let undoManager else { return }
+        guard isActive, let undoManager else { return }
+        scope?.track(self, in: undoManager)
         // A save is registered after its asynchronous write, outside the event that
         // started it, and the Quick Entry panel's saves can be registered several at
         // once. So each gets an undo group of its own, with event grouping paused while
@@ -379,7 +395,7 @@ private final class QuickAddUndoTarget {
         let undo = undo
         register(
             Task<CommandID?, Never> { @MainActor in
-                guard let id = await command.value else { return nil }
+                guard let id = await command.value, self.isActive else { return nil }
                 return await undo(id)
             })
     }

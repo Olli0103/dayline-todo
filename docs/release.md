@@ -6,9 +6,11 @@ Include a short user-facing changelog line in the pull request or use `none` for
 
 ## TestFlight approval
 
-Dispatch **Release CI** on `main`. It runs Full CI, checks the changelog feed and validates unsigned iOS and macOS archives, including extensions and Watch. It has no signing credentials or upload step.
+Prepare two archives for the same revision. The universal iOS app, widgets and Share extension must each declare both iPhone and iPad. The iOS archive also carries the companion Watch app and complication. Build macOS separately. Before distribution, open the same TestFlight build on iPhone and iPad, resize the iPad window, check the sidebar and verify the Watch install from a paired iPhone.
 
-The local upload script and Xcode Cloud archive hook require a clean checkout and a successful latest Release CI run for that commit on `main`. If GitHub cannot confirm the run, retry after access returns. Local `--no-upload` remains available offline. For `--upload-only`, use the original clean revision. Rebuild archives with missing, dirty or mismatched revision records. Keep the existing signing, entitlement and device checks.
+Dispatch **Release CI** on `main`. For a squash merge of an internal owner PR, the workflow can reuse the latest successful PR run when the merge and PR have identical Git trees and the same base. It requires the complete private Apple matrix and all six groups plus the public package and aggregate jobs. Missing evidence, a different tree or a focused run selects Full CI. Select `force_full` to repeat all tests. Either route checks the changelog feed and validates unsigned iOS and macOS archives, including extensions and Watch. It has no signing credentials or upload step.
+
+The default local upload path and Xcode Cloud archive hook require a clean checkout and a successful latest Release CI run for that commit on `main`. If GitHub cannot confirm the run, retry after access returns. Local `--no-upload` remains available offline. For `--upload-only`, use the original clean revision. Rebuild archives with missing, dirty or mismatched revision records. Keep the existing signing, entitlement and device checks.
 
 ## Builds without a tag
 
@@ -40,7 +42,7 @@ Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources`; [`s
 | **Opening the Access sign-in handover** | `Curve25519.swift`, `Salsa20.swift`, `Poly1305.swift`, `NaClBox.swift` in `OpenTodoCredentials/NaCl`; called from `AccessHandover.swift` and `BrowserAccessLogin.swift` | **The app's own Swift code:** NaCl `crypto_box`, that is X25519 key agreement ([RFC 7748](https://www.rfc-editor.org/rfc/rfc7748)), HSalsa20 key derivation and XSalsa20-Poly1305 with a 256-bit key (published by D. J. Bernstein; Poly1305 also in [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439)). Checked against published test vectors | **No.** It decrypts one message per sign-in: the Access token that Cloudflare sealed to a key pair made for that sign-in. The key pair lives in memory until the sign-in ends. The app never encrypts with it (`seal` is internal and used by tests only) | Cloudflare's relay `login.cloudflareaccess.org`: the public key goes out, the sealed token comes back |
 | Name-based IDs | `NameID.swift` | The app's own SHA-256 (FIPS 180-4), a hash | No: nothing is encrypted; it derives the IDs of repeating tasks' occurrences | Nobody |
 
-The handover box and the SHA-256 are linked into the iPhone and Mac app only. The Watch app, the Watch complication and the widget and Share extensions link neither, hold no credentials and make no network connection (the Watch reaches the server through the iPhone).
+The handover box and the SHA-256 are linked into the iPhone, iPad and Mac app only. The Watch app, the Watch complication and the widget and Share extensions link neither, hold no credentials and make no network connection (the Watch reaches the server through the iPhone).
 
 Not present: CryptoKit, CommonCrypto or any third-party cryptographic library; certificate pinning or any other change to the system's trust evaluation; an encrypted database; end-to-end encryption of tasks; any protocol besides HTTPS. The only third-party code that ships is GRDB.
 

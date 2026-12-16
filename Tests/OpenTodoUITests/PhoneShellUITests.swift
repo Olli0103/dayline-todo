@@ -46,9 +46,22 @@ final class PhoneShellUITests: XCTestCase {
         let title = element("quick-add-title", in: app)
         XCTAssertTrue(title.waitForExistence(timeout: 10), "Command-N opens Quick Add")
 
-        // Nothing typed: Cancel closes without asking.
-        app.buttons["quick-add-cancel"].tap()
-        waitUntil("Quick Add closes", in: app) { !element("quick-add-title", in: app).exists }
+        // The title exists before the keyboard has finished moving the sheet.
+        // Tap once, after Cancel has reached its final position.
+        let cancel = app.buttons["quick-add-cancel"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        var previous = CGRect.null
+        waitUntil("Cancel settles above the keyboard", in: app) {
+            guard keyboard.exists, keyboard.frame.height > 100, cancel.isHittable else {
+                previous = .null
+                return false
+            }
+            let frame = cancel.frame
+            defer { previous = frame }
+            return frame == previous && frame.maxY <= keyboard.frame.minY + 0.5
+        }
+        cancel.tap()
+        waitUntil("Quick Add closes", in: app) { !title.exists }
         draftCleanup.draftWasDiscarded()
     }
 
@@ -242,6 +255,78 @@ final class PhoneShellUITests: XCTestCase {
 
         goBack(in: app)
         XCTAssertTrue(boxes.waitForExistence(timeout: 5), "Back leads to the project")
+    }
+
+    /// Switching the workspace in Projects closes the details the other tabs still had
+    /// open, so neither returning to a tab nor switching back shows one again.
+    @MainActor
+    func testWorkspaceSwitchClosesDetailsInOtherTabs() {
+        let app = XCUIApplication.launchWithFixtures(defaults: ["OpenTodoFixtureScenario": "workspaces"])
+        let title = element("task-title-field", in: app)
+        let personal = [
+            ("Today", "call-plumber"), ("Inbox", "buy-milk"), ("Upcoming", "book-table"),
+        ]
+        for (name, task) in personal {
+            selectTab(name, in: app)
+            let row = element("task-row-fixture-en-\(task)", in: app)
+            waitUntil("\(name) lists \(task)", in: app) { row.exists && row.isHittable }
+            row.tap()
+            waitUntil("\(name) opens the detail of \(task)", in: app) { title.exists && !row.exists }
+        }
+
+        selectTab("Projects", in: app)
+        switchWorkspace(to: "team", named: "Team", in: app)
+        waitUntil("Projects lists Team's project only", in: app) {
+            element("project-row-fixture-en-project-work", in: app).exists
+                && !element("project-row-fixture-en-project-home", in: app).exists
+        }
+        for (name, task) in [("Today", "expense-report"), ("Inbox", "plan-offsite"), ("Upcoming", "prepare-slides")] {
+            selectTab(name, in: app)
+            let row = element("task-row-fixture-en-\(task)", in: app)
+            waitUntil("\(name) is at its root with Team's tasks", in: app) { row.exists && row.isHittable }
+            XCTAssertFalse(title.exists, "\(name) has no detail of the previous workspace")
+            XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists, "\(name) has nothing to go back to")
+        }
+
+        selectTab("Projects", in: app)
+        switchWorkspace(to: "personal", named: "Personal", in: app)
+        for (name, task) in personal {
+            selectTab(name, in: app)
+            let row = element("task-row-fixture-en-\(task)", in: app)
+            waitUntil("\(name) lists \(task) again", in: app) { row.exists && row.isHittable }
+            XCTAssertFalse(title.exists, "Switching back doesn't reopen the detail in \(name)")
+        }
+    }
+
+    /// The fixtures forget the chosen workspace when the app quits, so the relaunch restores
+    /// Team's navigation into Personal: the tab comes back, the task of Team doesn't.
+    @MainActor
+    func testRelaunchInAnotherWorkspaceDropsTheStoredDetail() {
+        let scenario: KeyValuePairs = ["OpenTodoFixtureScenario": "workspaces"]
+        let app = XCUIApplication.launchWithFixtures(defaults: scenario)
+        selectTab("Projects", in: app)
+        switchWorkspace(to: "team", named: "Team", in: app)
+        selectTab("Inbox", in: app)
+        let offsite = element("task-row-fixture-en-plan-offsite", in: app)
+        waitUntil("The Inbox is Team's", in: app) { offsite.exists && offsite.isHittable }
+        offsite.tap()
+        let title = element("task-title-field", in: app)
+        waitUntil("The detail opens", in: app) { title.exists }
+
+        // As when the user swipes the app away: it leaves the foreground, then it is killed.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(
+            app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended,
+            "The app went to the background")
+        app.terminate()
+
+        let relaunched = XCUIApplication.launchWithFixtures(defaults: scenario, resetsNavigation: false)
+        let milk = element("task-row-fixture-en-buy-milk", in: relaunched)
+        waitUntil("The Inbox is restored, at its root and with Personal's tasks", in: relaunched) {
+            milk.exists && milk.isHittable
+        }
+        XCTAssertFalse(element("task-title-field", in: relaunched).exists, "Team's task isn't restored")
+        XCTAssertFalse(element("task-row-fixture-en-plan-offsite", in: relaunched).exists)
     }
 
     @MainActor

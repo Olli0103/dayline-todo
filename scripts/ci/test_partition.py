@@ -2,7 +2,7 @@ import re
 import unittest
 from pathlib import Path
 from partition import DRAG, load_groups, partition
-from apple_plan import verify
+from apple_plan import REQUIRED_FLOWS, selectors, verify
 
 
 class PartitionTests(unittest.TestCase):
@@ -29,6 +29,34 @@ class PartitionTests(unittest.TestCase):
                 self.assertEqual(locations, ["remaining"])
         self.assertIn("OpenTodoTests", partition("remaining")[1])
 
+    def test_project_overview_and_help_run_in_full_and_focused_plans(self):
+        for suite, area, group in (
+            ("ProjectOverviewUITests", "ProjectsTests", "editing"),
+            ("HelpUITests", "SettingsTests", "navigation"),
+        ):
+            self.assertIn("OpenTodoUITests/" + suite, partition(group)[1])
+            self.assertIn("OpenTodoUITests/" + suite, selectors("iPhone", [area]))
+            self.assertIn("OpenTodoUITests/Mac" + suite, selectors("Mac", [area]))
+
+    def test_project_capture_is_required_in_full_and_focused_runs(self):
+        phone = "OpenTodoUITests/ProjectSectionCaptureUITests"
+        self.assertIn(phone, partition("editing")[1])
+        for suite in ("LabsAccessUITests", "LabSidebarUITests", "NotificationBellUITests"):
+            self.assertIn("OpenTodoUITests/" + suite, partition("remaining")[1])
+        for suite in ("ProjectsTests", "QuickAddTests"):
+            self.assertIn(phone, selectors("iPhone", [suite]))
+            self.assertIn("OpenTodoUITests/MacProjectSectionCaptureUITests", selectors("Mac", [suite]))
+
+    def test_focus_and_permissions_are_required(self):
+        self.assertIn("OpenTodoUITests/CompletedTests", partition("navigation")[1])
+        for area in ("CompletedTests", "TaskTreesTests", "ProjectsTests"):
+            self.assertIn("OpenTodoUITests/MacFocusTests", selectors("Mac", [area]))
+        self.assertIn("OpenTodoUITests/PhoneShellUITests", partition("editing")[1])
+        for suite in ("CompletedTests", "MacFocusTests", "PhoneShellUITests"):
+            source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
+            for method in REQUIRED_FLOWS[suite]:
+                self.assertIn("func " + method + "(", source)
+
     def test_drag_runs_once_and_requires_the_exact_method(self):
         self.assertEqual(partition("drag"), (["-only-testing:" + DRAG], [DRAG]))
         self.assertIn("-skip-testing:" + DRAG, partition("navigation")[0])
@@ -41,14 +69,19 @@ class PartitionTests(unittest.TestCase):
         case["name"] = DRAG.split("/")[-1] + "()"
         self.assertEqual(verify(report, partition("drag")[1]), 1)
 
-    def test_wide_requires_a_real_pass(self):
-        case = dict(nodeType="Test Case", name="testSidebar()", result="Skipped")
+    def test_wide_requires_each_flow_on_each_destination(self):
+        methods = REQUIRED_FLOWS["WideSidebarUITests"]
+        source = Path("Tests/OpenTodoUITests/WideSidebarUITests.swift").read_text()
+        self.assertEqual(set(methods), set(re.findall(r"func (test\w+)\(", source)))
+        cases = [dict(nodeType="Test Case", name=name + "()", result="Passed") for name in methods]
         report = {"testNodes": [dict(name="OpenTodoUITests", children=[
-            dict(name="WideSidebarUITests", children=[case])])]}
-        with self.assertRaises(ValueError):
-            verify(report, partition("wide")[1])
-        case["result"] = "Passed"
-        self.assertEqual(verify(report, partition("wide")[1]), 1)
+            dict(name="WideSidebarUITests", children=cases)])]}
+        self.assertEqual(verify(report, partition("wide")[1]), len(methods))
+        for case in cases:
+            case["result"] = "Skipped"
+            with self.assertRaises(ValueError):
+                verify(report, partition("wide")[1])
+            case["result"] = "Passed"
 
 
 if __name__ == "__main__":

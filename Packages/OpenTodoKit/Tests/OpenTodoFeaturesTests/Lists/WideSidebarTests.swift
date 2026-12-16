@@ -6,6 +6,26 @@ import OpenTodoModel
 /// one navigation state: unfolding and folding keep the list and the open task.
 @Suite("Wide sidebar")
 struct WideSidebarTests {
+    @Test("Filters keep the selected task across size changes and drop it for another account")
+    func filters() {
+        var state = NavigationState(selection: .today).selectingWideSidebarItem(.filters)
+        state.setWideColumnPath([.task("t1")])
+        #expect(state.path(for: .projects) == [.filters, .task("t1")])
+        #expect(state.wideSidebarItem == .filters)
+        #expect(state.withoutObjectRoutes.path(for: .projects) == [.filters])
+        #expect(SidebarItem(rawValue: SidebarItem.filters.rawValue) == .filters)
+    }
+
+    @Test("Reports keep the selected task across size changes and drop it for another account")
+    func reporting() {
+        var state = NavigationState(selection: .today).selectingWideSidebarItem(.reporting)
+        state.setWideColumnPath([.task("t1")])
+        #expect(state.path(for: .projects) == [.reporting, .task("t1")])
+        #expect(state.wideSidebarItem == .reporting)
+        #expect(state.withoutObjectRoutes.path(for: .projects) == [.reporting])
+        #expect(SidebarItem(rawValue: SidebarItem.reporting.rawValue) == .reporting)
+    }
+
     @Test("Each tab is its own row; the Projects tab is the project, label or Completed it opened")
     func items() {
         #expect(NavigationState(selection: .inbox).wideSidebarItem == .inbox)
@@ -99,5 +119,19 @@ struct WideSidebarTests {
         // Choosing a project in the sidebar replaces it.
         let project = state.selectingWideSidebarItem(.project("p1"))
         #expect(project.path(for: .projects) == [.project("p1")])
+    }
+
+    @Test("The project overview stays on the Projects row, with a project opened from it on top")
+    func projectOverview() {
+        var state = NavigationState(selection: .projects)
+        state.setWideColumnPath([.projectOverview, .project("p1")])
+        #expect(state.path(for: .projects) == [.projectOverview, .project("p1")])
+        #expect(state.wideSidebarItem == nil)
+        #expect(state.wideColumnPath == [.projectOverview, .project("p1")])
+        #expect(state.withoutObjectRoutes.path(for: .projects) == [.projectOverview])
+        #expect(NavigationState.decoded(from: state.encoded()) == state)
+
+        let project = state.selectingWideSidebarItem(.project("p2"))
+        #expect(project.path(for: .projects) == [.project("p2")])
     }
 }

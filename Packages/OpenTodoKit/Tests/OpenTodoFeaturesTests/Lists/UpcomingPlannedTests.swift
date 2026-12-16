@@ -107,7 +107,7 @@ struct UpcomingPlannedTests {
     }
 
     @Test("Someday and deferred tasks wait; a dated task with a sector is placed by its date")
-    func waitingAndDated() async {
+    func waitingAndDated() async throws {
         let (lists, _, run) = lists([
             task("available", sector: "2026-W11", position: 0),
             task("someday", sector: "2026-W11", start: .someday, position: 1),
@@ -120,7 +120,7 @@ struct UpcomingPlannedTests {
         let upcoming = lists.upcoming
         // The planned part and the dated sections arrive from separate observations: wait
         // until both are in (on a loaded CI machine the sections came a moment later).
-        #expect(await eventually {
+        try #require(await eventually {
             upcoming.planned.count == 1 && upcoming.sections.first?.tasks.map(\.id.rawValue) == ["dated"]
         })
         #expect(upcoming.planned[0].tasks.map(\.id.rawValue) == ["available"])

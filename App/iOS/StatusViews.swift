@@ -53,6 +53,9 @@ extension UndoActionText {
         case let .deletedTasks(count): Text("Deleted \(count) tasks", tableName: "Selection")
         // Managing projects, sections and labels (issue #320).
         case let .structure(change): Text(verbatim: StructureText.undo(change))
+        // Archiving projects (issue #418).
+        case let .projectArchived(name): Text("Project archived: \(name)", tableName: "Structure")
+        case let .projectRestored(name): Text("Project restored: \(name)", tableName: "Structure")
         // Issue #159: the Assignee row.
         case .assigneeChanged: Text("Assignee changed", tableName: "Teams")
         }

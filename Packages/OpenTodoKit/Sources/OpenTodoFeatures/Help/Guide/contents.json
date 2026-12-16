@@ -1,0 +1,69 @@
+{
+  "sections": [
+    {
+      "id": "start",
+      "title": { "en": "Get started", "de": "Erste Schritte" },
+      "articles": [
+        { "id": "first-steps", "symbol": "sparkles", "devices": ["iphone", "mac", "watch"] },
+        { "id": "connect-server", "symbol": "server.rack", "devices": ["iphone", "mac"] },
+        { "id": "find-your-way", "symbol": "map", "devices": ["iphone", "mac"] }
+      ]
+    },
+    {
+      "id": "plan",
+      "title": { "en": "Add and plan tasks", "de": "Aufgaben erfassen und planen" },
+      "articles": [
+        { "id": "quick-add", "symbol": "plus.circle", "devices": ["iphone", "mac"] },
+        { "id": "plan-dates", "symbol": "calendar", "devices": ["iphone", "mac"] },
+        { "id": "repeating-tasks", "symbol": "repeat", "devices": ["iphone", "mac"] },
+        { "id": "reminders", "symbol": "bell", "devices": ["iphone", "mac"] },
+        { "id": "complete-and-undo", "symbol": "checkmark.circle", "devices": ["iphone", "mac"] }
+      ]
+    },
+    {
+      "id": "organise",
+      "title": { "en": "Organise your work", "de": "Aufgaben ordnen" },
+      "articles": [
+        { "id": "projects", "symbol": "folder", "devices": ["iphone", "mac"] },
+        { "id": "sections", "symbol": "list.bullet.indent", "devices": ["iphone", "mac"] },
+        { "id": "task-details", "symbol": "doc.text", "devices": ["iphone", "mac"] },
+        { "id": "labels-and-priorities", "symbol": "tag", "devices": ["iphone", "mac"] },
+        { "id": "several-tasks", "symbol": "checklist", "devices": ["iphone", "mac"] },
+        { "id": "search", "symbol": "magnifyingglass", "devices": ["iphone", "mac"] },
+        { "id": "shared-projects", "symbol": "person.2", "devices": ["iphone", "mac"] }
+      ]
+    },
+    {
+      "id": "devices",
+      "title": { "en": "On your devices", "de": "Auf deinen Geräten" },
+      "articles": [
+        { "id": "mac-shortcuts", "symbol": "keyboard", "devices": ["mac"] },
+        { "id": "quick-entry", "symbol": "macwindow.on.rectangle", "devices": ["mac"] },
+        { "id": "iphone-gestures", "symbol": "hand.draw", "devices": ["iphone"] },
+        { "id": "widgets-siri-share", "symbol": "square.grid.2x2", "devices": ["iphone", "mac"] },
+        { "id": "apple-watch", "symbol": "applewatch", "devices": ["watch", "iphone"] },
+        { "id": "accessibility", "symbol": "accessibility", "devices": ["iphone", "mac", "watch"] }
+      ]
+    },
+    {
+      "id": "support",
+      "title": { "en": "Sync, privacy and fixes", "de": "Synchronisierung, Datenschutz und Hilfe" },
+      "articles": [
+        { "id": "sync-and-offline", "symbol": "arrow.triangle.2.circlepath", "devices": ["iphone", "mac", "watch"] },
+        { "id": "privacy", "symbol": "hand.raised", "devices": ["iphone", "mac", "watch"] },
+        { "id": "fix-sign-in", "symbol": "key", "devices": ["iphone", "mac"] },
+        { "id": "fix-sync", "symbol": "exclamationmark.icloud", "devices": ["iphone", "mac"] },
+        { "id": "fix-notifications", "symbol": "bell.slash", "devices": ["iphone", "mac"] },
+        { "id": "get-support", "symbol": "lifepreserver", "devices": ["iphone", "mac"] }
+      ]
+    },
+    {
+      "id": "labs",
+      "title": { "en": "Labs", "de": "Labs" },
+      "articles": [
+        { "id": "labs", "symbol": "flask", "devices": ["iphone", "mac"] },
+        { "id": "labs-servers", "symbol": "square.stack.3d.up", "devices": ["iphone", "mac"] }
+      ]
+    }
+  ]
+}

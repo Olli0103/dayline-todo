@@ -10,6 +10,25 @@ final class QuickAddTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
+    func testLastTodayTaskCelebratesAndUndoRestoresIt() {
+        let app = launch(defaults: ["OpenTodoFixtureScenario": "empty", "feedback.sounds": "NO"])
+        let heading = app.staticTexts["All done for today."]
+        XCTAssertTrue(app.staticTexts["Nothing planned for today"].waitForExistence(timeout: 10))
+        XCTAssertFalse(heading.exists)
+        let title = openQuickAdd(in: app)
+        app.typeText("Book tickets")
+        waitForValue("Book tickets", of: title)
+        app.typeText("\n")
+        let row = taskRows(titled: "Book tickets", in: app).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 28)).tap()
+        XCTAssertTrue(heading.waitForExistence(timeout: 6))
+        app.buttons["undo-button"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(heading.exists)
+    }
+
     // Parser tests reset the draft in teardown. The discard flow has its own UI test.
     @MainActor
     func testRecognisesPriorityOffline() {
@@ -98,7 +117,8 @@ final class QuickAddTests: XCTestCase {
     /// asked for the title's focus again. The pauses span the focus retries (6 × 300 ms).
     @MainActor
     func testLettersTypedOneByOneStayInOrder() {
-        let draftCleanup = addQuickAddDraftCleanup()
+        // Discard confirmation has its own test. Reset the draft even if typing fails.
+        _ = addQuickAddDraftCleanup()
         let app = launch()
         let title = openQuickAdd(in: app)
 
@@ -110,13 +130,6 @@ final class QuickAddTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         }
         waitForValue("Repo", of: title, "Nothing moved later")
-
-        app.buttons["quick-add-cancel"].tap()
-        let discard = app.buttons["Discard"].firstMatch
-        XCTAssertTrue(discard.waitForExistence(timeout: 5))
-        discard.tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
-        draftCleanup.draftWasDiscarded()
     }
 
     @MainActor
@@ -244,7 +257,7 @@ final class QuickAddTests: XCTestCase {
             scroll(in: app, barTop: barTop, towardsEnd: false) {
                 let top = sheet.title.frame.minY
                 defer { lastTop = top }
-                return top == lastTop
+                return abs(top - lastTop) <= 0.5 && sheet.date.frame.minY >= barTop - 0.5
             }, "The title stops at its start (\(sheet.title.frame))")
         XCTAssertGreaterThanOrEqual(sheet.title.frame.minY, window.minY, "The first line is on screen")
         XCTAssertGreaterThanOrEqual(
@@ -385,23 +398,31 @@ final class QuickAddTests: XCTestCase {
         return sheet
     }
 
-    /// The sheet moves with the keyboard and settles on its content height: waits until Add
-    /// stands still above the keyboard, and the keyboard reaches at least up to
-    /// `keyboardTop` where one is given.
+    /// XCUITest can expose a keyboard accessory strip while the software keyboard is
+    /// hidden. Require the full keyboard and the fixed controls to settle together.
     @MainActor
     private func waitUntilSettled(
         _ sheet: Sheet, keyboardTop: CGFloat? = nil, _ what: String, in app: XCUIApplication,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        var add = CGRect.null
-        var keyboard = CGRect.null
-        waitUntil("\(what) (Add at \(add), keyboard at \(keyboard))", in: app, file: file, line: line) {
-            guard sheet.keyboard.exists else { return false }
-            let last = add
-            add = sheet.add.frame
-            keyboard = sheet.keyboard.frame
-            if let keyboardTop, keyboard.minY > keyboardTop + 0.5 { return false }
-            return add == last && add.maxY <= keyboard.minY + 0.5
+        var previous: [CGRect] = []
+        waitUntil("\(what) (keyboard, Add, target: \(previous))", in: app, file: file, line: line) {
+            guard sheet.keyboard.exists else {
+                previous = []
+                return false
+            }
+            let keyboard = sheet.keyboard.frame
+            let add = sheet.add.frame
+            let target = sheet.target.frame
+            guard keyboard.height > 100, keyboard.minY <= (keyboardTop ?? .infinity) + 0.5,
+                add.maxY <= keyboard.minY + 0.5, target.maxY <= keyboard.minY + 0.5
+            else {
+                previous = []
+                return false
+            }
+            let current = [keyboard, add, target]
+            defer { previous = current }
+            return previous == current
         }
     }
 

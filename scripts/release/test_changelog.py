@@ -264,7 +264,7 @@ class EntryTests(unittest.TestCase):
         notes = changelog.render_tester_notes(entry, ["Snooze a task."], ["No widgets yet."])
         self.assertEqual(
             notes,
-            "Dayline build 20261211.900 (iPhone, Mac, Apple Watch)\n\n"
+            "Dayline build 20261211.900 (iPhone, iPad, Mac, Apple Watch)\n\n"
             "NEW IN THIS BUILD\n- Snooze.\n- Sync is quicker.\n- Fixed: The app could crash.\n\n"
             "PLEASE TEST\n1. Snooze a task.\n\n"
             "KNOWN LIMITS\n- No widgets yet.\n\n"
@@ -522,7 +522,7 @@ class BuildTests(unittest.TestCase):
         page = (self.repo.root / changelog.CHANGELOG_PAGE).read_text(encoding="utf-8")
         self.assertIn(f'id="v0-1-0-b20261211-900" data-commit="{self.head()}"', page)
         notes = (self.repo.root / changelog.TESTER_NOTES).read_text(encoding="utf-8")
-        self.assertTrue(notes.startswith("Dayline build 20261211.900 (iPhone, Mac, Apple Watch)\n"))
+        self.assertTrue(notes.startswith("Dayline build 20261211.900 (iPhone, iPad, Mac, Apple Watch)\n"))
         self.assertIn("PLEASE TEST\n1. Try the fix.\n", notes)
         self.assertIn("KNOWN LIMITS\n- No widgets yet.\n", notes)
         for name in ("release-notes.md", "release-post.txt", "release-thread.txt"):

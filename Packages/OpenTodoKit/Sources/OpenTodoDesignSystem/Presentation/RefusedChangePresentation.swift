@@ -194,7 +194,9 @@ public struct RefusedStructurePresentation: Hashable, Sendable {
     public var nameTitle: String
     /// "Colour".
     public var colorTitle: String
-    /// Said when neither a name nor a colour was refused (a move, a deletion).
+    /// Said when neither a name nor a colour was refused: that the project was not archived
+    /// or restored, with the sub-projects refused along with it; else (a move, a deletion)
+    /// that the change can't be shown.
     public var noValueText: String
     /// "Copy Name".
     public var copyTitle: String
@@ -233,7 +235,13 @@ public struct RefusedStructurePresentation: Hashable, Sendable {
         rowsTitle = text(.refusedChangeYours)
         nameTitle = text(.refusedStructureName)
         colorTitle = text(.refusedStructureColor)
-        noValueText = text(.refusedChangeUnavailable)
+        noValueText = switch change.archived {
+        case true? where change.otherNames.isEmpty: text(.refusedArchive)
+        case true?:
+            text(.refusedArchive) + " " + text(.refusedArchiveOthers, change.otherNames.joined(separator: ", "))
+        case false?: text(.refusedRestore)
+        case nil: text(.refusedChangeUnavailable)
+        }
         copyTitle = text(.refusedStructureCopy)
         correctTitle = text(.refusedStructureCorrectTitle)
         correctFooter = text(.refusedStructureCorrectFooter)

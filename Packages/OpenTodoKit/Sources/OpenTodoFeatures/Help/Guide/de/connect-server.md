@@ -1,0 +1,32 @@
+<!-- keywords: login, anmelden, api-token, cloudflare, adresse, konto, http, https, service-token, abmelden -->
+
+# Server verbinden
+
+Du brauchst zwei Dinge: die Adresse, unter der du OpenTodo im Browser öffnest, und ein API-Token aus der OpenTodo-Web-App.
+
+## Token erstellen
+
+1. Öffne OpenTodo im Browser.
+2. Gehe zu *Einstellungen › Integrationen › API-Tokens*.
+3. Erstelle ein Token mit *vollem Zugriff* und kopiere es. Mit einem Token nur zum Lesen lassen sich Änderungen nicht speichern.
+
+## Anmelden
+
+1. Wähle in Dayline **Server verbinden**.
+2. Gib die **Serveradresse** ein, zum Beispiel `opentodo.example.com`, und wähle **Weiter**.
+3. Füge dein Token unter **API-Token** ein und wähle **Anmelden**.
+
+Dayline lädt dann eine Kopie deiner Aufgaben auf dieses Gerät. Wiederhole die Schritte auf jedem iPhone und Mac. Die Apple Watch nutzt das Konto auf deinem iPhone.
+
+## Wenn Cloudflare Access deinen Server schützt
+
+Dayline erkennt den Schutz und fragt, wie du Zugang bekommst. **Mit Cloudflare anmelden** öffnet deinen Browser, zum Beispiel für Google oder GitHub. **Mit E-Mail-Code anmelden** öffnet die Anmeldung in der App. Hast du ein Service-Token vom Betreiber des Servers, wähle **Service-Token verwenden**. Danach brauchst du trotzdem dein OpenTodo-Token.
+
+> [!IMPORTANT]
+> Adressen mit `http://` funktionieren nur für Server in deinem lokalen Netzwerk. Diese Verbindung ist nicht verschlüsselt. Verwende sie nur in einem Netzwerk, dem du vertraust.
+
+## Abmelden
+
+Wähle **Abmelden …** unter **Einstellungen** › **Konto & Server**. Deine Aufgaben bleiben auf dem Server, die Kopie auf diesem Gerät wird gelöscht. Sind noch Änderungen nicht gesendet, warnt dich Dayline vorher.
+
+Die Anmeldung klappt nicht? Siehe [Probleme bei der Anmeldung lösen](fix-sign-in.md).

@@ -14,11 +14,13 @@ public struct LabProjectSource: Hashable, Sendable {
     /// The label shown with the source's projects (the server's or account's name).
     public var name: String
     public var projects: [Project]
+    public var workspaces: [Workspace] = []
 
-    public init(owner: RouteOwner, name: String, projects: [Project]) {
+    public init(owner: RouteOwner, name: String, projects: [Project], workspaces: [Workspace] = []) {
         self.owner = owner
         self.name = name
         self.projects = projects
+        self.workspaces = workspaces
     }
 }
 
@@ -74,14 +76,15 @@ public struct LabSidebarLayout: Codable, Hashable, Sendable {
 
     // MARK: Order
 
-    /// Moves rows of the Pinned section. `shown` is the section as displayed; pins that
+    /// Moves rows of the Favorites section. `shown` is the section as displayed; pins that
     /// are not shown (filtered, hidden, of a missing source) keep their slots.
     public mutating func movePinned(shown: [ProjectRef], fromOffsets: IndexSet, toOffset: Int) {
         pinned = Self.reslotted(pinned, shown: shown, fromOffsets: fromOffsets, toOffset: toOffset)
     }
 
     /// Moves rows of one source's section. `shown` is the section as displayed; the
-    /// source's other projects (pinned, hidden, filtered) keep their slots.
+    /// source's other projects (hidden, filtered, inside a folded one) keep their slots.
+    /// Only the order among siblings shows: a sub-project stays below its parent.
     public mutating func moveProjects(
         of source: LabProjectSource, shown: [ProjectRef], fromOffsets: IndexSet, toOffset: Int
     ) {
@@ -148,10 +151,65 @@ public struct LabSidebarLayout: Codable, Hashable, Sendable {
         if isMember { views[index].projects.append(ref) }
     }
 
+    // MARK: Workspaces and folding
+
+    // Optional so layouts saved before these existed still decode. Never an empty set, so
+    // undoing a change gives an equal layout.
+    private var excludedSpaces: Set<RoutedSpace>?
+    private var foldedServers: Set<RouteOwner>?
+    private var foldedProjects: Set<ProjectRef>?
+
+    private struct RoutedSpace: Codable, Hashable, Sendable {
+        let owner: RouteOwner
+        let id: WorkspaceID
+    }
+
+    /// Whether the project tree of `owner` shows this workspace. Apart from the one
+    /// workspace Today and the Inbox show (`WorkspaceSelection`), which this never changes.
+    public func includes(_ id: WorkspaceID, on owner: RouteOwner) -> Bool {
+        excludedSpaces?.contains(RoutedSpace(owner: owner, id: id)) != true
+    }
+
+    public mutating func setIncluded(_ id: WorkspaceID, on owner: RouteOwner, _ included: Bool) {
+        let key = RoutedSpace(owner: owner, id: id)
+        Self.set(key, in: &excludedSpaces, !included)
+    }
+
+    /// Whether the server's projects are unfolded.
+    public func isExpanded(_ owner: RouteOwner) -> Bool { foldedServers?.contains(owner) != true }
+
+    public mutating func toggleServer(_ owner: RouteOwner) {
+        let folds = isExpanded(owner)
+        Self.set(owner, in: &foldedServers, folds)
+    }
+
+    /// Whether the project's sub-projects are unfolded.
+    public func isExpanded(_ ref: ProjectRef) -> Bool { foldedProjects?.contains(ref) != true }
+
+    public mutating func toggleProject(_ ref: ProjectRef) {
+        let folds = isExpanded(ref)
+        Self.set(ref, in: &foldedProjects, folds)
+    }
+
+    /// Whether the server's projects show: unfolded, or searched with `filter`, which
+    /// looks into everything that is folded.
+    public func showsProjects(of owner: RouteOwner, filter: String = "") -> Bool {
+        isExpanded(owner) || !Self.folded(filter).isEmpty
+    }
+
+    private static func set<Element>(_ element: Element, in stored: inout Set<Element>?, _ isMember: Bool) {
+        var elements = stored ?? []
+        if isMember { elements.insert(element) } else { elements.remove(element) }
+        stored = elements.isEmpty ? nil : elements
+    }
+
     // MARK: Removed accounts
 
     /// Drops everything stored about `owner`'s projects, for an account that was removed.
     public mutating func forget(_ owner: RouteOwner) {
+        for space in excludedSpaces ?? [] where space.owner == owner { Self.set(space, in: &excludedSpaces, false) }
+        for ref in foldedProjects ?? [] where ref.owner == owner { Self.set(ref, in: &foldedProjects, false) }
+        Self.set(owner, in: &foldedServers, false)
         pinned.removeAll { $0.owner == owner }
         hidden = hidden.filter { $0.owner != owner }
         order.removeAll { $0.owner == owner }
@@ -173,6 +231,10 @@ public struct LabSidebarLayout: Codable, Hashable, Sendable {
     /// source or project is not passed in is left out (and kept, in case it comes back).
     /// When two sources name the same owner, the first counts. Archived projects are left
     /// out, as everywhere in the app.
+    ///
+    /// A source's rows are its project tree: sub-projects below their parent, or at the top
+    /// level when the parent does not show. A folded project's sub-projects are left out
+    /// unless `filter` searches. A folded server keeps its rows (``showsProjects(of:filter:)``).
     public func content(for sources: [LabProjectSource], filter: String = "") -> LabSidebarContent {
         let view = activeView
         let members = Set(view?.projects ?? [])
@@ -186,6 +248,11 @@ public struct LabSidebarLayout: Codable, Hashable, Sendable {
 
         for source in sources where seenOwners.insert(source.owner).inserted {
             var rows: [LabSidebarContent.Row] = []
+            // As `WorkspaceScope`: an account with one workspace sees everything, so a
+            // workspace excluded while there were more cannot empty the tree for good.
+            let isPartitioned = source.workspaces.count > 1
+            let partition = WorkspacePartition(workspaces: source.workspaces, projects: source.projects)
+            var matching: [Project] = []
             for project in sorted(source) where !project.isArchived {
                 let ref = ProjectRef(project.id, owner: source.owner)
                 let row = LabSidebarContent.Row(
@@ -202,7 +269,28 @@ public struct LabSidebarLayout: Codable, Hashable, Sendable {
                 if view != nil {
                     guard members.contains(ref) || (!viewFilter.isEmpty && name.contains(viewFilter)) else { continue }
                 }
-                if !row.isPinned { rows.append(row) }
+                // Favorites are shortcuts and remain accessible when their server is folded
+                // or their workspace is filtered out of the tree.
+                if isPartitioned, let space = partition.workspace(ofProject: project.id),
+                    !includes(space, on: source.owner)
+                {
+                    continue
+                }
+                matching.append(project)
+            }
+            let tree = ProjectsModel.hierarchy(inOrder: matching)
+            var foldedDepth: Int?
+            for (index, entry) in tree.enumerated() {
+                if let depth = foldedDepth, entry.depth > depth { continue }
+                foldedDepth = nil
+                guard var row = available[ProjectRef(entry.id, owner: source.owner)] else { continue }
+                row.depth = entry.depth
+                if search.isEmpty, index + 1 < tree.count, tree[index + 1].depth > entry.depth {
+                    let expanded = isExpanded(row.ref)
+                    row.isExpanded = expanded
+                    if !expanded { foldedDepth = entry.depth }
+                }
+                rows.append(row)
             }
             if !rows.isEmpty {
                 sections.append(.init(owner: source.owner, name: source.name, rows: rows))
@@ -255,6 +343,10 @@ public struct LabSidebarContent: Hashable, Sendable {
         /// The name of the row's source: the owner label.
         public var ownerName: String
         public var color: String?
+        /// The nesting below the shown projects of its source; 0 for a favorite.
+        public var depth: Int = 0
+        /// Whether its sub-projects show below it; `nil` when there is nothing to fold.
+        public var isExpanded: Bool?
         public var isPinned: Bool
         public var isHidden: Bool
         public var id: ProjectRef { ref }
@@ -269,8 +361,8 @@ public struct LabSidebarContent: Hashable, Sendable {
 
     /// Pinned projects of every source, in pin order.
     public var pinned: [Row]
-    /// One section per source that has rows to show, in the order of the sources, without
-    /// the pinned and hidden projects.
+    /// One section per source that has rows to show, in the order of the sources, including
+    /// favorites and excluding hidden projects.
     public var sources: [SourceSection]
     /// Hidden projects of the sources (matching the filter, whatever the view), to show
     /// them again.
@@ -280,6 +372,16 @@ public struct LabSidebarContent: Hashable, Sendable {
 
     /// Whether no project row shows (hidden ones aside).
     public var isEmpty: Bool { pinned.isEmpty && sources.isEmpty }
+
+    /// Where the row at `index` goes to move one place among its siblings, as the
+    /// `toOffset` of a move; `nil` when it is already first or last of them.
+    public static func offset(movingRowAt index: Int, up: Bool, in rows: [Row]) -> Int? {
+        guard rows.indices.contains(index) else { return nil }
+        let depth = rows[index].depth
+        let others = up ? Array(rows.indices[..<index].reversed()) : Array(rows.indices[(index + 1)...])
+        guard let next = others.first(where: { rows[$0].depth <= depth }), rows[next].depth == depth else { return nil }
+        return up ? next : next + 1
+    }
 }
 
 /// The layout in `UserDefaults` on this device, as versioned JSON. Not synced: nothing
