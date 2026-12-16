@@ -223,6 +223,7 @@ enum DesignString: String, CaseIterable, Sendable {
     case pasteTokenAgain = "Paste Token Again"
 
     // MARK: Empty states
+    case finishedToday = "All done for today."
     case emptyTodayTitle = "Nothing planned for today"
     case emptyTodayMessage = "Tasks due today show up here."
     case inboxZeroTitle = "Inbox zero"

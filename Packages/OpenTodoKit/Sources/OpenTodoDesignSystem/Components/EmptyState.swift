@@ -28,6 +28,10 @@ public struct EmptyState: View {
     private let kind: Kind
     private let onAddTask: (() -> Void)?
 
+    @Environment(\.dayFinished) private var finished
+    @Environment(\.inboxEmptied) private var emptied
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var trayImpulse = 0
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The disc grows with Dynamic Type, like the title next to it.
@@ -57,22 +61,36 @@ public struct EmptyState: View {
         // title and action keep the room.
         let disc = min(discSize, 168)
         return VStack(spacing: Spacing.l) {
-            Image(systemName: presentation.symbolName)
-                .font(.system(size: disc * 0.42, weight: .light))
-                .symbolRenderingMode(.hierarchical)
-                .foregroundStyle(.accentText)
-                .frame(width: disc, height: disc)
-                .background(.tint.opacity(Self.discOpacity), in: .circle)
-                .accessibilityHidden(true)
+            if kind == .today && finished {
+                DaySun()
+            } else {
+                Image(systemName: presentation.symbolName)
+                    .symbolEffect(.wiggle, value: trayImpulse)
+                    .onChange(of: emptied, initial: true) { _, active in
+                        if kind == .inbox && active && !reduced { trayImpulse += 1 }
+                    }
+                    .font(.system(size: disc * 0.42, weight: .light))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(.accentText)
+                    .frame(width: disc, height: disc)
+                    .background(.tint.opacity(Self.discOpacity), in: .circle)
+                    .accessibilityHidden(true)
+            }
 
             VStack(spacing: Spacing.s) {
-                Text(verbatim: presentation.title)
-                    .font(.title2.weight(.semibold))
-                    .fontDesign(.rounded)
-                    .accessibilityAddTraits(.isHeader)
-                Text(verbatim: presentation.message)
-                    .font(.body)
-                    .foregroundStyle(.secondaryText)
+                Text(
+                    verbatim: kind == .today && finished
+                        ? Localizer(locale: locale)(.finishedToday)
+                        : presentation.title
+                )
+                .font(.title2.weight(.semibold))
+                .fontDesign(.rounded)
+                .accessibilityAddTraits(.isHeader)
+                if kind != .today || !finished {
+                    Text(verbatim: presentation.message)
+                        .font(.body)
+                        .foregroundStyle(.secondaryText)
+                }
             }
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
@@ -81,6 +99,7 @@ public struct EmptyState: View {
                 addButton(presentation, action: onAddTask)
             }
         }
+        .animation(.easeInOut(duration: 0.18), value: finished)
         .typesettingLanguage(locale.language)
         // 32 pt (docs/ux-concept.md §4.2); half at accessibility sizes, where the
         // width is needed for the text.

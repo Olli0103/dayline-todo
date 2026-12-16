@@ -312,6 +312,7 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
 @Observable
 @MainActor
 public final class UndoCoordinator {
+    public let feedback = TaskFeedback()
     /// The toast for the most recent command, until it is undone, dismissed or times out.
     public private(set) var toast: UndoToast?
     /// The latest offered Undo stays reachable after its status text expires.
@@ -409,10 +410,12 @@ public final class UndoCoordinator {
         action: UndoAction,
         playsCompletionFeedback: Bool = false
     ) async -> Bool {
+        let before = feedback.snapshot([command])
         do {
             let id = try await repository.perform(command)
             clearFailure(ifPerformed: command)
             if playsCompletionFeedback { completionFeedbackCount += 1 }
+            feedback.stored(action, [command], before: before)
             await offer(id, action)
             return true
         } catch is CancellationError {
@@ -523,6 +526,8 @@ public final class UndoCoordinator {
             if stored { outcome.stored = 1 } else { outcome.failed = 1 }
             return outcome
         }
+        let before = feedback.snapshot(units.flatMap { $0 })
+        var successful: [Command] = []
         var stored: [CommandID] = []
         var storedUnits: [Int] = []
         var failures: [Failed] = []
@@ -531,6 +536,7 @@ public final class UndoCoordinator {
             for (index, command) in unit.enumerated() {
                 do {
                     stored.append(try await repository.perform(command))
+                    successful.append(command)
                     if storedUnits.last != unitIndex { storedUnits.append(unitIndex) }
                     clearFailure(ifPerformed: command)
                 } catch is CancellationError {
@@ -552,7 +558,9 @@ public final class UndoCoordinator {
         guard let first = stored.first else { return outcome }
         if stored.count > 1 { groups[first] = stored }
         if playsCompletionFeedback { completionFeedbackCount += 1 }
-        await offer(first, action(storedUnits))
+        let result = action(storedUnits)
+        feedback.stored(result, successful, before: before)
+        await offer(first, result)
         return outcome
     }
 
@@ -780,6 +788,7 @@ public final class UndoCoordinator {
             if isRedo, latestUndo == previousUndo {
                 show(UndoToast(id: inverseID, action: action))
             }
+            feedback.reversed(action, isRedo: isRedo)
             onRevert?(action, isRedo)
         }
         return inverseID
@@ -890,6 +899,7 @@ public final class UndoCoordinator {
     /// - Returns: `true` when the task command was stored.
     @discardableResult
     public func perform(_ command: Command, then structure: StructureCommand, action: UndoAction) async -> Bool {
+        let before = feedback.snapshot([command])
         let first: CommandID
         do {
             first = try await repository.perform(command)
@@ -901,6 +911,7 @@ public final class UndoCoordinator {
             return false
         }
         if let second = try? await repository.perform(structure) { groups[first] = [first, second] }
+        feedback.stored(action, [command], before: before)
         await offer(first, action)
         return true
     }

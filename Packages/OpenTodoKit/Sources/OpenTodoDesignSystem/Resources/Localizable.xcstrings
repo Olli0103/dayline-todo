@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "All done for today.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für heute alles erledigt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All done for today."
+          }
+        }
+      }
+    },
     "Notes: %@": {
       "extractionState": "manual",
       "localizations": {

@@ -23,6 +23,8 @@ struct LabSidebar: View {
     private let onOpen: (ProjectRef) -> Void
     private let model: LabSidebarModel
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @State private var justPinned: ProjectRef?
     @State private var filter = ""
     @State private var showsHidden = false
     @State private var naming: Naming?
@@ -235,6 +237,13 @@ struct LabSidebar: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .accessibilityLabel(LabSidebarText.pinned)
+                        .scaleEffect(justPinned == row.ref && !reduced ? 1.28 : 1)
+                        .animation(reduced ? nil : .bouncy(duration: 0.3), value: justPinned)
+                        .task(id: justPinned) {
+                            guard justPinned == row.ref else { return }
+                            try? await Task.sleep(for: .milliseconds(450))
+                            if !Task.isCancelled { justPinned = nil }
+                        }
                 }
             }
             .contentShape(Rectangle())
@@ -301,6 +310,7 @@ struct LabSidebar: View {
 
     private func pinButton(_ row: LabSidebarContent.Row) -> some View {
         Button {
+            justPinned = row.isPinned ? nil : row.ref
             model.update { $0.setPinned(row.ref, !row.isPinned) }
         } label: {
             Label {

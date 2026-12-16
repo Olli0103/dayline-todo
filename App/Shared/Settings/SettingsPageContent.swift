@@ -575,6 +575,7 @@ private struct AppearanceSettings: View {
                 "Every colour stays readable in light and dark mode and with Increase Contrast. Red, orange and green are kept for priorities, deadlines and sync status.",
                 tableName: "Settings")
         }
+        FeedbackSettings()
     }
 }
 

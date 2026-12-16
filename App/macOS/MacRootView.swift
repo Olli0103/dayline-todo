@@ -179,6 +179,7 @@ struct MacShell: View {
         }
         // Quick Add (WP-12): draft restore, Edit ▸ Undo Add Task, Ramble and Shortcuts.
         .quickAddHost(quickAdd)
+        .taskFeedback(lists)
         .task { await lists.run() }
         .endsLaunchSignpost(when: lists.today.hasLoaded)
         // Task rows name time sectors ("This week") from the account's first day of
@@ -456,6 +457,7 @@ struct MacShell: View {
         }
         let model = lists.projectModel(id)
         project = model
+        lists.undo.feedback.project = model
         await model.run()
     }
 

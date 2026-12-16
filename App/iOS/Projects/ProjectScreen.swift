@@ -158,6 +158,7 @@ struct ProjectScreen: View {
             if case let .project(project) = deleted, project.id == model.projectID, isPresented { dismiss() }
         }
         .structureFailureAlert($failure)
+        .onAppear { lists.undo.feedback.project = model }
         .task { await model.run() }
         .task(id: showsCompleted) {
             // Observed only while shown.
