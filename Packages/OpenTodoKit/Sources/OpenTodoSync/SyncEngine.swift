@@ -58,6 +58,10 @@ public actor SyncEngine {
     /// the next release (`HeldOps`).
     private var blockedReleases = 0
     private var releaseNotBefore: Date?
+    /// The earliest time the server asked for the next request (`429` with `Retry-After`,
+    /// issue #31). Automatic triggers before it wait for the scheduled retry instead of
+    /// sending; ``sync()``, `.manual` and ``resetFailures()`` are the user's own request.
+    private var serverRetryNotBefore: Date?
     private var recentDiagnostics: [SyncDiagnostic] = []
     /// Called at the end of every run that pulled ops of other devices (``afterPull``).
     private let afterPull: (@Sendable (SyncRunReport) async -> Void)?
@@ -123,6 +127,7 @@ public actor SyncEngine {
 
     /// Reports a reason to sync; returns at once.
     public func trigger(_ trigger: SyncTrigger) {
+        if trigger != .manual, deferredForServerRetryHint() { return }
         switch trigger {
         case .localChange:
             guard configuration.automaticSync else { return }
@@ -144,6 +149,7 @@ public actor SyncEngine {
         consecutiveFailures = 0
         blockedReleases = 0
         releaseNotBefore = nil
+        serverRetryNotBefore = nil
         retryTask?.cancel()
         retryTask = nil
         broadcast.update { activity in
@@ -216,6 +222,7 @@ public actor SyncEngine {
     private func fireDebounce(_ id: UUID) async {
         guard debounce?.id == id else { return }
         debounce = nil
+        if deferredForServerRetryHint() { return }
         _ = await enqueueRun(cursorHint: nil).value
     }
 
@@ -253,6 +260,7 @@ public actor SyncEngine {
         switch report.outcome {
         case .completed:
             consecutiveFailures = 0
+            serverRetryNotBefore = nil
             retryTask?.cancel()
             retryTask = nil
             broadcast.update { activity in
@@ -266,7 +274,12 @@ public actor SyncEngine {
                 activity.lastError = error
                 activity.lastRefusal = refusal
             }
+            if case let .rateLimited(retryAfter?) = error {
+                serverRetryNotBefore = clock.now().addingTimeInterval(min(retryAfter, Self.maximumServerRetryHint))
+            }
             scheduleRetry(after: error)
+            // A hint longer than the policy waits for itself still gets its one retry.
+            _ = deferredForServerRetryHint()
         case .skipped, .localStoreFailure, .credentialsUnavailable, .cancelled:
             broadcast.update { $0.isSyncing = false }
         }
@@ -295,6 +308,34 @@ public actor SyncEngine {
     private func retryNow() {
         retryTask = nil
         _ = enqueueRun(cursorHint: nil)
+    }
+
+    /// The longest `Retry-After` the engine keeps automatic triggers back for. A longer
+    /// hint (a misconfigured proxy) must not stop sync for the whole session.
+    static let maximumServerRetryHint: TimeInterval = 3_600
+
+    /// `true` while the server's `Retry-After` has not passed (issue #31): the poll, a
+    /// wake-up, the network path or a local change would only be refused again and could
+    /// prolong the limit. The trigger is not lost: a retry is armed for the time the server
+    /// named, unless one is already waiting. The ops stay pending with their IDs.
+    private func deferredForServerRetryHint() -> Bool {
+        guard let notBefore = serverRetryNotBefore else { return false }
+        let wait = notBefore.timeIntervalSince(clock.now())
+        guard wait > 0 else {
+            serverRetryNotBefore = nil
+            return false
+        }
+        guard configuration.automaticSync, retryTask == nil else { return true }
+        let sleep = clock.sleep
+        retryTask = Task {
+            do {
+                try await sleep(wait)
+            } catch {
+                return
+            }
+            self.retryNow()
+        }
+        return true
     }
 
     /// Offline for the status: the server cannot be reached at all.
