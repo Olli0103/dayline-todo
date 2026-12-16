@@ -243,7 +243,8 @@ public final class ReminderResponseHandler {
     private let followUps: (any ReminderFollowUpPoster)?
     private let showsTitles: @MainActor () -> Bool
     private let now: @Sendable () -> Date
-    private let calendar: Calendar
+    private let calendars: CalendarProvider
+    private var calendar: Calendar { calendars.current }
     private var followUpRemoval: Task<Void, Never>?
 
     /// - Parameters:
@@ -254,7 +255,9 @@ public final class ReminderResponseHandler {
     ///     shows none.
     ///   - showsTitles: Whether follow-ups may show the task's title (Show task titles).
     ///   - now: The completion time, and the time a snooze counts from.
-    ///   - calendar: The calendar of Tomorrow Morning (issue #336).
+    ///   - calendar: Pins one calendar (tests); `nil` follows `calendars`.
+    ///   - calendars: The calendar of Tomorrow Morning (issue #336), read when a button is
+    ///     used: 09:00 where the device is then.
     public init(
         router: ReminderTaskRouter = ReminderTaskRouter(),
         center: any ReminderNotificationCenter,
@@ -262,7 +265,8 @@ public final class ReminderResponseHandler {
         followUps: (any ReminderFollowUpPoster)? = nil,
         showsTitles: @escaping @MainActor () -> Bool = { false },
         now: @escaping @Sendable () -> Date = { Date() },
-        calendar: Calendar = .current
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system
     ) {
         self.router = router
         self.center = center
@@ -270,7 +274,7 @@ public final class ReminderResponseHandler {
         self.followUps = followUps
         self.showsTitles = showsTitles
         self.now = now
-        self.calendar = calendar
+        self.calendars = calendar.map { .fixed($0) } ?? calendars
     }
 
     /// The open account and its repository (`nil` while signed out or on fixture data),

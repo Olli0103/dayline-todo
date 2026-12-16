@@ -158,7 +158,7 @@ public actor PhoneWatchBridge {
         storage: any WatchBridgeStorage,
         port: Port,
         accountKey: String? = nil,
-        calendar: Calendar = .current,
+        calendar: Calendar = .autoupdatingCurrent,
         timing: Timing = Timing(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {

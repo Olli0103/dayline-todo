@@ -256,7 +256,7 @@ public final class QuickAddModel {
         parseDelay: Duration = .milliseconds(250),
         serverBudget: Duration = .milliseconds(800),
         serverInterval: Duration = .seconds(1),
-        calendar: Calendar = .current,
+        calendar: Calendar = .autoupdatingCurrent,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.repository = repository

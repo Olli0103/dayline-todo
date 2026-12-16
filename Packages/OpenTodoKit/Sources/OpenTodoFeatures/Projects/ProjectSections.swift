@@ -81,7 +81,7 @@ public enum ProjectSectionLayout {
     public static func items(
         _ groups: [SectionGroup],
         sort: ProjectTaskSort = .manual,
-        calendar: Calendar = .current
+        calendar: Calendar = .autoupdatingCurrent
     ) -> [ProjectSectionItem] {
         let hasSections = groups.contains { $0.section != nil }
         return groups.map { group in

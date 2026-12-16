@@ -73,24 +73,52 @@ public struct DayChangeSignal: Sendable {
     static func dayStarts(
         calendar: Calendar, clock: LiveRepositoryClock, dayStart: @escaping @Sendable () -> DayStart
     ) -> DayChangeSignal {
+        dayStarts(calendars: .fixed(calendar), clock: clock, dayStart: dayStart)
+    }
+
+    /// The same in the zone of `calendars`: when that changes, the wait under way is
+    /// replaced by one for the next day start of the new zone. The change itself is not
+    /// signalled here; merge ``CalendarProvider/changes`` for that.
+    static func dayStarts(
+        calendars: CalendarProvider, clock: LiveRepositoryClock, dayStart: @escaping @Sendable () -> DayStart
+    ) -> DayChangeSignal {
         DayChangeSignal {
             AsyncStream { continuation in
-                let task = Task {
-                    while !Task.isCancelled {
-                        let now = clock.now()
-                        let rule = dayStart()
-                        let today = rule.day(of: now, in: calendar)
-                        guard let next = rule.start(of: today.adding(days: 1), in: calendar) else { break }
-                        do {
-                            try await clock.sleep(max(1, next.timeIntervalSince(now) + 1))
-                        } catch {
-                            break
+                let timer = TaskSlot()
+                let wait: @Sendable () -> Task<Void, Never> = {
+                    Task {
+                        while !Task.isCancelled {
+                            let now = clock.now()
+                            let rule = dayStart()
+                            let calendar = calendars.current
+                            let today = rule.day(of: now, in: calendar)
+                            guard let next = rule.start(of: today.adding(days: 1), in: calendar) else { break }
+                            do {
+                                try await clock.sleep(max(1, next.timeIntervalSince(now) + 1))
+                            } catch {
+                                break
+                            }
+                            // A wait that was replaced says nothing about the new zone's day.
+                            guard !Task.isCancelled else { break }
+                            continuation.yield()
                         }
-                        continuation.yield()
+                        // A replaced wait leaves the stream to the next one.
+                        if !Task.isCancelled { continuation.finish() }
                     }
-                    continuation.finish()
                 }
-                continuation.onTermination = { _ in task.cancel() }
+                let driver = Task {
+                    let changes = calendars.changes()
+                    timer.replace(with: wait())
+                    for await _ in changes {
+                        guard !Task.isCancelled else { break }
+                        timer.replace(with: wait())
+                    }
+                    if Task.isCancelled { timer.cancel() }
+                }
+                continuation.onTermination = { _ in
+                    driver.cancel()
+                    timer.cancel()
+                }
             }
         }
     }

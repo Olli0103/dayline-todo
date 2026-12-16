@@ -164,7 +164,8 @@ public final class UpcomingModel {
     public let team: TeamModel?
     @ObservationIgnored private let repository: any Repository
     @ObservationIgnored private let now: @Sendable () -> Date
-    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private let calendars: CalendarProvider
+    private var calendar: Calendar { calendars.current }
     /// `true` while the account has day parts on (`user_prefs.day_parts`).
     @ObservationIgnored private var usesDayParts = false
     /// The account's day order as Upcoming reads it (issue #390): `upcoming_sort_by`,
@@ -185,7 +186,8 @@ public final class UpcomingModel {
         projects: ProjectsModel,
         team: TeamModel? = nil,
         now: @escaping @Sendable () -> Date = { Date() },
-        calendar: Calendar = .current
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system
     ) {
         self.repository = repository
         self.undo = undo
@@ -193,9 +195,9 @@ public final class UpcomingModel {
         self.projects = projects
         self.team = team
         self.now = now
-        self.calendar = calendar
+        self.calendars = calendar.map { .fixed($0) } ?? calendars
         dayStartMinutes = repository.dayStartMinutes
-        today = DayStart(minutes: repository.dayStartMinutes).day(of: now(), in: calendar)
+        today = DayStart(minutes: repository.dayStartMinutes).day(of: now(), in: self.calendars.current)
     }
 
     /// Placeholders, unavailable, empty (no upcoming and no planned task at all) or
@@ -276,6 +278,16 @@ public final class UpcomingModel {
             group.addTask { await self.observeWeekStart() }
             group.addTask { await self.observePlanned() }
             group.addTask { await self.observeUpcoming() }
+            group.addTask { await self.observeCalendar() }
+        }
+    }
+
+    /// Another time zone can move today, and the order by part of the day, without changing
+    /// the tasks, which the repository then does not send again.
+    private func observeCalendar() async {
+        for await _ in calendars.changes() {
+            refreshToday()
+            show()
         }
     }
 

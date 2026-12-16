@@ -133,7 +133,7 @@ public final class ProjectSectionsModel {
         status: StatusModel,
         projects: ProjectsModel,
         counts: OpenCountsModel,
-        calendar: Calendar = .current
+        calendar: Calendar = .autoupdatingCurrent
     ) {
         self.projectID = projectID
         self.repository = repository
@@ -278,7 +278,7 @@ extension TaskLists {
     }
 
     /// A model for one project's screen with its sections.
-    public func projectSectionsModel(_ id: ProjectID, calendar: Calendar = .current) -> ProjectSectionsModel {
+    public func projectSectionsModel(_ id: ProjectID, calendar: Calendar = .autoupdatingCurrent) -> ProjectSectionsModel {
         ProjectSectionsModel(
             projectID: id, repository: repository, undo: undo, status: status, projects: projects, counts: counts,
             calendar: calendar)

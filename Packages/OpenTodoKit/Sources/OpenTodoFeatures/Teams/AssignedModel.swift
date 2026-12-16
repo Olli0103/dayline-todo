@@ -21,25 +21,38 @@ public final class AssignedModel {
     public let status: StatusModel
     public let projects: ProjectsModel
     @ObservationIgnored private let repository: any Repository
-    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private let calendars: CalendarProvider
+    private var calendar: Calendar { calendars.current }
 
     public init(
         repository: any Repository, undo: UndoCoordinator, status: StatusModel, projects: ProjectsModel,
-        calendar: Calendar = .current
+        calendar: Calendar? = nil, calendars: CalendarProvider = .system
     ) {
         self.repository = repository
         self.undo = undo
         self.status = status
         self.projects = projects
-        self.calendar = calendar
+        self.calendars = calendar.map { .fixed($0) } ?? calendars
     }
 
     public var phase: ListPhase {
         ListPhase(hasLoaded: hasLoaded, isEmpty: tasks.isEmpty, status: status.status)
     }
 
-    /// Observes the tasks until the calling task is cancelled.
+    /// Observes the tasks until the calling task is cancelled, and orders them again in
+    /// another time zone.
     public func run() async {
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.observeTasks() }
+            group.addTask { await self.observeCalendar() }
+        }
+    }
+
+    private func observeCalendar() async {
+        for await _ in calendars.changes() { tasks = Self.ordered(tasks, calendar: calendar) }
+    }
+
+    private func observeTasks() async {
         for await tasks in repository.assignedToMe() {
             self.tasks = Self.ordered(tasks, calendar: calendar)
             hasLoaded = true
