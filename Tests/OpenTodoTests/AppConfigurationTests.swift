@@ -19,15 +19,14 @@ struct AppConfigurationTests {
         #expect(bundle.localizations.contains("de"))
     }
 
-    @Test("The app calls itself Dayline; the executable keeps the product name OpenTodo")
+    @Test("The app bundle, executable and display name all use Dayline")
     func appNameIsDayline() {
         let bundle = Bundle(for: BundleToken.self)
-        // CFBundleName names the Mac's app menu and About window, CFBundleDisplayName the
-        // home screen (issue #170). Both come from App/Shared/InfoPlist.xcstrings: the
-        // generated Info.plist keeps CFBundleName = PRODUCT_NAME, and the system shows the
-        // localized value. PRODUCT_NAME stays, so the executable is unchanged.
+        // A localized display name alone left the Dock and search showing OpenTodo.
+        #expect(bundle.bundleURL.lastPathComponent == "Dayline.app")
+        #expect(bundle.infoDictionary?["CFBundleName"] as? String == "Dayline")
         #expect(bundle.object(forInfoDictionaryKey: "CFBundleName") as? String == "Dayline")
         #expect(bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String == "Dayline")
-        #expect(bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String == "OpenTodo")
+        #expect(bundle.object(forInfoDictionaryKey: "CFBundleExecutable") as? String == "Dayline")
     }
 }

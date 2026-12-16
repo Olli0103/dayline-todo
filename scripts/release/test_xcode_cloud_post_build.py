@@ -56,13 +56,13 @@ class XcodeCloudPostBuildTests(unittest.TestCase):
 
         # A Mac archive signed for development: no provisioning profile, no application identifier.
         self.archive = self.root / "OpenTodo.xcarchive"
-        self.app = self.archive / "Products" / "Applications" / "OpenTodo.app"
+        self.app = self.archive / "Products" / "Applications" / "Dayline.app"
         info = fixtures.mac_info()
         contents = self.app / "Contents"
         fixtures.write_plist(contents / "Info.plist", info)
         fixtures.write_plist(contents / "Resources" / "PrivacyInfo.xcprivacy", fixtures.PRIVACY)
         (contents / "MacOS").mkdir(parents=True)
-        (contents / "MacOS" / "OpenTodo").write_bytes(b"\x00binary\x00")
+        (contents / "MacOS" / "Dayline").write_bytes(b"\x00binary\x00")
         group = {fixtures.GROUPS: [fixtures.MAC_GROUP]}
         self.sign(self.app, {**SANDBOX, **group})
         for name, extension_info in (
@@ -80,8 +80,8 @@ class XcodeCloudPostBuildTests(unittest.TestCase):
         fixtures.write_plist(Path(f"{bundle}.entitlements"), entitlements)
 
     def distributed_app(self, parent: Path, entitlements: dict | None) -> Path:
-        """An exported OpenTodo.app in `parent`; `entitlements` None leaves it unsigned."""
-        app = parent / "OpenTodo.app"
+        """An exported Dayline.app in `parent`; `entitlements` None leaves it unsigned."""
+        app = parent / "Dayline.app"
         (app / "Contents" / "MacOS").mkdir(parents=True)
         if entitlements is not None:
             self.sign(app, entitlements)
@@ -121,7 +121,7 @@ class XcodeCloudPostBuildTests(unittest.TestCase):
         for signed in (empty, empty / "notes.txt"):
             result = self.run_script(signed)
             self.assert_passes(result)
-            self.assertIn("no OpenTodo.app found at CI_APP_STORE_SIGNED_APP_PATH", result.stdout)
+            self.assertIn("no Dayline.app found at CI_APP_STORE_SIGNED_APP_PATH", result.stdout)
 
     def test_the_app_itself_and_a_directory_with_it_pass_with_an_application_identifier(self) -> None:
         export = self.root / "export"
@@ -187,7 +187,7 @@ class XcodeCloudPostBuildTests(unittest.TestCase):
         package.write_bytes(b"not a package")
         result = self.run_script(package)
         self.assert_passes(result)
-        self.assertIn("no OpenTodo.app found at CI_APP_STORE_SIGNED_APP_PATH", result.stdout)
+        self.assertIn("no Dayline.app found at CI_APP_STORE_SIGNED_APP_PATH", result.stdout)
 
 
 if __name__ == "__main__":

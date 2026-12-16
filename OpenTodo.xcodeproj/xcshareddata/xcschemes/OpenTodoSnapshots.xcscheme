@@ -17,7 +17,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "28FFF891690EF0F8BE77EE6B"
-               BuildableName = "OpenTodo.app"
+               BuildableName = "Dayline.app"
                BlueprintName = "OpenTodo"
                ReferencedContainer = "container:OpenTodo.xcodeproj">
             </BuildableReference>
@@ -34,7 +34,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "28FFF891690EF0F8BE77EE6B"
-            BuildableName = "OpenTodo.app"
+            BuildableName = "Dayline.app"
             BlueprintName = "OpenTodo"
             ReferencedContainer = "container:OpenTodo.xcodeproj">
          </BuildableReference>
@@ -70,7 +70,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "28FFF891690EF0F8BE77EE6B"
-            BuildableName = "OpenTodo.app"
+            BuildableName = "Dayline.app"
             BlueprintName = "OpenTodo"
             ReferencedContainer = "container:OpenTodo.xcodeproj">
          </BuildableReference>
@@ -87,7 +87,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "28FFF891690EF0F8BE77EE6B"
-            BuildableName = "OpenTodo.app"
+            BuildableName = "Dayline.app"
             BlueprintName = "OpenTodo"
             ReferencedContainer = "container:OpenTodo.xcodeproj">
          </BuildableReference>
