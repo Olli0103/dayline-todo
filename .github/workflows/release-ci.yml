@@ -1,6 +1,11 @@
 name: Release CI
 on:
   workflow_dispatch:
+    inputs:
+      force_full:
+        description: Repeat all tests even when the merged PR has full coverage
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -10,15 +15,33 @@ permissions:
 
 jobs:
   revision:
+    outputs:
+      reuse: ${{ steps.proof.outputs.reuse }}
     runs-on: ubuntu-24.04
     steps:
       - name: Require main
         run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: proof
+        if: ${{ !inputs.force_full }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python3 scripts/ci/merged_pr.py "$GITHUB_SHA"; then
+            echo "reuse=true" >> "$GITHUB_OUTPUT"
+          fi
   full:
     needs: revision
+    if: needs.revision.outputs.reuse != 'true'
     uses: ./.github/workflows/ci.yml
   archive:
-    needs: full
+    needs: [revision, full]
+    if: >-
+      always() && !cancelled() && needs.revision.result == 'success' &&
+      (needs.full.result == 'success' ||
+       (needs.revision.outputs.reuse == 'true' && needs.full.result == 'skipped'))
     name: Unsigned Release archives
     runs-on: xcode-27
     timeout-minutes: 45
@@ -28,20 +51,5 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Validate release text
-        run: |
-          python3 scripts/release/changelog.py feed
-          git diff --exit-code -- website/changelog.xml
-      - name: Rehearse both archives without signing or distribution
-        run: |
-          for platform in iOS macOS; do
-            archive="$RUNNER_TEMP/$platform.xcarchive"
-            scripts/ci/xcodebuild.sh archive -scheme OpenTodo -configuration Release \
-              -destination "generic/platform=$platform" -archivePath "$archive" \
-              -disableAutomaticPackageResolution CODE_SIGNING_ALLOWED=NO \
-              BUNDLE_ID_PREFIX=org.dayline.ci DEVELOPMENT_TEAM=CI00000000 CURRENT_PROJECT_VERSION=1
-            python3 scripts/release/verify_archive.py --archive "$archive" \
-              --platform "$(echo "$platform" | tr '[:upper:]' '[:lower:]')" \
-              --expect-bundle-id org.dayline.ci --build-number 1
-          done
-          git diff --exit-code -- '*.resolved'
+      - name: Validate release text and rehearse unsigned archives
+        run: bash scripts/ci/rehearse.sh

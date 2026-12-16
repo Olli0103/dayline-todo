@@ -8,9 +8,9 @@ Include a short user-facing changelog line in the pull request or use `none` for
 
 Prepare two archives for the same revision. The universal iOS app, widgets and Share extension must each declare both iPhone and iPad. The iOS archive also carries the companion Watch app and complication. Build macOS separately. Before distribution, open the same TestFlight build on iPhone and iPad, resize the iPad window, check the sidebar and verify the Watch install from a paired iPhone.
 
-Dispatch **Release CI** on `main`. It runs Full CI, checks the changelog feed and validates unsigned iOS and macOS archives, including extensions and Watch. It has no signing credentials or upload step.
+Dispatch **Release CI** on `main`. For a squash merge of an internal owner PR, the workflow can reuse the latest successful PR run when the merge and PR have identical Git trees and the same base. It requires the complete private Apple matrix and all six groups plus the public package and aggregate jobs. Missing evidence, a different tree or a focused run selects Full CI. Select `force_full` to repeat all tests. Either route checks the changelog feed and validates unsigned iOS and macOS archives, including extensions and Watch. It has no signing credentials or upload step.
 
-The local upload script and Xcode Cloud archive hook require a clean checkout and a successful latest Release CI run for that commit on `main`. If GitHub cannot confirm the run, retry after access returns. Local `--no-upload` remains available offline. For `--upload-only`, use the original clean revision. Rebuild archives with missing, dirty or mismatched revision records. Keep the existing signing, entitlement and device checks.
+The default local upload path and Xcode Cloud archive hook require a clean checkout and a successful latest Release CI run for that commit on `main`. If GitHub cannot confirm the run, retry after access returns. Local `--no-upload` remains available offline. For `--upload-only`, use the original clean revision. Rebuild archives with missing, dirty or mismatched revision records. Keep the existing signing, entitlement and device checks.
 
 ## Builds without a tag
 
