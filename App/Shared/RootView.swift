@@ -1,4 +1,5 @@
 import OpenTodoExtensionBridge
+import OpenTodoFeatures
 import OpenTodoRepository
 import SwiftUI
 
@@ -13,8 +14,29 @@ struct RootView: View {
             MacRootView()
             #endif
         }
+        .windowRoot()
+    }
+}
+
+#if os(iOS)
+/// One task in a window of its own, on iPad.
+struct TaskWindowRootView: View {
+    let ref: TaskRef?
+
+    var body: some View {
+        TaskWindow(ref: ref)
+            .windowRoot()
+    }
+}
+#endif
+
+extension View {
+    /// What every window of the app has at its root.
+    fileprivate func windowRoot() -> some View {
         // The accent chosen in Settings › Appearance (WP-42).
-        .appAccent()
+        appAccent()
+        // Which of several windows takes a reminder, a Spotlight result or a tapped widget.
+        .tracksRequestWindow()
         // A task picked in Spotlight opens in this window (WP-50).
         .opensSpotlightResults()
         // A tapped widget: Today, one of its tasks, or Quick Add (WP-51).

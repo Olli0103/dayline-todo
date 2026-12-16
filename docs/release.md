@@ -6,7 +6,15 @@ Include a short user-facing changelog line in the pull request or use `none` for
 
 ## TestFlight approval
 
-Prepare two archives for the same revision. The universal iOS app, widgets and Share extension must each declare both iPhone and iPad. The iOS archive also carries the companion Watch app and complication. Build macOS separately. Before distribution, open the same TestFlight build on iPhone and iPad, resize the iPad window, check the sidebar and verify the Watch install from a paired iPhone.
+Prepare two archives for the same revision. The universal iOS app, widgets and Share extension must each declare both iPhone and iPad. The iOS archive also carries the companion Watch app and complication. Build macOS separately. Before distribution, open the same TestFlight build on iPhone and iPad and verify the Watch install from a paired iPhone.
+
+On iPad, check with a hardware keyboard and a trackpad:
+
+- Show and hide the sidebar, open a task beside its list and close it, in portrait and landscape.
+- Edit a title, then resize the window to its narrowest and back. The text and the keyboard stay in the field.
+- Hold `⌘` for the list of commands and try those in [the iPad keyboard reference](help/ipad-keyboard.md). `⌘⌫` in a text field deletes text, not the task.
+- Move through a list with the arrow keys and rest the pointer on rows, chips and sidebar items.
+- Open two windows side by side and one task in a window of its own. A tapped reminder opens in the window used last.
 
 Dispatch **Release CI** on `main`. It runs Full CI, checks the changelog feed and validates unsigned iOS and macOS archives, including extensions and Watch. It has no signing credentials or upload step.
 

@@ -146,8 +146,8 @@ final class AccessibilityAuditTests: XCTestCase {
             }
         }
 
-        /// The identifier of the list's tab in the regular-width layout
-        /// (`WideSidebarLayout`), in its sidebar or, with the sidebar hidden, its tab bar.
+        /// The identifier of the list's row in the regular-width layout's sidebar
+        /// (`WideSidebarLayout`).
         var sidebarRow: String {
             switch self {
             case .inbox: "wide-sidebar-inbox"

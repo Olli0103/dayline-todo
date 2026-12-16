@@ -69,8 +69,14 @@ struct TaskDetailChipRow: View {
             ForEach(shownChips) { chip in
                 view(for: chip)
                     .disabled(!chips.isEditable(chip))
+                    #if os(iOS)
+                    .pointerHighlight(cornerRadius: 22)
+                    #endif
             }
             addChip
+                #if os(iOS)
+                .pointerHighlight(cornerRadius: 22)
+                #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         #if os(macOS)

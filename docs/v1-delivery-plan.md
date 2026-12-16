@@ -63,4 +63,4 @@ Each row names the owner of the change and the checks required before it can shi
 | Integration | #64, then #50, review and release evidence | Review each isolated commit, reconcile with main and run affected tests before publishing. |
 
 Keep parallel work in separate worktrees. Use the private iPhone pool for reviewed internal changes. Mac, Watch and snapshots stay on Clawmac. Public contributions stay on hosted runners.
-Keep public 1.0 single-server and additional accounts in Labs. Revisit combined views for 1.1. Defer iPad, Ramble, AI planning, time tracking, expanded Watch surfaces, command palette and advanced offline recurrence until after 1.0.
+Keep public 1.0 single-server and additional accounts in Labs. Revisit combined views for 1.1. iPad ships with the universal app in 1.0. Defer Ramble, AI planning, time tracking, expanded Watch surfaces, command palette and advanced offline recurrence until after 1.0.

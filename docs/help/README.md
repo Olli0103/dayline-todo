@@ -1,8 +1,8 @@
 # Dayline Help · Dayline-Hilfe
 
-Guides for iPhone, Mac and Apple Watch. The same articles are built into the app and work offline: on iPhone under **Settings › Help**, on the Mac under **Help › Dayline Help** (`⌘?`).
+Guides for iPhone, iPad, Mac and Apple Watch. The same articles are built into the app and work offline: on iPhone and iPad under **Settings › Help**, on the Mac under **Help › Dayline Help** (`⌘?`).
 
-Anleitungen für iPhone, Mac und Apple Watch. Dieselben Artikel stecken in der App und funktionieren offline: auf dem iPhone unter **Einstellungen › Hilfe**, auf dem Mac unter **Hilfe › Dayline-Hilfe** (`⌘?`).
+Anleitungen für iPhone, iPad, Mac und Apple Watch. Dieselben Artikel stecken in der App und funktionieren offline: auf dem iPhone und iPad unter **Einstellungen › Hilfe**, auf dem Mac unter **Hilfe › Dayline-Hilfe** (`⌘?`).
 
 ## Get started · Erste Schritte
 
@@ -63,9 +63,9 @@ Anleitungen für iPhone, Mac und Apple Watch. Dieselben Artikel stecken in der A
 | [What Labs is](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/en/labs.md) | [Was Labs ist](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/de/labs.md) |
 | [Several servers in Labs](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/en/labs-servers.md) | [Mehrere Server in Labs](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/de/labs-servers.md) |
 
-## More about the Mac
+## More about iPad and Mac
 
-[Every menu command](mac-commands.md) and [Quick Entry in detail](mac-quick-entry.md) are longer references that exist only here.
+[iPad keyboard, pointer and windows](ipad-keyboard.md), [every Mac menu command](mac-commands.md) and [Quick Entry in detail](mac-quick-entry.md) are longer references that exist only here.
 
 ## Edit the help
 

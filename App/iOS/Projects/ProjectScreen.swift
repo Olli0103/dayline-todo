@@ -82,6 +82,7 @@ struct ProjectScreen: View {
                     status: lists.status,
                     rowIDs: model.subprojects.map(\.id.rawValue) + openRows.map(\.id.rawValue)
                         + shownCompleted.map(\.id.rawValue),
+                    taskIDs: (openRows + shownCompleted).map(\.id),
                     scrollAnchor: $scrollAnchor
                 ) {
                     ContentUnavailableView {

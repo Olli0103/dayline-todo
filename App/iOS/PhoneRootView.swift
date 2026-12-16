@@ -15,8 +15,9 @@ import SwiftUI
 /// (scene storage).
 ///
 /// At regular width (an iPad, the iPhone Duo open; issue #314) the same shell shows the
-/// system's sidebar with the lists and projects instead of the tab bar
-/// (``WideSidebarLayout``), on the same navigation state.
+/// system's sidebar with the lists and projects instead of the tab bar, and the open task in
+/// an inspector beside its list (``WideSidebarLayout``), on the same navigation state. On iPad
+/// it also answers the menu bar (``PadCommands``).
 struct PhoneRootView: View {
     @Environment(\.repository) private var repository
     @Environment(\.routeOwner) private var owner
@@ -46,11 +47,20 @@ struct PhoneShell: View {
     /// What to do once the Settings sheet has closed: Sign Out, Show Welcome or Connect a
     /// Server (the demo data, issue #193) each act over the shell, not over the sheet.
     @State private var afterSettings: SettingsFollowUp?
+    /// The open detail's model and edited field, kept while the window is resized.
+    @State private var continuity: TaskDetailContinuity
+    /// The Task menu's actions on the open task.
+    @State private var taskActions: OpenTaskActions
+    @State private var searchField = SearchFieldRequest()
     @SceneStorage("phone.navigation") private var storedNavigation = Data()
+    /// The user's choice to show the sidebar, per window.
+    @SceneStorage("phone.sidebar") private var prefersSidebar = true
 
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.supportsMultipleWindows) private var supportsMultipleWindows
     @Environment(SignInGateModel.self) private var gate: SignInGateModel?
     @Environment(OnboardingModel.self) private var onboarding: OnboardingModel?
 
@@ -60,6 +70,9 @@ struct PhoneShell: View {
         _lists = State(initialValue: lists)
         _nativeUndo = State(initialValue: NativeUndoRegistrar(scope: undoScope ?? RepositoryUndoScope()))
         _quickAdd = State(initialValue: .forApp(lists: lists))
+        let continuity = TaskDetailContinuity()
+        _continuity = State(initialValue: continuity)
+        _taskActions = State(initialValue: OpenTaskActions(continuity: continuity))
     }
 
     var body: some View {
@@ -99,12 +112,24 @@ struct PhoneShell: View {
             ShellKeyboardUndo(undo: lists.undo, quickAdd: quickAdd, nativeUndo: nativeUndo)
         }
         .background {
-            ShellKeyboardNewTask(
-                quickAdd: quickAdd, context: quickAddContext(navigation.selection),
-                isEnabled: showsAccessory && !isShowingSettings)
+            // On iPad ⌘N is File › New Task (``PadCommands``).
+            if !PadCommands.isAvailable {
+                ShellKeyboardNewTask(
+                    quickAdd: quickAdd, context: quickAddContext(navigation.selection),
+                    isEnabled: showsAccessory && !isShowingSettings)
+            }
         }
+        .openTaskSheets(taskActions, lists: lists)
+        .focusedSceneValue(\.padWindow, commands)
+        // The shell decides before the layout is replaced: the detail on the other side goes
+        // on editing the same field.
+        .onChange(of: horizontalSizeClass) { continuity.layoutWillChange() }
         .onChange(of: navigation) { old, state in
             storedNavigation = state.encoded(for: lists.owner) ?? Data()
+            if state.openTask != old.openTask {
+                continuity.follow(state.openTask)
+                taskActions.handOver.cancel()
+            }
             // Back from a task's detail: VoiceOver continues on its row, or on the next
             // one when the task was completed or deleted there (issue #411). An open
             // detail has the focus itself.
@@ -125,21 +150,7 @@ struct PhoneShell: View {
             if let manager { nativeUndo.undoManager = manager }
         }
         .onAppear {
-            lists.undo.onPerform = { [weak undo = lists.undo, nativeUndo, quickAdd] step in
-                quickAdd.dismissConfirmation()
-                let message = UndoActionText.announcement(for: step.action)
-                // Completions in a row are one step: it replaces the one before (issue #410).
-                nativeUndo.register(step.id, name: message, replacesPrevious: step.mergesPrevious) {
-                    [weak undo] id, isRedo in
-                    await undo?.revert(id, action: step.action, isRedo: isRedo)
-                }
-                ActionAnnouncement.success(message).post()
-            }
-            // A deletion whose item was restored from the Trash leaves ⌘Z and Shake to Undo too.
-            lists.undo.onWithdraw = { [nativeUndo] id in nativeUndo.withdraw(id) }
-            lists.undo.onRevert = { action, isRedo in
-                TaskActionFeedback.postReversal(of: action, isRedo: isRedo)
-            }
+            lists.undo.registerSteps(with: nativeUndo) { [quickAdd] in quickAdd.dismissConfirmation() }
             registerQuickAddUndo()
         }
         .onChange(of: quickAdd.undoFailure) { _, failure in
@@ -183,19 +194,23 @@ struct PhoneShell: View {
             if horizontalSizeClass == .regular {
                 WideSidebarLayout(
                     lists: lists, navigation: $navigation, account: gate?.account,
-                    accessory: showsAccessory ? accessory : nil, onOpenTask: openTask
+                    accessory: showsAccessory ? accessory : nil, continuity: continuity,
+                    prefersSidebar: $prefersSidebar, onOpenTask: openTask
                 ) {
                     isShowingSettings = true
                 }
+                .environment(\.wideTaskList, wideTaskList)
             } else {
                 PhoneTabs(
                     lists: lists, navigation: $navigation, account: gate?.account,
-                    accessory: accessory, showsAccessory: showsAccessory, onOpenTask: openTask
+                    accessory: accessory, showsAccessory: showsAccessory, continuity: continuity,
+                    onOpenTask: openTask
                 ) {
                     isShowingSettings = true
                 }
             }
         }
+        .environment(\.searchFieldRequest, searchField)
         .sheet(isPresented: $isShowingSettings, onDismiss: followUpAfterSettings) {
             settings
         }
@@ -223,12 +238,13 @@ struct PhoneShell: View {
 
     // MARK: - Accessory and Quick Add
 
-    /// Task detail and Trash use the full content area. Active task lists keep the accessory,
-    /// including a pushed project.
+    /// A pushed task detail and Trash use the full content area. Active task lists keep the
+    /// accessory, including a pushed project, and at regular width also beside an open task.
     private var showsAccessory: Bool {
         !navigation.path(for: navigation.selection).contains { route in
             switch route {
-            case .task, .trash: true
+            case .task: horizontalSizeClass != .regular
+            case .trash: true
             default: false
             }
         }
@@ -244,6 +260,64 @@ struct PhoneShell: View {
             return .day(lists.upcoming.effectiveSelection)
         }
         return context
+    }
+
+    // MARK: - The regular-width layout and the menu bar
+
+    /// What the lists do beside the open task (``WideTaskListActions``).
+    private var wideTaskList: WideTaskListActions {
+        WideTaskListActions(
+            openTask: navigation.openTask,
+            open: { task in navigation.inspectWideTask(task) },
+            complete: { openTaskCommands?.toggleCompletion?() },
+            edit: { openTaskCommands?.editTitle?() },
+            delete: { openTaskCommands?.delete?() },
+            listAppeared: { rows in taskActions.handOver.listAppeared(with: rows) },
+            rowsChanged: { rows in
+                guard let next = taskActions.handOver.rowsChanged(to: rows) else { return }
+                navigation.inspectWideTask(next)
+            })
+    }
+
+    private var openTaskCommands: PadTaskCommands? {
+        var openInWindow: ((TaskID) -> Void)?
+        if supportsMultipleWindows {
+            openInWindow = { task in openWindow(id: AppWindow.task, value: TaskRef(task, owner: lists.owner)) }
+        }
+        return taskActions.commands(openInWindow: openInWindow, close: closeTask)
+    }
+
+    /// Back from a pushed detail, or the inspector closes.
+    private func closeTask() {
+        if horizontalSizeClass == .regular {
+            navigation.inspectWideTask(nil)
+        } else if navigation.openTask != nil {
+            navigation.setPath(navigation.path(for: navigation.selection).dropLast(), for: navigation.selection)
+        }
+    }
+
+    /// The menu bar's commands for this window; none while something covers its lists.
+    private var commands: PadWindowCommands {
+        guard hasRestored, !isShowingSettings, !quickAdd.isPresented, !taskActions.isCovered else {
+            return PadWindowCommands()
+        }
+        var commands = PadWindowCommands()
+        if showsAccessory {
+            let context = quickAddContext(navigation.selection)
+            commands.newTask = { quickAdd.present(in: context, from: QuickAddAccessoryButton.sourceID) }
+        }
+        commands.find = {
+            show(.search)
+            searchField.request()
+        }
+        commands.show = { list in show(list) }
+        if navigation.openTask != nil { commands.closeTask = { closeTask() } }
+        commands.task = openTaskCommands
+        return commands
+    }
+
+    private func show(_ list: WideSidebarItem) {
+        navigation = navigation.selectingWideSidebarItem(list)
     }
 
     // MARK: - Settings
@@ -325,6 +399,29 @@ struct PhoneShell: View {
         enterWorkspace()
         lists.search.query = navigation.searchQuery
         hasRestored = true
+    }
+}
+
+extension UndoCoordinator {
+    /// Registers every change with the window's undo stack (⌘Z, Shake to Undo) and reads it
+    /// out.
+    /// - Parameter willRegister: Runs first; the shell withdraws Quick Add's confirmation.
+    func registerSteps(with nativeUndo: NativeUndoRegistrar, willRegister: @escaping () -> Void = {}) {
+        onPerform = { [weak self, nativeUndo] step in
+            willRegister()
+            let message = UndoActionText.announcement(for: step.action)
+            // Completions in a row are one step: it replaces the one before (issue #410).
+            nativeUndo.register(step.id, name: message, replacesPrevious: step.mergesPrevious) {
+                [weak self] id, isRedo in
+                await self?.revert(id, action: step.action, isRedo: isRedo)
+            }
+            ActionAnnouncement.success(message).post()
+        }
+        // A deletion whose item was restored from the Trash leaves ⌘Z and Shake to Undo too.
+        onWithdraw = { [nativeUndo] id in nativeUndo.withdraw(id) }
+        onRevert = { action, isRedo in
+            TaskActionFeedback.postReversal(of: action, isRedo: isRedo)
+        }
     }
 }
 

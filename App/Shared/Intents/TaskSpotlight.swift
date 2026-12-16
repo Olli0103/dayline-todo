@@ -69,15 +69,18 @@ private struct OpenRequestHost: ViewModifier {
 
     @State private var bridge = AppIntentBridge.shared
     @Environment(\.routeOwner) private var owner
+    @Environment(\.takesRequests) private var takesRequests
 
     func body(content: Content) -> some View {
         content
             .onAppear(perform: take)
             .onChange(of: bridge.openRequests.count) { _, _ in take() }
+            // The request can arrive before its window is in front.
+            .onChange(of: takesRequests) { _, _ in take() }
     }
 
     private func take() {
-        guard let request = AppIntentBridge.shared.takeOpenRequest(for: owner) else { return }
+        guard takesRequests, let request = AppIntentBridge.shared.takeOpenRequest(for: owner) else { return }
         open(request)
     }
 }

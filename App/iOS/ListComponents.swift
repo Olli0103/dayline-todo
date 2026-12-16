@@ -49,10 +49,10 @@ struct TaskListRow: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .disabled(selection.isApplying)
             } else {
-                NavigationLink(value: ListRoute.task(task.id)) {
+                TaskRowLink(task: task.id) {
                     row()
                 }
-                .navigationLinkIndicatorVisibility(.hidden)
+                .pointerHighlight()
                 .taskRowActions(for: task, offersDoToday: offersDoToday, isEnabled: !isReadOnly)
             }
         }
@@ -61,6 +61,7 @@ struct TaskListRow: View {
         .modifier(RowFocusReceiver(row: task.id.rawValue))
         .accessibilityIdentifier("task-row-\(task.id.rawValue)")
         .id(task.id.rawValue)
+        .tag(task.id)
         .onAppear { tracker?.appeared(task.id.rawValue) }
         .onDisappear { tracker?.disappeared(task.id.rawValue) }
     }
@@ -114,6 +115,8 @@ struct TaskListScaffold<Rows: View, Empty: View>: View {
     let status: StatusModel
     /// The row IDs in display order, for the scroll position.
     let rowIDs: [String]
+    /// The rows that are tasks, where `rowIDs` has others too; `nil` when all of them are.
+    var taskIDs: [TaskID]?
     @Binding var scrollAnchor: String?
     var kind = ListKind.tasks
     /// Set to a view ID to scroll it to the top (for example a day of the week strip);
@@ -146,7 +149,9 @@ struct TaskListScaffold<Rows: View, Empty: View>: View {
             }
         case .content:
             ScrollViewReader { proxy in
-                List {
+                SelectableTaskList(
+                    tasks: taskIDs ?? rowIDs.map { TaskID(rawValue: $0) }, isSelectable: kind == .tasks
+                ) {
                     SignInAgainSection()
                     ListStatusSection(status: status)
                     rows()
