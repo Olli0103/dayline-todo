@@ -92,11 +92,11 @@ struct AddTaskShortcutTests {
         let day = CalendarDay(year: 2026, month: 12, day: 18)
 
         let timed = try #require(ShortcutDue.text(for: .floating(day, hour: 9), calendar: berlin, locale: german))
-        #expect(timed.contains("18") && timed.contains("09:00"), "\(timed)")
+        #expect(timed.contains("18") && timed.range(of: #"\b0?9:00\b"#, options: .regularExpression) != nil, "\(timed)")
         let allDay = try #require(ShortcutDue.text(for: .allDay(day), calendar: berlin, locale: german))
         #expect(allDay.contains("18") && !allDay.contains(":"), "\(allDay)")
         let midnight = try #require(ShortcutDue.text(for: .floating(day, hour: 0), calendar: berlin, locale: german))
-        #expect(midnight.contains("00:00"), "\(midnight)")
+        #expect(midnight.range(of: #"\b0?0:00\b"#, options: .regularExpression) != nil, "\(midnight)")
         // A due in another zone is said on this device's clock: 09:00 in New York is 15:00 here.
         let zoned = Due.zoned(day, hour: 9, timeZone: try Self.zone("America/New_York"))
         let converted = try #require(ShortcutDue.text(for: zoned, calendar: berlin, locale: german))

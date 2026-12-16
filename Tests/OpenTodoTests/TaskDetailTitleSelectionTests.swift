@@ -20,7 +20,7 @@ struct TaskDetailTitleSelectionTests {
         var testDescription: String { "\(old) → \(new) at \(selection)" }
     }
 
-    static let cases: [Case] = [
+    nonisolated static let cases: [Case] = [
         // Unchanged text: the selection stays.
         Case(
             old: "Anna anrufen", new: "Anna anrufen", selection: NSRange(location: 4, length: 0),

@@ -130,10 +130,10 @@ public actor ExtensionCommandIntake {
                 }
                 container.removeCommand(command.id)
                 report.dropped.append(command.id)
-            case .partiallyStored:
+            case let .partiallyStored(failed):
                 // The task's own completion is stored, in order with the commands after it;
                 // the file stays for the subtasks still to store.
-                ledger.markUnfinished(command.id)
+                ledger.markUnfinished(command.id, failed: failed)
                 persistLedger()
                 report.partiallyStored.append(command.id)
             case .notStored:
@@ -147,7 +147,7 @@ public actor ExtensionCommandIntake {
         case stored
         /// The task's completion was stored, but a subtask's could not be; try that again
         /// later.
-        case partiallyStored
+        case partiallyStored([TaskID])
         /// The change is there already (an earlier intake that stopped before the ledger
         /// was written).
         case nothingToDo
@@ -200,9 +200,11 @@ public actor ExtensionCommandIntake {
         if resumes {
             let keeps = await repository.currentKeepsOpenSubtasks()
             guard let subtree = try? await repository.subtree(of: task.id) else { return .notStored }
-            subtasks = Array(
-                SubtreeCompletion.commands(completing: task, at: date, subtree: subtree, keepsOpenSubtasks: keeps)
-                    .dropFirst())
+            // Never complete a new or deliberately reopened sibling on a later delivery.
+            let failed = ledger.unfinished?[commandID] ?? []
+            subtasks = Array(SubtreeCompletion.commands(
+                completing: task, at: date, subtree: subtree.filter { failed.contains($0.id) }, keepsOpenSubtasks: keeps
+            ).dropFirst())
         } else {
             guard
                 let commands = try? await SubtreeCompletion.commands(
@@ -220,17 +222,17 @@ public actor ExtensionCommandIntake {
         }
         // A subtask this client refuses (read-only, a series) stays open, as in the lists;
         // one that could not be stored now is tried again by a later intake.
-        var retries = false
+        var failed: [TaskID] = []
         for command in subtasks {
             do {
                 try await repository.perform(command)
             } catch is CommandError {
                 continue
             } catch {
-                retries = true
+                failed.append(command.taskID)
             }
         }
-        return retries ? .partiallyStored : .stored
+        return failed.isEmpty ? .stored : .partiallyStored(failed)
     }
 
     private func persistLedger() {
@@ -253,23 +255,23 @@ struct ExtensionCommandLedger: Hashable, Sendable, Codable {
     /// Completions whose task was stored but not every subtask (issue #37), until their
     /// subtasks are stored too (``record(_:at:)``). Optional so that a ledger written
     /// before it existed still loads.
-    private(set) var unfinished: [CommandID]?
+    private(set) var unfinished: [CommandID: Set<TaskID>]?
 
     func contains(_ id: CommandID) -> Bool {
         entries.contains { $0.id == id }
     }
 
     func isUnfinished(_ id: CommandID) -> Bool {
-        unfinished?.contains(id) ?? false
+        unfinished?[id] != nil
     }
 
-    mutating func markUnfinished(_ id: CommandID) {
-        guard !isUnfinished(id) else { return }
-        unfinished = (unfinished ?? []) + [id]
+    mutating func markUnfinished(_ id: CommandID, failed: [TaskID]) {
+        if unfinished == nil { unfinished = [:] }
+        unfinished?[id] = Set(failed)
     }
 
     mutating func forgetUnfinished(_ id: CommandID) {
-        unfinished?.removeAll { $0 == id }
+        unfinished?.removeValue(forKey: id)
         if unfinished?.isEmpty == true { unfinished = nil }
     }
 

@@ -284,6 +284,7 @@ struct ExtensionIntakeTests {
         let folders = Folders()
         defer { folders.cleanUp() }
         let base = makeIntakeRepository(extra: twoSubtasks(of: T.callPlumber.en, at: now))
+        await base.setOffline(true)
         let blocked = FailingTasks(["child-b"])
         let failing = FailingWritesRepository(base: base) { blocked.contains($0.taskID) }
         let command = complete(T.callPlumber.en, at: now.addingTimeInterval(-30))
@@ -305,20 +306,24 @@ struct ExtensionIntakeTests {
         #expect(restarted.partiallyStored == [command.id])
         #expect(await base.pendingCommands().count == written)
 
-        // Once it can be written, the next intake stores only the subtask, with the tap's time.
+        // A successful sibling reopened by the user must stay open on retry.
+        let sibling = try #require(await base.pendingCommands().first { $0.taskID == "child-a" })
+        _ = try await base.undo(sibling.id)
+        let beforeRetry = await base.pendingCommands().count
         blocked.clear()
         let retried = await intake(folders, failing).takeIn()
         #expect(retried.stored == [command.id])
         #expect(retried.partiallyStored.isEmpty)
         #expect(await base.task("child-b")?.completedAt == command.issuedAt)
-        #expect(await base.pendingCommands().count == written + 1)
+        #expect(await base.task("child-a")?.isCompleted == false)
+        #expect(await base.pendingCommands().count == beforeRetry + 1)
         #expect(folders.container.queuedCommands().isEmpty)
 
         // Delivered again: recognised, nothing performed.
         try folders.container.enqueue(command)
         let duplicate = await intake(folders, failing).takeIn()
         #expect(duplicate.alreadyTakenIn == [command.id])
-        #expect(await base.pendingCommands().count == written + 1)
+        #expect(await base.pendingCommands().count == beforeRetry + 1)
     }
 
     @Test("A task reopened (Undo) before the retry keeps its subtasks as they are (#37)")
