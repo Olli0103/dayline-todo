@@ -31,6 +31,8 @@ final class OnboardingTests: XCTestCase {
         let start = app.buttons["onboarding.startDemo"]
         XCTAssertTrue(start.waitForExistence(timeout: 5), "The demo data's page")
         XCTAssertTrue(app.staticTexts["The Demo Data Is Ready"].exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "when Dayline quits"))
+            .firstMatch.exists)
         start.tap()
 
         XCTAssertTrue(todayRow(in: app).waitForExistence(timeout: 10), "Get Started opens Today")
@@ -95,6 +97,24 @@ final class OnboardingTests: XCTestCase {
         XCTAssertFalse(app.buttons["onboarding.continue"].exists)
         done.tap()
         XCTAssertTrue(todayRow(in: app).waitForExistence(timeout: 10), "Done goes back to the lists")
+    }
+
+    @MainActor
+    func testGermanDemoExplainsTemporaryChangesBeforeCapture() {
+        let app = XCUIApplication.launchWithFixtures(
+            defaults: ["AppleLanguages": "(de)", "AppleLocale": "de_DE", "OpenTodoResetOnboarding": "YES"],
+            flags: ["--onboarding"])
+        for id in ["onboarding.continue", "onboarding.tryDemo"] {
+            let button = app.buttons[id].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            button.tap()
+        }
+        let start = app.buttons["onboarding.startDemo"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "wenn Dayline beendet wird"))
+            .firstMatch.exists)
+        start.tap()
+        XCTAssertTrue(tapAddTask(in: app).exists)
     }
 
     // MARK: - Helpers

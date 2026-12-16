@@ -374,7 +374,7 @@ final class QuickAddTests: XCTestCase {
 
         // The hint wraps inside the window: no line runs past either edge.
         XCTAssertTrue(
-            scroll(in: app, barTop: barTop, towardsEnd: false) {
+            scroll(in: app, barTop: barTop, towardsEnd: true) {
                 hint.isHittable && hint.frame.maxY <= barTop + 0.5
             }, "The hint can be scrolled into view (hint at \(hint.frame), rows below at \(barTop))",
             file: file, line: line)
