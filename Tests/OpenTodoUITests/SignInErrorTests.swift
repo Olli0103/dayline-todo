@@ -4,6 +4,22 @@ import XCTest
 /// Error screens of the sign-in flow, scripted with `--sign-in-scenario=<name>`. Each
 /// scenario fails once and succeeds after the offered action (version errors excepted).
 final class SignInErrorTests: XCTestCase {
+    @MainActor
+    func testDatabaseRetryRestoresTasks() {
+        let app = XCUIApplication.launchWithFixtures(flags: ["--fixture-database-retry"])
+        let retry = app.buttons["Retry"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 12))
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'task-row-'")).firstMatch
+        XCTAssertFalse(rows.exists)
+        let changes = "3 changes on this device"
+        let message = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", changes, changes)
+        XCTAssertTrue(app.staticTexts.matching(message).firstMatch.exists)
+        retry.tap()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(rows.waitForExistence(timeout: 12))
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

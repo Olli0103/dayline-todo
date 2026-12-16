@@ -9,6 +9,22 @@ import XCTest
 /// The macOS CI job runs these on the Mac's screen (`scripts/ci/mac-ui-tests.sh`,
 /// docs/workflow.md, "macOS UI tests").
 final class MacSignInBannerTests: XCTestCase {
+    @MainActor
+    func testDatabaseRetryRestoresTasks() {
+        let app = XCUIApplication.launchMac(flags: ["--fixture-database-retry"])
+        let retry = app.buttons["Retry"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 12))
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'task-row-'")).firstMatch
+        XCTAssertFalse(rows.exists)
+        let changes = "3 changes on this device"
+        let message = NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", changes, changes)
+        XCTAssertTrue(app.staticTexts.matching(message).firstMatch.exists)
+        retry.click()
+        XCTAssertTrue(retry.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(rows.waitForExistence(timeout: 12))
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
