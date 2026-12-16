@@ -10,7 +10,8 @@ extension View {
     /// - a full swipe right completes, with the list's haptic and Undo;
     /// - swiping left offers **Schedule** (orange, the When sheet) and **Move** (indigo,
     ///   the Move to Project sheet);
-    /// - a long press opens the context menu: Complete, Schedule (the When quick
+    /// - a long press opens the context menu: Complete, on iPad Open in New Window
+    ///   (``OpenTaskInWindowButton``), Schedule (the When quick
     ///   choices, Pick Date…, No Date), Move to Project, Move Up and Move Down where the
     ///   list is ordered by hand (issue #390, ``TaskReorderActions``), Skip (a repeating
     ///   task's current occurrence, issue #221), then Priority, then Delete (destructive,
@@ -77,6 +78,7 @@ struct TaskRowActions: ViewModifier {
                         if offersDoToday, action == .complete {
                             doTodayButton(model: model)
                         }
+                        if action == .complete { OpenTaskInWindowButton(task: task.id) }
                         if action == .move, let reorder {
                             TaskReorderMenuItems(actions: reorder)
                         }
@@ -97,6 +99,7 @@ struct TaskRowActions: ViewModifier {
             content
                 .contextMenu {
                     PhoneSelectTaskButton(taskID: task.id)
+                    OpenTaskInWindowButton(task: task.id)
                     if let reorder {
                         TaskReorderMenuItems(actions: reorder)
                     }

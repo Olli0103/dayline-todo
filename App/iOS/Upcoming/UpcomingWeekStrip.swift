@@ -77,6 +77,7 @@ struct UpcomingWeekStrip: View {
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .pointerHighlight()
         .accessibilityLabel(Text(date, format: .dateTime.weekday(.wide).day().month(.wide)))
         // Voice Control: the day's number as shown ("12"), then the full date (issue #413).
         .accessibilityInputLabels([

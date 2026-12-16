@@ -62,7 +62,7 @@ Dayline connects to your own OpenTodo server. We compared features with OpenTodo
 
 ### What’s in scope for version 1
 
-- iPhone, Mac and Apple Watch.
+- iPhone, iPad, Mac and Apple Watch.
 - Today, Upcoming, Inbox and projects.
 - Quick Add that recognises dates, priorities, projects and repeat rules as you type.
 - Repeating tasks.
@@ -82,7 +82,6 @@ Dayline connects to your own OpenTodo server. We compared features with OpenTodo
 
 After version 1.
 
-- An iPad app.
 - A Focus timer and time tracking, using the time entries of your OpenTodo server. <!-- OpenTodo v0.6.0; gap analysis: "Advanced project and planning tools" -->
 - Push notifications from your server while the app is closed. This needs the OpenTodo server’s Apple push relay to accept Dayline. <!-- OpenTodo v1.12.0; gap analysis: "End-to-end encryption, assistant, closed-app push" and "Per-device push categories and repeat/habit reminders" (v1.17.0) -->
 - A full Apple Watch app with more lists, and complications that show your tasks.

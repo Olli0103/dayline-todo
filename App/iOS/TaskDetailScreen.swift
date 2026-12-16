@@ -66,6 +66,8 @@ struct TaskDetailScreen: View {
 
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
+    /// Closes the detail in the inspector or in its own window; `nil` on a navigation stack.
+    @Environment(\.closeTaskDetail) private var closeDetail
     /// The author of new comments (issue #159).
     @Environment(\.commentAccountID) private var commentAccountID
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -82,6 +84,9 @@ struct TaskDetailScreen: View {
     }
 
     private let lists: TaskLists
+    private let openedID: TaskID
+    /// Keeps the model and the edited field while the layout changes; `nil` outside the shell.
+    private let continuity: TaskDetailContinuity?
 
     /// What a chip pushes.
     enum Pushed: Hashable {
@@ -91,9 +96,12 @@ struct TaskDetailScreen: View {
         case assignee
     }
 
-    init(lists: TaskLists, taskID: TaskID, initialTask: TaskItem?) {
+    init(lists: TaskLists, taskID: TaskID, initialTask: TaskItem?, continuity: TaskDetailContinuity? = nil) {
         self.lists = lists
-        _model = State(initialValue: lists.detailModel(taskID, initialTask: initialTask))
+        self.continuity = continuity
+        openedID = taskID
+        let make = { lists.detailModel(taskID, initialTask: initialTask) }
+        _model = State(initialValue: continuity?.model(for: taskID, make: make) ?? make())
         _appends = State(initialValue: lists.noteAppendsModel(taskID))
     }
 
@@ -132,9 +140,13 @@ struct TaskDetailScreen: View {
         }
         // Opening the task removes its snoozed reminder notification (issue #336).
         .task(id: model.taskID) { await AppReminders.shared.responses.taskOpened(model.taskID) }
-        .onChange(of: focusedField) { old, _ in
+        .onChange(of: focusedField) { old, new in
+            continuity?.edited(new)
             commit(old)
         }
+        .onAppear { continuity?.opened(openedID, model: model) }
+        // Edit Title, and the field that was edited before the window changed its layout.
+        .onChange(of: continuity?.requestedField, initial: true) { editRequestedField() }
         .onDisappear {
             commit(focusedField)
         }
@@ -485,7 +497,20 @@ struct TaskDetailScreen: View {
         commit(focusedField)
         focusedField = nil
         Task {
-            if await model.delete() { dismiss() }
+            guard await model.delete() else { return }
+            if let closeDetail { closeDetail() } else { dismiss() }
+        }
+    }
+
+    private func editRequestedField() {
+        // Another tab can keep its own detail; only the open one answers.
+        guard let continuity, continuity.requestedField != nil, continuity.model === model else { return }
+        Task {
+            // The field has to be on screen before it can take the keyboard.
+            await Task.yield()
+            guard let field = continuity.takeRequestedField() else { return }
+            if field == .notes { opensNotes = true }
+            focusedField = field
         }
     }
 

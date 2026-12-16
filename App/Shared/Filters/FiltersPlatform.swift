@@ -177,6 +177,7 @@ struct FilterTaskRow: View {
             }
         }
         .contentShape(.rect)
+        .pointerHighlight()
         .onTapGesture(perform: onOpen)
         .taskRowActions(for: task, isEnabled: !isReadOnly)
         .taskListRowInsets()

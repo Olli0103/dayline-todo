@@ -2,7 +2,7 @@
 
 # Dich zurechtfinden
 
-Dayline hat einige feste Listen und deine eigenen Projekte. Auf dem iPhone sind das Tabs oder bei breitem Bildschirm eine Seitenleiste. Auf dem Mac stehen sie in der Seitenleiste.
+Dayline hat einige feste Listen und deine eigenen Projekte. Auf dem iPhone sind das Tabs oder bei breitem Bildschirm eine Seitenleiste. Auf dem iPad und dem Mac stehen sie in der Seitenleiste; ein schmales iPad-Fenster zeigt Tabs.
 
 ## Die Listen
 
@@ -17,7 +17,7 @@ Auf dem iPhone stehen **Erledigt** und **Papierkorb** am Ende von **Projekte**.
 
 ## Details einer Aufgabe
 
-Tippe auf dem iPhone auf eine Aufgabe, um sie zu öffnen. Wählst du auf dem Mac eine Aufgabe aus, erscheinen ihre Details rechts im Inspektor. Mit `⌥⌘I` blendest du ihn ein oder aus.
+Tippe auf dem iPhone auf eine Aufgabe, um sie zu öffnen. Auf dem iPad öffnet sie sich neben ihrer Liste. Wählst du auf dem Mac eine Aufgabe aus, erscheinen ihre Details rechts im Inspektor. Mit `⌥⌘I` blendest du ihn ein oder aus.
 
 ## Arbeitsbereiche
 
@@ -25,4 +25,4 @@ Hat dein Konto mehrere Arbeitsbereiche, erscheint über den Listen das Menü **A
 
 ## Einstellungen
 
-Tippe auf dem iPhone oben rechts auf dein Kontobild. Drücke auf dem Mac `⌘,`.
+Tippe auf dem iPhone und iPad oben rechts auf dein Kontobild. Drücke auf dem Mac `⌘,`.
