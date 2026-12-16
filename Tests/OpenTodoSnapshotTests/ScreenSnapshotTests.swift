@@ -1779,14 +1779,15 @@ enum ScreenWindow {
         let checkFrames = staticLayout && !baseline && !redrawsUntilStable
         let deadline = ContinuousClock.now + settleTime
         if !checkFrames { try await Task.sleep(for: settleTime) }
-        // The model can have JPEG data before SwiftUI has displayed the decoded pictures.
-        // Only wait longer for a picture fixture that is still showing placeholders.
+        // A busy simulator can delay the list's first layout and off-main JPEG decoding.
+        // Wait for the image views themselves before comparing against the reference.
         if pictures.visible < expectedPictures {
-            let deadline = ContinuousClock.now + .seconds(6)
+            let deadline = ContinuousClock.now + .seconds(30)
             while pictures.visible < expectedPictures && ContinuousClock.now < deadline {
+                window.layoutIfNeeded()
                 try await Task.sleep(for: .milliseconds(20))
             }
-            #expect(
+            try #require(
                 pictures.visible >= expectedPictures,
                 "Expected at least \(expectedPictures) profile pictures, saw \(pictures.visible) (\(variant.rawValue))")
         }
