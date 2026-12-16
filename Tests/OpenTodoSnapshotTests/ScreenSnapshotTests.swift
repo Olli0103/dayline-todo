@@ -782,7 +782,7 @@ struct ScreenSnapshotTests {
         try await snapshot(
             NavigationStack {
                 TaskDetailScreen(lists: fixture.lists, taskID: task.id, initialTask: task)
-            }, fixture, variant)
+            }, fixture, variant, when: { fixture.teamProjectIsReady(.renovation) })
     }
 
     @Test("Assigned to me", arguments: ScreenVariant.allCases)

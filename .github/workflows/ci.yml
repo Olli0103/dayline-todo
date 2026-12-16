@@ -21,7 +21,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: public-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: public-ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'push') && 'main-check' || github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 defaults:
@@ -34,12 +34,14 @@ jobs:
     name: ${{ github.event_name == 'pull_request' && 'Change scope' || 'Branch scope' }}
     permissions:
       contents: read
+      actions: read
+      statuses: read
       pull-requests: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       private: ${{ steps.route.outputs.private }}
-      content: ${{ steps.classify.outputs.content }}
+      route: ${{ steps.classify.outputs.route }}
       code: ${{ steps.classify.outputs.code }}
       full: ${{ steps.classify.outputs.full }}
       suites: ${{ steps.classify.outputs.suites }}
@@ -50,15 +52,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
           sparse-checkout: |
-            .github/workflows/ci.yml
-            .github/workflows/full-ci.yml
-            .github/workflows/release-ci.yml
-            scripts/release/changelog.py
-            scripts/ci/change_scope.py
-            scripts/ci/apple_plan.py
-            scripts/ci/internal_apple.py
-            scripts/ci/private_result.py
-            scripts/ci/partition.py
+            /.github/workflows/
+            /.github/dependabot.yml
+            /scripts/release/changelog.py
+            /scripts/ci/
+            /Tests/OpenTodoUITests/*.swift
             wrangler.jsonc
             website/changelog.html
             website/changelog.xml
@@ -96,11 +94,15 @@ jobs:
       - name: Check both sides of renames and all changed paths
         id: classify
         env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.token || '' }}
           MAIN_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/ci/change_scope.py
+      - name: Validate CI-only changes on Linux
+        if: steps.classify.outputs.route == 'CI'
+        run: bash scripts/ci/check-workflows.sh
       - name: Select a manually approved internal Apple run
         id: route
         if: >-
@@ -143,18 +145,8 @@ jobs:
       - name: Check CI selection, result verification and runner retries
         working-directory: .
         run: |
-          bash -n scripts/ci/failure-report.sh
-          bash -n scripts/ci/pr-apple.sh
-          bash -n scripts/ci/run-apple-tests.sh
-          bash -n scripts/ci/run-snapshots.sh
-          bash -n scripts/ci/run-watch-snapshots.sh
-          python3 scripts/ci/test_watch_snapshots.py
-          python3 scripts/ci/test_partition.py
-          python3 scripts/ci/test_private_result.py
-          python3 scripts/ci/test_internal_apple.py
-          python3 scripts/ci/test_reporting.py
-          python3 scripts/ci/test_apple_plan.py
-          python3 scripts/ci/test_retry_apple_runner.py
+          for script in scripts/ci/*.sh; do bash -n "$script"; done
+          python3 -m unittest discover -s scripts/ci
       - name: Check reviewed package pins
         working-directory: .
         run: python3 scripts/ci/check-package-locks.py
@@ -182,7 +174,6 @@ jobs:
       - name: Test release scripts
         working-directory: .
         run: |
-          python3 scripts/ci/test_change_scope.py
           bash -n scripts/release/archive.sh
           bash -n scripts/release/post-build.sh
           python3 -m unittest discover -s scripts/release -p 'test_*.py'
@@ -226,7 +217,7 @@ jobs:
         env:
           PHONE: ${{ matrix.platform == 'iPhone' }}
         run: bash scripts/ci/failure-report.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: focused-${{ matrix.platform }}-${{ github.run_attempt }}
@@ -239,7 +230,7 @@ jobs:
     if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
     name: Mac and Watch
     runs-on: xcode-27
-    timeout-minutes: 120
+    timeout-minutes: 105
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DERIVED_DATA: build/DerivedData
@@ -375,7 +366,7 @@ jobs:
         env:
           PHONE: ${{ false }}
         run: bash scripts/ci/failure-report.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: watch-${{ github.run_attempt }}
@@ -388,7 +379,7 @@ jobs:
     if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
     name: iOS builds and snapshots
     runs-on: xcode-27
-    timeout-minutes: 155
+    timeout-minutes: ${{ inputs.repeat_snapshots && 155 || 105 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DERIVED_DATA: build/DerivedData
@@ -464,7 +455,7 @@ jobs:
 
       - name: Compare app snapshots in English and German
         if: ${{ !cancelled() && steps.build_snapshots.outcome == 'success' }}
-        timeout-minutes: 105
+        timeout-minutes: ${{ inputs.repeat_snapshots && 105 || 90 }}
         env:
           DESTINATION: ${{ steps.build_snapshots.outputs.destination }}
           REPEAT_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_snapshots }}
@@ -486,7 +477,7 @@ jobs:
         env:
           PHONE: ${{ false }}
         run: bash scripts/ci/failure-report.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: visuals-${{ github.run_attempt }}
@@ -503,7 +494,7 @@ jobs:
       matrix:
         group: [navigation, editing, remaining]
     runs-on: xcode-27
-    timeout-minutes: 105
+    timeout-minutes: 85
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DERIVED_DATA: build/DerivedData
@@ -617,7 +608,7 @@ jobs:
         env:
           PHONE: ${{ true }}
         run: bash scripts/ci/failure-report.sh
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: iphone-${{ matrix.group }}-${{ github.run_attempt }}
@@ -643,7 +634,7 @@ jobs:
           test "$SCOPE" = success
           case "$CODE/$LINUX" in
             true/success) echo "Swift package tests and lint passed" ;;
-            false/skipped) echo "Documentation, site, TestFlight text or funding only" ;;
+            false/skipped) echo "Scope checks passed without an app build" ;;
             *) echo "::error::Unexpected Linux result $CODE/$LINUX"; exit 1 ;;
           esac
 
@@ -687,7 +678,7 @@ jobs:
             true/true/success/success/failure/skipped/) python3 scripts/ci/private_result.py ;;
             true/true/success/success/success/skipped/) echo "All Apple suites passed" ;;
             true/false/skipped/skipped/skipped/success/?*) echo "Focused Apple tests passed for $FOCUS" ;;
-            false/false/skipped/skipped/skipped/skipped/) echo "Documentation, site, TestFlight text or funding only" ;;
+            false/false/skipped/skipped/skipped/skipped/) echo "Scope checks passed without an app build" ;;
             *) echo "::error::Unexpected Apple result $CODE/$FULL/$APPLE/$VISUALS/$IPHONE/$FOCUSED/$FOCUS"; exit 1 ;;
           esac
 
@@ -698,7 +689,7 @@ jobs:
     steps:
       - name: Verify the main push or full matrix
         env:
-          CONTENT: ${{ needs.scope.outputs.content }}
+          ROUTE: ${{ needs.scope.outputs.route }}
           CODE: ${{ needs.scope.outputs.code }}
           FULL: ${{ needs.scope.outputs.full }}
           SCOPE: ${{ needs.scope.result }}
@@ -708,11 +699,12 @@ jobs:
           IPHONE: ${{ needs.iphone.result }}
         run: |
           test "$SCOPE" = success
-          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main && "$CONTENT" == true ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main &&
+                ("$ROUTE" == Content || "$ROUTE" == CI || "$ROUTE" == "Verified merge") ]]; then
             test "$CODE/$FULL" = false/false
             test "$LINUX/$MAC/$VISUALS/$IPHONE" = skipped/skipped/skipped/skipped
           else
-            test "$CONTENT/$CODE/$FULL" = false/true/true
+            test "$ROUTE/$CODE/$FULL" = Full/true/true
             test "$LINUX/$MAC/$VISUALS/$IPHONE" = success/success/success/success
           fi
 

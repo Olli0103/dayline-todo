@@ -741,7 +741,7 @@ The standalone SwiftPM package and the Xcode workspace each record the same revi
 
 **Continuous integration**
 
-GitHub Actions uses GitHub-hosted runners for public contributions. Topic branches and draft pull requests get fast feedback on Linux. For review-ready changes, the [CI workflow](../.github/workflows/ci.yml) selects documentation checks, focused checks or the full test matrix based on the diff. Apple jobs use Xcode 27 on GitHub-hosted macOS runners. Full CI runs on pushes to `main` and nightly. Content-only pushes skip the native matrix. Manual Release CI repeats the full matrix and verifies unsigned archives before TestFlight. See [the development workflow](workflow.md) and [contribution guide](../CONTRIBUTING.md).
+GitHub Actions uses GitHub-hosted runners for public contributions. Topic branches and draft pull requests get fast feedback on Linux. For review-ready changes, the [CI workflow](../.github/workflows/ci.yml) selects content checks, CI tooling checks, focused checks or the full test matrix based on the diff. Owner PRs default to manually approved private Apple runs. Public contributions use GitHub-hosted macOS runners. Main pushes skip app builds for Content, CI and verified full PR coverage on an identical tree. Nightly runs keep the full matrix. Manual Release CI repeats the full matrix and verifies unsigned archives before TestFlight. See [the development workflow](workflow.md) and [contribution guide](../CONTRIBUTING.md).
 
 ## Rules for secrets
 No real tasks, credentials, signing keys, push tokens or server hostnames go into the repository. Fixtures are invented. Local configuration lives in an untracked `Local.xcconfig`, with an `Example.xcconfig` committed.
