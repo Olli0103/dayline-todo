@@ -45,6 +45,12 @@ public struct PriorityPresentation: Hashable, Sendable {
         shortText = text(.priorityShort, priority)
         accessibilityLabel = text(.priorityAccessibility, priority)
     }
+
+    /// The words that stand in for the circle's colour: ``shortText`` with Differentiate
+    /// Without Color on a tinted level, else `nil` (P3 has no colour to miss).
+    public func cueText(differentiateWithoutColor: Bool) -> String? {
+        differentiateWithoutColor && tint != nil ? shortText : nil
+    }
 }
 
 /// The priority colours that are not system colours (owner decision of 2026-12-10). Pure,

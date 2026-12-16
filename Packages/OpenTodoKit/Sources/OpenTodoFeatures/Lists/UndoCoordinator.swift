@@ -183,12 +183,16 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
         /// occurrence (docs/server-contract.md, "401 and 403" and "Repeating tasks";
         /// issue #223). Retrying would fail the same way.
         case readOnly
+        /// The device could not write its own database (no free space, an I/O error).
+        /// Nothing was changed; Retry performs the change again.
+        case storage
 
         /// How a failed write is reported: an ``AppError`` as it is, or as
         /// ``needsConnection(_:)`` when the server could not be reached;
         /// ``CommandError/unsupported(_:_:)`` as ``unsupported(_:)``; an
-        /// `OpenTodoRefusal` with `forbidden` as ``readOnly``; anything else (a task that is
-        /// gone, a series that moved on elsewhere) as ``conflict``.
+        /// `OpenTodoRefusal` with `forbidden` as ``readOnly``; an error of the device's
+        /// database as ``storage``; anything else (a task that is gone, a series that moved
+        /// on elsewhere) as ``conflict``.
         public init(_ error: any Error) {
             switch error {
             case let error as AppError:
@@ -200,6 +204,8 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
                 self = .unsupported(write)
             case let refusal as OpenTodoRefusal where refusal.code == .forbidden:
                 self = .readOnly
+            case _ where error.isLocalStorageFailure:
+                self = .storage
             default:
                 self = .conflict
             }
@@ -280,9 +286,14 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
     }
 
     /// `true` when Retry is offered.
-    public var canRetry: Bool {
-        switch reason {
-        case .error, .needsConnection: true
+    public var canRetry: Bool { reason.isRetryable }
+}
+
+extension WriteFailure.Reason {
+    /// `true` when the same change may be stored on another try.
+    var isRetryable: Bool {
+        switch self {
+        case .error, .needsConnection, .storage: true
         case .conflict, .unsupported, .readOnly: false
         }
     }
@@ -586,12 +597,7 @@ public final class UndoCoordinator {
         /// The unit's first command failed, so none of it was tried.
         var isWholeUnit: Bool
 
-        var isRetryable: Bool {
-            switch reason {
-            case .error, .needsConnection: return true
-            case .conflict, .unsupported, .readOnly: return false
-            }
-        }
+        var isRetryable: Bool { reason.isRetryable }
     }
 
     /// One failure for everything of one step that was not stored: a single command as

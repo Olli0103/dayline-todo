@@ -117,7 +117,7 @@ public struct UpcomingStripDay: Identifiable, Hashable, Sendable {
 public final class UpcomingModel {
     /// The latest days from the repository; only days with tasks. Tasks assigned to someone
     /// else are left out unless "Show tasks assigned to others" is on (issue #159).
-    public var days: [UpcomingDay] { team?.visible(allDays) ?? allDays }
+    public var days: [UpcomingDay] { derived.days }
     /// The days in display order, others' tasks included.
     private var allDays: [UpcomingDay] = []
     /// The planned part (issue #188): the open tasks with a time sector and no due date
@@ -130,10 +130,7 @@ public final class UpcomingModel {
     /// on its deadline day, ``UpcomingGrouping``) is left out here, so each task has one
     /// row on the screen; its row there shows the sector too. Tasks assigned to someone else
     /// are left out as in ``days``.
-    public var planned: [SectorPlanGroup] {
-        SectorPlan.groups(
-            for: team?.visible(plannedTasks) ?? plannedTasks, today: today, firstWeekday: firstWeekday)
-    }
+    public var planned: [SectorPlanGroup] { derived.planned }
     /// The planned tasks no day lists, others' tasks included.
     private var plannedTasks: [TaskItem] = []
     /// The account's first day of the week (`user_prefs.week_start`), which "This week"
@@ -165,7 +162,8 @@ public final class UpcomingModel {
     @ObservationIgnored private let repository: any Repository
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let calendars: CalendarProvider
-    private var calendar: Calendar { calendars.current }
+    /// The current calendar for list sections and drops on a day.
+    var calendar: Calendar { calendars.current }
     /// `true` while the account has day parts on (`user_prefs.day_parts`).
     @ObservationIgnored private var usesDayParts = false
     /// The account's day order as Upcoming reads it (issue #390): `upcoming_sort_by`,
@@ -176,6 +174,10 @@ public final class UpcomingModel {
     @ObservationIgnored private var latest: [UpcomingDay] = []
     /// The day order's places in the rows as shown, built on first use (``dayOrderIndex``).
     @ObservationIgnored private var storedDayOrderIndex: DayOrderIndex?
+    /// What the screen shows of the latest rows, built on first use (``derived``).
+    @ObservationIgnored private var storedDerived: Derived?
+    /// How often ``derived`` was built: the tests check that reading builds nothing.
+    @ObservationIgnored private(set) var derivedBuildCount = 0
     /// The repository's latest planned tasks, before grouping.
     @ObservationIgnored private var latestPlanned: [TaskItem] = []
 
@@ -213,9 +215,7 @@ public final class UpcomingModel {
     }
 
     /// The days the list shows (see ``UpcomingSchedule``).
-    public var sections: [UpcomingSection] {
-        UpcomingSchedule.sections(for: days, today: today)
-    }
+    public var sections: [UpcomingSection] { derived.sections }
 
     /// The days the list shows with the later days that list only calendar events
     /// (``UpcomingSchedule/sections(_:addingEventDays:today:)``, issue #322).
@@ -224,12 +224,7 @@ public final class UpcomingModel {
     }
 
     /// The seven days of the week strip with their task counts.
-    public var stripDays: [UpcomingStripDay] {
-        let counts = Dictionary(days.map { ($0.day, $0.tasks.count) }, uniquingKeysWith: +)
-        return UpcomingSchedule.fixedDays(after: today).map {
-            UpcomingStripDay(day: $0, taskCount: counts[$0] ?? 0)
-        }
-    }
+    public var stripDays: [UpcomingStripDay] { derived.stripDays }
 
     /// The marked day: ``selectedDay`` while it is still upcoming, else tomorrow.
     public var effectiveSelection: CalendarDay {
@@ -263,9 +258,7 @@ public final class UpcomingModel {
 
     /// Every task in display order, for scroll positions and the Mac's selection: the
     /// days, then the planned part (each group's available tasks, then its waiting ones).
-    public var tasks: [TaskItem] {
-        days.flatMap(\.tasks) + planned.flatMap { $0.tasks + $0.waiting }
-    }
+    public var tasks: [TaskItem] { derived.tasks }
 
     /// Observes Upcoming, the planned tasks, the week start and the day parts setting
     /// until the calling task is cancelled. While the account has day parts on, each day is
@@ -333,7 +326,55 @@ public final class UpcomingModel {
     private func refreshToday() {
         let minutes = repository.dayStartMinutes
         if dayStartMinutes != minutes { dayStartMinutes = minutes }
-        today = DayStart(minutes: minutes).day(of: now(), in: calendar)
+        let day = DayStart(minutes: minutes).day(of: now(), in: calendar)
+        if today != day { today = day }
+    }
+
+    /// Everything the screen derives from the rows. A body reads several of these, some of
+    /// them once per section, so they are built once per state of the list.
+    private struct Derived {
+        /// What shapes the rows besides the rows themselves.
+        struct Conditions: Equatable {
+            var hidesOthersTasksFor: UserID?
+            var today: CalendarDay
+            var firstWeekday: Int
+        }
+
+        let conditions: Conditions
+        let days: [UpcomingDay]
+        let planned: [SectorPlanGroup]
+        let sections: [UpcomingSection]
+        let stripDays: [UpcomingStripDay]
+        let tasks: [TaskItem]
+
+        init(days: [UpcomingDay], planned plannedTasks: [TaskItem], conditions: Conditions) {
+            self.conditions = conditions
+            self.days = days
+            planned = SectorPlan.groups(
+                for: plannedTasks, today: conditions.today, firstWeekday: conditions.firstWeekday)
+            sections = UpcomingSchedule.sections(for: days, today: conditions.today)
+            let counts = Dictionary(days.map { ($0.day, $0.tasks.count) }, uniquingKeysWith: +)
+            stripDays = UpcomingSchedule.fixedDays(after: conditions.today).map {
+                UpcomingStripDay(day: $0, taskCount: counts[$0] ?? 0)
+            }
+            tasks = days.flatMap(\.tasks) + planned.flatMap { $0.tasks + $0.waiting }
+        }
+    }
+
+    /// One value per list state: ``show()`` drops it, and so do others' tasks shown or
+    /// hidden, a new day and another week start.
+    private var derived: Derived {
+        // Read also when the value is there, so that whoever asks follows the rows.
+        let (days, plannedTasks) = (allDays, plannedTasks)
+        let conditions = Derived.Conditions(
+            hidesOthersTasksFor: team?.hidesOthersTasksFor, today: today, firstWeekday: firstWeekday)
+        if let storedDerived, storedDerived.conditions == conditions { return storedDerived }
+        let value = Derived(
+            days: team?.visible(days) ?? days, planned: team?.visible(plannedTasks) ?? plannedTasks,
+            conditions: conditions)
+        storedDerived = value
+        derivedBuildCount += 1
+        return value
     }
 
     /// Fast membership test when rendering many days with nested rows.
@@ -349,6 +390,8 @@ public final class UpcomingModel {
         let listed = Set(latest.flatMap { $0.tasks.map(\.id) })
         plannedTasks = latestPlanned.filter { !listed.contains($0.id) }
         listedIDs = listed.union(plannedTasks.map(\.id))
+        // Last, once the days and the planned tasks are both the new ones.
+        storedDerived = nil
     }
 
     /// The rows that take part in the day order, in list order: the tasks of every day

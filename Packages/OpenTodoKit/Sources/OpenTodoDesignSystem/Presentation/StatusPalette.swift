@@ -1,6 +1,6 @@
 import Foundation
 
-/// The colour of status text that must stand out: overdue dates and sync problems.
+/// The colour of status text that must stand out: overdue dates, sync problems and errors.
 ///
 /// Status text is small (footnote, subheadline), so it needs a contrast of at least
 /// 4.5:1 in every mode, with and without Increase Contrast (docs/design.md "Design
@@ -15,6 +15,9 @@ public enum StatusRole: String, Hashable, Sendable, CaseIterable {
     case overdue
     /// A change that failed or was refused: the orange family.
     case attention
+    /// Input that can't be used, or a save that failed, said under the field it is about:
+    /// the red family, as ``overdue``.
+    case error
 }
 
 /// An sRGB colour with WCAG 2 contrast maths. Pure, so contrast is tested on Linux.
@@ -61,9 +64,9 @@ public enum StatusPalette {
     public static func light(_ role: StatusRole, increasedContrast: Bool) -> SRGBColor {
         switch (role, increasedContrast) {
         // Red family: 5.38:1 on white, 4.83:1 on #F2F2F7.
-        case (.overdue, false): SRGBColor(hex: 0xD70015)
+        case (.overdue, false), (.error, false): SRGBColor(hex: 0xD70015)
         // 7.36:1 on white, 6.60:1 on #F2F2F7.
-        case (.overdue, true): SRGBColor(hex: 0xB0000D)
+        case (.overdue, true), (.error, true): SRGBColor(hex: 0xB0000D)
         // Orange family: 5.50:1 on white, 4.93:1 on #F2F2F7.
         case (.attention, false): SRGBColor(hex: 0xB34700)
         // 6.90:1 on white, 6.19:1 on #F2F2F7.

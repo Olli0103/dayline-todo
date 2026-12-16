@@ -6,7 +6,7 @@ import SwiftUI
 
 /// The subtasks as a checklist (docs/ux-concept.md §3.2): the circle completes or
 /// reopens a subtask; one completed here stays, struck through, until the screen
-/// closes. VoiceOver reads each as its title and state; activating it toggles it.
+/// closes. VoiceOver reads each as its title, priority and state; activating it toggles it.
 ///
 /// Below them, on an open task, the "Add subtask" field: Return adds the subtask at the
 /// end and keeps the field open for the next one; leaving the field adds what was typed.
@@ -34,10 +34,12 @@ struct TaskDetailSubtasks: View {
                         .strikethrough(subtask.isCompleted)
                         .foregroundStyle(subtask.isCompleted ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    PriorityCue(priority: subtask.priority, isCompleted: subtask.isCompleted)
+                        .font(.subheadline)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Text(verbatim: TaskTitlePresentation.text(subtask.title, locale: locale)))
-                .accessibilityValue(Text(verbatim: presentation.statusText ?? ""))
+                .accessibilityValue(Text(verbatim: Self.spokenValue(of: subtask, locale: locale)))
                 .accessibilityHint(Text(verbatim: presentation.actionName))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { onToggle(subtask) }
@@ -56,6 +58,16 @@ struct TaskDetailSubtasks: View {
                 .keepsWordsWhole(String(localized: "Subtasks", table: "TaskDetail"))
                 .font(.headline)
         }
+    }
+
+    /// What VoiceOver reads after the title: the priority, which the circle shows as a
+    /// colour only, then the state ("Priority 1, Completed").
+    static func spokenValue(of subtask: TaskItem, locale: Locale) -> String {
+        [
+            PriorityPresentation(priority: subtask.priority, locale: locale)?.accessibilityLabel,
+            CompletionPresentation(isCompleted: subtask.isCompleted, locale: locale).statusText,
+        ]
+        .compactMap { $0 }.joined(separator: ", ")
     }
 
     /// A plus where the checklist has its circles, then the field.

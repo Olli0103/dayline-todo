@@ -73,6 +73,23 @@ python3 -m unittest discover -s scripts/release -p 'test_roadmap.py'
 
 Commit the Markdown and [generated page](../website/roadmap.html) together. The Roadmap check compares the generated HTML byte for byte and checks site navigation. After merge, check the deployed commit in Cloudflare and verify [the live roadmap](https://dayline-todo.app/roadmap). If deployment is pending, report the repository update and the live site separately.
 
+## Accessibility audits
+
+XCUITest's accessibility audit runs on the fixture data in English and German.
+
+| Test class | Where | Checks | An issue |
+|---|---|---|---|
+| `AccessibilityAuditTests` | iPhone screens | Descriptions | Fails the test |
+| `AccessibilityVisualAuditTests` | iPhone screens | Contrast, hit regions, Dynamic Type, clipped text (German: the two text checks) | Is reported |
+| `WideAccessibilityAuditTests` | Regular width: large iPhone in landscape, iPad | All of the above | Is reported |
+| `MacAccessibilityAuditTests` | Mac window | Descriptions, contrast, hit regions | Is reported |
+
+A reported issue is written to the log and attached to the result, and the test passes. These checks also judge what the system draws, such as the tab bar and glass, and their first findings still have to be sorted. After that, pass `.required` instead of `.reported` for the screen. To let reported issues fail:
+
+```bash
+TEST_RUNNER_OPENTODO_ACCESSIBILITY_AUDIT=strict scripts/ci/xcodebuild.sh test -scheme OpenTodo -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:OpenTodoUITests/AccessibilityVisualAuditTests
+```
+
 ## Performance
 
 The performance tests measure; they assert no budget. They are skipped unless the test runner's environment has `OPENTODO_PERFORMANCE=1`, because a number taken on a busy machine says nothing and each test launches the app several times. They run on the app's fictional `large` data set with 2,750 tasks: 250 in the Inbox and in each of ten projects.

@@ -141,7 +141,7 @@ private struct ShareForm: View {
             } footer: {
                 if model.saveFailed {
                     Text("The task could not be saved. Try again.", tableName: "Share")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(ErrorText())
                 } else {
                     Text("OpenTodo adds it to your Inbox and syncs it when it next runs.", tableName: "Share")
                 }
@@ -151,5 +151,16 @@ private struct ShareForm: View {
         // Saved: an edit made while the sheet closes would be lost.
         .disabled(model.isSaved)
         .onAppear { titleFocused = true }
+    }
+}
+
+/// An error in red at 4.5:1 or more in light mode, where system red is 3.6:1 on white: the
+/// design system's `StatusTint(.error)`, which this extension does not link.
+private struct ErrorText: ShapeStyle {
+    func resolve(in environment: EnvironmentValues) -> Color {
+        guard environment.colorScheme == .light else { return .red }
+        return environment.colorSchemeContrast == .increased
+            ? Color(.sRGB, red: 0xB0 / 255, green: 0, blue: 0x0D / 255)
+            : Color(.sRGB, red: 0xD7 / 255, green: 0, blue: 0x15 / 255)
     }
 }

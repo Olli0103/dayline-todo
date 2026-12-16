@@ -371,13 +371,13 @@ public final class TaskDetailModel {
         shelveNoteDraft()
     }
 
-    /// Sets the due day, keeping an existing time and time zone; `nil` removes the
-    /// due date.
-    public func setDueDay(_ day: CalendarDay?) async {
+    /// Sets the due day as `calendar` counts days, keeping an existing time and time zone;
+    /// `nil` removes the due date.
+    public func setDueDay(_ day: CalendarDay?, calendar: Calendar) async {
         await serially { [self] in
             guard let task else { return }
             var edited = task
-            edited.due = DueEditing.due(task.due, on: day)
+            edited.due = DueEditing.due(task.due, on: day, calendar: calendar)
             guard let command = Command.update(task, to: edited) else { return }
             await perform(command, action: .dueChanged)
         }

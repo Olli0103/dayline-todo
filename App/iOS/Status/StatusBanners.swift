@@ -240,6 +240,8 @@ struct WriteFailureBanner: View {
                 tableName: "Status")
         case .readOnly:
             Text("Your role in this shared project doesn't allow this change.", tableName: "Status")
+        case .storage:
+            Text("Dayline couldn't write to this device's storage. Check that there is free space, then try again.", tableName: "Status")
         }
     }
 }

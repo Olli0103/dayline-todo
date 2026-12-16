@@ -29,7 +29,8 @@ enum AppLaunchArguments {
         "AppleLocale": "en_US",
     ]
 
-    /// The arguments for a launch: ``standardDefaults``, then `OpenTodoResetNavigation` when
+    /// The arguments for a launch: ``standardDefaults`` without those `defaults` replaces (an
+    /// audit in German), then `OpenTodoResetNavigation` when
     /// `resetsNavigation` is `true` (start on Today with empty paths, no search text and no
     /// Quick Add draft an earlier run left behind), then `defaults`, all as `-key value`
     /// pairs; then ``fixtures``, ``XCUIApplication/transientUIArgument`` when
@@ -40,7 +41,7 @@ enum AppLaunchArguments {
         keepsTransientUI: Bool = true
     ) -> [String] {
         precondition(flags.allSatisfy { $0.hasPrefix("-") }, "A flag without a dash would be opened as a file")
-        var pairs = Array(standardDefaults)
+        var pairs = standardDefaults.filter { standard in !defaults.contains { $0.key == standard.key } }
         if resetsNavigation { pairs.append((key: "OpenTodoResetNavigation", value: "YES")) }
         pairs += defaults
         var bare = [fixtures]

@@ -429,33 +429,41 @@ struct QuickAddView: View {
     @ViewBuilder
     private var bottomBar: some View {
         switch style {
-        case .sheet, .inline:
-            // One row while the target's whole name fits in it; otherwise (accessibility
-            // text sizes, a long project name) the target gets a row of its own above
-            // Cancel and Add, so its name is never cut (issue #270). VoiceOver reads the
-            // rows top to bottom: target, Cancel, Add.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    cancelButton
-                    targetMenu(wraps: false)
-                    Spacer(minLength: 8)
-                    saveButton
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    targetMenu(wraps: true)
-                    HStack(spacing: 12) {
-                        cancelButton
-                        Spacer(minLength: 8)
-                        saveButton
-                    }
-                }
-            }
+        case .sheet:
+            // Cancel and Add are two pieces of glass on one row, so they share a container.
+            GlassEffectContainer(spacing: 12) { compactBottomBar }
+        case .inline:
+            compactBottomBar
         case .popover:
             HStack(spacing: 12) {
                 targetMenu(wraps: false)
                 Spacer(minLength: 8)
                 cancelButton
                 saveButton
+            }
+        }
+    }
+
+    /// Cancel, the target and Add, for the sheet and the inline form.
+    private var compactBottomBar: some View {
+        // One row while the target's whole name fits in it; otherwise (accessibility
+        // text sizes, a long project name) the target gets a row of its own above
+        // Cancel and Add, so its name is never cut (issue #270). VoiceOver reads the
+        // rows top to bottom: target, Cancel, Add.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                cancelButton
+                targetMenu(wraps: false)
+                Spacer(minLength: 8)
+                saveButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                targetMenu(wraps: true)
+                HStack(spacing: 12) {
+                    cancelButton
+                    Spacer(minLength: 8)
+                    saveButton
+                }
             }
         }
     }
@@ -641,7 +649,7 @@ struct QuickAddView: View {
             .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(StatusTint(.attention))
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("quick-add-error")
@@ -659,7 +667,7 @@ struct QuickAddView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(StatusTint(.attention))
             }
             .font(.footnote)
             .foregroundStyle(.secondaryText)

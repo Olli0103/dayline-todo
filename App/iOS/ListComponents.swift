@@ -26,8 +26,6 @@ struct TaskListRow: View {
     let onRetrySync: @MainActor () async -> Void
 
     @Environment(\.scrollTracker) private var tracker
-    /// The snapshot tests' fixed time (issue #252); `nil` in the app.
-    @Environment(\.fixedNow) private var fixedNow
     /// The window's team (issue #159): the assignee, and whether the task is read-only.
     @Environment(\.teamModel) private var team
     @Environment(\.phoneTaskSelection) private var selection
@@ -71,7 +69,7 @@ struct TaskListRow: View {
         let avatar = team?.rowAvatar(of: task)
         return HStack(spacing: 8) {
             // Refreshes due texts, so "Today" becomes "Overdue since yesterday" at midnight.
-            TimelineView(.everyMinute) { timeline in
+            MinuteTimeline { now in
                 TaskRow(
                     task: task,
                     projectName: projectName,
@@ -80,7 +78,7 @@ struct TaskListRow: View {
                     assigneeName: TeamText.rowName(of: team?.rowAssignee(of: task)),
                     isAssignedToUser: avatar?.isUser ?? false,
                     context: context,
-                    now: fixedNow ?? timeline.date,
+                    now: now,
                     selectionMark: selectionMark,
                     isCompletionEnabled: !isReadOnly,
                     onToggleCompletion: { Task { await onToggleCompletion() } },

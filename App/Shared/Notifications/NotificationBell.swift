@@ -50,7 +50,7 @@ private struct NotificationBellButton: View {
                 SidebarGlyph(icon: .bell, style: sidebarStyle)
                     .overlay(alignment: .topTrailing) {
                         if hasUnread {
-                            Circle().fill(.orange).frame(width: 8, height: 8)
+                            Circle().fill(StatusTint(.attention)).frame(width: 8, height: 8)
                         }
                     }
             }

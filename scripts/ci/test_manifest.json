@@ -7,7 +7,7 @@
   "editing": [
     "PhoneShellUITests", "ProjectsTests", "ProjectOverviewUITests", "ProjectSectionCaptureUITests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
   ],
-  "wide": ["WideSidebarUITests"],
-  "remaining": ["LabsAccessUITests", "LabSidebarUITests", "NotificationBellUITests", "SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",
+  "wide": ["WideSidebarUITests", "WideAccessibilityAuditTests"],
+  "remaining": ["AccessibilityVisualAuditTests", "LabsAccessUITests", "LabSidebarUITests", "NotificationBellUITests", "SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",
                 "TaskTreesTests", "UpcomingTests", "WhenPickerTests"]
 }

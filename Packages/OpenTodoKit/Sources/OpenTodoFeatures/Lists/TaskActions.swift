@@ -40,10 +40,13 @@ public enum ScheduleOption: Hashable, Sendable, CaseIterable {
 
 /// Changing a due date keeps an existing time and time zone; a new due date is all-day.
 enum DueEditing {
-    static func due(_ existing: Due?, on day: CalendarDay?) -> Due? {
+    /// `existing` on `day` as the viewer's `calendar` counts it, by the When picker's rule
+    /// (``WhenPlanner/due(for:time:existing:)``): a due with a zone of its own lands on that
+    /// day for the viewer, which can be another date in its zone.
+    static func due(_ existing: Due?, on day: CalendarDay?, calendar: Calendar) -> Due? {
         guard let day else { return nil }
-        guard let existing else { return .allDay(day) }
-        return Due(date: day, time: existing.time, timeZoneIdentifier: existing.timeZoneIdentifier)
+        // A chosen date names its day itself, so the planner's clock plays no part.
+        return WhenPlanner(now: .distantPast, calendar: calendar).due(for: .date(day), existing: existing)
     }
 }
 
@@ -55,14 +58,16 @@ extension TaskLists {
     @discardableResult
     public func schedule(_ task: TaskItem, _ option: ScheduleOption, calendar: Calendar) async -> Bool {
         let weekStart = option == .nextWeek ? await repository.currentWeekStart() : .system
-        return await schedule(task, on: option.day(in: whenPlanner(calendar: calendar, weekStart: weekStart)))
+        return await schedule(
+            task, on: option.day(in: whenPlanner(calendar: calendar, weekStart: weekStart)), calendar: calendar)
     }
 
-    /// Sets the due day of `task`, keeping an existing time; `nil` removes it. Undoable.
+    /// Sets the due day of `task` as `calendar` counts days, keeping an existing time; `nil`
+    /// removes it. Undoable.
     @discardableResult
-    public func schedule(_ task: TaskItem, on day: CalendarDay?) async -> Bool {
+    public func schedule(_ task: TaskItem, on day: CalendarDay?, calendar: Calendar) async -> Bool {
         var edited = task
-        edited.due = DueEditing.due(task.due, on: day)
+        edited.due = DueEditing.due(task.due, on: day, calendar: calendar)
         guard let command = Command.update(task, to: edited) else { return true }
         return await undo.perform(command, action: .dueChanged)
     }

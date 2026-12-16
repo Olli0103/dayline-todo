@@ -89,7 +89,7 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
             if more > 0 {
                 Text("\(more) more", tableName: "Widgets", bundle: bundle)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
             }
         }
@@ -101,7 +101,7 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
             Spacer(minLength: 0)
             text
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.secondaryText)
             Spacer(minLength: 0)
         }
     }
@@ -127,7 +127,7 @@ private struct TodayWidgetHeader: View {
             if content.status == .ready {
                 Text(content.openCount, format: .number)
                     .font(.headline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryText)
                     .lineLimit(1)
                     .contentTransition(.numericText())
             }
@@ -171,13 +171,14 @@ private struct TodayWidgetRow<CompleteButton: View>: View {
                         .strikethrough(row.isCompleted)
                         // Colours, not the hierarchical styles: inside a Link those resolve
                         // to levels of the tint where the link is styled (the app's snapshots).
-                        .foregroundStyle(row.isCompleted ? Color.secondary : Color.primary)
+                        .foregroundStyle(
+                            row.isCompleted ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(Color.primary))
                         .multilineTextAlignment(.leading)
                     if !compact, let due = dueText {
                         Text(verbatim: due.text)
                             .font(.caption2)
                             .foregroundStyle(
-                                due.isOverdue ? AnyShapeStyle(StatusTint(.overdue)) : AnyShapeStyle(Color.secondary))
+                                due.isOverdue ? AnyShapeStyle(StatusTint(.overdue)) : AnyShapeStyle(.secondaryText))
                             .lineLimit(1)
                     }
                 }
@@ -185,7 +186,17 @@ private struct TodayWidgetRow<CompleteButton: View>: View {
                 // Hidden where the system hides private content (a locked device).
                 .privacySensitive()
             }
+            // The circle shows the priority as a colour only.
+            .accessibilityValue(Text(verbatim: spokenPriority))
+            PriorityCue(priority: row.priority, isCompleted: row.isCompleted)
+                .font(.caption2)
         }
+    }
+
+    /// "Priority 1" for an open task that has one, otherwise empty.
+    private var spokenPriority: String {
+        guard !row.isCompleted else { return "" }
+        return PriorityPresentation(priority: row.priority, locale: locale)?.accessibilityLabel ?? ""
     }
 
     @ViewBuilder private var circle: some View {
@@ -214,11 +225,8 @@ private struct TodayWidgetRow<CompleteButton: View>: View {
     /// The iPhone's `CompletionButton` colours: the priority colour when tinted, otherwise
     /// neutral when open and the accent colour when done.
     private static func style(tint: PriorityPresentation.Tint?, isCompleted: Bool) -> AnyShapeStyle {
-        switch tint {
-        case .red: AnyShapeStyle(Color.red)
-        case .orange: AnyShapeStyle(Color.orange)
-        case nil: isCompleted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
-        }
+        if let tint { return AnyShapeStyle(PriorityTint(tint)) }
+        return isCompleted ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary)
     }
 }
 

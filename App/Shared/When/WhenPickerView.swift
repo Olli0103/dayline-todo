@@ -54,6 +54,7 @@ struct WhenPickerView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The graphical calendar's height on iOS (``calendarPicker``): six weeks with the month
     /// header. The Mac's calendar keeps its own, smaller size.
     @ScaledMetric(relativeTo: .body) private var calendarHeight: CGFloat = 340
@@ -293,7 +294,7 @@ struct WhenPickerView: View {
     /// this row above them scrolls to it (issue #406).
     private func chooseDateRow(_ proxy: ScrollViewProxy) -> some View {
         Button {
-            withAnimation { proxy.scrollTo(Self.calendarID, anchor: .top) }
+            withAnimation(reduceMotion ? nil : .default) { proxy.scrollTo(Self.calendarID, anchor: .top) }
         } label: {
             Label {
                 Text("Choose a Date…", tableName: "When")

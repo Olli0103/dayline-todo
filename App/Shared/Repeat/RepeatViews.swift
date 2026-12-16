@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
@@ -118,7 +119,7 @@ struct RepeatCustomEditor: View {
                                 .accessibilityIdentifier("repeat-custom-words")
                         } else if !text.allSatisfy(\.isWhitespace) {
                             Text("Not a rule I understand", tableName: "Repeat")
-                                .foregroundStyle(.red)
+                                .foregroundStyle(StatusTint(.error))
                                 .accessibilityIdentifier("repeat-custom-error")
                         }
                         Text(

@@ -226,7 +226,10 @@ struct AccessLoginProviderNotice: View {
         }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial)
+        // Floats over the login page, which scrolls under it.
+        .controlSurface(in: .rect(cornerRadius: Radius.large))
+        .padding(.horizontal)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("accessLogin.providerNotice")
     }

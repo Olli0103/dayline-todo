@@ -37,18 +37,14 @@ struct LabelsManagerSheet: View {
                 // A Mac sheet shows only its confirmation and cancellation items, so a
                 // primary action in the toolbar was never drawn (issue #402): New Label…
                 // has its own bar under the list.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        Divider()
-                        HStack {
-                            newLabelButton
-                                .buttonStyle(.borderless)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
+                .safeAreaBar(edge: .bottom, spacing: 0) {
+                    HStack {
+                        newLabelButton
+                            .buttonStyle(.borderless)
+                        Spacer(minLength: 0)
                     }
-                    .background(.bar)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                 }
             #endif
             .navigationTitle(Text("Labels", tableName: "Structure"))

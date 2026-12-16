@@ -229,7 +229,7 @@ public struct TaskRowPresentation: Hashable, Sendable {
         labelOverflow = hiddenLabels > 0 ? text(.labelOverflow, hiddenLabels) : nil
 
         priority = PriorityPresentation(priority: task.priority, locale: locale)
-        priorityText = differentiateWithoutColor && priority?.tint != nil ? priority?.shortText : nil
+        priorityText = priority?.cueText(differentiateWithoutColor: differentiateWithoutColor)
 
         syncStatus = (task.syncState != .synced || showsSyncedStatus)
             ? SyncStatusPresentation(task.syncState, locale: locale)
