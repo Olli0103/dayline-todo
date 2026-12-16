@@ -131,6 +131,7 @@ struct OccurrenceActionsTests {
         #expect(WriteFailure.Reason(forbidden) == .readOnly)
         #expect(WriteFailure.Reason(OpenTodoRefusal(statusCode: 400, code: .notAnOccurrence)) == .conflict)
         #expect(WriteFailure.Reason(AppError.offline) == .needsConnection(.offline))
+        #expect(WriteFailure.Reason(AppError.certificate) == .needsConnection(.certificate))
         #expect(WriteFailure.Reason(AppError.timeout()) == .needsConnection(.timeout()))
         #expect(WriteFailure.Reason(AppError.tunnelUnavailable()) == .needsConnection(.tunnelUnavailable()))
         #expect(WriteFailure.Reason(AppError.server(statusCode: 503)) == .error(.server(statusCode: 503)))

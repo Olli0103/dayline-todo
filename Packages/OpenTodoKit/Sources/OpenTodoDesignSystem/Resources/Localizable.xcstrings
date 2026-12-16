@@ -18,6 +18,40 @@
         }
       }
     },
+    "Can't connect to your server securely": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine sichere Verbindung zu deinem Server"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't connect to your server securely"
+          }
+        }
+      }
+    },
+    "Its certificate couldn't be verified. Check the certificate on the server and the date on this device. A public Wi-Fi sign-in page can also cause this.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Zertifikat konnte nicht geprüft werden. Prüfe das Zertifikat auf dem Server und das Datum auf diesem Gerät. Auch die Anmeldeseite eines öffentlichen WLANs kann die Ursache sein."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Its certificate couldn't be verified. Check the certificate on the server and the date on this device. A public Wi-Fi sign-in page can also cause this."
+          }
+        }
+      }
+    },
     "Notes: %@": {
       "extractionState": "manual",
       "localizations": {

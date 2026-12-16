@@ -713,8 +713,11 @@ public struct Ack: Hashable, Sendable, Codable {
 
     public static func received(_ id: CommandID) -> Ack { Ack(id: id, stage: .received) }
     public static func synced(_ id: CommandID) -> Ack { Ack(id: id, stage: .synced) }
+    /// A Watch app from before ``AppError/certificate`` could not decode an ack that names
+    /// it and would never learn the outcome, so it goes out as `offline`, which that
+    /// failure was called until then.
     public static func failed(_ id: CommandID, _ error: AppError) -> Ack {
-        Ack(id: id, stage: .failed, failure: error)
+        Ack(id: id, stage: .failed, failure: error == .certificate ? .offline : error)
     }
     public static func rejected(_ id: CommandID, reason: String) -> Ack {
         Ack(id: id, stage: .rejected, reason: reason)

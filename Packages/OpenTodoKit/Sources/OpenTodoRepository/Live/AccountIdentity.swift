@@ -70,7 +70,7 @@ final class AccountIdentity: Sendable {
         }
         guard let readsStored else { return }
         if readsStored,
-            let data = try? await store.write({ tx in try tx.syncMetadata(Self.key) }),
+            let data = try? await store.read({ tx in try tx.syncMetadata(Self.key) }),
             let text = String(data: data, encoding: .utf8), !text.isEmpty
         {
             learn(UserID(text))

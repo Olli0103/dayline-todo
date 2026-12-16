@@ -148,9 +148,12 @@ public enum ResponseClassifier {
             .cannotDecodeContentData, .zeroByteResource, .httpTooManyRedirects, .redirectToNonExistentLocation,
             .userAuthenticationRequired, .userCancelledAuthentication:
             return .contract()
+        case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
+            .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected,
+            .clientCertificateRequired:
+            return .certificate
         default:
-            // Not connected, connection lost, DNS, cannot connect, TLS failures (behind a
-            // captive portal or an intercepting proxy the device is not really online).
+            // Not connected, connection lost, DNS, cannot connect.
             return .offline
         }
     }

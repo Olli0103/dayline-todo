@@ -127,6 +127,10 @@ public final class SignInGateModel {
     /// account's content, so a database that did not open never looks like an empty
     /// account; `nil` shows the content.
     public var databaseUnavailable: DatabaseUnavailable?
+    /// `true` while the signed-in account's database is being opened or migrated
+    /// (``AccountSession`` sets it in the live app). The app shows that instead of the
+    /// account's content, which is not there yet; never an empty account.
+    public var isOpeningDatabase = false
     /// "Retry" of ``databaseUnavailable`` (``AccountSession/retryDatabase()`` in the live app).
     public var onRetryDatabase: (@MainActor () async -> Void)?
     /// Whether ``retryDatabase()`` is running.
@@ -233,9 +237,15 @@ public final class SignInGateModel {
     /// the account's database cannot be used (``databaseUnavailable``, issue #28) no
     /// repository is open and that count says nothing: the question then carries what the
     /// database itself reported, or says that the unsent changes are unknown, so a sign-out
-    /// never promises that nothing is lost when nobody could look.
+    /// never promises that nothing is lost when nobody could look. The same holds while the
+    /// database is still being opened (``isOpeningDatabase``).
     public func signOutQuestion(unsentChangeCount: Int) -> SignOutRequest {
-        guard let databaseUnavailable else { return SignOutRequest(unsentChangeCount: unsentChangeCount) }
+        guard let databaseUnavailable else {
+            guard !isOpeningDatabase else {
+                return SignOutRequest(unsentChangeCount: 0, unsentChangesAreUnknown: true)
+            }
+            return SignOutRequest(unsentChangeCount: unsentChangeCount)
+        }
         guard let counted = databaseUnavailable.unsentChangeCount else {
             return SignOutRequest(unsentChangeCount: 0, unsentChangesAreUnknown: true)
         }

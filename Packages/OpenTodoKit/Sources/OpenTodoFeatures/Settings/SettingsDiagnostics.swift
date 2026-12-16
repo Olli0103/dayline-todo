@@ -175,6 +175,7 @@ public struct SettingsDiagnostics: Sendable {
         }
         switch error {
         case .offline: return "offline"
+        case .certificate: return "certificate"
         case let .tunnelUnavailable(ray): return withRay("tunnelUnavailable", ray)
         case let .timeout(ray): return withRay("timeout", ray)
         case .accessGate: return "accessGate"

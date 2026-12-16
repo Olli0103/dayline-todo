@@ -172,7 +172,7 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
         /// its occurrences (``UnsupportedWrite/seriesDateTaken``). Retrying would fail the
         /// same way.
         case unsupported(UnsupportedWrite)
-        /// The change needs the server, which could not be reached (`offline`,
+        /// The change needs the server, which could not be reached (`offline`, `certificate`,
         /// `tunnelUnavailable`, `timeout`). Only the work on a repeating task's occurrences
         /// does (completing, skipping, and undoing either before its result was pulled;
         /// issue #221): every other write is stored on the device and synced later. Nothing
@@ -197,7 +197,7 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
             switch error {
             case let error as AppError:
                 switch error {
-                case .offline, .tunnelUnavailable, .timeout: self = .needsConnection(error)
+                case .offline, .certificate, .tunnelUnavailable, .timeout: self = .needsConnection(error)
                 default: self = .error(error)
                 }
             case let CommandError.unsupported(_, write):

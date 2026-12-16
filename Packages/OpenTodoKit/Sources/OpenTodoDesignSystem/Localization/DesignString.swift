@@ -170,6 +170,8 @@ enum DesignString: String, CaseIterable, Sendable {
     case offlineMessage = "Your changes stay on this device and sync when you're back online."
     /// Offline during the sign-in, when nothing waits to sync yet.
     case offlineSignInMessage = "Connect to the internet to reach your server."
+    case certificateTitle = "Can't connect to your server securely"
+    case certificateMessage = "Its certificate couldn't be verified. Check the certificate on the server and the date on this device. A public Wi-Fi sign-in page can also cause this."
     case unreachableTitle = "Your server isn't reachable right now"
     case localDataKept = "Your local data stays on this device."
     case timeoutTitle = "Your server is taking too long to respond"

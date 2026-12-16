@@ -130,6 +130,9 @@ public struct ErrorPresentation: Hashable, Sendable {
             self.init(title: text(.offlineTitle),
                       message: text(context == .signIn ? .offlineSignInMessage : .offlineMessage),
                       actions: [.retry], symbolName: "wifi.slash")
+        case .certificate:
+            self.init(title: text(.certificateTitle), message: text(.certificateMessage),
+                      actions: [.retry], symbolName: "lock.trianglebadge.exclamationmark")
         case .tunnelUnavailable:
             self.init(title: text(.unreachableTitle), message: text(.localDataKept),
                       actions: [.retry], symbolName: "server.rack")

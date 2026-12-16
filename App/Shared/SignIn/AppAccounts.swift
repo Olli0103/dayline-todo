@@ -52,6 +52,9 @@ final class AppAccounts {
     /// The windows' view of ``contentRepository``, filtered by the chosen workspace (issue
     /// #196); kept while the repository and the account stay, so ``repositoryID`` does too.
     @ObservationIgnored private var scopedStore: WorkspaceScopedRepository?
+    /// Whether the files kept outside any account before issue #123 found their account
+    /// (``adoptUnscopedFiles()``).
+    @ObservationIgnored private var hasAdoptedUnscopedFiles = false
     /// Where fixture and demo data keep the chosen workspace: in memory, for this launch.
     private let transientWorkspaceChoices = InMemoryWorkspaceChoiceStore()
     /// Where fixture and demo data keep unsaved task edits: in memory, for this launch.
@@ -183,18 +186,9 @@ final class AppAccounts {
             if repository != nil { AppBackgroundSync.shared.accountOpened() }
         }
         if let session {
-            // Before issue #123 the draft and the Watch command ledger were kept outside
-            // any account: they go to the open account, or away while signed out.
-            AccountDataFolder.adoptUnscopedFile(
-                at: AppQuickAddDraft.unscopedFile, as: session.dataFolder?.quickAddDraft)
-            // The Mac's Quick Entry draft followed the account only later (issue #123).
-            AccountDataFolder.adoptUnscopedFile(
-                at: AppQuickAddDraft.unscopedQuickEntryFile, as: session.dataFolder?.quickEntryDraft)
-            #if os(iOS)
-            if let ledger = Self.unscopedWatchCommandLedger {
-                AccountDataFolder.adoptUnscopedFile(at: ledger, as: session.dataFolder?.watchCommandLedger)
-            }
-            #endif
+            // The account's database opens in the background: an App Intent or a
+            // notification's button the system started the app for waits for it.
+            QuickAddIntentBridge.shared.waitForAccount = { [weak session] in await session?.waitUntilOpened() }
         } else {
             // Fixture data and the fake sign-in: the gate is the only thing that changes.
             gate.onSignedIn = { [weak self] _ in
@@ -306,6 +300,24 @@ final class AppAccounts {
         Task { await session.recoverSignIn() }
     }
 
+    /// Before issue #123 the draft and the Watch command ledger were kept outside any
+    /// account: they go to the open account, or away while signed out. Once per launch, and
+    /// not before it is known which of the two it is (``AccountSession/isAccountDataPending``).
+    private func adoptUnscopedFiles() {
+        guard let session, !hasAdoptedUnscopedFiles else { return }
+        hasAdoptedUnscopedFiles = true
+        AccountDataFolder.adoptUnscopedFile(
+            at: AppQuickAddDraft.unscopedFile, as: session.dataFolder?.quickAddDraft)
+        // The Mac's Quick Entry draft followed the account only later (issue #123).
+        AccountDataFolder.adoptUnscopedFile(
+            at: AppQuickAddDraft.unscopedQuickEntryFile, as: session.dataFolder?.quickEntryDraft)
+        #if os(iOS)
+        if let ledger = Self.unscopedWatchCommandLedger {
+            AccountDataFolder.adoptUnscopedFile(at: ledger, as: session.dataFolder?.watchCommandLedger)
+        }
+        #endif
+    }
+
     private func repositoryDidChange() {
         let repository = accountRepository
         // The account list could not be read at this launch (before the first unlock after a
@@ -316,15 +328,18 @@ final class AppAccounts {
         // list is read and the account opens (`recoverSignIn()`). Only capture is told that
         // there is no repository to capture into right now.
         //
-        // The same holds while the signed-in account's database cannot be used (issue #28):
+        // The same holds while the signed-in account's database is still being opened, as at
+        // every launch, and while it cannot be used (issue #28):
         // the account is still signed in and its data is still on this device, so nothing
         // that follows it is taken away. It follows the account again when the database
-        // opens (Retry), or is told that the account is gone when it signs out.
-        if session?.isWaitingForAccountStore == true || session?.databaseUnavailable != nil {
+        // opens (by itself, or by Retry), or is told that the account is gone when it signs out.
+        if session?.isAccountDataPending == true {
             QuickAddIntentBridge.shared.follow(nil)
             AppQuickAddDraft.use(windows: quickAddDraftStore, quickEntry: quickEntryDraftStore)
             return
         }
+        // Before anything below reads the account's draft or ledger.
+        adoptUnscopedFiles()
         // Quick Add, Quick Entry and the task intents see what the windows see: a new task
         // without a project goes into the chosen workspace's Inbox (issue #196). What runs
         // without a window (Spotlight, reminders, the Watch) keeps the whole account.

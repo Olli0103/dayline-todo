@@ -366,7 +366,7 @@ public final class AccountManager: Sendable {
     public var lastCredentialError: CredentialStoreError? { state.withLock { $0.lastCredentialError } }
 
     /// The API client of `account` over `transport` (the app passes its pausable one).
-    public func client(for account: StoredAccount, transport: any HTTPTransport) -> OpenTodoClient? {
+    package func client(for account: StoredAccount, transport: any HTTPTransport) -> OpenTodoClient? {
         profileChange.lock()
         defer { profileChange.unlock() }
         guard let stored = state.withLock({ $0.list[account.id] }),

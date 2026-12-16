@@ -1,4 +1,5 @@
 import Foundation
+import OpenTodoCredentials
 import OpenTodoRepository
 import Synchronization
 
@@ -148,9 +149,12 @@ extension BackgroundRefreshSteps {
     ) -> BackgroundRefreshSteps {
         let started = ContinuousClock.now
         let accountID = session.account?.id
-        let live = session.repository as? LiveRepository
+        let opened = RepositoryOfRun(session: session)
         return BackgroundRefreshSteps(
             sync: { @MainActor in
+                // iOS starts the app for this run: its database may still be opening.
+                await opened.waitUntilOpened()
+                let live = opened.live
                 guard session.account?.id == accountID, (session.repository as? LiveRepository) === live,
                     BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
                 else { return }
@@ -167,11 +171,10 @@ extension BackgroundRefreshSteps {
                 await session.sync.refresh()
             },
             cancelSync: { @MainActor in
-                await live?.syncEngine.cancelScheduledRuns()
+                await opened.live?.syncEngine.cancelScheduledRuns()
             },
             reschedule: { @MainActor in
-                guard session.account?.id == accountID, (session.repository as? LiveRepository) === live,
-                    !Task.isCancelled
+                guard session.account?.id == accountID, opened.isCurrent, !Task.isCancelled
                 else { return }
                 await reminders.rescheduleNow(reconcileSince: started)
                 guard !Task.isCancelled else { return }
@@ -182,13 +185,40 @@ extension BackgroundRefreshSteps {
                 await teamNotifications?.settle()
             },
             publish: { @MainActor in
-                guard session.account?.id == accountID, (session.repository as? LiveRepository) === live,
-                    session.repository != nil, !Task.isCancelled
+                guard session.account?.id == accountID, opened.isCurrent, session.repository != nil,
+                    !Task.isCancelled
                 else { return }
                 await publish()
             },
             scheduleNext: scheduleNext)
     }
+}
+
+/// The repository a background run works on: the one that is open when the run is made, or
+/// the same account's once its database, which is still opening then, is open.
+@MainActor
+private final class RepositoryOfRun {
+    private let session: AccountSession
+    private let account: AccountID?
+    private var isOpening: Bool
+    private(set) var live: LiveRepository?
+
+    init(session: AccountSession) {
+        self.session = session
+        account = session.account?.id
+        isOpening = session.isOpeningDatabase
+        live = session.repository as? LiveRepository
+    }
+
+    func waitUntilOpened() async {
+        guard isOpening else { return }
+        await session.waitUntilOpened()
+        isOpening = false
+        if session.account?.id == account { live = session.repository as? LiveRepository }
+    }
+
+    /// Whether the session still has the run's repository open.
+    var isCurrent: Bool { (session.repository as? LiveRepository) === live }
 }
 
 /// Whether a background refresh may sync.

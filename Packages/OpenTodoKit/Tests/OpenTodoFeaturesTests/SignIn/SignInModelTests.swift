@@ -335,7 +335,7 @@ struct SignInModelTests {
     @Test(
         "Recoveries match the design system's error actions",
         arguments: [
-            AppError.offline, .tunnelUnavailable(), .timeout(), .accessGate, .accessExpired, .accessDenied(), .challenge(),
+            AppError.offline, .certificate, .tunnelUnavailable(), .timeout(), .accessGate, .accessExpired, .accessDenied(), .challenge(),
             .unauthorized, .expired, .rateLimited(), .server(statusCode: 503), .contract(),
             .contract(serverVersion: "1.0.0", minimumVersion: "1.6.0"),
         ]

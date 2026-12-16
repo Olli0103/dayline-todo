@@ -12,7 +12,7 @@ struct ScreenRecoveryTests {
     static let account = SignedInAccount(server: liveServer, connectionMode: .accessLogin)
 
     nonisolated static let allErrors: [AppError] = [
-        .offline, .tunnelUnavailable(), .timeout(), .accessGate, .accessExpired, .accessDenied(), .challenge(),
+        .offline, .certificate, .tunnelUnavailable(), .timeout(), .accessGate, .accessExpired, .accessDenied(), .challenge(),
         .unauthorized, .expired, .insufficientScope, .rateLimited(), .server(statusCode: 503), .contract(),
         .contract(serverVersion: "1.0.0", minimumVersion: "1.6.0"),
     ]
@@ -29,6 +29,7 @@ struct ScreenRecoveryTests {
         "Each error offers the action that helps: Retry, or Sign in where the error needs it",
         arguments: [
             (AppError.offline, [SignInModel.Recovery.retry]),
+            (.certificate, [.retry]),
             (.tunnelUnavailable(), [.retry]),
             (.timeout(), [.retry]),
             (.challenge(), [.retry]),

@@ -34,7 +34,7 @@ struct AddTaskIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // Signed out: no account to keep the task in.
-        guard let target = QuickAddIntentBridge.shared.intentTarget else {
+        guard let target = await QuickAddIntentBridge.shared.readyTarget() else {
             guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw AddTaskIntentError.emptyTitle
             }
@@ -156,8 +156,8 @@ struct ProjectEntityQuery: EntityQuery {
     }
 
     @MainActor
-    private static func target() -> IntentTarget? {
-        QuickAddIntentBridge.shared.intentTarget
+    private static func target() async -> IntentTarget? {
+        await QuickAddIntentBridge.shared.readyTarget()
     }
 }
 

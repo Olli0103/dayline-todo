@@ -1,5 +1,6 @@
 import Accessibility
 import OpenTodoDesignSystem
+import OpenTodoExtensionBridge
 import OpenTodoModel
 import SwiftUI
 
@@ -51,7 +52,51 @@ struct DatabaseUnavailableView: View {
     }
 }
 
+/// The state of a window while the signed-in account's database is being opened, at launch
+/// and after a sign-in. Usually a few frames, so it stays empty first; a migration of a
+/// large database can take longer and then says what the app is doing.
+struct DatabaseOpeningView: View {
+    @State private var showsProgress = false
+
+    var body: some View {
+        ZStack {
+            if showsProgress {
+                ProgressView {
+                    Text("Opening your tasks…", tableName: "SignIn")
+                }
+                .multilineTextAlignment(.center)
+                .padding()
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("databaseOpening")
+        .task {
+            try? await Task.sleep(for: .milliseconds(400))
+            guard !Task.isCancelled else { return }
+            withAnimation { showsProgress = true }
+        }
+    }
+}
+
+extension View {
+    /// Takes what the system opened the app with (a tapped widget, a task picked in
+    /// Spotlight) while the account's content, which takes it otherwise (`RootView`), is not
+    /// on screen. The request waits for the content.
+    func takesLaunchRequests() -> some View {
+        opensSpotlightResults()
+            .onOpenURL { url in _ = AppExtensionLink.open(url) }
+            #if os(macOS)
+            .handlesExternalEvents(preferring: [ExtensionLink.scheme], allowing: ["*"])
+            #endif
+    }
+}
+
 #if DEBUG
+#Preview("Opening the database") {
+    DatabaseOpeningView()
+}
+
 #Preview("Database can't be opened") {
     DatabaseUnavailableView(unavailable: DatabaseUnavailable(.openFailed), isRetrying: false, onRetry: {})
 }

@@ -75,6 +75,8 @@ struct WatchMessageTests {
         #expect(Ack.received("c").syncState == .sentToPhone)
         #expect(Ack.synced("c").syncState == .synced)
         #expect(Ack.failed("c", .accessExpired).syncState == .failed(.accessExpired))
+        // An older Watch app cannot decode `certificate`: it is told what that was called before.
+        #expect(Ack.failed("c", .certificate).failure == .offline)
         #expect(Ack(id: "c", stage: .failed).syncState == .failed(.contract()))
         #expect(Ack.rejected("c", reason: "forbidden").syncState == .rejected(reason: "forbidden"))
         #expect(Ack(id: "c", stage: .received, failure: .offline, reason: "x") == .received("c"))

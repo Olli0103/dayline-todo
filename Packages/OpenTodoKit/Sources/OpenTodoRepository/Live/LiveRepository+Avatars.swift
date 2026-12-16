@@ -25,7 +25,7 @@ extension LiveRepository {
     ///
     /// Each pass also drops the cached pictures of accounts the memberships no longer list.
     public nonisolated func ownAvatarVersion() -> AsyncStream<Int?> {
-        let (store, identity, avatars) = (store, identity, avatars)
+        let (store, identity, avatars, directory) = (store, identity, avatars, teamDirectory)
         let activity = syncEngine.activity()
         let identities = identity.changes()
         let (stream, continuation) = AsyncStream.makeStream(of: Int?.self, bufferingPolicy: .bufferingNewest(1))
@@ -43,7 +43,7 @@ extension LiveRepository {
             for await _ in changes {
                 var value: Int?
                 if let me = identity.current {
-                    let memberships = (try? await store.write { tx in try TeamDirectory.read(tx) }) ?? []
+                    let memberships = await directory(store)
                     let team = Team(me: me, memberships: memberships)
                     var listed: Set<UserID> = [me]
                     for membership in memberships { listed.formUnion(membership.members.map(\.id)) }
@@ -71,7 +71,7 @@ extension LiveRepository {
     /// account's ID or the answer is not known.
     public nonisolated func refreshedOwnAvatarVersion() async -> Int? {
         guard let me = identity.current else { return nil }
-        let memberships = (try? await store.write { tx in try TeamDirectory.read(tx) }) ?? []
+        let memberships = await teamDirectory(store)
         if let version = Team(me: me, memberships: memberships).avatarVersion(of: me) { return version }
         return await avatars.refreshedOwnPictureVersion()
     }
