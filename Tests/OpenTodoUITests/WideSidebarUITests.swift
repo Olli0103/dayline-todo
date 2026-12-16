@@ -156,10 +156,11 @@ final class WideSidebarUITests: XCTestCase {
             XCTAssertGreaterThan(rowTitle.frame.minX, sidebarRow.frame.maxX, "The sidebar never covers the list")
         }
 
-        let other = element("task-row-fixture-en-call-plumber", in: app)
+        // The second row stays visible even in a short landscape window.
+        let other = element("task-row-fixture-en-renew-passport", in: app)
         other.staticTexts.firstMatch.tap()
         waitUntil("Another row replaces the open task", in: app) {
-            title.exists && (title.value as? String)?.contains("plumber") == true
+            title.exists && (title.value as? String)?.contains("passport") == true
         }
 
         closeTask(in: app)
@@ -216,13 +217,13 @@ final class WideSidebarUITests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
         let sidebar = sidebarPoint(in: app)
         let group = element("wide-group-labels", in: app)
-        for _ in 0..<8 where !group.isHittable { drag(from: sidebar, by: -160) }
+        reveal(group, from: sidebar, in: app)
         XCTAssertTrue(group.isHittable)
         XCTAssertFalse(label.exists)
         group.tap()
-        XCTAssertTrue(label.waitForExistence(timeout: 5))
         XCTAssertTrue(home.exists)
-        for _ in 0..<8 where !label.isHittable { drag(from: sidebar, by: -160) }
+        // The sidebar creates the label only once it scrolls into view.
+        reveal(label, from: sidebar, in: app)
         XCTAssertTrue(isOnScreen(label, in: app), "The sidebar lists the labels")
         label.tap()
         let title = app.navigationBars["Errands"].firstMatch
@@ -300,11 +301,15 @@ final class WideSidebarUITests: XCTestCase {
         let inbox = element("wide-sidebar-inbox", in: app)
         let sidebar = sidebarPoint(in: app)
         XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
-        for _ in 0..<8 where !home.isHittable { drag(from: sidebar, by: -160) }
+        reveal(home, from: sidebar, in: app)
         home.tap()
         waitUntil("Home is open", in: app) { home.isSelected }
         let switcher = element("workspace-switcher", in: app)
-        for _ in 0..<8 where !switcher.isHittable { drag(from: sidebar, by: 160) }
+        // The switcher can be partly visible behind the navigation bar after scrolling to Home.
+        for _ in 0..<8 {
+            if switcher.exists, switcher.isHittable, switcher.frame.minY >= app.frame.minY + 44 { break }
+            drag(from: sidebar, by: 160)
+        }
 
         switchWorkspace(to: "team", named: "Team", in: app)
         let offsite = element("task-row-fixture-en-plan-offsite", in: app)
@@ -312,7 +317,7 @@ final class WideSidebarUITests: XCTestCase {
         XCTAssertFalse(home.exists, "Home isn't in Team")
 
         let projects = element("wide-sidebar-projects", in: app)
-        for _ in 0..<8 where !projects.isHittable { drag(from: sidebar, by: -160) }
+        reveal(projects, from: sidebar, in: app)
         projects.tap()
         waitUntil("Projects starts at its own list", in: app) {
             projects.isSelected && element("project-row-fixture-en-project-work", in: app).exists
@@ -371,6 +376,17 @@ final class WideSidebarUITests: XCTestCase {
         let frame = element("wide-sidebar-today", in: app).frame
         return app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY))
+    }
+
+    /// A partially visible row can report as hittable while its centre is under the pinned footer.
+    @MainActor
+    private func reveal(_ row: XCUIElement, from point: XCUICoordinate, in app: XCUIApplication) {
+        let footer = element("wide-sidebar-trash", in: app)
+        for _ in 0..<8 {
+            if row.exists, row.isHittable, row.frame.maxY <= footer.frame.minY { return }
+            drag(from: point, by: -120)
+        }
+        XCTAssertTrue(row.exists && row.isHittable)
     }
 
     /// Drags the sidebar's rows by `dy` points (negative: up), holding at the end so they

@@ -1,6 +1,6 @@
 // The Share extension's own model, compiled into these tests through the link ShareModel.swift
-// (no test target can import an app extension). On a Mac only: Linux has no share sheet.
-#if os(macOS)
+// (no test target can import an app extension). On iOS and macOS: Linux has no share sheet.
+#if os(iOS) || os(macOS)
 import Foundation
 import OpenTodoExtensionBridge
 import Testing
