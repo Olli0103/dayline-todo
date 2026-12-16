@@ -26,6 +26,7 @@ private func checkEmptyInbox(_ app: XCUIApplication) throws {
 final class MacNotificationBellUITests: XCTestCase {
     func testEmptyInbox() throws {
         let app = XCUIApplication.launchMac()
+        moveClearOfSystemAlert(app.windows.firstMatch, in: app)
         let bell = app.buttons["notification-bell"].firstMatch
         XCTAssertTrue(bell.wait(for: \.isHittable, toEqual: true, timeout: 15))
         bell.click()

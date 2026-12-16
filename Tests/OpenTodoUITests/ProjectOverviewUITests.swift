@@ -116,6 +116,7 @@ final class MacProjectOverviewUITests: XCTestCase {
     private func open(_ id: String) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication.launchMac()
+        moveClearOfSystemAlert(app.windows.firstMatch, in: app)
         pressOverviewItem(id, in: app)
         return app
     }
