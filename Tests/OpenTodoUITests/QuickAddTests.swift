@@ -4,7 +4,8 @@ import XCTest
 /// Quick Add on iPhone (WP-12, #90), on the English fixture data: one-step capture into
 /// the Inbox, the draft surviving termination, "Discard this task?" only for edited
 /// drafts, a compact sheet on the keyboard with every chip visible (also at the largest
-/// text size), a long title that scrolls at the largest text size, and the target menu.
+/// text size), a long title that scrolls at the largest text size, a project hint at the
+/// largest text size in English and German, and the target menu.
 final class QuickAddTests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
@@ -279,6 +280,25 @@ final class QuickAddTests: XCTestCase {
         draftCleanup.draftWasDiscarded()
     }
 
+    /// At the largest text size, with the keyboard up, a project hint appears under the
+    /// title (issue #3, design audit #35). The sheet's measured height then has to keep the
+    /// target, Cancel and Add above the keyboard. The hint has to stay inside the window,
+    /// and the priority chip's × has to stay in reach: scrolling shows it above the rows
+    /// below, and tapping it removes the priority but keeps the words.
+    @MainActor
+    func testProjectHintKeepsControlsReachableAtLargestTextSize() {
+        assertProjectHintKeepsControlsReachable(
+            in: .english, typing: "Renew passport p1 #nosuchproject", unknownProject: "#nosuchproject")
+    }
+
+    /// ``testProjectHintKeepsControlsReachableAtLargestTextSize()`` in German, whose
+    /// hint and labels are longer.
+    @MainActor
+    func testProjectHintKeepsControlsReachableAtLargestTextSizeInGerman() {
+        assertProjectHintKeepsControlsReachable(
+            in: .german, typing: "Reisepass erneuern p1 #gibtsnicht", unknownProject: "#gibtsnicht")
+    }
+
     @MainActor
     func testTargetMenuChangesTarget() {
         let app = launch()
@@ -308,6 +328,83 @@ final class QuickAddTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// Types `typed` at the largest text size in `language`, offline, so the device reads
+    /// `p1` and explains `unknownProject`. Then it checks what
+    /// ``testProjectHintKeepsControlsReachableAtLargestTextSize()`` describes and discards
+    /// the draft. The checks use identifiers and the typed words, so they hold in both
+    /// languages.
+    @MainActor
+    private func assertProjectHintKeepsControlsReachable(
+        in language: AuditLanguage, typing typed: String, unknownProject: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let draftCleanup = addQuickAddDraftCleanup()
+        let app = XCUIApplication.launchWithFixtures(
+            defaultPairs: Array(language.launchDefaults) + [
+                (key: "OpenTodoFixtureScenario", value: "offline"),
+                (key: "OpenTodoResetSettings", value: "YES"),
+                (key: "UIPreferredContentSizeCategoryName", value: "UICTContentSizeCategoryAccessibilityXXXL"),
+            ],
+            flags: [], resetsNavigation: true)
+        let sheet = openSheet(in: app)
+        let keyboardTopBeforeTyping = sheet.keyboard.frame.minY
+        app.typeText(typed)
+        waitForValue(typed, of: sheet.title, file: file, line: line)
+
+        let hint = element("quick-add-project-hint", in: app)
+        let clearPriority = app.buttons["quick-add-clear-priority"].firstMatch
+        waitUntil("The hint names \(unknownProject) and p1 set a priority", in: app, file: file, line: line) {
+            hint.exists && hint.label.contains(unknownProject) && clearPriority.exists
+        }
+        // The keyboard leaves and comes back after typing (testLongTitleScrollsAtLargestTextSize).
+        waitUntilSettled(
+            sheet, keyboardTop: keyboardTopBeforeTyping, "The sheet settles above the keyboard with the hint",
+            in: app, file: file, line: line)
+
+        let window = app.windows.firstMatch.frame
+        let keyboardTop = sheet.keyboard.frame.minY
+        for (name, control) in [("Target", sheet.target), ("Cancel", sheet.cancel), ("Add", sheet.add)] {
+            XCTAssertTrue(control.isHittable, "\(name) can be tapped (\(control.frame))", file: file, line: line)
+            XCTAssertLessThanOrEqual(
+                control.frame.maxY, keyboardTop + 0.5, "\(name) isn't under the keyboard (\(control.frame))",
+                file: file, line: line)
+        }
+        let barTop = min(sheet.target.frame.minY, sheet.cancel.frame.minY)
+
+        // The hint wraps inside the window: no line runs past either edge.
+        XCTAssertTrue(
+            scroll(in: app, barTop: barTop, towardsEnd: false) {
+                hint.isHittable && hint.frame.maxY <= barTop + 0.5
+            }, "The hint can be scrolled into view (hint at \(hint.frame), rows below at \(barTop))",
+            file: file, line: line)
+        XCTAssertGreaterThanOrEqual(
+            hint.frame.minX, window.minX - 0.5, "The hint isn't cut off on the left (\(hint.frame))", file: file,
+            line: line)
+        XCTAssertLessThanOrEqual(
+            hint.frame.maxX, window.maxX + 0.5, "The hint isn't cut off on the right (\(hint.frame))", file: file,
+            line: line)
+
+        // The hint pushes the chips down: their × is still in reach above the rows below.
+        XCTAssertTrue(
+            scroll(in: app, barTop: barTop, towardsEnd: true) {
+                clearPriority.isHittable && clearPriority.frame.maxY <= barTop + 0.5
+            }, "The priority's × can be scrolled to (× at \(clearPriority.frame), rows below at \(barTop))",
+            file: file, line: line)
+        clearPriority.tap()
+        waitUntil("The × removes the priority", in: app, file: file, line: line) { !clearPriority.exists }
+        waitForValue(typed, of: sheet.title, "The words stay as text", file: file, line: line)
+        XCTAssertTrue(sheet.add.isHittable, "Add stays in place", file: file, line: line)
+        XCTAssertTrue(sheet.cancel.isHittable, "Cancel stays in place", file: file, line: line)
+
+        sheet.cancel.tap()
+        let discard = app.buttons.matching(NSPredicate(format: "label IN %@", ["Discard", "Verwerfen"])).firstMatch
+        XCTAssertTrue(
+            discard.waitForExistence(timeout: 5), "Cancel asks to discard the edited draft", file: file, line: line)
+        discard.tap()
+        XCTAssertTrue(sheet.title.waitForNonExistence(timeout: 5), file: file, line: line)
+        draftCleanup.draftWasDiscarded()
+    }
 
     /// Drags vertically inside Quick Add's scrolling part, just above the rows at the
     /// bottom (`barTop`), until `done` holds; at most eight drags. `towardsEnd` moves the
