@@ -182,6 +182,8 @@ private struct TodayWidgetRow<CompleteButton: View>: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Hidden where the system hides private content (a locked device).
+                .privacySensitive()
             }
         }
     }

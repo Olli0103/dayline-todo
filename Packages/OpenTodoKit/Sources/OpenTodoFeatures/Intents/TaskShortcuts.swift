@@ -18,9 +18,10 @@ public enum TaskShortcutQuery {
 
     /// The tasks with these IDs, in the order given, open or completed (so Complete Task can
     /// say that one is already done). Unknown, deleted and encrypted tasks are left out,
-    /// and so are the tasks of archived projects.
+    /// and so are the tasks of archived projects, in every workspace: a saved shortcut keeps
+    /// its task whichever workspace the app shows now.
     public static func tasks(for ids: [TaskID], in repository: any Repository) async -> [TaskSummary] {
-        let projects = await currentValue(of: repository.projects()) ?? []
+        let projects = await currentValue(of: repository.unscoped.projects()) ?? []
         let names = TaskSummary.projectNames(projects)
         var result: [TaskSummary] = []
         var seen: Set<TaskID> = []

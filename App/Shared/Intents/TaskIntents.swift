@@ -89,6 +89,8 @@ struct CompleteTaskIntent: UndoableIntent {
     static let description = IntentDescription(
         LocalizedStringResource("Marks a task in OpenTodo as done.", table: "Intents"))
     static let supportedModes: IntentModes = .background
+    /// Only on an unlocked device: it names tasks of the account and changes them.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     @Parameter(
         title: LocalizedStringResource("Task", table: "Intents"),
@@ -199,6 +201,8 @@ struct ReopenTaskIntent: AppIntent {
         LocalizedStringResource("Reopens the task that Complete Task just completed.", table: "Intents"))
     static let isDiscoverable = false
     static let supportedModes: IntentModes = .background
+    /// As ``CompleteTaskIntent``: its button can still be on screen when the device locks.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
     /// The IDs of what the completion wrote (``CompletionReceipt/commandValues``).
     @Parameter(title: LocalizedStringResource("Completion", table: "Intents"))

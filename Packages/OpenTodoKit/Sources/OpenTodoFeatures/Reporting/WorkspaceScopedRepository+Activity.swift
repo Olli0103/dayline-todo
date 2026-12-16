@@ -17,8 +17,7 @@ extension WorkspaceScopedRepository: ActivityReporting {
     }
 
     /// `workspace`, or the chosen one once the workspaces are known. Waits for them instead
-    /// of reading everything (``currentScope()`` starts with that), so an early launch never
-    /// shows another workspace's changes.
+    /// of reading everything, so an early launch never shows another workspace's changes.
     private func shown(_ workspace: WorkspaceID?) async throws -> WorkspaceID? {
         if let workspace { return workspace }
         for await scope in scopes() { return scope.current }
