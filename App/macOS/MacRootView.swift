@@ -16,9 +16,10 @@ struct MacRootView: View {
     @Environment(\.repository) private var repository
     @Environment(\.routeOwner) private var owner
     @Environment(\.repositoryUndoScope) private var undoScope
+    @Environment(\.taskEditDrafts) private var editDrafts
 
     var body: some View {
-        MacShell(repository: repository, owner: owner, undoScope: undoScope)
+        MacShell(repository: repository, owner: owner, undoScope: undoScope, editDrafts: editDrafts)
     }
 }
 
@@ -92,9 +93,13 @@ struct MacShell: View {
     @Environment(\.fixedNow) private var fixedNow
     @Environment(\.locale) private var locale
 
-    init(repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil) {
+    init(
+        repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil,
+        editDrafts: TaskEditDraftStore? = nil
+    ) {
         let lists = TaskLists(
-            repository: repository, owner: owner, toastDuration: TransientUIDuration.undoForLaunch)
+            repository: repository, owner: owner, editDrafts: editDrafts,
+            toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _counts = State(initialValue: ProjectCountsModel(repository: repository))
         _undoRegistrar = State(initialValue: MacUndoRegistrar(coordinator: lists.undo, scope: undoScope ?? RepositoryUndoScope()))

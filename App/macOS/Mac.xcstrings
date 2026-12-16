@@ -562,6 +562,22 @@
         }
       }
     },
+    "If you quit now, text you typed in a task's details is lost. Cancel to copy it first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du jetzt beendest, geht Text verloren, den du in den Details einer Aufgabe eingegeben hast. Brich ab, um ihn vorher zu kopieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you quit now, text you typed in a task's details is lost. Cancel to copy it first."
+          }
+        }
+      }
+    },
     "Inbox" : {
       "localizations" : {
         "de" : {
@@ -1171,6 +1187,22 @@
         }
       }
     },
+    "Quit Anyway" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem beenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Anyway"
+          }
+        }
+      }
+    },
     "Redo" : {
       "localizations" : {
         "de" : {
@@ -1376,6 +1408,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Skipped: %@"
+          }
+        }
+      }
+    },
+    "Some text couldn't be saved" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Teil des Textes konnte nicht gesichert werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some text couldn't be saved"
           }
         }
       }

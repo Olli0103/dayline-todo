@@ -22,9 +22,10 @@ struct PhoneRootView: View {
     @Environment(\.repository) private var repository
     @Environment(\.routeOwner) private var owner
     @Environment(\.repositoryUndoScope) private var undoScope
+    @Environment(\.taskEditDrafts) private var editDrafts
 
     var body: some View {
-        PhoneShell(repository: repository, owner: owner, undoScope: undoScope)
+        PhoneShell(repository: repository, owner: owner, undoScope: undoScope, editDrafts: editDrafts)
     }
 }
 
@@ -64,9 +65,13 @@ struct PhoneShell: View {
     @Environment(SignInGateModel.self) private var gate: SignInGateModel?
     @Environment(OnboardingModel.self) private var onboarding: OnboardingModel?
 
-    init(repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil) {
+    init(
+        repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil,
+        editDrafts: TaskEditDraftStore? = nil
+    ) {
         let lists = TaskLists(
-            repository: repository, owner: owner, toastDuration: TransientUIDuration.undoForLaunch)
+            repository: repository, owner: owner, editDrafts: editDrafts,
+            toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _nativeUndo = State(initialValue: NativeUndoRegistrar(scope: undoScope ?? RepositoryUndoScope()))
         _quickAdd = State(initialValue: .forApp(lists: lists))

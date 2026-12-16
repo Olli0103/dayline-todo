@@ -80,8 +80,8 @@ public struct OpenedRepository: Sendable {
 ///   confirmation returns), sync stops (no more triggers, the engine's scheduled runs
 ///   cancelled), the repository is closed, and the account's credentials, Access web data
 ///   and local data are deleted. The local data is the account's ``AccountDataFolder``: the
-///   database, the Quick Add draft, the Mac's Quick Entry draft and the iPhone's ledger of
-///   Watch commands. What could not be deleted is tried again at the next launch and before
+///   database, the Quick Add draft, the Mac's Quick Entry draft, unsaved task edits and the
+///   iPhone's ledger of Watch commands. What could not be deleted is tried again at the next launch and before
 ///   the next account is stored (security review S02).
 /// - **One transition at a time:** a sign-in that finishes while a sign-out's deletion
 ///   still runs waits for it, so the deletion can never reach the new account.
@@ -128,6 +128,9 @@ public final class AccountSession {
     /// ``dataFolder`` (in memory without one), opened and closed with ``quickAddDraftStore``,
     /// so a draft typed there is deleted at sign-out and never reaches another account.
     public private(set) var quickEntryDraftStore: AccountQuickAddDraftStore?
+    /// The open account's unsaved task edits: a file in ``dataFolder`` (in memory without
+    /// one), opened and closed with the repository like the other drafts.
+    public private(set) var taskEditDrafts: TaskEditDraftStore?
     /// The account the UI shows.
     public private(set) var account: StoredAccount?
     /// Set when the Keychain or the account list could not be written at sign-in: the
@@ -584,6 +587,7 @@ public final class AccountSession {
                 folder.map { FileQuickAddDraftStore(url: $0.quickAddDraft) } ?? InMemoryQuickAddDraftStore())
             quickEntryDraftStore = AccountQuickAddDraftStore(
                 folder.map { FileQuickAddDraftStore(url: $0.quickEntryDraft) } ?? InMemoryQuickAddDraftStore())
+            taskEditDrafts = TaskEditDraftStore(file: folder?.taskEditDrafts)
             repository = opened.repository
             onRepositoryChange?(opened.repository)
             guard running === session else { return }
@@ -625,6 +629,8 @@ public final class AccountSession {
         quickAddDraftStore = nil
         quickEntryDraftStore?.close()
         quickEntryDraftStore = nil
+        taskEditDrafts?.close()
+        taskEditDrafts = nil
         if hadRepository { onRepositoryChange?(nil) }
         return detached
     }

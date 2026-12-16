@@ -15,8 +15,8 @@ import AppKit
 /// - **iPhone:** asks for the next background runs at launch, when an account opens and
 ///   on the way to the background, where it also sends the pending changes, if there are
 ///   any, inside `UIApplication.beginBackgroundTask` (``BackgroundFlush``).
-/// - **Mac:** the app keeps running when its last window closes (it has no app delegate
-///   that would say otherwise), and so do the live-updates stream, the network path
+/// - **Mac:** the app keeps running when its last window closes (its app delegate does not
+///   say otherwise), and so do the live-updates stream, the network path
 ///   observer and these two: the 5 min poll and the sync on wake from sleep.
 ///
 /// Nothing here is push: when the app is not running, only iOS's background tasks sync.
@@ -37,9 +37,13 @@ final class AppBackgroundSync {
         var flush: BackgroundFlush?
         if let session {
             flush = BackgroundFlush(
-                system: Self.backgroundTime, session: session,
-                // Commands queued by the extensions (WP-51) go out with the flush.
-                before: { await AppExtensionLink.shared.takeIn(sendsChanges: false) })
+                system: Self.backgroundTime(named: "Send changes"), session: session,
+                before: {
+                    // Text that was still being typed, and commands queued by the
+                    // extensions (WP-51), go out with the flush.
+                    await AppTaskEdits.shared.waitUntilSaved()
+                    await AppExtensionLink.shared.takeIn(sendsChanges: false)
+                })
         }
         #else
         let flush: BackgroundFlush? = nil
@@ -83,15 +87,17 @@ final class AppBackgroundSync {
 
     #if os(iOS)
     /// Background time from UIKit. The expiration handler is called on the main thread.
-    private static let backgroundTime = BackgroundFlush.System(
-        begin: { expired in
-            let identifier = UIApplication.shared.beginBackgroundTask(withName: "Send changes") {
-                MainActor.assumeIsolated { expired() }
-            }
-            return identifier == .invalid ? nil : identifier.rawValue
-        },
-        end: { rawValue in
-            UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: rawValue))
-        })
+    static func backgroundTime(named name: String) -> BackgroundFlush.System {
+        BackgroundFlush.System(
+            begin: { expired in
+                let identifier = UIApplication.shared.beginBackgroundTask(withName: name) {
+                    MainActor.assumeIsolated { expired() }
+                }
+                return identifier == .invalid ? nil : identifier.rawValue
+            },
+            end: { rawValue in
+                UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: rawValue))
+            })
+    }
     #endif
 }

@@ -1017,6 +1017,22 @@
         }
       }
     },
+    "This draft is kept on this device until you decide. Signing out deletes it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Entwurf bleibt auf diesem Gerät, bis du entscheidest. Beim Abmelden wird er gelöscht."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This draft is kept on this device until you decide. Signing out deletes it."
+          }
+        }
+      }
+    },
     "This token belongs to another OpenTodo account. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes. Any unsaved note drafts will be lost.": {
       "localizations": {
         "de": {

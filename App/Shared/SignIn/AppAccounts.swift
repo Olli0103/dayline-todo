@@ -54,6 +54,8 @@ final class AppAccounts {
     @ObservationIgnored private var scopedStore: WorkspaceScopedRepository?
     /// Where fixture and demo data keep the chosen workspace: in memory, for this launch.
     private let transientWorkspaceChoices = InMemoryWorkspaceChoiceStore()
+    /// Where fixture and demo data keep unsaved task edits: in memory, for this launch.
+    private let transientTaskEditDrafts = TaskEditDraftStore()
 
     private init(
         mode: AppLaunchMode, gate: SignInGateModel, accessLogin: AccessLoginController?,
@@ -146,6 +148,12 @@ final class AppAccounts {
         return Fixtures.sampleAccountID
     }
 
+    /// Unsaved title, notes, subtask and comment text: the live account's, which changes
+    /// with ``repository``, else the fixtures' or the demo's.
+    var taskEditDrafts: TaskEditDraftStore {
+        session?.taskEditDrafts ?? transientTaskEditDrafts
+    }
+
     /// The live account's sync triggers; `nil` on fixture data.
     var sync: SyncScheduler? { session?.sync }
 
@@ -198,6 +206,7 @@ final class AppAccounts {
                 self?.repositoryDidChange()
             }
         }
+        AppTaskEdits.shared.connect { [weak self] in self?.taskEditDrafts }
         // Siri: a change made in the background is sent before the app is suspended (WP-50).
         AppIntentBridge.shared.sync = sync
         LaunchSignpost.interval("LaunchFollowAccount") { repositoryDidChange() }
@@ -255,6 +264,13 @@ final class AppAccounts {
         }
         #endif
         AppReminders.shared.scenePhaseChanged(phase)
+        // Unsaved text in the task details goes to disk when the app leaves the foreground
+        // and is saved on the way to the background, before the pending changes are sent.
+        // The Mac saves it when it quits: its windows stay open in the background.
+        if phase != .active { AppTaskEdits.shared.record() }
+        #if os(iOS)
+        if phase == .background { AppTaskEdits.shared.enteredBackground() }
+        #endif
         // Going to the background: the next background runs are asked for and the pending
         // changes are sent (issue #377).
         AppBackgroundSync.shared.scenePhaseChanged(phase)

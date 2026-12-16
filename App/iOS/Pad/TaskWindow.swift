@@ -21,10 +21,12 @@ struct TaskWindow: View {
     @Environment(\.repository) private var repository
     @Environment(\.routeOwner) private var owner
     @Environment(\.repositoryUndoScope) private var undoScope
+    @Environment(\.taskEditDrafts) private var editDrafts
 
     var body: some View {
         if let ref, ref.owner == owner {
-            TaskWindowContent(taskID: ref.value, repository: repository, owner: owner, undoScope: undoScope)
+            TaskWindowContent(
+                taskID: ref.value, repository: repository, owner: owner, undoScope: undoScope, editDrafts: editDrafts)
         } else {
             ContentUnavailableView {
                 Label {
@@ -49,12 +51,16 @@ private struct TaskWindowContent: View {
     @Environment(\.undoManager) private var undoManager
     @Environment(\.dismissWindow) private var dismissWindow
 
-    init(taskID: TaskID, repository: any Repository, owner: RouteOwner, undoScope: RepositoryUndoScope?) {
+    init(
+        taskID: TaskID, repository: any Repository, owner: RouteOwner, undoScope: RepositoryUndoScope?,
+        editDrafts: TaskEditDraftStore?
+    ) {
         self.taskID = taskID
         self.owner = owner
         _lists = State(
             initialValue: TaskLists(
-                repository: repository, owner: owner, toastDuration: TransientUIDuration.undoForLaunch))
+                repository: repository, owner: owner, editDrafts: editDrafts,
+                toastDuration: TransientUIDuration.undoForLaunch))
         _nativeUndo = State(initialValue: NativeUndoRegistrar(scope: undoScope ?? RepositoryUndoScope()))
         let continuity = TaskDetailContinuity()
         _continuity = State(initialValue: continuity)

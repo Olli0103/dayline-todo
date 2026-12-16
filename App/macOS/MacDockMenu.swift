@@ -12,6 +12,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
             QuickEntryController.reopenApp()
         })
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        AppTaskEdits.shared.shouldTerminate()
+    }
+
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         dockMenu.makeMenu()
     }

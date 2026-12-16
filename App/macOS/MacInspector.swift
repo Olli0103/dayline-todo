@@ -160,12 +160,7 @@ struct MacTaskDetail: View {
         .onDisappear {
             // Another task was selected while editing: save what was typed. Saving an
             // unchanged title or note does nothing.
-            let model = model
-            Task {
-                await model.commitTitle()
-                await model.commitNotes()
-                await model.commitSubtask()
-            }
+            model.leave()
         }
     }
 
