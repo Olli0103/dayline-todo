@@ -117,7 +117,8 @@ final class QuickAddTests: XCTestCase {
     /// asked for the title's focus again. The pauses span the focus retries (6 × 300 ms).
     @MainActor
     func testLettersTypedOneByOneStayInOrder() {
-        let draftCleanup = addQuickAddDraftCleanup()
+        // Discard confirmation has its own test. Reset the draft even if typing fails.
+        _ = addQuickAddDraftCleanup()
         let app = launch()
         let title = openQuickAdd(in: app)
 
@@ -129,13 +130,6 @@ final class QuickAddTests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.5))
         }
         waitForValue("Repo", of: title, "Nothing moved later")
-
-        app.buttons["quick-add-cancel"].tap()
-        let discard = app.buttons["Discard"].firstMatch
-        XCTAssertTrue(discard.waitForExistence(timeout: 5))
-        discard.tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
-        draftCleanup.draftWasDiscarded()
     }
 
     @MainActor
