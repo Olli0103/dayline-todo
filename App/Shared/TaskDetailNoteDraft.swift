@@ -292,7 +292,16 @@ extension View {
                 let repository = (lists.repository as? WorkspaceScopedRepository)?.base as? FixtureRepository,
                 model.phase == .loaded, var task = model.task, task.notes != "Water after sunset"
             else { return }
+            await repository.setOffline(true)
+            model.notesDraft = "Water the plants"
+            await model.commitNotes()
+            guard await repository.pendingCommands().count == 1, model.task?.notes == "Water the plants" else {
+                await repository.setOffline(false)
+                return
+            }
             model.notesDraft = "Water before breakfast"
+            await repository.setOffline(false)
+            guard await repository.pendingCommands().isEmpty, model.noteConflict == nil else { return }
             task.notes = "Water after sunset"
             await repository.receiveRevision(task)
         }
