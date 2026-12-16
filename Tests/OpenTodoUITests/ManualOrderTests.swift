@@ -235,6 +235,11 @@ final class ManualOrderTests: XCTestCase {
 
         let meetings = element("section-heading-fixture-en-section-meetings", in: app)
         scrollTo(meetings, in: app)
+        // A sliver above the tab bar can be hittable while the press lands behind it.
+        let add = element("quick-add-open", in: app)
+        if add.exists, meetings.frame.maxY > add.frame.minY {
+            app.swipeUp(velocity: .slow)
+        }
         XCTAssertEqual(meetings.label, "Meetings, 3 open tasks", "The heading is still one header for VoiceOver")
         meetings.press(forDuration: 1.2)
         let rename = labelled("Rename", in: app)
