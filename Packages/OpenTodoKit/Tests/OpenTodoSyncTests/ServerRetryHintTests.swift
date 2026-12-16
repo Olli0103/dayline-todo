@@ -58,6 +58,26 @@ struct ServerRetryHintTests {
         #expect(engine.currentActivity == SyncActivity())
     }
 
+    @Test("An earlier timer cannot bypass a longer wait from a manual refresh")
+    func extendedWait() async {
+        let server = FakeSyncServer()
+        server.update {
+            $0.faults = [.failure(.rateLimited(retryAfter: 20)), .failure(.rateLimited(retryAfter: 120))]
+        }
+        let device = Device("opentodo-apple:device-a")
+        let sleeper = ManualSleeper()
+        let engine = engine(device, server, sleeper)
+        await engine.sync()
+        await sleeper.waitForSleepers(1)
+        await engine.sync()
+        device.clock.advance(by: 20)
+        sleeper.releaseAll()
+        await sleeper.waitForSleepers(1)
+        #expect(sleeper.durations == [20, 100])
+        #expect(server.requests.isEmpty)
+        await engine.cancelScheduledRuns()
+    }
+
     @Test("Once Retry-After has passed, the next trigger runs at once")
     func triggerAfterHintRuns() async throws {
         let server = FakeSyncServer()
@@ -86,6 +106,7 @@ struct ServerRetryHintTests {
         try await device.createTask("t", title: "Now")
 
         await engine.sync()
+        await sleeper.waitForSleepers(1)
         await engine.trigger(.manual)
         await engine.waitUntilIdle()
         #expect(server.requests.isEmpty)

@@ -50,7 +50,7 @@ public actor SyncEngine {
     private let signals = TeamSignalBroadcast()
 
     private var tail: Task<SyncRunReport, Never>?
-    private var queued: (id: UUID, task: Task<SyncRunReport, Never>, cursorHint: Int64?)?
+    private var queued: (id: UUID, task: Task<SyncRunReport, Never>, cursorHint: Int64?, manual: Bool)?
     private var debounce: (id: UUID, task: Task<Void, Never>, firstRequest: Date)?
     private var retryTask: Task<Void, Never>?
     private var consecutiveFailures = 0
@@ -122,7 +122,7 @@ public actor SyncEngine {
     /// otherwise queues a run after the current one.
     @discardableResult
     public func sync() async -> SyncRunReport {
-        await enqueueRun(cursorHint: nil).value
+        await enqueueRun(cursorHint: nil, manual: true).value
     }
 
     /// Reports a reason to sync; returns at once.
@@ -140,7 +140,7 @@ public actor SyncEngine {
         case let .pushHint(cursor):
             _ = enqueueRun(cursorHint: cursor)
         case .launch, .foreground, .periodic, .manual:
-            _ = enqueueRun(cursorHint: nil)
+            _ = enqueueRun(cursorHint: nil, manual: trigger == .manual)
         }
     }
 
@@ -181,10 +181,11 @@ public actor SyncEngine {
         retryTask = nil
     }
 
-    private func enqueueRun(cursorHint: Int64?) -> Task<SyncRunReport, Never> {
+    private func enqueueRun(cursorHint: Int64?, manual: Bool = false) -> Task<SyncRunReport, Never> {
         if let queued {
             // A run that has not started will see everything up to now.
             if queued.cursorHint != nil, cursorHint == nil { self.queued?.cursorHint = nil }
+            if manual { self.queued?.manual = true }
             return queued.task
         }
         let previous = tail
@@ -194,7 +195,7 @@ public actor SyncEngine {
             return await self.performRun(id)
         }
         tail = task
-        queued = (id, task, cursorHint)
+        queued = (id, task, cursorHint, manual)
         return task
     }
 
@@ -230,7 +231,10 @@ public actor SyncEngine {
         var hint: Int64?
         if queued?.id == id {
             hint = queued?.cursorHint
+            let manual = queued?.manual == true
             queued = nil
+            // A preceding exchange may have received a 429 after this run was queued.
+            if !manual, deferredForServerRetryHint() { return SyncRunReport(outcome: .skipped) }
         }
         if let hint, await isAlreadyAt(hint) {
             return SyncRunReport(outcome: .skipped)
@@ -301,12 +305,15 @@ public actor SyncEngine {
             } catch {
                 return
             }
+            guard !Task.isCancelled else { return }
             self.retryNow()
         }
     }
 
     private func retryNow() {
         retryTask = nil
+        // A manual refresh may have extended the wait since this timer was armed.
+        if deferredForServerRetryHint() { return }
         _ = enqueueRun(cursorHint: nil)
     }
 
@@ -333,6 +340,7 @@ public actor SyncEngine {
             } catch {
                 return
             }
+            guard !Task.isCancelled else { return }
             self.retryNow()
         }
         return true
