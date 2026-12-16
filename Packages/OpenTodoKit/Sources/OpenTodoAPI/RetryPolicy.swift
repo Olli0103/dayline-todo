@@ -67,7 +67,7 @@ public struct RetryPolicy: Sendable, Hashable {
             return retryAfter <= maximumRetryAfter ? retryAfter : nil
         case .tunnelUnavailable, .timeout, .server:
             return backoff(afterAttempt: attempt, jitter: jitter)
-        case .offline, .accessGate, .accessExpired, .accessDenied, .challenge, .unauthorized, .expired,
+        case .offline, .certificate, .accessGate, .accessExpired, .accessDenied, .challenge, .unauthorized, .expired,
             .insufficientScope, .contract:
             return nil
         }

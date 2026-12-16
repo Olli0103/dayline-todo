@@ -132,6 +132,11 @@ public final class SQLiteLocalStore: LocalStore {
         }
     }
 
+    public func read<R: Sendable>(_ body: @Sendable (any LocalStoreTransaction) throws -> R) async throws -> R {
+        // GRDB's read access is a deferred transaction on a read-only connection.
+        try await writer.read { db in try body(SQLiteTransaction(db: db, faultInjector: nil)) }
+    }
+
     // MARK: - Snapshot reads
 
     public func task(_ id: TaskID) async throws -> TaskItem? {

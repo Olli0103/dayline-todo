@@ -303,6 +303,8 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
             if let action = LocationNotificationRequest.Action(rawValue: response.actionIdentifier),
                 let target = LocationNotificationRequest.target(fromUserInfo: userInfo)
             {
+                // The button started the app: its account's database may still be opening.
+                await QuickAddIntentBridge.shared.waitForAccount?()
                 // Written locally first and synced later, so it works offline; a repeating
                 // task's occurrence needs the server (issue #235).
                 let (reminderID, taskID) = target

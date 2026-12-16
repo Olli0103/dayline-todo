@@ -143,7 +143,14 @@ private struct MacSettingsContent: View {
     /// Counts the changes that would be lost (fresh from the store), then asks.
     private func requestSignOut() {
         Task {
-            let count = await model.unsentChangeCount(status: status.status)
+            // The live account's count waits for a database that is still opening; Settings can
+            // be open before it is. Without a live account, the model's.
+            let count: Int
+            if let live = await gate.unsentChangeCount?() {
+                count = live
+            } else {
+                count = await model.unsentChangeCount(status: status.status)
+            }
             // While the account's database cannot be used, the gate says what is known
             // about its unsent changes instead of this count of no repository (issue #28).
             signOutRequest = gate.signOutQuestion(unsentChangeCount: count)

@@ -30,6 +30,12 @@ public protocol LocalStore: Sendable {
     /// `body` throws. Observers are notified after the commit.
     func write<R: Sendable>(_ body: @Sendable (any LocalStoreTransaction) throws -> R) async throws -> R
 
+    /// Runs `body` on one consistent snapshot of the committed state, without taking the
+    /// store's single writer: it neither waits for a sync exchange that is being stored nor
+    /// holds up a local change. `body` must only read; whatever it writes is refused or
+    /// discarded, and observers are never notified.
+    func read<R: Sendable>(_ body: @Sendable (any LocalStoreTransaction) throws -> R) async throws -> R
+
     // MARK: Snapshot reads
 
     /// The task with `id`, tombstones included.

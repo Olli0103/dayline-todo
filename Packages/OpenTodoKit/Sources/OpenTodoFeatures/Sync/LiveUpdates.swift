@@ -5,17 +5,17 @@ import OpenTodoModel
 import OpenTodoSync
 
 /// Opens the signed-in account's live-updates stream.
-public struct LiveUpdatesSource: Sendable {
+package struct LiveUpdatesSource: Sendable {
     /// Opens one connection: returns once the server answered with an event stream.
-    public var open: @Sendable () async throws -> SyncEventStream
+    package var open: @Sendable () async throws -> SyncEventStream
 
-    public init(open: @escaping @Sendable () async throws -> SyncEventStream) {
+    package init(open: @escaping @Sendable () async throws -> SyncEventStream) {
         self.open = open
     }
 
     /// `GET /api/v1/sync/events` through the account's API client (so through its pausable
     /// transport and credentials), for the device ID its sync engine uses.
-    public static func live(client: OpenTodoClient, engine: SyncEngine) -> LiveUpdatesSource {
+    package static func live(client: OpenTodoClient, engine: SyncEngine) -> LiveUpdatesSource {
         LiveUpdatesSource { try await client.syncEvents(device: try await engine.deviceID()) }
     }
 }
@@ -115,7 +115,7 @@ public final class LiveUpdates {
 
     /// The account's repository is open: its stream opens when enabled and not paused.
     /// Replaces an attached source (and closes its stream).
-    public func attach(_ source: LiveUpdatesSource) {
+    package func attach(_ source: LiveUpdatesSource) {
         self.source = source
         lastCursor = nil
         restart()

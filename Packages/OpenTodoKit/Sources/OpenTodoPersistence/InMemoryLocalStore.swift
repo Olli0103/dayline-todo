@@ -103,6 +103,11 @@ public actor InMemoryLocalStore: LocalStore {
         return result
     }
 
+    public func read<R: Sendable>(_ body: @Sendable (any LocalStoreTransaction) throws -> R) async throws -> R {
+        // A transaction works on a copy of the state, which is dropped here.
+        try body(InMemoryTransaction(state: state, faultInjector: nil))
+    }
+
     // MARK: - Snapshot reads
 
     public func task(_ id: TaskID) -> TaskItem? {

@@ -31,7 +31,7 @@ struct AddTaskIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // Signed out: no account to keep the task in.
-        guard let target = QuickAddIntentBridge.shared.intentTarget else {
+        guard let target = await QuickAddIntentBridge.shared.readyTarget() else {
             guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw AddTaskIntentError.emptyTitle
             }
@@ -149,7 +149,7 @@ struct ProjectEntityQuery: EntityQuery {
     /// order: never an archived one (issue #418, ``ProjectDestinations``).
     @MainActor
     private static func allProjects() async -> [ProjectEntity] {
-        guard let target = QuickAddIntentBridge.shared.intentTarget else { return [] }
+        guard let target = await QuickAddIntentBridge.shared.readyTarget() else { return [] }
         for await projects in target.repository.projects() {
             return ProjectDestinations.projects(in: projects.sortedForList())
                 .map { ProjectEntity($0, owner: target.owner) }

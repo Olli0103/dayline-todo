@@ -441,6 +441,22 @@
         }
       }
     },
+    "Opening your tasks…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben werden geöffnet …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opening your tasks…"
+          }
+        }
+      }
+    },
     "You can also cancel and choose “Sign In with Email Code” to sign in inside the app.": {
       "localizations": {
         "de": {

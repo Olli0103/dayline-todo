@@ -61,7 +61,7 @@ public enum LiveAccounts {
             registry: registry(inAvailable: directory), credentials: credentials, presenter: presenter, browserPresenter: browserPresenter,
             transport: network,
             dataDirectory: directory?.appendingPathComponent("Accounts", isDirectory: true))
-        return AccountSession(
+        return AccountSession.openingInBackground(
             manager: manager,
             signInService: LiveSignInService(
                 transport: network, presenter: presenter, browserPresenter: browserPresenter),
@@ -69,7 +69,20 @@ public enum LiveAccounts {
             defaultServer: defaultServer
         ) { account, client, databaseURL in
             guard let databaseURL else { throw AccountStorageError.registry }
-            return try OpenedRepository.live(databaseAt: databaseURL, client: client, userID: account.account.userID)
+            return try await openInBackground(databaseAt: databaseURL, client: client, userID: account.account.userID)
+        }
+    }
+
+    /// Opens and migrates the database on a thread of its own: SQLite blocks while it works,
+    /// and the threads Swift's tasks share must stay free meanwhile. The user waits for it.
+    static func openInBackground(
+        databaseAt url: URL, client: OpenTodoClient, userID: String?
+    ) async throws -> OpenedRepository {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(
+                    with: Result { try OpenedRepository.live(databaseAt: url, client: client, userID: userID) })
+            }
         }
     }
 

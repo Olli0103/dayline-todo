@@ -12,7 +12,7 @@ struct ErrorPresentationTests {
     /// One value of every case. A new case without a mapping fails to compile in
     /// `ErrorPresentation`; this list makes sure each one is also tested.
     static let allCases: [AppError] = [
-        .offline, .tunnelUnavailable(), .timeout(), .accessGate, .accessExpired, .accessDenied(),
+        .offline, .certificate, .tunnelUnavailable(), .timeout(), .accessGate, .accessExpired, .accessDenied(),
         .challenge(), .unauthorized, .expired, .rateLimited(), .server(statusCode: 500), .contract(),
     ]
 
@@ -36,6 +36,7 @@ struct ErrorPresentationTests {
         Expectation(error: .accessExpired, title: "Sign in again", actions: [.signIn]),
         Expectation(error: .expired, title: "Sign in again", actions: [.signIn]),
         // Not worded in the brief (see the PR's open questions).
+        Expectation(error: .certificate, title: "Can't connect to your server securely", actions: [.retry]),
         Expectation(error: .timeout(), title: "Your server is taking too long to respond", actions: [.retry]),
         Expectation(error: .rateLimited(retryAfter: 30), title: "Too many requests right now", actions: [.retry]),
         Expectation(error: .server(statusCode: 502), title: "Your server ran into a problem", actions: [.retry]),

@@ -10,8 +10,9 @@ import os
 ///   list has its first rows (``firstListLoaded()``). What comes before `init()` (loading
 ///   the binary) is not in it; `XCTApplicationLaunchMetric` and the App Launch template
 ///   measure that.
-/// - `LaunchAccounts`: `AppAccounts.make()`: the account list, the Keychain, and for a
-///   stored account opening and migrating its database.
+/// - `LaunchAccounts`: `AppAccounts.make()`: the account list and the Keychain. A stored
+///   account's database opens and migrates in the background from here on; its time is in
+///   `LaunchToFirstList`, not in this interval.
 /// - `LaunchConnect`: `AppAccounts.connect()`: notifications, App Intents, Spotlight, the
 ///   widgets' link, the Watch link, the network path and the background tasks. Inside it,
 ///   so that a trace says which of them takes the time: `LaunchReminders` (the
@@ -20,7 +21,8 @@ import os
 ///   Spotlight, the reminders and the badge, the widgets' shared folder, the Watch link)
 ///   and `LaunchBackgroundSync` (the first background requests, the Mac's poll).
 ///
-/// And one event, `LaunchFirstWindow`: the first window's content appeared. It splits
+/// And one event, `LaunchFirstWindow`: the first window's content appeared, or the state
+/// shown while the database opens (`DatabaseOpeningView`). It splits
 /// `LaunchToFirstList` into the time until SwiftUI showed the window and the time the
 /// first list then took to get its rows.
 ///

@@ -206,33 +206,33 @@ public final class AccountAuth: AuthProvider {
 /// engine keeps the changes in the outbox (marked failed) until ``LiveRepository``'s
 /// `retryFailed()` after the new sign-in. Streams (``open(_:)``, the live-updates stream)
 /// are refused the same way while paused.
-public final class PausableTransport: HTTPStreamingTransport {
+package final class PausableTransport: HTTPStreamingTransport {
     private let wrapped: any HTTPTransport
     private let pausedBy = Mutex<AppError?>(nil)
 
-    public init(_ wrapped: any HTTPTransport) {
+    package init(_ wrapped: any HTTPTransport) {
         self.wrapped = wrapped
     }
 
     /// The error requests fail with while paused.
-    public var pauseReason: AppError? { pausedBy.withLock { $0 } }
+    package var pauseReason: AppError? { pausedBy.withLock { $0 } }
 
-    public func pause(because error: AppError) {
+    package func pause(because error: AppError) {
         pausedBy.withLock { $0 = error }
     }
 
-    public func resume() {
+    package func resume() {
         pausedBy.withLock { $0 = nil }
     }
 
-    public func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+    package func send(_ request: HTTPRequest) async throws -> HTTPResponse {
         if let error = pausedBy.withLock({ $0 }) { throw error }
         return try await wrapped.send(request)
     }
 
     /// Opens a stream through the wrapped transport; `AppError.contract` when it cannot
     /// stream.
-    public func open(_ request: HTTPRequest) async throws -> HTTPStreamResponse {
+    package func open(_ request: HTTPRequest) async throws -> HTTPStreamResponse {
         if let error = pausedBy.withLock({ $0 }) { throw error }
         guard let streaming = wrapped as? any HTTPStreamingTransport else { throw AppError.contract() }
         return try await streaming.open(request)

@@ -104,6 +104,8 @@ final class AppExtensionLink {
         intake = ExtensionCommandIntake(
             container: container, accountID: account, repository: repository, ledgerFile: ledger)
         Task { await takeIn() }
+        // The New Task control opened the app before the account's database was open.
+        takeOpenRequest()
     }
 
     /// The app's scene phase (`AppAccounts`). Becoming active takes in the queue and a

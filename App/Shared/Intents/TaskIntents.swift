@@ -73,8 +73,8 @@ struct TaskEntityQuery: EntityStringQuery {
     }
 
     @MainActor
-    private static func target() -> IntentTarget? {
-        QuickAddIntentBridge.shared.intentTarget
+    private static func target() async -> IntentTarget? {
+        await QuickAddIntentBridge.shared.readyTarget()
     }
 }
 
@@ -99,7 +99,7 @@ struct CompleteTaskIntent: UndoableIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         // The target is read once: everything below uses this repository, also when the
         // account changes meanwhile.
-        guard let target = QuickAddIntentBridge.shared.intentTarget else { throw TaskIntentError.signedOut }
+        guard let target = await QuickAddIntentBridge.shared.readyTarget() else { throw TaskIntentError.signedOut }
         guard case let .success(taskID) = IntentRouting.task(task.id, for: target.owner) else {
             throw TaskIntentError.taskUnavailable
         }
@@ -224,7 +224,7 @@ struct ReopenTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let target = QuickAddIntentBridge.shared.intentTarget else { throw TaskIntentError.signedOut }
+        guard let target = await QuickAddIntentBridge.shared.readyTarget() else { throw TaskIntentError.signedOut }
         // The result can still be on screen after the account changed: its commands are
         // then another account's, and are never looked up here.
         guard case let .success(ids) = IntentRouting.reopening(commands, storedOwner: owner, for: target.owner)
@@ -275,7 +275,7 @@ struct OpenTodayIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard QuickAddIntentBridge.shared.repository != nil else { throw TaskIntentError.signedOut }
+        guard await QuickAddIntentBridge.shared.readyTarget() != nil else { throw TaskIntentError.signedOut }
         AppIntentBridge.shared.request(.today)
         return .result()
     }
@@ -290,7 +290,7 @@ struct OpenInboxIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard QuickAddIntentBridge.shared.repository != nil else { throw TaskIntentError.signedOut }
+        guard await QuickAddIntentBridge.shared.readyTarget() != nil else { throw TaskIntentError.signedOut }
         AppIntentBridge.shared.request(.inbox)
         return .result()
     }

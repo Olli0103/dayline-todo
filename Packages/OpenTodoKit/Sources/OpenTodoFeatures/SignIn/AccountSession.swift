@@ -5,23 +5,24 @@ import OpenTodoCredentials
 import OpenTodoModel
 import OpenTodoRepository
 
-/// A repository opened for an account, with where its sync triggers go.
-public struct OpenedRepository: Sendable {
-    public var repository: any Repository
+/// A repository opened for an account, with where its sync triggers go. Inside the package
+/// only: the app works with ``Repository`` and never sees the API client or the sync engine.
+package struct OpenedRepository: Sendable {
+    package var repository: any Repository
     /// The repository's sync engine, for the session's ``SyncScheduler``; `nil` for a
     /// repository that does not sync (tests).
-    public var sync: SyncTarget?
+    package var sync: SyncTarget?
     /// The account's live-updates stream, for the session's ``LiveUpdates``; `nil` when
     /// there is none (tests).
-    public var live: LiveUpdatesSource?
+    package var live: LiveUpdatesSource?
     /// The account's OpenTodo user ID as the repository knows it now: the one it was opened
     /// with, or the one it learned from the server while the credentials worked (issue
     /// #159). The session records it with the account (``AccountManager/confirmIdentity(of:userID:)``),
     /// so a profile stored without one can prove who it is at its next sign-in (security
     /// review S18). `nil` when the repository learns none (tests).
-    public var userID: (@Sendable () -> String?)?
+    package var userID: (@Sendable () -> String?)?
 
-    public init(
+    package init(
         repository: any Repository, sync: SyncTarget? = nil, live: LiveUpdatesSource? = nil,
         userID: (@Sendable () -> String?)? = nil
     ) {
@@ -34,7 +35,7 @@ public struct OpenedRepository: Sendable {
     /// Opens the account's ``LiveRepository`` on its SQLite store, with its live-updates
     /// stream through the same client. `userID` is the account's ID on the server
     /// (``SignedInAccount/userID``), for its assignments (issue #159); `nil` when unknown.
-    public static func live(databaseAt url: URL, client: OpenTodoClient, userID: String? = nil) throws
+    package static func live(databaseAt url: URL, client: OpenTodoClient, userID: String? = nil) throws
         -> OpenedRepository
     {
         let repository = try LiveRepository.open(
@@ -50,7 +51,7 @@ public struct OpenedRepository: Sendable {
 /// sign-in gate and what connects them.
 ///
 /// - **Launch:** with a stored account, its ``LiveRepository`` is opened with the stored
-///   credentials and sync starts (``sync``: `.launch`, then the foreground, network and poll
+///   credentials (away from the main actor, ``isOpeningDatabase``) and sync starts (``sync``: `.launch`, then the foreground, network and poll
 ///   triggers); without one, the gate shows the sign-in flow on the live ``SignInService``.
 /// - **Sign-in:** the result is stored (``AccountManager/store(_:)``) and the repository
 ///   opened. A new token for the same account keeps its repository and resends what failed.
@@ -95,6 +96,13 @@ public struct OpenedRepository: Sendable {
 ///   (``recoverSignIn()``, the notice's Retry, or the next request by itself).
 /// - **Stored "token rejected"**: checked once per launch with the server
 ///   (``AccountManager/recheckRejectedToken(_:)``); a token that works ends "Sign in again".
+/// - **Opening the database:** opening migrates it, which takes as long as the database is
+///   large, so the app's session does it away from the main actor. Until it is open the
+///   account shows, ``repository`` is `nil` and ``isOpeningDatabase`` is `true`: neither an
+///   empty account nor a signed-out one. A sign-out or an account switch meanwhile discards
+///   what is being opened, and deletes the account's data only after that try has ended, so
+///   nothing is created in a folder that is being deleted. ``waitUntilOpened()`` is for work
+///   that the system started the app for.
 /// - **Unavailable database** (issue #28): when the account's database cannot be opened or
 ///   migrated, or was written by a newer version of the app, the account stays signed in,
 ///   ``repository`` stays `nil` and ``databaseUnavailable`` says which it is, with the
@@ -110,9 +118,35 @@ public struct OpenedRepository: Sendable {
 @Observable
 @MainActor
 public final class AccountSession {
-    /// Opens the repository of an account with its API client.
-    public typealias OpenRepository =
+    /// Opens the repository of an account with its API client, at once and on the main actor.
+    package typealias OpenRepository =
         @MainActor (StoredAccount, OpenTodoClient, URL?) throws -> OpenedRepository
+    /// Opens it away from the main actor, where a migration can take its time.
+    package typealias OpenRepositoryInBackground =
+        @Sendable (StoredAccount, OpenTodoClient, URL?) async throws -> OpenedRepository
+
+    private enum Opener {
+        case atOnce(OpenRepository)
+        case inBackground(OpenRepositoryInBackground)
+    }
+
+    /// One try to open an account's database in the background. Only the session's current
+    /// one may become its repository; an older one is dropped when it ends.
+    private final class Opening {
+        var task: Task<Void, Never>?
+    }
+
+    /// What still works on a closed account's data: its sync engine, or a database that is
+    /// still being opened. ``finish()`` returns when the data can be deleted.
+    private struct ClosedAccount {
+        var sync: SyncTarget?
+        var opening: Task<Void, Never>?
+
+        func finish() async {
+            await opening?.value
+            await sync?.cancelScheduledRuns()
+        }
+    }
 
     public let gate: SignInGateModel
     /// The current account's repository; `nil` while signed out.
@@ -144,6 +178,10 @@ public final class AccountSession {
     /// content. The gate carries the same value to the views
     /// (``SignInGateModel/databaseUnavailable``), and its "Retry" is ``retryDatabase()``.
     public private(set) var databaseUnavailable: DatabaseUnavailable?
+    /// `true` while the signed-in account's database is being opened or migrated:
+    /// ``repository`` is `nil` then, and the app shows that it is opening. The gate carries
+    /// the same value to the views (``SignInGateModel/isOpeningDatabase``).
+    public private(set) var isOpeningDatabase = false
     /// The account's sync triggers; attached to the repository while one is open.
     public var sync: SyncScheduler { channels.sync }
     /// The account's live-updates stream; attached while a repository is open.
@@ -156,7 +194,10 @@ public final class AccountSession {
 
     private let manager: AccountManager
     private let channels: AccountSyncChannels
-    private let openRepository: OpenRepository
+    private let opener: Opener
+    @ObservationIgnored private var opening: Opening?
+    /// Failed changes are to be sent again, asked for while the database was opening.
+    @ObservationIgnored private var retriesFailedWhenOpened = false
     private var running: AccountSyncSession?
     private var opened: OpenedRepository? { running?.opened }
     /// The sign-out or account switch whose background part still runs; the next
@@ -182,9 +223,9 @@ public final class AccountSession {
     ///   - defaultServer: the pre-filled server address of a first sign-in.
     ///   - sync: the sync triggers; a new ``SyncScheduler`` by default.
     ///   - live: the live-updates stream; a new ``LiveUpdates`` on `sync` by default.
-    ///   - openRepository: opens an account's repository (``OpenedRepository/live(databaseAt:client:userID:)``
-    ///     in the app).
-    public init(
+    ///   - openRepository: opens an account's repository at once, on the main actor (tests;
+    ///     the app's session is ``openingInBackground(manager:signInService:transport:defaultServer:sync:live:_:)``).
+    package convenience init(
         manager: AccountManager,
         signInService: any SignInService,
         transport: PausableTransport,
@@ -193,9 +234,35 @@ public final class AccountSession {
         live: LiveUpdates? = nil,
         openRepository: @escaping OpenRepository
     ) {
+        self.init(
+            manager: manager, signInService: signInService, transport: transport, defaultServer: defaultServer,
+            sync: sync, live: live, opener: .atOnce(openRepository))
+    }
+
+    /// The app's session: `open` opens and migrates an account's database away
+    /// from the main actor (``OpenedRepository/live(databaseAt:client:userID:)``), so a launch
+    /// never waits for it.
+    package static func openingInBackground(
+        manager: AccountManager,
+        signInService: any SignInService,
+        transport: PausableTransport,
+        defaultServer: String = "",
+        sync: SyncScheduler? = nil,
+        live: LiveUpdates? = nil,
+        _ open: @escaping OpenRepositoryInBackground
+    ) -> AccountSession {
+        AccountSession(
+            manager: manager, signInService: signInService, transport: transport, defaultServer: defaultServer,
+            sync: sync, live: live, opener: .inBackground(open))
+    }
+
+    private init(
+        manager: AccountManager, signInService: any SignInService, transport: PausableTransport,
+        defaultServer: String, sync: SyncScheduler?, live: LiveUpdates?, opener: Opener
+    ) {
         channels = AccountSyncChannels(transport: transport, sync: sync ?? SyncScheduler(), live: live)
         self.manager = manager
-        self.openRepository = openRepository
+        self.opener = opener
         let current = manager.currentAccount
         account = current
         if !manager.isStoreAvailable { storageProblem = .registry }
@@ -218,11 +285,15 @@ public final class AccountSession {
         }
         gate.hasUnconfirmedIdentity = { result in manager.hasUnconfirmedIdentity(result) }
         gate.onRetryStorage = { [weak self] in await self?.retryStorage() }
-        gate.onRetryDatabase = { [weak self] in self?.retryDatabase() }
+        gate.onRetryDatabase = { [weak self] in
+            self?.retryDatabase()
+            await self?.waitUntilOpened()
+        }
         gate.signInDiagnostics = { [weak self] in self?.signInDiagnostics ?? SettingsDiagnostics.SignIn() }
         refreshStorageNotice()
         gate.unsentChangeCount = { [weak self] in
             guard let self else { return 0 }
+            await self.waitUntilOpened()
             // Without a repository, only what the unavailable database itself reported.
             guard let repository = self.repository else { return self.databaseUnavailable?.unsentChangeCount ?? 0 }
             return await UnsentChanges.count(in: repository)
@@ -300,6 +371,22 @@ public final class AccountSession {
     /// copy); they follow the account again when the list is read and it opens.
     public var isWaitingForAccountStore: Bool { account == nil && !manager.isStoreAvailable }
 
+    /// `true` while no repository is open although nobody signed out: the account list could
+    /// not be read (``isWaitingForAccountStore``), the database is still being opened
+    /// (``isOpeningDatabase``) or cannot be used (``databaseUnavailable``). What follows the
+    /// account outside the windows keeps what it has until this is over.
+    public var isAccountDataPending: Bool {
+        isWaitingForAccountStore || isOpeningDatabase || databaseUnavailable != nil
+    }
+
+    /// Returns once no database is being opened: ``repository`` or ``databaseUnavailable``
+    /// then says what came of it. For work the app was started for (an App Intent, a
+    /// notification's button, a background refresh), which must not take a database that is
+    /// still opening for a signed-out app. Returns at once when nothing is being opened.
+    public func waitUntilOpened() async {
+        while let task = opening?.task { await task.value }
+    }
+
     /// What the device keeps of the sign-in, for Settings › Copy Diagnostics: no secret.
     public var signInDiagnostics: SettingsDiagnostics.SignIn {
         SettingsDiagnostics.SignIn(
@@ -330,7 +417,7 @@ public final class AccountSession {
     /// what is wrong now. Nothing is deleted or reset either way. Does nothing while the
     /// database is open or nobody is signed in.
     public func retryDatabase() {
-        guard databaseUnavailable != nil, repository == nil, let account else { return }
+        guard databaseUnavailable != nil, repository == nil, opening == nil, let account else { return }
         open(account)
     }
 
@@ -409,9 +496,7 @@ public final class AccountSession {
             account?.status = .active
             channels.resume()
             gate.signedInAgain()
-            if let repository = opened?.repository {
-                Task { await repository.retryFailed() }
-            }
+            retryFailedChanges()
         }
     }
 
@@ -462,7 +547,7 @@ public final class AccountSession {
         refreshStorageNotice()
         let manager = manager
         enqueue { [weak self] in
-            await stopping?.cancelScheduledRuns()
+            await stopping.finish()
             await manager.finishPendingSignOuts()
             self?.store(result)
         }
@@ -498,9 +583,11 @@ public final class AccountSession {
         recheckIsDue = false
         channels.resume()
         defer { refreshStorageNotice() }
-        if stored.id == account?.id, let opened {
+        if stored.id == account?.id, opened != nil || opening != nil {
+            // The client asks for the credentials with every request, so a database that is
+            // still being opened for this account goes on with the new ones too.
             account = stored
-            Task { await opened.repository.retryFailed() }
+            retryFailedChanges()
             return
         }
         if stored.id == account?.id, databaseUnavailable != nil {
@@ -510,7 +597,8 @@ public final class AccountSession {
             open(stored)
             return
         }
-        if let detached = close() { Task { await detached.cancelScheduledRuns() } }
+        let closed = close()
+        Task { await closed.finish() }
         account = stored
         open(stored)
     }
@@ -530,10 +618,17 @@ public final class AccountSession {
         self.account?.status = .active
         refreshCredentialsProblem()
         channels.resume()
+        retryFailedChanges()
+        return true
+    }
+
+    /// Sends the account's failed changes again: now, or as soon as its database is open.
+    private func retryFailedChanges() {
         if let repository = opened?.repository {
             Task { await repository.retryFailed() }
+        } else if opening != nil {
+            retriesFailedWhenOpened = true
         }
-        return true
     }
 
     /// Puts the sign-out on record and closes the repository at once; stopping sync and
@@ -553,7 +648,7 @@ public final class AccountSession {
         channels.resume()
         let manager = manager
         enqueue {
-            await stopping?.cancelScheduledRuns()
+            await stopping.finish()
             await manager.finishPendingSignOuts()
             // Nothing of a sign-in that could not be stored stays either.
             manager.removeUnsavedSignIns()
@@ -572,9 +667,40 @@ public final class AccountSession {
 
     private func open(_ account: StoredAccount) {
         guard let client = manager.client(for: account, transport: channels.transport) else { return }
+        let folder = manager.dataFolder(for: account.id)
+        switch opener {
+        case let .atOnce(open):
+            finishOpening(account, in: folder, Result { try open(account, client, folder?.database) })
+        case let .inBackground(open):
+            let attempt = Opening()
+            opening = attempt
+            setOpeningDatabase(true)
+            attempt.task = Task { [weak self] in
+                let result: Result<OpenedRepository, any Error>
+                do {
+                    result = .success(try await open(account, client, folder?.database))
+                } catch {
+                    result = .failure(error)
+                }
+                // Closed meanwhile (a sign-out, another account): nothing was started on it.
+                guard let self, self.opening === attempt else { return }
+                self.opening = nil
+                // Before the app hears of the repository: it asks what is still pending.
+                self.setOpeningDatabase(false)
+                self.finishOpening(account, in: folder, result)
+            }
+        }
+    }
+
+    /// Makes `result` the session's state: the repository with its sync, drafts and data
+    /// folder, or why the database cannot be used.
+    private func finishOpening(
+        _ account: StoredAccount, in folder: AccountDataFolder?, _ result: Result<OpenedRepository, any Error>
+    ) {
+        let retriesFailed = retriesFailedWhenOpened
+        retriesFailedWhenOpened = false
         do {
-            let folder = manager.dataFolder(for: account.id)
-            let opened = try openRepository(account, client, folder?.database)
+            let opened = try result.get()
             let session = AccountSyncSession(
                 owner: account.id, opened: opened, channels: channels)
             running = session
@@ -594,6 +720,7 @@ public final class AccountSession {
                 if let error { self.needsSignIn(owner, because: error) }
             }
             refreshCredentialsProblem()
+            if retriesFailed { retryFailedChanges() }
         } catch {
             // The database could not be used (issue #28). The account stays signed in and
             // its database stays as it is: the app shows why instead of an empty account,
@@ -610,10 +737,20 @@ public final class AccountSession {
         if gate.databaseUnavailable != unavailable { gate.databaseUnavailable = unavailable }
     }
 
-    private func close() -> SyncTarget? {
-        let detached = running?.stop()
-        let hadRepository = repository != nil || databaseUnavailable != nil
+    private func setOpeningDatabase(_ isOpening: Bool) {
+        if isOpeningDatabase != isOpening { isOpeningDatabase = isOpening }
+        if gate.isOpeningDatabase != isOpening { gate.isOpeningDatabase = isOpening }
+    }
+
+    private func close() -> ClosedAccount {
+        let closed = ClosedAccount(sync: running?.stop(), opening: opening?.task)
+        // An account whose database was still opening counts as open: what follows it
+        // outside the windows kept its data and is told now that the account is gone.
+        let hadRepository = repository != nil || databaseUnavailable != nil || opening != nil
         running = nil
+        opening = nil
+        retriesFailedWhenOpened = false
+        setOpeningDatabase(false)
         repository = nil
         // The notice belongs to the account that was open: none after a sign-out, and
         // another account's database is opened and judged on its own.
@@ -626,7 +763,7 @@ public final class AccountSession {
         quickEntryDraftStore?.close()
         quickEntryDraftStore = nil
         if hadRepository { onRepositoryChange?(nil) }
-        return detached
+        return closed
     }
 
     private func needsSignIn(_ id: AccountID, because error: AppError) {

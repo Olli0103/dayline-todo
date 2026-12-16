@@ -14,7 +14,7 @@ enum SyncedUserPreference {
     /// does not count: the server's value stands. `nil` without a value and for a value
     /// that is not a string.
     static func value(of field: String, in store: any LocalStore) async throws -> String? {
-        let value = try await store.write { tx in
+        let value = try await store.read { tx in
             let unconfirmed = try tx.pendingOps(.entity(UserPreferences.entity), limit: nil)
                 .filter { $0.field == field && !$0.status.isRejected }
                 .max { $0.sequence < $1.sequence }

@@ -35,7 +35,7 @@ enum UserPrefsSwitch {
     /// `true` when the synced register of `field` is the string `"on"`; `false` without a
     /// value, for any other value and for a value that is not a string.
     static func isOn(_ field: String, in store: any LocalStore) async throws -> Bool {
-        let register = try await store.write { tx in try tx.fieldRegister(UserPreferences.entity, field: field) }
+        let register = try await store.read { tx in try tx.fieldRegister(UserPreferences.entity, field: field) }
         guard let register, let text = try? JSONDecoder().decode(String.self, from: register.value) else {
             return false
         }
