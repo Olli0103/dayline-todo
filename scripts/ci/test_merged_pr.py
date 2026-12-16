@@ -17,14 +17,16 @@ class MergeProofTests(unittest.TestCase):
                  description=f"Clawmac apple-{g} on {head[:12]} (private run 42)", created_at="2026-12-16T10:50:00Z")
             for g in GROUPS]
         self.jobs = [dict(name=name, conclusion="success") for name in
-                     ("Swift package tests and lint", "Linux (swift test + lint)", "macOS (Xcode 27)")]
+                     ("Change scope", "Swift package tests and lint", "Linux (swift test + lint)", "macOS (Xcode 27)")]
+        self.jobs.extend(dict(name=name, conclusion="skipped") for name in ("Mac and Watch", "iOS builds and snapshots"))
         self.data = {
             "commits/main": dict(sha=self.sha, parents=[dict(sha=base)], commit=dict(tree=dict(sha="tree"))),
             f"commits/{self.sha}/pulls": [self.pr],
             f"compare/{base}...{head}": dict(merge_base_commit=dict(sha=base)),
-            f"commits/{head}": dict(commit=dict(tree=dict(sha="tree"))),
-            f"actions/workflows/ci.yml/runs?head_sha={head}&event=pull_request&per_page=1": dict(workflow_runs=[self.run]),
-            "actions/runs/45/jobs?filter=latest&per_page=100": dict(total_count=3, jobs=self.jobs),
+            f"git/commits/{self.sha}": dict(parents=[dict(sha=base)], tree=dict(sha="tree")),
+            f"git/commits/{head}": dict(tree=dict(sha="tree")),
+            f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1": dict(workflow_runs=[self.run]),
+            "actions/runs/45/jobs?filter=latest&per_page=100": dict(total_count=len(self.jobs), jobs=self.jobs),
             f"commits/{head}/statuses?per_page=100": self.statuses,
         }
 
@@ -38,7 +40,7 @@ class MergeProofTests(unittest.TestCase):
     def test_fail_closed(self):
         for obj, key, value in [
             (self.data["commits/main"], "sha", "d"*40),
-            (self.data["commits/main"], "commit", dict(tree=dict(sha="different"))),
+            (self.data[f"git/commits/{self.sha}"], "tree", dict(sha="different")),
             (self.pr["base"], "sha", "d"*40), (self.pr["head"]["repo"], "full_name", "fork/app"),
             (self.pr["user"], "id", 1), (self.run, "conclusion", "failure"), (self.run, "event", "push"),
             (self.run, "updated_at", "2026-12-17T00:00:00Z"), (self.jobs[0], "conclusion", "skipped"),

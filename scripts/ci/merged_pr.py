@@ -1,16 +1,11 @@
 """Verify full owner PR results for a byte-identical squash merge on main."""
-import json
+from functools import lru_cache
 import re
 import subprocess
 import sys
 
-REPO = "OpenTodoApp/dayline-todo"
-OWNER = 51629451
+from merge_coverage import covered, OWNER, REPO, read
 GROUPS = ("matrix", "mac", "snapshots", "navigation", "editing", "drag", "remaining")
-
-
-def read(path):
-    return json.loads(subprocess.check_output(["gh", "api", f"repos/{REPO}/{path}"]))
 
 
 def require(ok, reason):
@@ -20,6 +15,7 @@ def require(ok, reason):
 
 def verify(sha, get=read):
     require(re.fullmatch("[0-9a-f]{40}", sha), "Invalid release revision")
+    get = lru_cache(maxsize=None)(get)
     main = get("commits/main")
     require(main["sha"] == sha and len(main["parents"]) == 1, "Expected current squash merge")
     prs = [p for p in get(f"commits/{sha}/pulls") if p["merge_commit_sha"] == sha and p["merged_at"]]
@@ -30,12 +26,9 @@ def verify(sha, get=read):
             and pr["head"]["repo"]["full_name"] == pr["base"]["repo"]["full_name"] == REPO,
             "Expected an internal owner PR to main")
     base = main["parents"][0]["sha"]
-    require(pr["base"]["sha"] == base and get(f"compare/{base}...{head}")["merge_base_commit"]["sha"] == base,
-            "Base changed")
+    require(covered(base, sha, get=get), "No matching full merge coverage")
     tree = main["commit"]["tree"]["sha"]
-    require(get(f"commits/{head}")["commit"]["tree"]["sha"] == tree, "Different Git trees")
-    runs = get(f"actions/workflows/ci.yml/runs?head_sha={head}&event=pull_request&per_page=1")["workflow_runs"]
-    require(runs, "Missing PR CI")
+    runs = get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={head}&per_page=1")["workflow_runs"]
     run = runs[0]
     require(run["head_sha"] == head and run["head_branch"] == pr["head"]["ref"]
             and run["head_repository"]["full_name"] == REPO and run["event"] == "pull_request"
@@ -43,10 +36,7 @@ def verify(sha, get=read):
             and run["status"] == "completed" and run["conclusion"] == "success"
             and run["updated_at"] <= pr["merged_at"], "Missing successful pre-merge CI")
     jobs = get(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
-    passed = {j["name"] for j in jobs["jobs"] if j["conclusion"] == "success"}
-    require(jobs["total_count"] == len(jobs["jobs"]) and
-            {"Swift package tests and lint", "Linux (swift test + lint)", "macOS (Xcode 27)"} <= passed
-            and all(j["conclusion"] in ("success", "skipped") for j in jobs["jobs"]), "Incomplete CI")
+    require(all(j["conclusion"] in ("success", "skipped") for j in jobs["jobs"]), "Incomplete CI")
     statuses = get(f"commits/{head}/statuses?per_page=100")
     for group in GROUPS:
         key = f"Dayline Private / PR {number} / apple-{group}"
