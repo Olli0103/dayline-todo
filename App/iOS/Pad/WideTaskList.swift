@@ -37,6 +37,8 @@ struct SelectableTaskList<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @Environment(\.wideTaskList) private var wide
+    /// While several tasks are being selected, rows and keys open none.
+    @Environment(\.phoneTaskSelection) private var batch
     @FocusState private var hasKeyboard: Bool
     @State private var isOnScreen = false
 
@@ -70,13 +72,14 @@ struct SelectableTaskList<Content: View>: View {
         } set: { task in
             // The list clears its selection when the row leaves it; the open task stays until
             // the user, or the hand-over to the next row, changes it.
-            if let task, task != wide.openTask { wide.open(task) }
+            if let task, task != wide.openTask, batch?.isActive != true { wide.open(task) }
         }
     }
 
     private func handle(_ press: KeyPress, _ wide: WideTaskListActions) -> KeyPress.Result {
         // A field inside the list (a section's inline Add Task) keeps its keys.
-        guard press.modifiers.isEmpty, let task = wide.openTask, tasks.contains(task), !FirstResponder.isEditingText
+        guard batch?.isActive != true, press.modifiers.isEmpty, let task = wide.openTask, tasks.contains(task),
+            !FirstResponder.isEditingText
         else { return .ignored }
         switch press.key {
         case .space: wide.complete()

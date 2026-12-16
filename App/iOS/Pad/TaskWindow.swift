@@ -98,9 +98,11 @@ private struct TaskWindowContent: View {
 }
 
 /// What something outside the app asks a task window to show goes to another window: a task
-/// to its own, a list to the shell.
+/// to its own, a list and Quick Add to the shell.
 private struct PassesRequestsOn: ViewModifier {
     let owner: RouteOwner
+    @State private var quickAdd = QuickAddIntentBridge.shared
+    @Environment(\.takesRequests) private var takesRequests
     @Environment(\.openWindow) private var openWindow
     @Environment(\.passRequestsOn) private var passRequestsOn
 
@@ -112,10 +114,22 @@ private struct PassesRequestsOn: ViewModifier {
                     open(id)
                 } else {
                     AppIntentBridge.shared.request(request, owner: owner)
-                    // Another window on screen takes it; otherwise a new one does.
-                    if !passRequestsOn() { openWindow(id: AppWindow.main) }
+                    passOn()
                 }
             }
+            .onChange(of: quickAdd.openRequestCount, initial: true) { passQuickAddOn() }
+            .onChange(of: takesRequests) { passQuickAddOn() }
+    }
+
+    /// Another window on screen takes the request; otherwise a new one does.
+    private func passOn() {
+        if !passRequestsOn() { openWindow(id: AppWindow.main) }
+    }
+
+    private func passQuickAddOn() {
+        guard takesRequests, quickAdd.consumeOpenRequest() else { return }
+        quickAdd.requestQuickAdd()
+        passOn()
     }
 
     private func open(_ task: TaskID) {
