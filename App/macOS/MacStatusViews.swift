@@ -136,6 +136,52 @@ struct MacPurgeNoticeBanner: View {
     }
 }
 
+/// A change to a project, a section or a label that the server refused (issue #26): the
+/// lists show the server's version again, and "Show…" opens what the user entered
+/// (``RefusedStructureSheet``). The notice stays until the change is discarded or entered
+/// again.
+struct MacRefusedStructureBanner: View {
+    let status: StatusModel
+    let change: RefusedStructureChange
+
+    @Environment(\.locale) private var locale
+    @State private var isShowingChange = false
+
+    var body: some View {
+        let presentation = RefusedStructurePresentation(
+            change, canCorrect: status.structure?.canCorrect(change) ?? false, locale: locale)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: presentation.title).font(.headline)
+                    Text(verbatim: presentation.reason).foregroundStyle(.secondaryText)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "xmark.octagon")
+                    .foregroundStyle(StatusTint(.attention))
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                isShowingChange = true
+            } label: {
+                Text(verbatim: presentation.showTitle)
+            }
+            .accessibilityIdentifier("refused-structure-show")
+        }
+        .statusBannerSurface()
+        .typesettingLanguage(locale.language)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("refused-structure-banner")
+        .sheet(isPresented: $isShowingChange) {
+            RefusedStructureSheet(status: status, change: change) { isShowingChange = false }
+        }
+    }
+}
+
 /// A change, undo or redo that couldn't be stored. The input is kept; Retry sends the
 /// same command again. For a bulk action on several tasks (issue #194) it is one banner
 /// for every change that failed ("Couldn't save 2 changes"), with one Retry, and it says

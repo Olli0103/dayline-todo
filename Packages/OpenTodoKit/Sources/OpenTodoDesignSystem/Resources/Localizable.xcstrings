@@ -3331,6 +3331,244 @@
         }
       }
     },
+    "Your change to the project “%@” was refused.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Änderung am Projekt „%@“ wurde abgelehnt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your change to the project “%@” was refused."
+          }
+        }
+      }
+    },
+    "Your change to the section “%@” was refused.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Änderung am Abschnitt „%@“ wurde abgelehnt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your change to the section “%@” was refused."
+          }
+        }
+      }
+    },
+    "Your change to the label “%@” was refused.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Änderung am Label „%@“ wurde abgelehnt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your change to the label “%@” was refused."
+          }
+        }
+      }
+    },
+    "Show…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anzeigen…"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show…"
+          }
+        }
+      }
+    },
+    "The lists show the server's version again. What you entered stays on this device until you discard it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Listen zeigen wieder die Version des Servers. Deine Eingabe bleibt auf diesem Gerät, bis du sie verwirfst."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The lists show the server's version again. What you entered stays on this device until you discard it."
+          }
+        }
+      }
+    },
+    "The server didn't save it. It is on this device only.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat es nicht gespeichert. Es ist nur auf diesem Gerät."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server didn't save it. It is on this device only."
+          }
+        }
+      }
+    },
+    "Name": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name"
+          }
+        }
+      }
+    },
+    "Colour": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Farbe"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Colour"
+          }
+        }
+      }
+    },
+    "Copy Name": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Namen kopieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Name"
+          }
+        }
+      }
+    },
+    "Enter It Again": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut eingeben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter It Again"
+          }
+        }
+      }
+    },
+    "Saving sends it as a new change.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim Sichern wird es als neue Änderung gesendet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saving sends it as a new change."
+          }
+        }
+      }
+    },
+    "Save": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sichern"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save"
+          }
+        }
+      }
+    },
+    "Your role in this project doesn't allow this change, so it can't be entered again here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Rolle in diesem Projekt erlaubt diese Änderung nicht, daher kann sie hier nicht erneut eingegeben werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your role in this project doesn't allow this change, so it can't be entered again here."
+          }
+        }
+      }
+    },
+    "Discard My Change": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meine Änderung verwerfen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard My Change"
+          }
+        }
+      }
+    },
     "The change couldn't be saved on Apple Watch.": {
       "extractionState": "manual",
       "localizations": {
@@ -3620,6 +3858,142 @@
         }
       }
     },
+    "Your tasks on this device can't be opened": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben auf diesem Gerät können nicht geöffnet werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your tasks on this device can't be opened"
+          }
+        }
+      }
+    },
+    "Dayline can't read its copy of your tasks right now. You're still signed in and nothing was deleted. Unlock the device, free up some storage and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline kann seine Kopie deiner Aufgaben gerade nicht lesen. Du bleibst angemeldet und es wurde nichts gelöscht. Entsperre das Gerät, gib Speicherplatz frei und versuch es erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline can't read its copy of your tasks right now. You're still signed in and nothing was deleted. Unlock the device, free up some storage and try again."
+          }
+        }
+      }
+    },
+    "Your tasks couldn't be prepared for this version": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben konnten nicht für diese Version vorbereitet werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your tasks couldn't be prepared for this version"
+          }
+        }
+      }
+    },
+    "The copy on this device is unchanged and nothing was deleted. You're still signed in. Try again, or quit Dayline and open it again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopie auf diesem Gerät ist unverändert und es wurde nichts gelöscht. Du bleibst angemeldet. Versuch es erneut oder beende Dayline und öffne es wieder."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copy on this device is unchanged and nothing was deleted. You're still signed in. Try again, or quit Dayline and open it again."
+          }
+        }
+      }
+    },
+    "Your tasks were saved by a newer version of Dayline": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben wurden mit einer neueren Version von Dayline gespeichert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your tasks were saved by a newer version of Dayline"
+          }
+        }
+      }
+    },
+    "This version can't read them and leaves them unchanged. Nothing was deleted. Update Dayline on this device, then try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Version kann sie nicht lesen und lässt sie unverändert. Es wurde nichts gelöscht. Aktualisiere Dayline auf diesem Gerät und versuch es dann erneut."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This version can't read them and leaves them unchanged. Nothing was deleted. Update Dayline on this device, then try again."
+          }
+        }
+      }
+    },
+    "1 change on this device hasn't been sent to your server yet. It's kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 Änderung auf diesem Gerät wurde noch nicht an deinen Server gesendet. Sie bleibt erhalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 change on this device hasn't been sent to your server yet. It's kept."
+          }
+        }
+      }
+    },
+    "%lld changes on this device haven't been sent to your server yet. They're kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Änderungen auf diesem Gerät wurden noch nicht an deinen Server gesendet. Sie bleiben erhalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld changes on this device haven't been sent to your server yet. They're kept."
+          }
+        }
+      }
+    },
     "Skipped": {
       "extractionState": "manual",
       "localizations": {
@@ -3650,6 +4024,312 @@
           "stringUnit": {
             "state": "translated",
             "value": "Undo Skip"
+          }
+        }
+      }
+    },
+    "This note changed while you were editing it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Notiz hat sich geändert, während du sie bearbeitet hast."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This note changed while you were editing it."
+          }
+        }
+      }
+    },
+    "Your draft is not saved. Choose which version to keep.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Entwurf ist nicht gespeichert. Wähle, welche Version bleibt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your draft is not saved. Choose which version to keep."
+          }
+        }
+      }
+    },
+    "Compare Versions…": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versionen vergleichen …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compare Versions…"
+          }
+        }
+      }
+    },
+    "Note Changed": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notiz geändert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Note Changed"
+          }
+        }
+      }
+    },
+    "The saved note is no longer the one your draft started from, for example because another device edited it. Both versions are kept until you choose one.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die gespeicherte Notiz ist nicht mehr die, von der dein Entwurf ausging, zum Beispiel weil ein anderes Gerät sie bearbeitet hat. Beide Versionen bleiben erhalten, bis du eine wählst."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved note is no longer the one your draft started from, for example because another device edited it. Both versions are kept until you choose one."
+          }
+        }
+      }
+    },
+    "Your Draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Entwurf"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your Draft"
+          }
+        }
+      }
+    },
+    "Saved Version": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherte Version"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved Version"
+          }
+        }
+      }
+    },
+    "No notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Notizen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No notes"
+          }
+        }
+      }
+    },
+    "Keep My Draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Meinen Entwurf behalten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep My Draft"
+          }
+        }
+      }
+    },
+    "Your draft replaces the saved version. Undo brings it back.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Entwurf ersetzt die gespeicherte Version. Mit „Widerrufen“ kommt sie zurück."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your draft replaces the saved version. Undo brings it back."
+          }
+        }
+      }
+    },
+    "Keep Saved Version": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherte Version behalten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep Saved Version"
+          }
+        }
+      }
+    },
+    "Your draft is discarded. Copy it first if you still need it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Entwurf wird verworfen. Kopiere ihn vorher, wenn du ihn noch brauchst."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your draft is discarded. Copy it first if you still need it."
+          }
+        }
+      }
+    },
+    "Copy Draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf kopieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Draft"
+          }
+        }
+      }
+    },
+    "Copy Saved Version": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherte Version kopieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Saved Version"
+          }
+        }
+      }
+    },
+    "Copied": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied"
+          }
+        }
+      }
+    },
+    "Your draft was not saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Entwurf wurde nicht gespeichert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your draft was not saved."
+          }
+        }
+      }
+    },
+    "This note can no longer be edited here. Copy your draft to keep it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Notiz lässt sich hier nicht mehr bearbeiten. Kopiere deinen Entwurf, um ihn zu behalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This note can no longer be edited here. Copy your draft to keep it."
+          }
+        }
+      }
+    },
+    "Discard Draft": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entwurf verwerfen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discard Draft"
           }
         }
       }

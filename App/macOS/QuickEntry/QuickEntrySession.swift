@@ -59,7 +59,7 @@ final class QuickEntrySession {
         store.close()
         undoScope.invalidate()
         undoHandoff.discardPending()
-        model.onSave = nil
+        model.invalidate()
         observation.cancel()
         // `discard()` does nothing while a save runs; the blank title stops that one too.
         model.title = ""

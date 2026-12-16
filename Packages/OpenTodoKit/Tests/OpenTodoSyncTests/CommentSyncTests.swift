@@ -96,6 +96,61 @@ struct CommentSyncTests {
         #expect(try await device.store.commentsSnapshot(of: "own-task").count == 1)
     }
 
+    /// Insert the edit after the server snapshots its reply, before the engine applies it.
+    private actor EditingTransport: SyncTransport {
+        let server: FakeSyncServer
+        var edit: (@Sendable () async throws -> Void)?
+
+        init(server: FakeSyncServer, edit: @escaping @Sendable () async throws -> Void) {
+            self.server = server
+            self.edit = edit
+        }
+
+        func exchange(_ request: SyncRequest) async throws -> SyncResponse {
+            let response = try await server.exchange(request)
+            let pending = edit
+            edit = nil
+            try await pending?()
+            return response
+        }
+    }
+
+    @Test("Access loss removes local and incoming comments before another upload", arguments: [false, true])
+    func inFlightCommentPurge(incoming: Bool) async throws {
+        let server = FakeSyncServer()
+        let device = Device("opentodo-apple:device-a")
+        server.update { $0.memberships = ["shared"] }
+        server.write("project", "shared", "name", .string("Shared"), ts: 1)
+        server.write("task", "t1", "title", .string("Shared task"), ts: 2)
+        server.write("task", "t1", "project_id", .string("shared"), ts: 2)
+        writeComment(server, "mine", task: "own-task", ts: 3)
+        #expect(await device.engine(server).sync().outcome == .completed)
+
+        server.update { $0.memberships = [] }
+        if incoming { writeComment(server, "remote", ts: 4) }
+        let transport = EditingTransport(server: server) {
+            let comment = TaskComment(id: "local", taskID: "t1", authorID: "me", body: "Draft")
+            let rowOnly = TaskComment(id: "row", taskID: "t1", authorID: "me", body: "Stored")
+            var ops = ["task_id": "t1", "author_id": "me", "body": "Draft"].map {
+                LocalOp(entity: .comment("local"), field: $0.key, value: JSONCoding.encode($0.value))
+            }
+            ops.append(LocalOp(entity: .comment("queued"), field: "task_id", value: JSONCoding.encode("t1")))
+            let change = LocalChange(
+                commandID: .generate(), comments: [comment, rowOnly], ops: ops, now: device.clock.now)
+            _ = try await device.store.applyLocalChange(change)
+        }
+        let engine = device.engine(transport)
+        #expect(await engine.sync().outcome == .completed)
+        #expect(try await device.store.write { try $0.task("t1") } == nil)
+        #expect(try await device.store.commentsSnapshot(of: "t1").isEmpty)
+        #expect(try await device.store.pendingOps(.all, limit: nil).isEmpty)
+        #expect(await engine.sync().outcome == .completed)
+        #expect(!server.requests.flatMap(\.ops).contains { $0.entity == "comment" })
+        let registers = try await device.registerValues()
+        #expect(!registers.keys.contains { $0.hasPrefix("comment/local/") || $0.hasPrefix("comment/remote/") })
+        #expect(try await device.store.commentsSnapshot(of: "own-task").map(\.id) == ["mine"])
+    }
+
     @Test("Others' assignments, completions, reopenings and comments are signalled with what the device knows")
     func signals() async throws {
         let server = FakeSyncServer()

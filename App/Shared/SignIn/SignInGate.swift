@@ -92,7 +92,7 @@ struct SignInGate: ViewModifier {
                 // "Sign in again" is not drawn here: the lists show it above their rows
                 // (``SignInAgainSection``, ``SignInAgainBanners``). A banner in this view's
                 // top safe area sat behind the navigation bar's title (issue #311).
-                content
+                accountContent(content)
                     .signOutConfirmation(model)
                     .sheet(
                         isPresented: Binding(
@@ -118,7 +118,22 @@ struct SignInGate: ViewModifier {
         .accessLoginSheet(model.isRenewingSignIn ? nil : accessLogin)
         .environment(browserLogin)
         .animation(.default, value: model.account)
+        .animation(.default, value: model.databaseUnavailable)
         .animation(.default, value: onboarding.showsContentWithoutAccount)
+    }
+
+    /// The account's content, or why its database cannot be used (issue #28): a database
+    /// that did not open is never shown as an empty account. Retry opens it again.
+    @MainActor @ViewBuilder
+    private func accountContent(_ content: Content) -> some View {
+        if model.account != nil, let unavailable = model.databaseUnavailable {
+            DatabaseUnavailableView(unavailable: unavailable, isRetrying: model.isRetryingDatabase) {
+                Task { await model.retryDatabase() }
+            }
+            .transition(.opacity)
+        } else {
+            content
+        }
     }
 
     /// Closes the flow that renews the token and ends an Access login it still waits for,

@@ -44,7 +44,8 @@ public enum ErrorContext: Hashable, Sendable {
 /// tested on Linux. ``ErrorBanner`` shows it; other screens may lay it out themselves.
 ///
 /// Nothing here contains credentials, hostnames or task content: only the texts, the
-/// server and minimum versions, an HTTP status and a Cloudflare Ray ID.
+/// server and minimum versions, an HTTP status, a Cloudflare Ray ID and a number of
+/// unsent changes.
 public struct ErrorPresentation: Hashable, Sendable {
     /// The headline, for example "Your server isn't reachable right now".
     public var title: String
@@ -93,6 +94,30 @@ public struct ErrorPresentation: Hashable, Sendable {
         case .signInNotSaved:
             self.init(title: text(.signInNotSavedTitle), message: text(.signInNotSavedMessage),
                       actions: actions, symbolName: "key.slash")
+        }
+    }
+
+    /// What the app shows instead of an account's content while its database cannot be used
+    /// (``DatabaseUnavailable``, issue #28): which of the three it is, that the user is
+    /// still signed in and nothing was deleted, and "Retry". The unsent changes are named
+    /// only when the database itself reported them and there are any; an unknown number
+    /// says nothing instead of guessing.
+    public init(_ unavailable: DatabaseUnavailable, locale: Locale = .current) {
+        let text = Localizer(locale: locale)
+        var details: [String] = []
+        if let count = unavailable.unsentChangeCount, count > 0 {
+            details.append(count == 1 ? text(.databaseUnsentChange) : text(.databaseUnsentChanges, count))
+        }
+        switch unavailable.problem {
+        case .openFailed:
+            self.init(title: text(.databaseOpenFailedTitle), message: text(.databaseOpenFailedMessage),
+                      details: details, actions: [.retry], symbolName: "externaldrive.badge.exclamationmark")
+        case .migrationFailed:
+            self.init(title: text(.databaseMigrationFailedTitle), message: text(.databaseMigrationFailedMessage),
+                      details: details, actions: [.retry], symbolName: "externaldrive.badge.exclamationmark")
+        case .newerSchema:
+            self.init(title: text(.databaseNewerSchemaTitle), message: text(.databaseNewerSchemaMessage),
+                      details: details, actions: [.retry], symbolName: "arrow.up.circle")
         }
     }
 

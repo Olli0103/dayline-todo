@@ -92,8 +92,28 @@ class PlanTests(unittest.TestCase):
         notes = [b"website/changelog.html"]
         self.assertEqual(plan("main_push", notes), ("Content", True, "", ""))
         self.assertEqual(plan("main_push", notes + [self.path]), ("Full", True, "", ""))
-        for paths in ([], [self.path], [b".github/workflows/ci.yml"], [b"unknown"]):
+        for paths in ([], [self.path], [b"unknown"]):
             self.assertEqual(plan("main_push", paths)[0], "Full")
+
+    def test_ci_only_and_mixed(self):
+        files = [b".github/workflows/ci.yml", b"scripts/ci/partition.py", b"scripts/ci/run-watch-snapshots.sh",
+                 b".github/dependabot.yml", b"docs/workflow.md", b"CONTRIBUTING.md"]
+        for event in ("pull_request", "main_push", "push"):
+            self.assertEqual(plan(event, files)[0], "CI")
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertEqual(plan(event, files)[0], "Full")
+        for extra in (self.path, b"scripts/ci/x25519/main.swift", b"scripts/release/archive.sh",
+                      b"App/New.swift", b"scripts/ci/unknown", b"Tests/Snapshots.swift"):
+            self.assertEqual(plan("pull_request", files + [extra])[0], "Full")
+            self.assertEqual(plan("main_push", files + [extra])[0], "Full")
+
+    def test_four_files_for_one_suite(self):
+        paths = sorted(f"Packages/OpenTodoKit/{root}/QuickAdd/{file}{suffix}.swift".encode()
+                       for root, suffix in (("Sources/OpenTodoFeatures", ""), ("Tests/OpenTodoFeaturesTests", "Tests"))
+                       for file in ("QuickAddRecognition", "QuickAddEditor"))
+        stats = b"".join(b"1\t1\t" + path + b"\0" for path in paths)
+        self.assertEqual(plan("pull_request", paths, stats)[3], "QuickAddTests")
+        self.assertEqual(plan("pull_request", paths, stats.split(b"\0", 1)[1])[0], "Full")
 
     def test_events(self):
         for event in ("schedule", "workflow_dispatch"):

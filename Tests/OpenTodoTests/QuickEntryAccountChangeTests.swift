@@ -201,7 +201,7 @@ private struct Account {
 }
 
 @MainActor
-private final class NoRegistrar: GlobalShortcutRegistrar {
+final class NoRegistrar: GlobalShortcutRegistrar {
     func register(_ shortcut: GlobalShortcut) -> Bool { true }
     func unregister() {}
 }

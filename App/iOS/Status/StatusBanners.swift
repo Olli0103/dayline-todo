@@ -52,10 +52,11 @@ struct ListStatusBanners: View {
 
     static func isVisible(status: StatusModel, undo: UndoCoordinator?) -> Bool {
         status.banner != nil || undo?.failure != nil || status.purgeNotice != nil
+            || !status.refusedStructureChanges.isEmpty
     }
 
-    /// The failed write first (the user just did it), then the purge notice, then the
-    /// sync status.
+    /// The failed write first (the user just did it), then the purge notice, the refused
+    /// changes to projects, sections and labels (issue #26), then the sync status.
     struct Stack: View {
         let status: StatusModel
         let undo: UndoCoordinator?
@@ -67,6 +68,9 @@ struct ListStatusBanners: View {
                 }
                 if let notice = status.purgeNotice {
                     PurgeNoticeBanner(notice: notice) { await status.dismissPurgeNotice() }
+                }
+                ForEach(status.refusedStructureChanges) { change in
+                    RefusedStructureBanner(status: status, change: change)
                 }
                 if let banner = status.banner {
                     StatusBannerView(banner: banner) { await status.retryFailedChanges() }
@@ -279,6 +283,54 @@ struct PurgeNoticeBanner: View {
         }
         .typesettingLanguage(locale.language)
         .accessibilityIdentifier("purge-notice-banner")
+    }
+}
+
+/// A change to a project, a section or a label that the server refused (issue #26): the
+/// lists show the server's version again, and "Show…" opens what the user entered
+/// (``RefusedStructureSheet``). The notice stays until the change is discarded or entered
+/// again.
+struct RefusedStructureBanner: View {
+    let status: StatusModel
+    let change: RefusedStructureChange
+
+    @Environment(\.locale) private var locale
+    @State private var isShowingChange = false
+
+    var body: some View {
+        let presentation = RefusedStructurePresentation(
+            change, canCorrect: status.structure?.canCorrect(change) ?? false, locale: locale)
+        StatusBannerSurface {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: presentation.title)
+                        .font(.headline)
+                    Text(verbatim: presentation.reason)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "xmark.octagon")
+                    .foregroundStyle(StatusTint(.attention))
+                    .font(.headline)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
+        } actions: {
+            Button {
+                isShowingChange = true
+            } label: {
+                Text(verbatim: presentation.showTitle)
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("refused-structure-show")
+        }
+        .typesettingLanguage(locale.language)
+        .accessibilityIdentifier("refused-structure-banner")
+        .sheet(isPresented: $isShowingChange) {
+            RefusedStructureSheet(status: status, change: change) { isShowingChange = false }
+        }
     }
 }
 

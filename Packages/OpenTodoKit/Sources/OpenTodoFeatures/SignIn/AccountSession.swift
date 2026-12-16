@@ -95,6 +95,12 @@ public struct OpenedRepository: Sendable {
 ///   (``recoverSignIn()``, the notice's Retry, or the next request by itself).
 /// - **Stored "token rejected"**: checked once per launch with the server
 ///   (``AccountManager/recheckRejectedToken(_:)``); a token that works ends "Sign in again".
+/// - **Unavailable database** (issue #28): when the account's database cannot be opened or
+///   migrated, or was written by a newer version of the app, the account stays signed in,
+///   ``repository`` stays `nil` and ``databaseUnavailable`` says which it is, with the
+///   unsent changes where they could be counted. That is never an empty account: the
+///   database is left as it is, and nothing is deleted, replaced or reset. It is opened
+///   again by the notice's Retry (``retryDatabase()``) and with ``recoverSignIn()``.
 ///
 /// Everything that must follow the account (App Intents, Quick Add's and Quick Entry's
 /// drafts, the Watch link) listens to ``onRepositoryChange`` and reads ``repository``,
@@ -133,6 +139,11 @@ public final class AccountSession {
     /// gate carries the same value to the views (``SignInGateModel/storageNotice``), and its
     /// "Retry" is ``retryStorage()``.
     public private(set) var storageNotice: StorageNotice?
+    /// Why the signed-in account's database cannot be used, while it cannot (issue #28):
+    /// ``repository`` is `nil` then, and the app shows this instead of the account's
+    /// content. The gate carries the same value to the views
+    /// (``SignInGateModel/databaseUnavailable``), and its "Retry" is ``retryDatabase()``.
+    public private(set) var databaseUnavailable: DatabaseUnavailable?
     /// The account's sync triggers; attached to the repository while one is open.
     public var sync: SyncScheduler { channels.sync }
     /// The account's live-updates stream; attached while a repository is open.
@@ -207,10 +218,13 @@ public final class AccountSession {
         }
         gate.hasUnconfirmedIdentity = { result in manager.hasUnconfirmedIdentity(result) }
         gate.onRetryStorage = { [weak self] in await self?.retryStorage() }
+        gate.onRetryDatabase = { [weak self] in self?.retryDatabase() }
         gate.signInDiagnostics = { [weak self] in self?.signInDiagnostics ?? SettingsDiagnostics.SignIn() }
         refreshStorageNotice()
         gate.unsentChangeCount = { [weak self] in
-            guard let repository = self?.repository else { return 0 }
+            guard let self else { return 0 }
+            // Without a repository, only what the unavailable database itself reported.
+            guard let repository = self.repository else { return self.databaseUnavailable?.unsentChangeCount ?? 0 }
             return await UnsentChanges.count(in: repository)
         }
         if let current {
@@ -299,13 +313,25 @@ public final class AccountSession {
     /// available (the first unlock after a restart); it costs nothing when nothing is
     /// wrong.
     /// - An account list that could not be read is read again; the stored account opens.
+    /// - A database that could not be used is opened again (issue #28).
     /// - Credentials the Keychain could not hand out are read again; sync runs.
     /// - A stored "token rejected" is checked with the server, until one check in this
     ///   launch got an answer about the token.
     public func recoverSignIn() async {
-        reloadStore()
+        // An account that this call opened has just tried its database.
+        if !reloadStore() { retryDatabase() }
         retryCredentials()
         await recheckRejectedToken()
+    }
+
+    /// "Retry" on the database notice (issue #28): opens the signed-in account's database
+    /// again, and only that one. When it opens, the account's repository, drafts and sync
+    /// start as at launch and ``databaseUnavailable`` is `nil`; otherwise the notice says
+    /// what is wrong now. Nothing is deleted or reset either way. Does nothing while the
+    /// database is open or nobody is signed in.
+    public func retryDatabase() {
+        guard databaseUnavailable != nil, repository == nil, let account else { return }
+        open(account)
     }
 
     /// Reads the account list again after a launch that could not, and opens the stored
@@ -477,6 +503,13 @@ public final class AccountSession {
             Task { await opened.repository.retryFailed() }
             return
         }
+        if stored.id == account?.id, databaseUnavailable != nil {
+            // The same account, whose database could not be used (issue #28): nobody signed
+            // out, so nothing is closed or reported as gone. Its database is tried again.
+            account = stored
+            open(stored)
+            return
+        }
         if let detached = close() { Task { await detached.cancelScheduledRuns() } }
         account = stored
         open(stored)
@@ -545,6 +578,7 @@ public final class AccountSession {
             let session = AccountSyncSession(
                 owner: account.id, opened: opened, channels: channels)
             running = session
+            setDatabaseUnavailable(nil)
             dataFolder = folder
             quickAddDraftStore = AccountQuickAddDraftStore(
                 folder.map { FileQuickAddDraftStore(url: $0.quickAddDraft) } ?? InMemoryQuickAddDraftStore())
@@ -561,18 +595,29 @@ public final class AccountSession {
             }
             refreshCredentialsProblem()
         } catch {
-            // The database could not be opened (disk full, …). The content shows the
-            // repository's absence as "no cached data"; signing in again retries.
+            // The database could not be used (issue #28). The account stays signed in and
+            // its database stays as it is: the app shows why instead of an empty account,
+            // and Retry opens it again. A failure that does not say what it is (the
+            // account's folder could not be made, …) is one of opening.
             running = nil
             repository = nil
+            setDatabaseUnavailable((error as? DatabaseUnavailable) ?? DatabaseUnavailable(.openFailed))
         }
+    }
+
+    private func setDatabaseUnavailable(_ unavailable: DatabaseUnavailable?) {
+        if databaseUnavailable != unavailable { databaseUnavailable = unavailable }
+        if gate.databaseUnavailable != unavailable { gate.databaseUnavailable = unavailable }
     }
 
     private func close() -> SyncTarget? {
         let detached = running?.stop()
-        let hadRepository = repository != nil
+        let hadRepository = repository != nil || databaseUnavailable != nil
         running = nil
         repository = nil
+        // The notice belongs to the account that was open: none after a sign-out, and
+        // another account's database is opened and judged on its own.
+        setDatabaseUnavailable(nil)
         dataFolder = nil
         // A window still open on this account must not write its draft back (sign-out
         // deletes the folder; another account has its own draft).

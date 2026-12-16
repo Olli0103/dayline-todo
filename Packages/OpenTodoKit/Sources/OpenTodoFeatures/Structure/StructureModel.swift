@@ -225,6 +225,41 @@ public final class StructureModel {
         await run(StructureCommand(.moveLabel(label.id, step)), .label, .moved, name: label.name)
     }
 
+    // MARK: Refused changes (issue #26)
+
+    /// `true` when the user may enter a change the server refused again: by their current
+    /// role in the item's project (``RefusedStructureChange/canCorrect(with:)``).
+    public func canCorrect(_ change: RefusedStructureChange) -> Bool {
+        change.canCorrect(with: change.projectID.map { rights(of: $0) } ?? .personal)
+    }
+
+    /// Enters a refused change again, with `name` in place of the refused name (the colour
+    /// as it was chosen): a new change with Undo, planned against the user's current role
+    /// like any other, so it is refused here when the role no longer allows it. Once it is
+    /// queued, the refused one is discarded.
+    /// - Returns: `nil` when it was queued, else why not; the refused change then stays.
+    @discardableResult
+    public func correct(_ change: RefusedStructureChange, name: String) async -> StructureFailure? {
+        guard canCorrect(change) else { return .notAllowed }
+        let newName: String? = change.name == nil ? nil : name
+        let command: StructureCommand
+        let kind: StructureUndo.Kind
+        switch change.kind {
+        case .project:
+            command = StructureCommand(.editProject(ProjectID(change.entityID), name: newName, color: change.color))
+            kind = .project
+        case .section:
+            command = StructureCommand(.renameSection(SectionID(change.entityID), name: name))
+            kind = .section
+        case .label:
+            command = StructureCommand(.editLabel(LabelID(change.entityID), name: newName, color: change.color))
+            kind = .label
+        }
+        let failure = await run(command, kind, .changed, name: newName ?? change.currentName)
+        if failure == nil { await repository.dismissRefusedStructureChange(change.id) }
+        return failure
+    }
+
     private func run(
         _ command: StructureCommand, _ kind: StructureUndo.Kind, _ change: StructureUndo.Change, name: String
     ) async -> StructureFailure? {

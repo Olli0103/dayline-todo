@@ -23,6 +23,10 @@ import UIKit
 /// the subtitle (the shell's `DetailUndo`), because the bottom accessory is off on a
 /// pushed detail.
 ///
+/// The one thing not saved on its own is a note draft that meets another version (issue
+/// #27): when another device changed the note during editing, or the note became
+/// read-only, a notice under the notes says so and the user chooses (``NoteDraftNotice``).
+///
 /// **Comments** (issue #159) follow the subtasks: the threads and a field for a new comment
 /// (``TaskCommentsSection``).
 ///
@@ -57,6 +61,8 @@ struct TaskDetailScreen: View {
     @FocusState private var focusedField: Field?
     /// The formatted notes were tapped: the field replaces them and takes the focus.
     @State private var opensNotes = false
+    /// Both versions of a note that another device changed during editing (issue #27).
+    @State private var isComparingNoteVersions = false
 
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
@@ -142,6 +148,7 @@ struct TaskDetailScreen: View {
             customRepeat
         }
         .refusedChangeSheet(model)
+        .noteDraftConflictSheet(model, isPresented: $isComparingNoteVersions)
     }
 
     /// The widest the form gets (about 70 characters of body text, design review D-7).
@@ -233,6 +240,13 @@ struct TaskDetailScreen: View {
                     .padding(.leading, isTitleStacked ? 0 : CompletionButton.titleInset)
 
                 notes(task)
+
+                // A draft that could not simply be saved (issue #27): another device changed
+                // the note, or it became read-only. The user decides what happens to it.
+                if model.noteConflict != nil || model.unsavedNoteDraft != nil {
+                    NoteDraftNotice(model: model) { isComparingNoteVersions = true }
+                        .padding(.leading, isTitleStacked ? 0 : CompletionButton.titleInset)
+                }
 
                 if task.serverFacts.hasNoteDocument, !task.areNotesEncrypted {
                     NoteAppendsView(appends: appends.appends) { isAddingToNote = true }

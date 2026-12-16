@@ -126,7 +126,9 @@ enum ExchangeApplier {
             metadata.firstCopyComplete = false
             try metadata.write(tx)
             try adjustClock(serverTime: response.serverTime, receivedAt: receivedAt, restamping: answer, in: tx)
-            result.diagnostics = try materialize(answer.touched(), purged: [], in: tx)
+            result.diagnostics = try materialize(
+                answer.touched(), purged: [], refusedFields: answer.refusedFields, in: tx)
+            try RefusedStructureChanges.changes(in: tx)
             result.regenerated = true
             result.restamped = answer.clockSkew.count
             return result
@@ -152,8 +154,9 @@ enum ExchangeApplier {
         // "Purging a task purges its comments" (docs/sync.md, "Comments"), here also for the
         // tasks of a shared project this account left (issue #159).
         let markedComments = Set(purged.filter { $0.kind == .comment })
-        purged += try comments(ofTasks: Set(purged.filter { $0.kind == .task }.map(\.id)), in: tx)
-            .filter { !markedComments.contains($0) }
+        purged += try comments(
+            ofTasks: Set(purged.filter { $0.kind == .task }.map(\.id)), pulled: response.ops, in: tx
+        ).filter { !markedComments.contains($0) }
         let purgedSet = Set(purged)
 
         let received = response.ops.map { op in
@@ -177,7 +180,9 @@ enum ExchangeApplier {
 
         var touched = answer.touched()
         touched.formUnion(received.map(\.entity))
-        result.diagnostics = try materialize(touched, purged: purgedSet, in: tx)
+        result.diagnostics = try materialize(touched, purged: purgedSet, refusedFields: answer.refusedFields, in: tx)
+        // Issue #26: what the user entered for an item that just left the account goes too.
+        try RefusedStructureChanges.changes(in: tx)
 
         // Issue #159: who created which task, and what others changed. Not from a first
         // copy or a new member's catch-up pages: those replay history, not news.
@@ -232,6 +237,16 @@ enum ExchangeApplier {
             acknowledged = sent.map(\.id).filter { !rejected.contains($0) }
         }
 
+        var refusedFields: [EntityRef: Set<String>] {
+            var fields: [EntityRef: Set<String>] = [:]
+            for rejection in final {
+                guard let op = sentByID[rejection.opID], RefusedStructureChanges.kinds.contains(op.entity.kind)
+                else { continue }
+                fields[op.entity, default: []].insert(op.field)
+            }
+            return fields
+        }
+
         /// Entities whose rows may change: everything sent.
         func touched() -> Set<EntityRef> {
             Set(sentByID.values.map(\.entity))
@@ -243,9 +258,14 @@ enum ExchangeApplier {
     /// dropped, and so are those of projects, sections and labels (issue #320) and of
     /// notes (copied when a shared project is deleted, issue #334), which no task's refused
     /// changes list: their command's outcome records the refusal and the rows go back to
-    /// the server's values. `unknown_field` ops are kept as failed and offered again on
-    /// Retry.
+    /// the server's values. What the user entered for a project, section or label is kept
+    /// first (``RefusedStructureChanges``, issue #26). `unknown_field` ops are kept as
+    /// failed and offered again on Retry.
     private static func settleRefusals(_ answer: Classification, in tx: any LocalStoreTransaction) throws {
+        try RefusedStructureChanges.record(
+            answer.final.compactMap { refusal in
+                answer.sentByID[refusal.opID].map { (op: $0, reason: refusal.reason) }
+            }, in: tx)
         try tx.markOpsRejected(answer.final)
         let structureKinds: Set<EntityKind> = [.project, .section, .label, "note"]
         let reemitted = answer.final.map(\.opID).filter { id in
@@ -278,14 +298,34 @@ enum ExchangeApplier {
         return tasks.sorted().map { EntityRef(kind: .task, id: $0) }
     }
 
-    /// The comments of purged tasks, found by their confirmed `task_id` (issue #159).
-    private static func comments(ofTasks tasks: Set<String>, in tx: any LocalStoreTransaction) throws -> [EntityRef] {
+    /// Comment ownership is immutable. A local edit made during the exchange may have
+    /// only a row or queued association, and the reply may introduce a new comment.
+    private static func comments(
+        ofTasks tasks: Set<String>, pulled: [SyncOp], in tx: any LocalStoreTransaction
+    ) throws -> [EntityRef] {
         guard !tasks.isEmpty else { return [] }
-        var comments: [EntityRef] = []
-        for register in try tx.fieldRegisters()
-        where register.entity.kind == .comment && register.field == CommentField.taskID.rawValue {
-            if let task = (try? JSONDecoder().decode(String?.self, from: register.value)) ?? nil, tasks.contains(task) {
-                comments.append(register.entity)
+        var comments = Set<EntityRef>()
+        for task in tasks {
+            for row in try tx.comments(ofTask: TaskID(task)) {
+                comments.insert(.comment(row.id))
+            }
+        }
+        let field = CommentField.taskID.rawValue
+        let decoder = JSONDecoder()
+        func collect(_ entity: EntityRef, _ value: Data) {
+            if let task = try? decoder.decode(String.self, from: value), tasks.contains(task) {
+                comments.insert(entity)
+            }
+        }
+        for register in try tx.fieldRegisters() where register.entity.kind == .comment && register.field == field {
+            collect(register.entity, register.value)
+        }
+        for op in try tx.pendingOps(.all, limit: nil) where op.entity.kind == .comment && op.field == field {
+            collect(op.entity, op.value)
+        }
+        for op in pulled where op.entity == EntityKind.comment.rawValue && op.field == field {
+            if case let .string(task) = op.value, tasks.contains(task) {
+                comments.insert(.comment(CommentID(op.entityId)))
             }
         }
         return comments.sorted()
@@ -314,12 +354,23 @@ enum ExchangeApplier {
     /// reminders and comments (``RowMaterializer``). Saved locations and reminders stored before
     /// this version are derived by the store's migration v7, not by ``catchUpRows(in:)``.
     static func materialize(
-        _ touched: Set<EntityRef>, purged: Set<EntityRef>, in tx: any LocalStoreTransaction
+        _ touched: Set<EntityRef>, purged: Set<EntityRef>, refusedFields: [EntityRef: Set<String>] = [:],
+        in tx: any LocalStoreTransaction
     ) throws -> [SyncDiagnostic] {
         var diagnostics: [SyncDiagnostic] = []
         for entity in touched.sorted() where !purged.contains(entity) {
             let pending = try tx.pendingOps(.entity(entity), limit: nil)
-            let winners = RowMaterializer.winners(registers: try tx.fieldRegisters(of: entity), pending: pending)
+            let registers = try tx.fieldRegisters(of: entity)
+            var winners = RowMaterializer.winners(registers: registers, pending: pending)
+            // An optional field can be absent on a confirmed item. After a refusal
+            // restore its default only if neither a register nor a queued edit wins.
+            // These defaults are for the row only and never enter the sync store.
+            if let fields = refusedFields[entity], !registers.isEmpty {
+                for field in ["deleted_at", "color"] where fields.contains(field) && winners[field] == nil {
+                    winners[field] = FieldRegister(
+                        entity: entity, field: field, value: Data("null".utf8), ts: 0, device: "")
+                }
+            }
             switch entity.kind {
             case .task:
                 let id = TaskID(entity.id)

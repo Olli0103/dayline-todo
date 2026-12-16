@@ -49,7 +49,9 @@ public final class TaskDetailModel {
     /// The title being edited. Saved by ``commitTitle()``. Follows the stored title
     /// (for example after an undo) as long as it has no unsaved edits.
     public var titleDraft = ""
-    /// The notes being edited. Saved by ``commitNotes()``, with the same rule.
+    /// The notes being edited. Saved by ``commitNotes()``, with the same rule, unless the
+    /// stored note changed under the edit (``noteConflict``) or became read-only
+    /// (``unsavedNoteDraft``).
     public var notesDraft = ""
     /// The title of the subtask being typed in the checklist's "Add subtask" field.
     /// Added by ``commitSubtask()``.
@@ -70,6 +72,19 @@ public final class TaskDetailModel {
     public private(set) var refusedChange: RefusedChangeSummary?
     /// The last "Keep Server's Version" did not work; the sheet says so and stays open.
     public private(set) var keepServerVersionFailed = false
+    /// Text the user typed into the notes that could not be saved because the note became
+    /// read-only while it was edited (issue #27): it turned into a document or was
+    /// encrypted on another device, or the user may now only view its project. Offered
+    /// for copying while the task is still in the user's reach; the stored note is left
+    /// as it is. `nil` without such text.
+    public private(set) var unsavedNoteDraft: String?
+
+    /// The stored note that ``notesDraft`` is an edit of: the draft has unsaved text
+    /// while the two differ.
+    private var notesDraftBase = ""
+    /// The draft came back from ``NoteDraftShelf``: it waits for the user's choice even
+    /// when the stored note is the one it started from again.
+    private var isNotesDraftHeld = false
 
     /// The title as it was when the detail found the task: a date it already named is
     /// not suggested (``whenSuggestion(calendar:)``).
@@ -86,6 +101,15 @@ public final class TaskDetailModel {
     @ObservationIgnored private let repository: any Repository
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private var editQueue: Task<Void, Never>?
+    /// Where a draft this detail must not save on its own outlives it; `nil` keeps it in
+    /// this model only.
+    @ObservationIgnored private let heldNoteDrafts: NoteDraftShelf?
+    /// This model put the task's entry on ``heldNoteDrafts`` or took it over, so it is
+    /// the one that removes it.
+    @ObservationIgnored private var hasShelvedNoteDraft = false
+    /// The notes this model is writing, until a snapshot shows them or the write ends:
+    /// that snapshot is this model's own change, not another device's.
+    @ObservationIgnored private var notesBeingSaved: String?
     /// Follows the sections of ``sectionsProjectID`` while ``run()`` runs.
     @ObservationIgnored private var sectionsObserver: Task<Void, Never>?
     @ObservationIgnored private var sectionsProjectID: ProjectID?
@@ -98,6 +122,7 @@ public final class TaskDetailModel {
     ///   - taskID: The task to show.
     ///   - initialTask: The task as the list showed it, so the screen has content
     ///     before the first snapshot arrives.
+    ///   - noteDrafts: Where an unsettled note draft outlives the detail (issue #27).
     ///   - now: The clock for completion times, When choices and today's date.
     public init(
         taskID: TaskID,
@@ -107,6 +132,7 @@ public final class TaskDetailModel {
         status: StatusModel,
         projects: ProjectsModel,
         team: TeamModel? = nil,
+        noteDrafts: NoteDraftShelf? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.taskID = taskID
@@ -115,6 +141,7 @@ public final class TaskDetailModel {
         self.status = status
         self.projects = projects
         self.team = team
+        self.heldNoteDrafts = noteDrafts
         self.now = now
         if let initialTask, initialTask.id == taskID {
             update(initialTask)
@@ -274,22 +301,74 @@ public final class TaskDetailModel {
     }
 
     /// Saves the notes draft. Blank notes are stored as no notes.
+    ///
+    /// Nothing is saved over a version the user has not seen (issue #27): while another
+    /// device's revision stands against the draft (``noteConflict``) both are kept until
+    /// ``resolveNoteConflict(_:keeping:)``, and a draft of a note that became read-only
+    /// is set aside for copying (``unsavedNoteDraft``). A task that is gone or out of the
+    /// user's reach takes no write.
     public func commitNotes() async {
         await serially { [self] in
-            guard let task else { return }
+            guard let task, phase == .loaded else { return }
+            defer { shelveNoteDraft() }
             // An encrypted note is never in the draft, so the empty draft must not clear
-            // it; a note that is a document is read-only here (issue #401).
-            guard task.canEditNotes else {
-                notesDraft = task.editableNotes
+            // it; a note that is a document is read-only here (issue #401), as is every
+            // note of a project the user may only view.
+            guard task.canEditNotes, !isReadOnly else {
+                setAsideUnsavedNotes(showing: task.editableNotes)
                 return
             }
-            let notes = notesDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : notesDraft
-            if notes == nil { notesDraft = "" }
-            var edited = task
-            edited.notes = notes
-            guard let command = Command.update(task, to: edited) else { return }
-            await perform(command, action: .notesChanged)
+            guard noteConflict == nil else { return }
+            await saveNotesDraft(over: task)
         }
+    }
+
+    // MARK: Note drafts and other devices (issue #27)
+
+    /// The stored note changed while the user was editing it: another device saved a
+    /// revision of the same text (or the user undid an earlier save while typing on).
+    /// Both versions, until the user chooses (``resolveNoteConflict(_:keeping:)``); until
+    /// then ``commitNotes()`` saves nothing, the draft stays in the field and can still
+    /// be edited. `nil` without unsaved text, when the stored note is the draft's own
+    /// start or equal to the draft, and for a note that can't be edited here
+    /// (``unsavedNoteDraft`` then).
+    public var noteConflict: NoteDraftConflict? {
+        guard phase == .loaded, let task, task.canEditNotes, !isReadOnly, notesDraft != notesDraftBase
+        else { return nil }
+        let stored = task.editableNotes
+        guard stored != (Self.savedNotes(notesDraft) ?? ""), stored != notesDraftBase || isNotesDraftHeld
+        else { return nil }
+        return NoteDraftConflict(draft: notesDraft, storedNotes: stored)
+    }
+
+    /// Settles `conflict` as the user chose. Keeping the draft saves it in place of the
+    /// stored version, as one undoable change (Undo brings the other version back);
+    /// keeping the stored version drops the draft.
+    ///
+    /// Does nothing when `conflict` is no longer ``noteConflict``: the note changed
+    /// again, or the draft did, and the user chooses between the versions that are there
+    /// now.
+    public func resolveNoteConflict(_ conflict: NoteDraftConflict, keeping version: NoteDraftVersion) async {
+        await serially { [self] in
+            guard let task, conflict == noteConflict else { return }
+            defer { shelveNoteDraft() }
+            switch version {
+            case .stored:
+                isNotesDraftHeld = false
+                notesDraftBase = conflict.storedNotes
+                notesDraft = conflict.storedNotes
+            case .draft:
+                // followNotes advances the base when the write succeeds. Until then,
+                // keep the conflict so a failed save survives closing the detail.
+                await saveNotesDraft(over: task)
+            }
+        }
+    }
+
+    /// Drops ``unsavedNoteDraft``: the user copied it or does not need it.
+    public func discardUnsavedNoteDraft() {
+        unsavedNoteDraft = nil
+        shelveNoteDraft()
     }
 
     /// Sets the due day, keeping an existing time and time zone; `nil` removes the
@@ -726,6 +805,114 @@ public final class TaskDetailModel {
         return TaskDraft(title: singleLine).trimmedTitle
     }
 
+    /// The notes a draft is saved as: as typed, or no notes (`nil`) for a blank draft.
+    static func savedNotes(_ draft: String) -> String? {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : draft
+    }
+
+    /// Writes the notes draft over the notes of `task`, the task as last seen.
+    private func saveNotesDraft(over task: TaskItem) async {
+        let notes = Self.savedNotes(notesDraft)
+        if notes == nil { notesDraft = "" }
+        var edited = task
+        edited.notes = notes
+        guard let command = Command.update(task, to: edited) else {
+            // Nothing to write: the draft is the stored note.
+            notesDraftBase = task.editableNotes
+            return
+        }
+        notesBeingSaved = notes ?? ""
+        await perform(command, action: .notesChanged)
+        // A write that failed shows nothing: a later revision with this text is not it.
+        notesBeingSaved = nil
+    }
+
+    /// Follows the stored note of `new`, the task about to be shown (issue #27). A draft
+    /// without unsaved text shows the stored note, as after an undo or a sync. One with
+    /// unsaved text stays as typed: saved here, it is no longer unsaved; a note that
+    /// became read-only sets it aside (``unsavedNoteDraft``); otherwise it remains an
+    /// edit of the note it started from, which makes another device's revision a
+    /// ``noteConflict`` instead of something to write over.
+    private func followNotes(of new: TaskItem, isFirst: Bool) {
+        let stored = new.editableNotes
+        // This model's own save, also when the user typed on while it was written.
+        let isOwnSave = stored == notesBeingSaved
+        if isOwnSave { notesBeingSaved = nil }
+        if isFirst || notesDraft == notesDraftBase {
+            notesDraft = stored
+            notesDraftBase = stored
+            isNotesDraftHeld = false
+        } else if !new.canEditNotes || team?.isReadOnly(new) == true {
+            // The drafts hold what the fields may show: never an encrypted value (issue
+            // #401), and not typed text in place of a document.
+            setAsideUnsavedNotes(showing: stored)
+        } else if stored == notesDraft || isOwnSave {
+            notesDraftBase = stored
+            isNotesDraftHeld = false
+        }
+    }
+
+    /// The note can't take the draft: its unsaved text, if any, leaves the field for
+    /// ``unsavedNoteDraft``, after text set aside earlier, and the field shows `stored`.
+    private func setAsideUnsavedNotes(showing stored: String) {
+        if notesDraft != notesDraftBase, Self.savedNotes(notesDraft) != nil, unsavedNoteDraft != notesDraft {
+            unsavedNoteDraft = [unsavedNoteDraft, notesDraft].compactMap { $0 }.joined(separator: "\n\n")
+        }
+        notesDraft = stored
+        notesDraftBase = stored
+        isNotesDraftHeld = false
+    }
+
+    /// Takes over what an earlier detail of `task` kept on the shelf, once the task is
+    /// found: an unsettled draft returns to the field with the note it started from, so
+    /// ``noteConflict`` shows it against the note as stored now; for a note that is
+    /// read-only by now it can only be copied. A draft the stored note equals is saved
+    /// and kept no longer.
+    private func adoptHeldNoteDraft(for task: TaskItem) {
+        guard let held = heldNoteDrafts?.draft(of: task.id) else { return }
+        hasShelvedNoteDraft = true
+        unsavedNoteDraft = held.unsaved
+        guard let draft = held.draft, (Self.savedNotes(draft) ?? "") != task.editableNotes else { return }
+        notesDraft = draft
+        notesDraftBase = held.base
+        if !task.canEditNotes || isReadOnly {
+            setAsideUnsavedNotes(showing: task.editableNotes)
+        } else {
+            isNotesDraftHeld = true
+        }
+    }
+
+    /// Puts what this detail must not save on its own where the next detail of the task
+    /// finds it (``NoteDraftShelf``): the draft of an unsettled ``noteConflict`` and
+    /// ``unsavedNoteDraft``. Nothing else is kept: a draft that was saved, settled or
+    /// dropped leaves the shelf.
+    private func shelveNoteDraft() {
+        guard let heldNoteDrafts else { return }
+        let conflict = noteConflict
+        if conflict != nil || unsavedNoteDraft != nil {
+            heldNoteDrafts.hold(
+                HeldNoteDraft(draft: conflict?.draft, base: notesDraftBase, unsaved: unsavedNoteDraft), for: taskID)
+            hasShelvedNoteDraft = true
+        } else if hasShelvedNoteDraft {
+            heldNoteDrafts.hold(nil, for: taskID)
+            hasShelvedNoteDraft = false
+        }
+    }
+
+    /// The task is gone or out of the user's reach (deleted, or its shared project left
+    /// the account): its note drafts go with it. They hold text of a note the user may
+    /// no longer read, so nothing of them is kept or offered (issue #27).
+    private func dropNoteDrafts() {
+        notesDraft = ""
+        notesDraftBase = ""
+        isNotesDraftHeld = false
+        unsavedNoteDraft = nil
+        if hasShelvedNoteDraft {
+            heldNoteDrafts?.hold(nil, for: taskID)
+            hasShelvedNoteDraft = false
+        }
+    }
+
     /// Runs edits one after another, so an edit always starts from the state the
     /// previous one left (a title committed on Return and again on losing focus is
     /// saved once).
@@ -779,11 +966,11 @@ public final class TaskDetailModel {
         if old == nil || titleDraft == old?.editableTitle || !new.canEditTitle {
             titleDraft = new.editableTitle
         }
-        if old == nil || notesDraft == old?.editableNotes || new.areNotesEncrypted {
-            notesDraft = new.editableNotes
-        }
+        followNotes(of: new, isFirst: old == nil)
         task = new
         phase = .loaded
+        if old == nil { adoptHeldNoteDraft(for: new) }
+        shelveNoteDraft()
         if isRunning, new.projectID != sectionsProjectID {
             observeSections(of: new.projectID)
         }
@@ -794,6 +981,7 @@ public final class TaskDetailModel {
     private func receive(_ found: TaskItem?) {
         guard let found else {
             phase = .missing
+            dropNoteDrafts()
             return
         }
         if found != task || phase != .loaded {
@@ -852,6 +1040,11 @@ public final class TaskDetailModel {
     private func observeTask(_ id: TaskID) async -> Bool {
         for await found in repository.task(id) {
             if found == nil, let copy = await liveReplacement(of: id) {
+                // The copy is the same task to the user: a draft kept for it follows.
+                if hasShelvedNoteDraft, let held = heldNoteDrafts?.draft(of: id) {
+                    heldNoteDrafts?.hold(held, for: copy)
+                    heldNoteDrafts?.hold(nil, for: id)
+                }
                 taskID = copy
                 return true
             }

@@ -38,11 +38,18 @@ run_on_watch() {
         else
             code=$?
         fi
-        if [[ $attempt -eq 2 || $code -ne 70 ]] ||
-            ! grep -Fq 'Unable to find a device matching the provided destination specifier' "$log"; then
+        if [[ $attempt -eq 2 ]]; then return "$code"; fi
+        if [[ $code -eq 70 ]] &&
+            grep -Fq 'Unable to find a device matching the provided destination specifier' "$log"; then
+            echo "::warning::Xcode lost the Watch simulator during $bundle. Recreating it once."
+        elif [[ $code -eq 65 && $bundle == test-watch-* ]] &&
+            grep -F 'Failed to install or launch the test runner' "$log" |
+                grep -Fq 'Busy ("Application has termination assertions")' &&
+            ! grep -Eq 'Test Case .*failed|Recorded an issue|Suite .*failed after' "$log"; then
+            echo "::warning::Watch launch blocked by pending termination during $bundle. Recreating it once."
+        else
             return "$code"
         fi
-        echo "::warning::Xcode lost the Watch simulator during $bundle. Recreating it once."
         attempt=2
         cleanup
         create_watch || return 1

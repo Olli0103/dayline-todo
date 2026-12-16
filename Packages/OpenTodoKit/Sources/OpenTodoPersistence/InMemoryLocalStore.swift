@@ -734,6 +734,10 @@ final class InMemoryTransaction: LocalStoreTransaction {
     func reminder(_ id: ReminderID) throws -> Reminder? { state.reminders[id] }
     func reminders(ofTask taskID: TaskID) throws -> [Reminder] { state.reminders(ofTask: taskID) }
     func comment(_ id: CommentID) throws -> TaskComment? { state.comments[id] }
+    func comments(ofTask taskID: TaskID) throws -> [TaskComment] {
+        state.comments(ofTask: taskID)
+    }
+
     func taskAuthor(_ id: TaskID) throws -> String? { state.taskAuthors[id] }
     func pendingOp(_ id: OpID) throws -> PendingOp? { state.ops[id] }
 

@@ -57,13 +57,17 @@ struct AccountSwitchMessage: View {
     var body: some View {
         if request.identityIsUnconfirmed {
             unconfirmed
+        } else if request.unsentChangesAreUnknown {
+            Text(
+                "This token belongs to another OpenTodo account. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes. Any unsaved note drafts will be lost.",
+                tableName: "SignIn")
         } else if request.warnsAboutUnsentChanges {
             Text(
-                "This token belongs to another OpenTodo account. Switching signs this device out of the current account. \(request.unsentChangeCount) changes haven't been sent to your server yet. If you switch now, they're lost.",
+                "This token belongs to another OpenTodo account. Switching signs this device out of the current account. \(request.unsentChangeCount) changes haven't been sent to your server yet. If you switch now, they're lost. Any unsaved note drafts will be lost.",
                 tableName: "SignIn")
         } else {
             Text(
-                "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server.",
+                "This token belongs to another OpenTodo account. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server. Any unsaved note drafts will be lost.",
                 tableName: "SignIn")
         }
     }
@@ -72,13 +76,17 @@ struct AccountSwitchMessage: View {
     /// signed-in one (no user ID on one side; security review S18): the local copy and its
     /// unsent changes are not handed to it.
     @ViewBuilder private var unconfirmed: some View {
-        if request.warnsAboutUnsentChanges {
+        if request.unsentChangesAreUnknown {
             Text(
-                "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. \(request.unsentChangeCount) changes haven't been sent to your server yet. If you switch now, they're lost.",
+                "This token couldn't be confirmed as the account signed in on this device. This device’s copy of your tasks couldn’t be read. Switching deletes that copy and any unsent changes. Any unsaved note drafts will be lost.",
+                tableName: "SignIn")
+        } else if request.warnsAboutUnsentChanges {
+            Text(
+                "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account. \(request.unsentChangeCount) changes haven't been sent to your server yet. If you switch now, they're lost. Any unsaved note drafts will be lost.",
                 tableName: "SignIn")
         } else {
             Text(
-                "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server.",
+                "This token couldn't be confirmed as the account signed in on this device. Switching signs this device out of the current account and deletes its local copy. Its tasks stay on your server. Any unsaved note drafts will be lost.",
                 tableName: "SignIn")
         }
     }

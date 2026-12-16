@@ -144,7 +144,9 @@ private struct MacSettingsContent: View {
     private func requestSignOut() {
         Task {
             let count = await model.unsentChangeCount(status: status.status)
-            signOutRequest = SignInGateModel.SignOutRequest(unsentChangeCount: count)
+            // While the account's database cannot be used, the gate says what is known
+            // about its unsent changes instead of this count of no repository (issue #28).
+            signOutRequest = gate.signOutQuestion(unsentChangeCount: count)
         }
     }
 }

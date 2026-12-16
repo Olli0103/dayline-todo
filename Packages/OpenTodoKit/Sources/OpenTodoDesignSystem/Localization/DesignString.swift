@@ -215,6 +215,18 @@ enum DesignString: String, CaseIterable, Sendable {
     case signInNotSavedTitle = "Your sign-in couldn't be saved"
     case signInNotSavedMessage = "You stay signed in until you quit the app. After that, you need to sign in again."
 
+    // MARK: Unavailable database (issue #28)
+    case databaseOpenFailedTitle = "Your tasks on this device can't be opened"
+    case databaseOpenFailedMessage = "Dayline can't read its copy of your tasks right now. You're still signed in and nothing was deleted. Unlock the device, free up some storage and try again."
+    case databaseMigrationFailedTitle = "Your tasks couldn't be prepared for this version"
+    case databaseMigrationFailedMessage = "The copy on this device is unchanged and nothing was deleted. You're still signed in. Try again, or quit Dayline and open it again."
+    case databaseNewerSchemaTitle = "Your tasks were saved by a newer version of Dayline"
+    case databaseNewerSchemaMessage = "This version can't read them and leaves them unchanged. Nothing was deleted. Update Dayline on this device, then try again."
+    /// Exactly one unsent change was counted in the database.
+    case databaseUnsentChange = "1 change on this device hasn't been sent to your server yet. It's kept."
+    /// The argument is the number of unsent changes counted in the database, at least 2.
+    case databaseUnsentChanges = "%lld changes on this device haven't been sent to your server yet. They're kept."
+
     // MARK: Error actions
     case retry = "Retry"
     case signIn = "Sign In"
@@ -358,6 +370,58 @@ enum DesignString: String, CaseIterable, Sendable {
     case purgedManyDetail =
         "They were removed for good, or their shared project is no longer in your account, so their changes couldn't be kept."
     case dismiss = "Dismiss"
+
+    // MARK: Note drafts and other devices (issue #27)
+    /// The notice under the notes while a draft and a newer saved version both wait.
+    case noteDraftConflictNotice = "This note changed while you were editing it."
+    case noteDraftConflictNoticeDetail = "Your draft is not saved. Choose which version to keep."
+    /// The notice's action; opens both versions.
+    case noteDraftCompare = "Compare Versions…"
+    /// The title of the sheet with both versions.
+    case noteDraftConflictTitle = "Note Changed"
+    case noteDraftConflictExplanation =
+        "The saved note is no longer the one your draft started from, for example because another device edited it. Both versions are kept until you choose one."
+    /// The heading of the text the user typed and has not saved.
+    case noteDraftYours = "Your Draft"
+    /// The heading of the note as it is stored now.
+    case noteDraftStored = "Saved Version"
+    /// In place of a version without text.
+    case noteDraftEmpty = "No notes"
+    case noteDraftKeepDraft = "Keep My Draft"
+    case noteDraftKeepDraftFooter = "Your draft replaces the saved version. Undo brings it back."
+    case noteDraftKeepStored = "Keep Saved Version"
+    case noteDraftKeepStoredFooter = "Your draft is discarded. Copy it first if you still need it."
+    case noteDraftCopyDraft = "Copy Draft"
+    case noteDraftCopyStored = "Copy Saved Version"
+    /// Said in place of a Copy action right after it copied.
+    case noteDraftCopied = "Copied"
+    /// The notice under a note that became read-only while the user was typing.
+    case noteDraftUnsavedTitle = "Your draft was not saved."
+    case noteDraftUnsavedDetail = "This note can no longer be edited here. Copy your draft to keep it."
+    case noteDraftDiscard = "Discard Draft"
+
+    // MARK: Refused changes to projects, sections and labels (issue #26)
+    /// The argument is the project's name as the lists show it again.
+    case refusedProjectTitle = "Your change to the project “%@” was refused."
+    /// The argument is the section's name as the lists show it again.
+    case refusedSectionTitle = "Your change to the section “%@” was refused."
+    /// The argument is the label's name as the lists show it again.
+    case refusedLabelTitle = "Your change to the label “%@” was refused."
+    /// The notice's action; opens what was refused.
+    case refusedStructureShow = "Show…"
+    case refusedStructureExplanation =
+        "The lists show the server's version again. What you entered stays on this device until you discard it."
+    /// The server refused to create the item.
+    case refusedStructureNew = "The server didn't save it. It is on this device only."
+    case refusedStructureName = "Name"
+    case refusedStructureColor = "Colour"
+    case refusedStructureCopy = "Copy Name"
+    case refusedStructureCorrectTitle = "Enter It Again"
+    case refusedStructureCorrectFooter = "Saving sends it as a new change."
+    case refusedStructureSave = "Save"
+    case refusedStructureNotAllowed =
+        "Your role in this project doesn't allow this change, so it can't be entered again here."
+    case refusedStructureDiscard = "Discard My Change"
 
     /// The English text: the key itself, except for semantic keys.
     var defaultValue: String {

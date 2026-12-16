@@ -210,4 +210,100 @@ struct RefusedChangeTests {
         #expect(await staysTrue { lists.status.purgeNotice == nil })
         #expect(PurgeNotice(taskCount: 0) == nil)
     }
+
+    // MARK: Refused changes to projects, sections and labels (issue #26)
+
+    /// Two shared projects: the account administers one and only views the other.
+    private func makeTeamRepository() -> FixtureRepository {
+        FixtureRepository(
+            projects: [
+                Project(id: "renovation", name: "Renovation", position: 1),
+                Project(id: "calendar", name: "Family calendar", position: 2),
+            ],
+            calendar: Fixtures.referenceCalendar, now: { Fixtures.referenceDate },
+            team: Team(
+                me: "u-me",
+                memberships: [
+                    ProjectMembership(projectID: "renovation", role: .admin),
+                    ProjectMembership(projectID: "calendar", role: .viewer),
+                ]))
+    }
+
+    @Test("A refused project change shows a notice until it is discarded")
+    func structureNotice() async {
+        let repository = makeTeamRepository()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        #expect(await staysTrue { lists.status.refusedStructureChanges.isEmpty })
+
+        let change = RefusedStructureChange(
+            id: "c1", kind: .project, entityID: "renovation", currentName: "Renovation", projectID: "renovation",
+            reason: "invalid", name: "Attic")
+        await repository.simulateRefusal(change)
+        #expect(await eventually { lists.status.refusedStructureChanges == [change] })
+
+        await lists.status.dismissRefusedStructureChange(change)
+        #expect(lists.status.refusedStructureChanges.isEmpty)
+        #expect(await staysTrue { lists.status.refusedStructureChanges.isEmpty })
+    }
+
+    @Test("A refused change is entered again only while the current role allows it")
+    func structureCorrection() async {
+        let repository = makeTeamRepository()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        #expect(await eventually { lists.structure.rights(of: "calendar").isShared })
+
+        // A viewer: the name can be read and copied, not entered again. Nothing is queued.
+        let viewed = RefusedStructureChange(
+            id: "c1", kind: .project, entityID: "calendar", currentName: "Family calendar", projectID: "calendar",
+            reason: "forbidden", name: "Family")
+        await repository.simulateRefusal(viewed)
+        #expect(await eventually { lists.status.refusedStructureChanges == [viewed] })
+        #expect(!lists.structure.canCorrect(viewed))
+        #expect(await lists.structure.correct(viewed, name: "Family") == .notAllowed)
+        #expect(lists.undo.toast == nil)
+        #expect(await staysTrue { lists.status.refusedStructureChanges == [viewed] })
+        await lists.status.dismissRefusedStructureChange(viewed)
+
+        // An admin: a new change with Undo, and the refused one is discarded.
+        let allowed = RefusedStructureChange(
+            id: "c2", kind: .project, entityID: "renovation", currentName: "Renovation", projectID: "renovation",
+            reason: "invalid", name: "Attic")
+        await repository.simulateRefusal(allowed)
+        #expect(await eventually { lists.status.refusedStructureChanges == [allowed] })
+        #expect(lists.structure.canCorrect(allowed))
+        // An empty name is said and changes nothing.
+        #expect(await lists.structure.correct(allowed, name: "  ") == .emptyName)
+        #expect(lists.status.refusedStructureChanges == [allowed])
+        #expect(await lists.structure.correct(allowed, name: "Loft") == nil)
+        #expect(lists.undo.toast?.action == .structure(StructureUndo(.project, .changed, name: "Loft")))
+        let renamed = await repository.projectsSnapshot().first(where: { $0.id == "renovation" })
+        #expect(renamed?.name == "Loft")
+        #expect(await eventually { lists.status.refusedStructureChanges.isEmpty })
+    }
+
+    @Test("Only a name or a colour of an item the server has can be entered again")
+    func structureCorrectionRules() {
+        func change(
+            _ kind: RefusedStructureChange.Kind, name: String? = "Entered", color: String? = nil, isNew: Bool = false
+        ) -> RefusedStructureChange {
+            RefusedStructureChange(
+                id: "c", kind: kind, entityID: "x", currentName: "Stored", reason: "forbidden", name: name,
+                color: color, isNew: isNew)
+        }
+        let viewer = ProjectRights(role: "viewer", isShared: true)
+        let editor = ProjectRights(role: "editor", isShared: true)
+        #expect(change(.project).canCorrect(with: .personal))
+        #expect(!change(.project).canCorrect(with: editor), "Only owners and admins rename a project")
+        #expect(change(.section).canCorrect(with: editor))
+        #expect(!change(.section).canCorrect(with: viewer))
+        #expect(!change(.section).canCorrect(with: .archived))
+        #expect(change(.label).canCorrect(with: .personal))
+        // A move or a deletion has no value to enter; a refused new item is not on the server.
+        #expect(!change(.project, name: nil).canCorrect(with: .personal))
+        #expect(change(.project, name: nil, color: "#ef4444").canCorrect(with: .personal))
+        #expect(!change(.section, name: nil, color: "#ef4444").canCorrect(with: .personal))
+        #expect(!change(.label, isNew: true).canCorrect(with: .personal))
+    }
 }

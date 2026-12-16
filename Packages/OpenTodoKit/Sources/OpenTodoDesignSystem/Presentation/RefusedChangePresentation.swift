@@ -172,3 +172,75 @@ public struct PurgeNoticePresentation: Hashable, Sendable {
         dismissTitle = text(.dismiss)
     }
 }
+
+/// The words of the notice and the sheet for a change to a project, a section or a label
+/// that the server refused (issue #26): which item, why, what the user entered, and what
+/// they can do with it. The entered name and the item's name are shown verbatim. Pure,
+/// tested on Linux in English and German.
+public struct RefusedStructurePresentation: Hashable, Sendable {
+    /// "Your change to the project “Work” was refused."
+    public var title: String
+    /// Why the server refused it: the "Change refused" notice's reason.
+    public var reason: String
+    /// "Show…": opens the sheet.
+    public var showTitle: String
+    /// "Refused Change": the sheet's title.
+    public var sheetTitle: String
+    /// What the lists show now and where the entered value is.
+    public var explanation: String
+    /// "Your Change": the heading of the entered values.
+    public var rowsTitle: String
+    /// "Name".
+    public var nameTitle: String
+    /// "Colour".
+    public var colorTitle: String
+    /// Said when neither a name nor a colour was refused (a move, a deletion).
+    public var noValueText: String
+    /// "Copy Name".
+    public var copyTitle: String
+    /// "Enter It Again": the heading of the correction.
+    public var correctTitle: String
+    /// "Saving sends it as a new change."
+    public var correctFooter: String
+    /// "Save".
+    public var saveTitle: String
+    /// Said in place of the correction when the user's role no longer allows the change;
+    /// `nil` when it can be entered again or there is no value to enter.
+    public var notAllowedText: String?
+    /// "Discard My Change".
+    public var discardTitle: String
+    /// "Cancel".
+    public var cancelTitle: String
+    /// What VoiceOver reads for the notice: the title, then the reason.
+    public var accessibilityLabel: String { title + " " + reason }
+
+    /// - Parameters:
+    ///   - change: The refused change.
+    ///   - canCorrect: Whether the user's current role allows entering it again
+    ///     (`StructureModel.canCorrect(_:)`, OpenTodoFeatures).
+    ///   - locale: The language.
+    public init(_ change: RefusedStructureChange, canCorrect: Bool, locale: Locale = .current) {
+        let text = Localizer(locale: locale)
+        title = switch change.kind {
+        case .project: text(.refusedProjectTitle, change.currentName)
+        case .section: text(.refusedSectionTitle, change.currentName)
+        case .label: text(.refusedLabelTitle, change.currentName)
+        }
+        reason = SyncStatusPresentation(.rejected(reason: change.reason), locale: locale).detail ?? ""
+        showTitle = text(.refusedStructureShow)
+        sheetTitle = text(.refusedChangeTitle)
+        explanation = change.isNew ? text(.refusedStructureNew) : text(.refusedStructureExplanation)
+        rowsTitle = text(.refusedChangeYours)
+        nameTitle = text(.refusedStructureName)
+        colorTitle = text(.refusedStructureColor)
+        noValueText = text(.refusedChangeUnavailable)
+        copyTitle = text(.refusedStructureCopy)
+        correctTitle = text(.refusedStructureCorrectTitle)
+        correctFooter = text(.refusedStructureCorrectFooter)
+        saveTitle = text(.refusedStructureSave)
+        let hasValue = change.name != nil || change.color != nil
+        notAllowedText = !canCorrect && hasValue && !change.isNew ? text(.refusedStructureNotAllowed) : nil
+        discardTitle = text(.refusedStructureDiscard)
+        cancelTitle = text(.cancel)
+    }
+}
