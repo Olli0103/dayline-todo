@@ -43,11 +43,13 @@ The [scope planner](../scripts/ci/change_scope.py) chooses Content, CI, Quick, F
 
 When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count. The full matrix runs Inbox drag and accent persistence as separate Xcode invocations after the editing suite on its existing build. The navigation job uses a second simulator for wide sidebar tests and requires a passing case. The compact test run excludes that suite.
 
+For a merged fork PR, main can reuse a successful public Full run only when the source and destination repositories, source branch, commit, base, merged tree and required jobs match. Changes under `.github` or `scripts/ci`, missing evidence and Focused results require fresh Full coverage for app changes. Forks cannot use private statuses.
+
 ### Internal Apple matrix
 
 For ready PRs authored and pushed by Olli0103 from this repository, Apple jobs default to private execution. Include current main. Review the exact revision and explicitly run `dayline-test pr NUMBER apple` in its checkout after pushing. No GitHub event starts a private Mac. The optional `Dayline-CI: private` trailer remains valid. Use `Dayline-CI: public` to opt into public Apple jobs. Forks, other authors, bots, branch builds, main, scheduled and release runs cannot select private execution. Content and CI-only changes need no dispatch. After editing Apple job definitions, review and regenerate the private workflows before the next dispatch.
 
-Linux, scope, roadmap and changelog checks stay public. The internal route replaces both focused and full public Apple jobs with the complete six-job matrix. The protected macOS result waits up to 292 minutes for the owner-published matrix status and checks the live PR and base revision. Missing, stale, failed and incomplete results block merging. Single tests and snapshot-only runs cannot satisfy this route. On timeout, resume the private report and rerun only the protected macOS result once the exact head has a complete pass.
+Linux, scope, roadmap and changelog checks stay public. The private controller uses the same test selection as public CI. Focused starts one Mac and one iPhone job. Its combined result is bound to the exact suites, PR head and base. Full starts six jobs and requires its own matrix result. The protected macOS result waits up to 292 minutes for the matching owner-published status and checks the live PR and base revision. Missing, stale, failed and incomplete results block merging. Single tests and snapshot-only runs cannot satisfy this route. On timeout, resume the private report and rerun only the protected macOS result once the exact head has a complete pass.
 
 ### Private confirmation of an isolated failure
 

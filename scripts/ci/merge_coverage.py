@@ -9,14 +9,24 @@ PUBLIC = {"Mac and Watch", "iOS builds and snapshots", "iPhone (navigation)",
 REQUIRED = {"Change scope", "Linux (swift test + lint)", "Swift package tests and lint", "macOS (Xcode 27)"}
 
 
-def covered(base, head, get=read):
+def trusted_workflows(base, head):
+    # Use the local main history, including both sides of renames. No fork checkout.
+    return subprocess.run(["git", "diff", "--quiet", "--no-renames", base, head, "--",
+                           ".github", "scripts/ci"]).returncode == 0
+
+
+def covered(base, head, get=read, unchanged=trusted_workflows):
     try:
         prs = [p for p in get(f"commits/{head}/pulls") if p["merged_at"] and p["merge_commit_sha"] == head]
         if len(prs) != 1:
             return False
         pr = prs[0]
-        if (pr["base"]["ref"] != "main" or pr["base"]["sha"] != base
-                or pr["head"]["repo"]["full_name"] != REPO):
+        if pr["base"]["ref"] != "main" or pr["base"]["sha"] != base:
+            return False
+        source = pr["head"]["repo"]
+        fork = source["full_name"] != REPO
+        if fork and (not source["fork"] or pr["base"]["repo"]["full_name"] != REPO
+                     or not unchanged(base, head)):
             return False
         sha = pr["head"]["sha"]
         merged = get(f"git/commits/{head}")
@@ -27,7 +37,18 @@ def covered(base, head, get=read):
         runs = get(f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={sha}&per_page=1")
         run = runs["workflow_runs"][0]
         if (run["head_sha"] != sha or run["conclusion"] != "success"
-                or run["head_repository"]["full_name"] != REPO or run["event"] != "pull_request"):
+                or run["head_repository"]["full_name"] != source["full_name"] or run["event"] != "pull_request"):
+            return False
+        # GitHub can omit pull_requests on fork runs. Require both repository
+        # identities and the exact source ref, even when the association is empty.
+        if fork and (run["repository"]["id"] != pr["base"]["repo"]["id"]
+                     or run["repository"]["full_name"] != REPO
+                     or run["head_repository"]["id"] != source["id"]
+                     or run["head_branch"] != pr["head"]["ref"]
+                     or run["path"] != ".github/workflows/ci.yml"
+                     or (run["pull_requests"] and not any(
+                         item["number"] == pr["number"] and item["base"]["sha"] == base
+                         and item["head"]["sha"] == sha for item in run["pull_requests"]))):
             return False
         data = get(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
         jobs = {j["name"]: j["conclusion"] for j in data["jobs"]}
@@ -35,7 +56,7 @@ def covered(base, head, get=read):
             return False
         if all(jobs.get(k) == "success" for k in PUBLIC):
             return True
-        if (pr["user"]["id"] != OWNER or jobs.get("Mac and Watch") != "skipped"
+        if (fork or pr["user"]["id"] != OWNER or jobs.get("Mac and Watch") != "skipped"
                 or jobs.get("iOS builds and snapshots") != "skipped"
                 or any(v != "skipped" for k, v in jobs.items() if k.startswith(("iPhone (", "Focused ")))):
             return False

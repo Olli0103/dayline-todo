@@ -1,4 +1,5 @@
 """Owner-only routing. This workflow never dispatches anything to a private Mac."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -30,13 +31,18 @@ def selected(event, git=subprocess.check_output):
     return True
 
 
-def result(statuses, number, sha):
-    key = f"Dayline Private / PR {number} / apple-matrix"
+def result(statuses, number, sha, *, base="", focus=""):
+    suite = "apple-matrix"
+    if focus:
+        require(base and re.fullmatch(r"[A-Za-z0-9_]+(?: [A-Za-z0-9_]+){0,2}", focus))
+        digest = hashlib.sha256(f"{base}:{focus}".encode()).hexdigest()[:20]
+        suite = f"apple-focused-{digest}"
+    key = f"Dayline Private / PR {number} / {suite}"
     status = next((s for s in statuses if s["context"].casefold() == key.casefold()), None)
     if status is None:
         return None
     require(status["creator"]["id"] == OWNER and status["context"] == key)
-    require(re.fullmatch(rf"Clawmac apple-matrix on {sha[:12]} \(private run [1-9][0-9]*\)",
+    require(re.fullmatch(rf"Clawmac {suite} on {sha[:12]} \(private run [1-9][0-9]*\)",
                          status["description"] or ""))
     if status["state"] == "pending":
         return None
@@ -44,19 +50,19 @@ def result(statuses, number, sha):
     return status["description"]
 
 
-def verify(event, get=read, pause=time.sleep, attempts=390):
+def verify(event, get=read, pause=time.sleep, attempts=390, focus=""):
     require(eligible(event))
     pr = event["pull_request"]
     sha, base, number = pr["head"]["sha"], pr["base"]["sha"], pr["number"]
     for attempt in range(attempts):
-        proof = result(get(f"commits/{sha}/statuses?per_page=100"), number, sha)
+        proof = result(get(f"commits/{sha}/statuses?per_page=100"), number, sha, base=base, focus=focus)
         if proof:
             current = get(f"pulls/{number}")
             require(current["state"] == "open" and not current["draft"] and current["user"]["id"] == OWNER)
             require(current["head"]["sha"] == sha and current["head"]["repo"]["full_name"] == REPO)
             require(current["base"]["sha"] == base and current["base"]["ref"] == "main")
             require(get(f"compare/{base}...{sha}")["merge_base_commit"]["sha"] == base)
-            print(f"Verified the complete Apple matrix for PR {number}, {sha}: {proof}")
+            print(f"Verified Apple coverage for PR {number}, {sha}: {proof}")
             return
         if attempt + 1 < attempts:
             pause(45)
@@ -70,6 +76,8 @@ if __name__ == "__main__":
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print("private=" + str(route).lower(), file=out)
         if route:
-            print("Private Apple matrix selected. The owner must start the reviewed commit on Clawmac.")
+            print("Private Apple tests selected. The owner must start the reviewed commit on Clawmac.")
     else:
-        verify(event)
+        focus = os.environ["FOCUS"]
+        require((os.environ["FULL"], bool(focus)) in (("true", False), ("false", True)))
+        verify(event, focus=focus)

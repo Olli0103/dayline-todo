@@ -1,3 +1,4 @@
+import hashlib
 import unittest
 from unittest.mock import Mock
 
@@ -57,6 +58,23 @@ class InternalAppleTests(unittest.TestCase):
             self.responses["pulls/65"] = dict(self.pr, **{key: value})
             with self.assertRaises(ValueError):
                 self.check()
+
+    def test_focused_proof_is_bound_to_suites_and_base(self):
+        suites = "QuickAddTests SearchTests"
+        digest = hashlib.sha256(f"{self.base}:{suites}".encode()).hexdigest()[:20]
+        def check(focus):
+            verify(self.event, get=self.responses.__getitem__, attempts=1, focus=focus)
+        with self.assertRaises(ValueError):
+            check(suites)
+        for key in ("context", "description"):
+            self.status[key] = self.status[key].replace("apple-matrix", "apple-focused-" + digest)
+        check(suites)
+        for other in ("", "QuickAddTests", "SearchTests", "SearchTests QuickAddTests"):
+            with self.assertRaises(ValueError):
+                check(other)
+        self.pr["base"]["sha"] = "c"*40
+        with self.assertRaises(ValueError):
+            check(suites)
 
     def test_pending_then_completed(self):
         get = Mock(side_effect=[[dict(self.status, state="pending")], [self.status],

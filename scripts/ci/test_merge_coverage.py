@@ -55,6 +55,35 @@ class MergeCoverage(unittest.TestCase):
         status.update(state="success", creator=dict(id=1))
         self.assertFalse(self.check())
 
+    def test_fork_needs_upstream_public_jobs_and_unchanged_ci(self):
+        upstream = dict(full_name=REPO, id=1)
+        fork = dict(full_name="contributor/dayline", fork=True, id=2)
+        self.pr["base"]["repo"] = upstream
+        self.pr["head"].update(repo=fork, ref="feature")
+        self.run.update(repository=dict(upstream), head_repository=dict(fork), head_branch="feature",
+                        path=".github/workflows/ci.yml", pull_requests=[])
+        def check(clean=True):
+            return covered("b", "m", self.data.__getitem__, lambda base, head: clean)
+        self.assertTrue(check())
+        self.assertFalse(check(False))
+        link = dict(number=50, base=dict(sha="b"), head=dict(sha="h"))
+        self.run["pull_requests"] = [link]
+        self.assertTrue(check())
+        for obj, key, wrong in [(self.run["repository"], "id", 2), (self.run["head_repository"], "id", 3),
+                                (self.run, "head_branch", "other"), (link, "number", 70),
+                                (link["base"], "sha", "old"), (self.run, "path", "other.yml"),
+                                (fork, "fork", False), (self.run, "event", "pull_request_target")]:
+            old, obj[key] = obj[key], wrong
+            self.assertFalse(check(), key)
+            obj[key] = old
+        for job in self.jobs:
+            if job["name"] in PUBLIC:
+                job["conclusion"] = "skipped"
+        self.data["commits/h/statuses?per_page=100"] = [dict(
+            context="Dayline Private / PR 50 / apple-matrix", creator=dict(id=OWNER),
+            description="Clawmac apple-matrix on h (private run 42)", state="success")]
+        self.assertFalse(check())
+
     def test_missing_evidence(self):
         def unavailable(_):
             raise subprocess.CalledProcessError(1, "gh")
