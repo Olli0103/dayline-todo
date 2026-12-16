@@ -2,6 +2,7 @@ import OpenTodoDesignSystem
 import OpenTodoExtensionBridge
 import OpenTodoModel
 import SwiftUI
+import WidgetKit
 
 /// The Today widget's Home Screen, desktop and Notification Center sizes.
 enum TodayWidgetSize: String, CaseIterable, Sendable {
@@ -38,7 +39,8 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
     /// there.
     var bundle: Bundle = .main
     var calendar: Calendar = .autoupdatingCurrent
-    /// The button around the circle of an open task the widget can complete.
+    /// The button around the circle of a task the widget can complete, or reopen while the
+    /// app has not taken the completion in.
     @ViewBuilder let completeButton: (WidgetTodayContent.Row, AnyView) -> CompleteButton
 
     var body: some View {
@@ -51,7 +53,9 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
             case .ready where content.rows.isEmpty:
                 VStack(alignment: .leading, spacing: 6) {
                     header
-                    TodayWidgetEmpty()
+                    TodayWidgetAge(content: content, date: date, bundle: bundle, calendar: calendar)
+                    // Too old to know: not "nothing planned".
+                    if content.freshness != .outdated { TodayWidgetEmpty() }
                 }
             case .ready:
                 // The first list that fits the height: the most rows first, then one row
@@ -81,6 +85,7 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
         let more = content.rows.count - count + max(0, content.openCount - openRows)
         return VStack(alignment: .leading, spacing: 6) {
             header
+            TodayWidgetAge(content: content, date: date, bundle: bundle, calendar: calendar)
             ForEach(content.rows.prefix(count)) { row in
                 TodayWidgetRow(
                     row: row, link: content.link(to: row), date: date, compact: size == .small, bundle: bundle, calendar: calendar,
@@ -112,6 +117,37 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
     }
 }
 
+/// How old the list is, when it is not of today: "As of …" while it still covers today, or
+/// the request to open the app. Nothing otherwise.
+struct TodayWidgetAge: View {
+    let content: WidgetTodayContent
+    let date: Date
+    var bundle: Bundle = .main
+    var calendar: Calendar = .autoupdatingCurrent
+
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        switch content.freshness {
+        case .current: EmptyView()
+        case .earlierDay:
+            if let time = content.updatedText(at: date, locale: locale, calendar: calendar) {
+                line(Text("As of \(time)", tableName: "Widgets", bundle: bundle))
+            }
+        case .outdated:
+            line(Text("Open the app to update Today.", tableName: "Widgets", bundle: bundle), lines: 2)
+        }
+    }
+
+    private func line(_ text: Text, lines: Int = 1) -> some View {
+        text
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(lines)
+            .minimumScaleFactor(0.8)
+    }
+}
+
 /// "Today" with the number of open tasks, and an Add button on the larger sizes.
 private struct TodayWidgetHeader: View {
     let content: WidgetTodayContent
@@ -123,6 +159,7 @@ private struct TodayWidgetHeader: View {
             Text("Today", tableName: "Widgets", bundle: bundle)
                 .font(.headline)
                 .foregroundStyle(.tint)
+                .widgetAccentable()
                 .lineLimit(1)
             if content.status == .ready {
                 Text(content.openCount, format: .number)
@@ -137,6 +174,7 @@ private struct TodayWidgetHeader: View {
                     Image(systemName: "plus.circle.fill")
                         .font(.title3)
                         .foregroundStyle(.tint)
+                        .widgetAccentable()
                 }
                 .accessibilityLabel(Text("Add Task", tableName: "Widgets", bundle: bundle))
             }
@@ -158,10 +196,18 @@ private struct TodayWidgetRow<CompleteButton: View>: View {
     let completeButton: (WidgetTodayContent.Row, AnyView) -> CompleteButton
 
     @Environment(\.locale) private var locale
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
     var body: some View {
+        let priority = PriorityPresentation(priority: row.priority, locale: locale)
+        // As in the lists: priorities 1 and 2 tint the circle; with Differentiate Without
+        // Color they are also written out ("P1").
+        let shownPriority = differentiateWithoutColor && priority?.tint != nil ? priority : nil
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             circle
+                // Tinted and clear Home Screens draw in two colours: the circle is the
+                // row's control, so it takes the accent.
+                .widgetAccentable()
             Link(destination: link.url) {
                 VStack(alignment: .leading, spacing: 1) {
                     // Never the stored value of an encrypted title (``TaskTitlePresentation``).
@@ -173,6 +219,13 @@ private struct TodayWidgetRow<CompleteButton: View>: View {
                         // to levels of the tint where the link is styled (the app's snapshots).
                         .foregroundStyle(row.isCompleted ? Color.secondary : Color.primary)
                         .multilineTextAlignment(.leading)
+                        .privacySensitive()
+                        .accessibilityLabel { label in
+                            label
+                            if shownPriority == nil, let priority {
+                                Text(verbatim: priority.accessibilityLabel)
+                            }
+                        }
                     if !compact, let due = dueText {
                         Text(verbatim: due.text)
                             .font(.caption2)
@@ -183,16 +236,31 @@ private struct TodayWidgetRow<CompleteButton: View>: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            if let shownPriority {
+                Text(verbatim: shownPriority.shortText)
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+                    .accessibilityLabel(Text(verbatim: shownPriority.accessibilityLabel))
+            }
         }
     }
+
+    /// How far the circle's tap area reaches beyond the symbol: up to the title on one side
+    /// and into the widget's margin on the other, and no further up and down than half the
+    /// space to the next row's. The layout does not change.
+    private static var hitInsets: EdgeInsets { EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 8) }
 
     @ViewBuilder private var circle: some View {
         let presentation = CompletionPresentation(isCompleted: row.isCompleted, priority: row.priority, locale: locale)
         let image = Image(systemName: row.canComplete ? presentation.symbolName : "repeat.circle")
             .font(compact ? .body : .title3)
             .foregroundStyle(Self.style(tint: presentation.tint, isCompleted: row.isCompleted))
-        if row.canComplete, !row.isCompleted {
-            completeButton(row, AnyView(image))
+        if row.canComplete {
+            let insets = Self.hitInsets
+            completeButton(row, AnyView(image.padding(insets).contentShape(.rect)))
+                .padding(
+                    EdgeInsets(
+                        top: -insets.top, leading: -insets.leading, bottom: -insets.bottom, trailing: -insets.trailing))
         } else if row.isCompleted {
             image.accessibilityLabel(Text("Completed", tableName: "Widgets", bundle: bundle))
         } else {

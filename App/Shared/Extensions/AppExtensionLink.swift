@@ -2,6 +2,7 @@ import CoreFoundation
 import Foundation
 import OpenTodoExtensionBridge
 import OpenTodoFeatures
+import OpenTodoModel
 import OpenTodoRepository
 import WidgetKit
 
@@ -91,7 +92,7 @@ final class AppExtensionLink {
             onChange: { Task { @MainActor in AppExtensionLink.reloadWidgets() } })
         publisher = next
         self.repository = repository
-        let today = repository.today()
+        let today = repository.todayAhead(days: TodayAhead.sharedDays)
         let started = Task {
             await before?.value
             await previous?.stop()
@@ -146,8 +147,8 @@ final class AppExtensionLink {
     func publishNow() async {
         guard let publisher, let repository else { return }
         // The stream's first value is the list as stored now.
-        for await buckets in repository.today() {
-            await publisher.publishNow(buckets)
+        for await ahead in repository.todayAhead(days: TodayAhead.sharedDays) {
+            await publisher.publishNow(ahead)
             break
         }
     }

@@ -35,10 +35,20 @@ public enum WatchHandoff: Hashable, Sendable {
 /// Where the bridge keeps its small state (the Watch's command queue, the iPhone's
 /// ledger of Watch commands): one blob of data, written whole.
 public protocol WatchBridgeStorage: Sendable {
-    /// The stored data, or `nil` if nothing was stored yet.
+    /// The stored data, or `nil` if nothing was stored yet. Throws when there is something
+    /// that cannot be read right now: that is not the same as nothing.
     func load() throws -> Data?
     /// Replaces the stored data.
     func save(_ data: Data) throws
+    /// Moves the stored data out of the way, kept as a copy under a new name, so the next
+    /// ``save(_:)`` does not overwrite it.
+    func setAside() throws
+    /// The names of the copies set aside, oldest first.
+    func setAsideNames() -> [String]
+    /// The data of a copy set aside.
+    func loadSetAside(_ name: String) throws -> Data
+    /// Deletes a copy set aside (its content was taken over).
+    func removeSetAside(_ name: String) throws
 }
 
 /// A ``WatchBridgeStorage`` in a file, written atomically. On iPhone and Watch the file
@@ -66,6 +76,47 @@ public struct FileWatchBridgeStorage: WatchBridgeStorage {
         #endif
     }
 
+    /// What copies set aside are called: the file's name, then when (to sort them) and a
+    /// random part (two in the same moment).
+    private var setAsidePrefix: String { fileURL.lastPathComponent + ".unreadable-" }
+
+    public func setAside() throws {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        let time = String(format: "%013.0f", max(0, Date().timeIntervalSince1970) * 1_000)
+        let name = "\(setAsidePrefix)\(time)-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.moveItem(
+            at: fileURL, to: fileURL.deletingLastPathComponent().appendingPathComponent(name, isDirectory: false))
+    }
+
+    public func setAsideNames() -> [String] {
+        let names = try? FileManager.default.contentsOfDirectory(atPath: fileURL.deletingLastPathComponent().path)
+        return (names ?? []).filter { $0.hasPrefix(setAsidePrefix) }.sorted()
+    }
+
+    public func loadSetAside(_ name: String) throws -> Data {
+        try Data(contentsOf: setAsideURL(name))
+    }
+
+    public func removeSetAside(_ name: String) throws {
+        try FileManager.default.removeItem(at: setAsideURL(name))
+    }
+
+    private func setAsideURL(_ name: String) throws -> URL {
+        guard name.hasPrefix(setAsidePrefix), !name.contains("/") else { throw CocoaError(.fileNoSuchFile) }
+        return fileURL.deletingLastPathComponent().appendingPathComponent(name, isDirectory: false)
+    }
+
+    /// `<Caches>/OpenTodo/WatchBridge/<name>`: for state that must not come back from a
+    /// backup and may be lost (``WatchSnapshotSequence``).
+    public static func caches(named name: String) throws -> FileWatchBridgeStorage {
+        let base = try FileManager.default.url(
+            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        return FileWatchBridgeStorage(
+            fileURL: base.appendingPathComponent("OpenTodo", isDirectory: true)
+                .appendingPathComponent("WatchBridge", isDirectory: true)
+                .appendingPathComponent(name, isDirectory: false))
+    }
+
     /// `<Application Support>/OpenTodo/WatchBridge/<name>`: never purged by the system.
     public static func applicationSupport(named name: String) throws -> FileWatchBridgeStorage {
         let base = try FileManager.default.url(
@@ -80,26 +131,77 @@ public struct FileWatchBridgeStorage: WatchBridgeStorage {
 /// A ``WatchBridgeStorage`` in memory, for tests and previews. Share one instance
 /// between two owners to simulate a restart.
 public final class InMemoryWatchBridgeStorage: WatchBridgeStorage {
-    private let state: Mutex<(data: Data?, failure: (any Error & Sendable)?)>
+    private struct State {
+        var data: Data?
+        var saveFailure: (any Error & Sendable)?
+        var loadFailure: (any Error & Sendable)?
+        var setAsideFailure: (any Error & Sendable)?
+        var setAside: [(name: String, data: Data)] = []
+        var setAsideCount = 0
+    }
+
+    private let state: Mutex<State>
 
     public init(data: Data? = nil) {
-        state = Mutex((data, nil))
+        state = Mutex(State(data: data))
     }
 
     public var data: Data? { state.withLock { $0.data } }
 
     /// Makes every later `save` throw `error` (`nil` clears it).
     public func setSaveFailure(_ error: (any Error & Sendable)?) {
-        state.withLock { $0.failure = error }
+        state.withLock { $0.saveFailure = error }
+    }
+
+    /// Makes every later `load`, also of a copy set aside, throw `error`: the data is there,
+    /// but cannot be read (`nil` clears it).
+    public func setLoadFailure(_ error: (any Error & Sendable)?) {
+        state.withLock { $0.loadFailure = error }
+    }
+
+    /// Makes every later `setAside` throw `error` (`nil` clears it).
+    public func setSetAsideFailure(_ error: (any Error & Sendable)?) {
+        state.withLock { $0.setAsideFailure = error }
     }
 
     public func load() throws -> Data? {
-        state.withLock { $0.data }
+        try state.withLock { state in
+            if let failure = state.loadFailure { throw failure }
+            return state.data
+        }
+    }
+
+    public func setAside() throws {
+        try state.withLock { state in
+            if let failure = state.setAsideFailure { throw failure }
+            guard let data = state.data else { return }
+            state.setAsideCount += 1
+            state.setAside.append(("copy-\(state.setAsideCount)", data))
+            state.data = nil
+        }
+    }
+
+    public func setAsideNames() -> [String] {
+        state.withLock { $0.setAside.map(\.name) }
+    }
+
+    public func loadSetAside(_ name: String) throws -> Data {
+        try state.withLock { state in
+            if let failure = state.loadFailure { throw failure }
+            guard let copy = state.setAside.first(where: { $0.name == name }) else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+            return copy.data
+        }
+    }
+
+    public func removeSetAside(_ name: String) throws {
+        state.withLock { $0.setAside.removeAll { $0.name == name } }
     }
 
     public func save(_ data: Data) throws {
         try state.withLock { state in
-            if let failure = state.failure { throw failure }
+            if let failure = state.saveFailure { throw failure }
             state.data = data
         }
     }
@@ -108,6 +210,8 @@ public final class InMemoryWatchBridgeStorage: WatchBridgeStorage {
 extension WatchBridgeStorage {
     /// Decodes the stored value; `nil` when nothing is stored or it does not decode (a
     /// damaged file must not keep the app from starting; it is replaced on the next save).
+    /// Only for values that can be had again; the Watch's unsent changes cannot
+    /// (``WatchCommandOutbox``).
     func loadValue<Value: Decodable>(_ type: Value.Type) -> Value? {
         guard let data = try? load() else { return nil }
         return try? WatchMessageCoder.decode(type, from: data)

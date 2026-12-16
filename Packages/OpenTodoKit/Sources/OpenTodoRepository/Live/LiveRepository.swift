@@ -320,6 +320,15 @@ public actor LiveRepository: Repository {
         return dayChanges.restarting { store.observeToday(calendar: calendar, now: now) }
     }
 
+    /// ``today()`` as it will be `days` days from now, which holds every task that is in
+    /// Today on a day up to then (``TodayAhead``): one query, so the days never disagree.
+    public nonisolated func todayAhead(days: Int) -> AsyncStream<TodayAhead> {
+        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
+        let later: @Sendable () -> Date = { calendar.date(byAdding: .day, value: days, to: now()) ?? now() }
+        return dayChanges.restarting { store.observeToday(calendar: calendar, now: later) }
+            .mapDistinct { TodayAhead(tasks: $0.all, through: CalendarDay(later(), in: calendar)) }
+    }
+
     /// Upcoming, re-evaluated after every change and on every day change, like ``today()``.
     public nonisolated func upcoming() -> AsyncStream<[UpcomingDay]> {
         let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))

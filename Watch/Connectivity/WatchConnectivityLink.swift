@@ -12,6 +12,7 @@ import WatchConnectivity
 /// | iPhone → Watch | application context (latest wins)                | ``TodaySnapshot``       |
 /// | Watch → iPhone | `transferUserInfo`, plus `sendMessage` if reachable | commands, oldest first |
 /// | iPhone → Watch | `transferUserInfo`, plus `sendMessage` if reachable | ``Ack``              |
+/// | Watch → iPhone | `sendMessage` if reachable                       | ``WatchSnapshotRequest`` |
 ///
 /// Every message is a versioned ``WatchEnvelope``, decoded here and handed to the model
 /// as a ``WatchInbound``; the model's ``WatchTodayStore`` ignores messages of another
@@ -84,6 +85,15 @@ final class WatchConnectivityLink: WatchPhoneLink {
             // Failures are fine: the queued transfer or a later retry delivers it.
             session.sendMessage(message, replyHandler: nil, errorHandler: nil)
         }
+    }
+
+    /// `sendMessage` starts the iPhone app in the background when it is not running, which is
+    /// when the Watch's snapshot grows old.
+    func requestSnapshot(_ request: WatchSnapshotRequest) {
+        guard session.activationState == .activated, session.isReachable,
+            let envelope = try? WatchEnvelope.snapshotRequest(request)
+        else { return }
+        session.sendMessage(envelope.dictionary, replyHandler: nil, errorHandler: nil)
     }
 
     // MARK: Events from the session delegate

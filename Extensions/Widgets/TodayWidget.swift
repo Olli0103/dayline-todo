@@ -10,8 +10,9 @@ import WidgetKit
 ///
 /// What it shows is ``WidgetTodayContent`` (tested on Linux) from the app's latest state
 /// and the completions still queued. The app reloads the widget whenever its Today list
-/// changes; the timeline itself only adds an entry at the account's next day start, when
-/// tasks turn overdue without new data.
+/// changes; the timeline itself adds an entry at each of the account's next day starts the
+/// state covers (a week), when tasks turn overdue and the day's tasks join without new data,
+/// and one for the day after, when the widget begins to say that it is too old.
 struct TodayWidget: Widget {
     static let kind = "TodayWidget"
 
@@ -55,21 +56,22 @@ struct TodayProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodayEntry>) -> Void) {
         let now = Date()
         let state = AppGroup.container?.readState()
-        var entries = [Self.entry(at: now, state: state)]
-        let policy: TimelineReloadPolicy
-        if let next = WidgetTodayContent.nextDayStart(state: state, now: now, calendar: .autoupdatingCurrent) {
-            entries.append(Self.entry(at: next, state: state))
-            policy = .atEnd
-        } else {
+        let dates = WidgetTodayContent.timelineDates(state: state, now: now, calendar: .autoupdatingCurrent)
+        guard !dates.isEmpty else {
             // Signed out or nothing from the app yet: the app reloads the widget when that
             // changes.
-            policy = .never
+            completion(Timeline(entries: [Self.entry(at: now, state: state)], policy: .never))
+            return
         }
-        completion(Timeline(entries: entries, policy: policy))
+        let queued = AppGroup.container?.queuedCommands() ?? []
+        completion(
+            Timeline(entries: dates.map { Self.entry(at: $0, state: state, queued: queued) }, policy: .atEnd))
     }
 
-    private static func entry(at date: Date, state: SharedTodayState?) -> TodayEntry {
-        let queued = AppGroup.container?.queuedCommands() ?? []
+    private static func entry(
+        at date: Date, state: SharedTodayState?, queued: [ExtensionCommand]? = nil
+    ) -> TodayEntry {
+        let queued = queued ?? AppGroup.container?.queuedCommands() ?? []
         let content = WidgetTodayContent.make(
             state: state, queued: queued, now: date, calendar: .autoupdatingCurrent)
         return TodayEntry(date: date, content: content)
@@ -102,21 +104,28 @@ struct TodayWidgetView: View {
             switch family {
             #if os(iOS)
             case .accessoryRectangular:
-                TodayAccessoryView(content: entry.content)
+                TodayAccessoryView(content: entry.content, date: entry.date)
             #endif
             default:
                 TodayWidgetContentView(content: entry.content, date: entry.date, size: size) { row, circle in
-                    // Only a task the widget can complete, still open, gets here.
-                    // The account the row was drawn for goes with it (issue #60).
-                    Button(intent: CompleteTaskWidgetIntent(taskID: row.id, account: entry.content.account)) {
-                        circle
+                    // Only a task the widget can complete gets here, or one completed here
+                    // that the app has not taken in yet. The account the row was drawn for
+                    // goes with it (issue #60). Never the stored value of an encrypted title
+                    // (``TaskTitlePresentation``).
+                    let title = TaskTitlePresentation.text(row.title, locale: locale)
+                    if row.isCompleted {
+                        Button(intent: ReopenTaskWidgetIntent(taskID: row.id, account: entry.content.account)) {
+                            circle
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Mark “\(title)” as not done", tableName: "Widgets"))
+                    } else {
+                        Button(intent: CompleteTaskWidgetIntent(taskID: row.id, account: entry.content.account)) {
+                            circle
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Complete “\(title)”", tableName: "Widgets"))
                     }
-                    .buttonStyle(.plain)
-                    // Never the stored value of an encrypted title (``TaskTitlePresentation``).
-                    .accessibilityLabel(
-                        Text(
-                            "Complete “\(TaskTitlePresentation.text(row.title, locale: locale))”",
-                            tableName: "Widgets"))
                 }
             }
         }
@@ -138,6 +147,7 @@ struct TodayWidgetView: View {
 /// The Lock Screen: Today's count and the first open task.
 private struct TodayAccessoryView: View {
     let content: WidgetTodayContent
+    let date: Date
 
     @Environment(\.locale) private var locale
 
@@ -154,13 +164,16 @@ private struct TodayAccessoryView: View {
             .widgetAccentable()
             switch content.status {
             case .ready:
+                // Three lines in all: the age takes one of the title's.
                 if let first = content.rows.first(where: { !$0.isCompleted }) {
                     Text(taskTitle: first.title, locale: locale)
-                        .lineLimit(2)
-                } else {
+                        .lineLimit(content.freshness == .current ? 2 : 1)
+                        .privacySensitive()
+                } else if content.freshness != .outdated {
                     Text(verbatim: EmptyStatePresentation(.today).title)
-                        .lineLimit(2)
+                        .lineLimit(content.freshness == .current ? 2 : 1)
                 }
+                TodayWidgetAge(content: content, date: date)
             case .signedOut:
                 Text("Sign in to OpenTodo to see Today.", tableName: "Widgets")
                     .lineLimit(2)

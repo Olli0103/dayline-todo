@@ -9,8 +9,10 @@ import OpenTodoModel
 /// - **Snapshot.** The latest ``TodaySnapshot`` from the iPhone, kept on disk, so a
 ///   restarted Watch shows the last Today at once (before WatchConnectivity has
 ///   activated, and also while the iPhone is unreachable or its app not running).
-///   Older snapshots are ignored. ``TodaySnapshot/none`` until the first one arrives
-///   ("Waiting for iPhone").
+///   Older snapshots are ignored, by the iPhone's running number, not by its clock
+///   (``TodaySnapshot/supersedes(_:)``). ``TodaySnapshot/none`` until the first one arrives
+///   ("Waiting for iPhone"). It covers the next days too; when it is of an earlier day, or
+///   old, the Watch asks for a new one (``takeSnapshotRequest(isPhoneReachable:)``).
 /// - **Changes.** The Watch's own commands in a ``WatchCommandOutbox`` (on disk),
 ///   moved through the three states by the iPhone's acks.
 /// - **Compatibility.** Whether the iPhone app speaks this build's schema, from its
@@ -25,6 +27,10 @@ import OpenTodoModel
 ///   drops the changes kept for the previous one, so they never reach another account;
 ///   those never sent are counted for a notice (``discarded``). The snapshot itself is
 ///   replaced, so the previous account's Today is gone too.
+/// - **Unassigned captures.** A task dictated before the first snapshot is for no account.
+///   It is never sent on its own: once an account is open on the iPhone, the Watch offers to
+///   add it there (``assign(_:)``); until then, and instead, the user can delete it
+///   (``deleteUnassigned(_:)``).
 @MainActor
 public final class WatchTodayStore {
     /// The latest snapshot from the iPhone, as received (``content()``
@@ -96,6 +102,22 @@ public final class WatchTodayStore {
     /// `false` after the last save of the change queue failed.
     public var isQueuePersisted: Bool { outbox.isPersisted }
 
+    /// Tries again to read a change queue that could not be read before (a Watch not unlocked
+    /// since it started), so its changes come first and none is for another account. Every
+    /// change and wake-up begins with it.
+    @discardableResult
+    private func recoverQueue() -> Bool {
+        guard outbox.retryLoading() else { return false }
+        outbox.discardChanges(notFor: phoneAccount)
+        outbox.prune(calendar: calendar, snapshot: snapshot)
+        return true
+    }
+
+    /// The user read the notice about changes that could not be read.
+    public func dismissUnreadable() {
+        outbox.dismissUnreadable()
+    }
+
     /// What to ask the user to update, if the apps speak different schemas.
     public var updateNotice: WatchUpdateNotice? { phoneCompatibility.updateNotice }
 
@@ -124,6 +146,7 @@ public final class WatchTodayStore {
     /// the last compatible snapshot stays on screen and the changes stay queued.
     @discardableResult
     public func receive(_ inbound: WatchInbound) -> Bool {
+        recoverQueue()
         phoneCompatibility = phoneCompatibility.updated(by: inbound)
         switch inbound {
         case let .snapshot(snapshot): return accept(snapshot)
@@ -132,7 +155,7 @@ public final class WatchTodayStore {
                 queue.changes.contains(where: { $0.id == ack.id && $0.command.belongs(toAccount: key) })
             else { return false }
             return outbox.apply(ack)
-        case .commands, .incompatible, .malformed: return false
+        case .commands, .snapshotRequest, .incompatible, .malformed: return false
         }
     }
 
@@ -140,7 +163,7 @@ public final class WatchTodayStore {
     /// delayed delivery) are ignored. One of another account, or "signed out", drops the
     /// changes kept for the previous account (issue #149).
     private func accept(_ newSnapshot: TodaySnapshot) -> Bool {
-        guard newSnapshot.generatedAt >= snapshot.generatedAt, newSnapshot != snapshot else { return false }
+        guard newSnapshot.supersedes(snapshot) else { return false }
         snapshot = newSnapshot
         isSnapshotPersisted = snapshotStorage.saveValue(newSnapshot)
         outbox.discardChanges(notFor: newSnapshot.phoneAccount)
@@ -155,10 +178,12 @@ public final class WatchTodayStore {
 
     /// Queues completing a task ("Saved on Watch"), for the account the iPhone app has
     /// open. Send it at once with ``delivery(isPhoneReachable:force:)`` (`force: true`).
-    /// Returns `false` and queues nothing while the iPhone app is signed out.
+    /// Returns `false` and queues nothing while the iPhone app is signed out, or for a task
+    /// that is for no account yet.
     @discardableResult
     public func complete(_ taskID: TaskID) -> Bool {
-        guard let key = phoneAccount.key else { return false }
+        recoverQueue()
+        guard let key = phoneAccount.key, !isUnassigned(taskID) else { return false }
         return outbox.submit(.complete(taskID, issuedAt: now(), accountKey: key))
     }
 
@@ -185,7 +210,8 @@ public final class WatchTodayStore {
     /// Queues the undo of a completion ("Mark as not done"); not while signed out.
     @discardableResult
     public func uncomplete(_ taskID: TaskID) -> Bool {
-        guard let key = phoneAccount.key else { return false }
+        recoverQueue()
+        guard let key = phoneAccount.key, !isUnassigned(taskID) else { return false }
         return outbox.submit(.uncomplete(taskID, issuedAt: now(), accountKey: key))
     }
 
@@ -203,17 +229,53 @@ public final class WatchTodayStore {
     }
 
     /// Queues a reviewed dictation for the Inbox, with its recognised date and time.
-    /// Returns `false` and queues nothing for a blank line, or while the iPhone app is
-    /// signed out.
+    /// Returns `false` and queues nothing when it is refused (``capture(_:startedFor:)``).
     @discardableResult
     public func addFromDictation(_ dictation: WatchDictation) -> Bool {
-        let draft = TaskDraft(title: dictation.line)
-        guard acceptsChanges, draft.canSave, WatchSchema.permitsTitle(draft.trimmedTitle) else { return false }
-        return outbox.submit(
-            .createFromDictation(
-                title: draft.trimmedTitle, issuedAt: now(), accountKey: phoneAccount.key,
-                recognised: dictation.recognised))
+        capture(dictation, startedFor: phoneAccount) == nil
     }
+
+    /// Queues a reviewed dictation for the Inbox, or says why it cannot be.
+    ///
+    /// - Parameter account: ``phoneAccount`` when the user began. A task begun before the
+    ///   Watch knew an account is for none yet, also when one became known meanwhile: the
+    ///   user is asked (``WatchTodayContent/assignmentOffer``). One begun for another
+    ///   account than the one open now is refused.
+    public func capture(_ dictation: WatchDictation, startedFor account: WatchPhoneAccount) -> WatchCaptureRefusal? {
+        recoverQueue()
+        guard acceptsChanges else { return .signedOut }
+        if case let .account(key) = account, key != phoneAccount.key { return .otherAccount }
+        let draft = TaskDraft(title: dictation.line)
+        guard draft.canSave else { return .blank }
+        guard WatchSchema.permitsTitle(draft.trimmedTitle) else { return .tooLong }
+        outbox.submit(
+            .createFromDictation(
+                title: draft.trimmedTitle, issuedAt: now(), accountKey: account.key, recognised: dictation.recognised))
+        return nil
+    }
+
+    // MARK: - Unassigned captures
+
+    private func isUnassigned(_ taskID: TaskID) -> Bool {
+        queue.unassigned.contains { $0.taskID == taskID }
+    }
+
+    /// The user agreed to `offer`: its tasks become changes for that account and are sent like
+    /// any other. `false`, and nothing changes, when another account is open by now or none.
+    @discardableResult
+    public func assign(_ offer: WatchAssignmentOffer) -> Bool {
+        guard let key = phoneAccount.key, key == offer.accountKey else { return false }
+        return outbox.assign(Set(offer.commandIDs), toAccount: key)
+    }
+
+    /// Deletes a task that is for no account yet (``WatchTodayContent/Row/unassignedCommandID``).
+    /// `false` when it is not one any more.
+    @discardableResult
+    public func deleteUnassigned(_ id: CommandID) -> Bool {
+        outbox.removeUnassigned(id)
+    }
+
+    // MARK: - Sending
 
     /// What to hand to the link now, or `nil` (see
     /// ``WatchCommandQueue/delivery(now:isPhoneReachable:force:policy:)``). Use
@@ -224,16 +286,44 @@ public final class WatchTodayStore {
         return outbox.delivery(isPhoneReachable: isPhoneReachable, force: force, forAccount: key)
     }
 
+    /// When the Watch last asked for a snapshot.
+    private var lastSnapshotRequestAt: Date?
+    /// The shortest time between two requests.
+    static let snapshotRequestInterval: TimeInterval = 5 * 60
+    /// From this age on a snapshot of today is asked for again: the iPhone app may not have
+    /// run since.
+    static let snapshotRequestAge: TimeInterval = 30 * 60
+
+    /// The request to send to the iPhone now (an immediate message), or `nil`: it is not
+    /// reachable, asked a moment ago, or the snapshot is new enough. Returning one counts as
+    /// asking. Call it whenever something may be sent, and on every wake-up.
+    public func takeSnapshotRequest(isPhoneReachable: Bool) -> WatchSnapshotRequest? {
+        guard isPhoneReachable, updateNotice == nil else { return nil }
+        let date = now()
+        // A clock moved back must not stop the asking for long.
+        if let last = lastSnapshotRequestAt, abs(date.timeIntervalSince(last)) < Self.snapshotRequestInterval {
+            return nil
+        }
+        let isNeeded =
+            snapshot.isPlaceholder || snapshot.freshness(now: date, calendar: calendar) != .current
+            || abs(date.timeIntervalSince(snapshot.generatedAt)) > Self.snapshotRequestAge
+        guard isNeeded else { return nil }
+        lastSnapshotRequestAt = date
+        return WatchSnapshotRequest(requestedAt: date)
+    }
+
     // MARK: - Time
 
     /// Re-reads the account's day on the Watch's clock. Returns `true` when a new day
-    /// began: the list re-buckets (yesterday's Today tasks show as overdue, yesterday's
-    /// completions leave) and yesterday's final changes may leave the queue. Call it on
-    /// every wake-up and when the app becomes active.
+    /// began: the list re-buckets (yesterday's Today tasks show as overdue, the new day's
+    /// tasks join, yesterday's completions leave) and yesterday's final changes may leave the
+    /// queue. Also when a change queue was read that could not be before. Call it on every
+    /// wake-up and when the app becomes active.
     @discardableResult
     public func refreshDay() -> Bool {
+        let recovered = recoverQueue()
         let current = snapshot.accountDay(now(), in: calendar)
-        guard current != day else { return false }
+        guard current != day else { return recovered }
         day = current
         outbox.prune(calendar: calendar, snapshot: snapshot)
         return true
@@ -250,7 +340,11 @@ public final class WatchTodayStore {
     /// ``delivery(isPhoneReachable:force:)`` with `force: false`): until a resend or
     /// status query is due or the next day starts, whichever comes first; at least one
     /// second, at most `maximumWait` (so a changed clock or time zone is noticed).
-    public func nextWake(maximumWait: TimeInterval = 60, isPhoneReachable: Bool = true) -> TimeInterval {
+    ///
+    /// - Parameter isPhoneReachable: the link's state, as for ``delivery(isPhoneReachable:force:)``.
+    ///   A status query goes out only while the iPhone is reachable, so an overdue one must
+    ///   not wake the app every second until then.
+    public func nextWake(maximumWait: TimeInterval = 60, isPhoneReachable: Bool) -> TimeInterval {
         let date = now()
         let retry = phoneAccount.key.flatMap {
             phoneCompatibility.updateNotice == nil
@@ -267,7 +361,20 @@ public final class WatchTodayStore {
     public func content() -> WatchTodayContent {
         let date = now()
         return WatchTodayContent(
-            snapshot: snapshot.rebucketed(now: date, calendar: calendar), queue: queue, now: date,
-            calendar: calendar)
+            snapshot: snapshot.rebucketed(now: date, calendar: calendar), queue: queue,
+            freshness: snapshot.freshness(now: date, calendar: calendar), now: date, calendar: calendar)
     }
+}
+
+/// Why the Watch did not take a dictated task (``WatchTodayStore/capture(_:startedFor:)``).
+/// The words stay on screen, so nothing is lost.
+public enum WatchCaptureRefusal: Hashable, Sendable {
+    /// No words.
+    case blank
+    /// Longer than a title can be on its way to the iPhone (``WatchSchema/permitsTitle(_:)``).
+    case tooLong
+    /// The iPhone app is signed out: there is no account to add it to.
+    case signedOut
+    /// The iPhone app opened another account since the user began.
+    case otherAccount
 }

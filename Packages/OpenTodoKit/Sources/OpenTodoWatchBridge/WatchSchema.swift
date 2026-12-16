@@ -15,7 +15,9 @@ import OpenTodoModel
 ///   performed, no ack is sent, no snapshot replaces the current one. Commands stay
 ///   queued on the Watch ("Saved on Watch") until both apps are updated.
 /// - Additive changes (a new optional field) keep the version: unknown keys are
-///   ignored and missing optional fields decode as `nil`. Anything else (a renamed or
+///   ignored and missing optional fields decode as `nil`. So does a new message kind
+///   that works when the peer ignores it: an unknown kind is ``WatchInbound/malformed``
+///   there, which changes nothing (``WatchEnvelope/Kind/snapshotRequest``). Anything else (a renamed or
 ///   removed field, a new required field, a new enum case an older peer would reject,
 ///   a changed meaning) bumps it.
 public enum WatchSchema {
@@ -52,6 +54,8 @@ public struct WatchEnvelope: Hashable, Sendable {
         case commands
         /// An ``Ack`` (iPhone → Watch).
         case ack
+        /// A ``WatchSnapshotRequest`` (Watch → iPhone).
+        case snapshotRequest
     }
 
     /// The sender's ``WatchSchema/version``.
@@ -74,7 +78,8 @@ public struct WatchEnvelope: Hashable, Sendable {
     /// A snapshot within the sender's byte budget (``WatchSchema/maximumSnapshotBodyBytes``,
     /// issue #405), so the Watch never gets one it would reject as too large. Titles longer
     /// than ``WatchSchema/maximumTitleBytes`` are shortened; if the body is still too
-    /// large, rows are left out from the end of the open ones (they then count as "more on
+    /// large, rows are left out: first those of the days ahead, from the last day back
+    /// (``TodaySnapshot/coveredThrough`` then says how far it still reaches), then from the end of the open ones (they then count as "more on
     /// iPhone": ``TodaySnapshot/totalCount`` stays), then the oldest completed ones. The
     /// total count, the applied command IDs, the account and the day start are never cut.
     public static func snapshot(_ snapshot: TodaySnapshot) throws -> WatchEnvelope {
@@ -102,6 +107,10 @@ public struct WatchEnvelope: Hashable, Sendable {
 
     public static func ack(_ ack: Ack) throws -> WatchEnvelope {
         WatchEnvelope(kind: .ack, body: try WatchMessageCoder.encode(ack), commandIDs: [ack.id])
+    }
+
+    public static func snapshotRequest(_ request: WatchSnapshotRequest) throws -> WatchEnvelope {
+        WatchEnvelope(kind: .snapshotRequest, body: try WatchMessageCoder.encode(request))
     }
 
     /// The known kind, or `nil` for a kind this build does not know.
@@ -172,6 +181,8 @@ public struct WatchEnvelope: Hashable, Sendable {
             case .snapshot: return .snapshot(try WatchMessageCoder.decode(TodaySnapshot.self, from: body))
             case .commands: return .commands(try WatchMessageCoder.decode(WatchCommandBatch.self, from: body).commands)
             case .ack: return .ack(try WatchMessageCoder.decode(Ack.self, from: body))
+            case .snapshotRequest:
+                return .snapshotRequest(try WatchMessageCoder.decode(WatchSnapshotRequest.self, from: body))
             case nil: return .malformed
             }
         } catch {
@@ -193,6 +204,13 @@ extension TodaySnapshot {
         for index in result.items.indices where !WatchSchema.permitsTitle(result.items[index].title) {
             result.items[index].title = Self.shortened(result.items[index].title)
         }
+        result.ahead = ahead?.map { day in
+            var day = day
+            for index in day.items.indices where !WatchSchema.permitsTitle(day.items[index].title) {
+                day.items[index].title = Self.shortened(day.items[index].title)
+            }
+            return day
+        }
         return result
     }
 
@@ -210,10 +228,11 @@ extension TodaySnapshot {
         return String(kept) + ellipsis
     }
 
-    /// Leaves one row out to make the encoded snapshot smaller: the last open one, which
-    /// then counts as hidden, or without open rows the first (oldest) completed one.
-    /// Returns `false` when there is no row left.
+    /// Leaves one row out to make the encoded snapshot smaller: the last one of the days
+    /// ahead, else the last open one, which then counts as hidden, or without open rows the
+    /// first (oldest) completed one. Returns `false` when there is no row left.
     mutating func dropOneItemForWire() -> Bool {
+        if dropLastAheadItem() { return true }
         if let index = items.lastIndex(where: { !$0.isCompleted }) {
             items.remove(at: index)
             return true
@@ -229,6 +248,7 @@ public enum WatchInbound: Hashable, Sendable {
     case snapshot(TodaySnapshot)
     case commands([WatchCommand])
     case ack(Ack)
+    case snapshotRequest(WatchSnapshotRequest)
     /// The peer speaks another schema version; nothing in the message was used.
     /// Show "Update OpenTodo on your iPhone/Watch" and keep queued commands.
     case incompatible(peerVersion: Int)
@@ -249,7 +269,7 @@ public enum WatchPeerCompatibility: Hashable, Sendable {
     /// The compatibility after receiving `inbound`; malformed messages change nothing.
     public func updated(by inbound: WatchInbound) -> WatchPeerCompatibility {
         switch inbound {
-        case .snapshot, .commands, .ack: .compatible
+        case .snapshot, .commands, .ack, .snapshotRequest: .compatible
         case let .incompatible(version): .incompatible(peerVersion: version)
         case .malformed: self
         }

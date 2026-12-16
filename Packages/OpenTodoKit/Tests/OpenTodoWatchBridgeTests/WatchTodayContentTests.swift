@@ -87,7 +87,8 @@ struct WatchTodayContentTests {
         var queue = WatchCommandQueue()
         let plumber = Fixtures.SampleTask.callPlumber.id(language)
         queue.enqueue(.complete(plumber, id: "c1"), now: now)
-        queue.enqueue(.createFromDictation(title: "Buy stamps", taskID: "new-1", id: "c2"), now: now)
+        queue.enqueue(
+            .createFromDictation(title: "Buy stamps", taskID: "new-1", id: "c2", accountKey: fixtureAccountKey), now: now)
         queue.apply(.received("c1"), now: now)
         let content = WatchTodayContent(snapshot: snapshot, queue: queue, now: now, calendar: calendar)
         let row = try #require(content.row(for: plumber))
@@ -134,8 +135,9 @@ struct WatchTodayContentTests {
             snapshot: TodaySnapshot.none.rebucketed(now: now, calendar: calendar), queue: queue, now: now,
             calendar: calendar)
         #expect(content.isWaitingForPhone)
-        // Dictation works while waiting: the task waits on the Watch.
-        #expect(content.addedToInbox.map(\.item.title) == ["Buy stamps"])
+        // Dictation works while waiting: the task waits on the Watch, for no account yet.
+        #expect(content.unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(content.addedToInbox.isEmpty)
     }
 }
 

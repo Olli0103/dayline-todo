@@ -113,7 +113,7 @@ struct WatchTodayStoreTests {
         #expect(!store.refreshDay())
         #expect(store.content().today.map(\.id) == [Tasks.today.id, Tasks.timed.id])
         // The next wake-up is at midnight, not a minute later.
-        #expect(store.nextWake() == 30)
+        #expect(store.nextWake(isPhoneReachable: true) == 30)
         #expect(store.nextDayStart == Times.at(13 * 3_600))
         clock.advance(by: 30)
         #expect(store.refreshDay())
@@ -143,15 +143,15 @@ struct WatchTodayStoreTests {
     @Test("Wake-ups: the earliest of a due resend, midnight and one minute")
     func nextWake() {
         let store = makeStore()
-        #expect(store.nextWake() == 60)
-        #expect(store.nextWake(maximumWait: 3_600) == 3_600)
+        #expect(store.nextWake(isPhoneReachable: true) == 60)
+        #expect(store.nextWake(maximumWait: 3_600, isPhoneReachable: true) == 3_600)
         store.receive(.snapshot(phoneSnapshot()))
         store.complete(Tasks.today.id)
         // New commands are due at once (a second at least).
-        #expect(store.nextWake() == 1)
+        #expect(store.nextWake(isPhoneReachable: true) == 1)
         _ = store.delivery(isPhoneReachable: true, force: true)
         // Then the first retry after 30 s.
-        #expect(store.nextWake() == 30)
+        #expect(store.nextWake(isPhoneReachable: true) == 30)
     }
 }
 

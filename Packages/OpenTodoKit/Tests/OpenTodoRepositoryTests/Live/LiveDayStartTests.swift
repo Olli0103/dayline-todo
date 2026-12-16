@@ -76,6 +76,30 @@ struct LiveDayStartTests {
         #expect(buckets?.overdue.map(\.id) == [yesterday])
     }
 
+    @Test("The week ahead for the Watch and the widgets counts from the account's day", arguments: StoreKind.allCases)
+    func weekAhead(kind: StoreKind) async throws {
+        let (h, yesterday, today) = try await harness(kind)
+        let reference = CalendarDay(Fixtures.referenceDate, in: calendar)
+        let (last, _) = try await h.create("Due in six days", due: .allDay(reference.adding(days: 6)))
+        let (beyond, _) = try await h.create("Due in seven days", due: .allDay(reference.adding(days: 7)))
+        let stream = h.repository.todayAhead(days: 6)
+        // At 02:00 without a day start it is the day after the reference day already.
+        let midnight = try #require(await firstValue(from: stream) { $0.tasks.count == 4 })
+        #expect(midnight.through == reference.adding(days: 7))
+        #expect(Set(midnight.tasks.map(\.id)) == [yesterday, today, last, beyond])
+
+        h.server.write("user_prefs", "me", "day_start", .string("04:30"), ts: 5)
+        await h.repository.refresh()
+        let ahead = try #require(await firstValue(from: stream) {
+            // A list read just before the new day start arrived may still come first.
+            $0.through == reference.adding(days: 6) && $0.tasks.count == 3
+        })
+        #expect(Set(ahead.tasks.map(\.id)) == [yesterday, today, last])
+        let buckets = ahead.buckets(
+            now: DayStart(minutes: 270).accountTime(h.clock.now, in: calendar), calendar: calendar)
+        #expect(buckets.today.map(\.id) == [yesterday])
+    }
+
     /// Completes a task at 22:00 on the reference day and moves the clock to 02:00 the
     /// next morning (issue #139).
     func completedLastEvening(_ kind: StoreKind) async throws -> (Harness, TaskID) {

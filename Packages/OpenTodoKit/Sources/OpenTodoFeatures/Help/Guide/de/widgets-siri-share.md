@@ -6,7 +6,7 @@ Sieh **Heute**, ohne Dayline zu öffnen, und füge Aufgaben hinzu, wo du gerade 
 
 ## Das Widget „Heute“
 
-Lege das Widget **Heute** auf deinen Home-Bildschirm, auf dem Mac auf den Schreibtisch oder in die Mitteilungszentrale. Wähle einen Kreis, um eine Aufgabe zu erledigen. Gesendet wird die Änderung, sobald Dayline das nächste Mal läuft. Wiederkehrende Aufgaben haben ein Wiederholungssymbol und werden in der App erledigt.
+Lege das Widget **Heute** auf deinen Home-Bildschirm, auf dem Mac auf den Schreibtisch oder in die Mitteilungszentrale. Wähle einen Kreis, um eine Aufgabe zu erledigen, und wähle ihn noch einmal, um das zurückzunehmen, solange die Aufgabe noch da steht. Gesendet wird die Änderung, sobald Dayline das nächste Mal läuft. Wiederkehrende Aufgaben haben ein Wiederholungssymbol und werden in der App erledigt.
 
 ## Kontrollzentrum und Aktionstaste
 

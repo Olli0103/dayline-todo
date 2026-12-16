@@ -39,12 +39,13 @@ public final class PhoneWatchAccountLink {
 
     /// The Repository's streams a bridge publishes from (``PhoneWatchBridge/run(today:completedToday:statusChanges:)``).
     public struct Feeds: Sendable {
-        public var today: AsyncStream<TodayBuckets>
+        /// Today and the days after it (`Repository.todayAhead(days:)`).
+        public var today: AsyncStream<TodayAhead>
         public var completedToday: AsyncStream<[TaskItem]>?
         public var statusChanges: AsyncStream<Void>
 
         public init(
-            today: AsyncStream<TodayBuckets>, completedToday: AsyncStream<[TaskItem]>?,
+            today: AsyncStream<TodayAhead>, completedToday: AsyncStream<[TaskItem]>?,
             statusChanges: AsyncStream<Void>
         ) {
             self.today = today
@@ -70,18 +71,23 @@ public final class PhoneWatchAccountLink {
     private let transport: any WatchTransport
     private let calendar: Calendar
     private let timing: PhoneWatchBridge.Timing
+    private let sequence: WatchSnapshotSequence
     private let now: @Sendable () -> Date
     private var running: Task<Void, Never>?
 
+    /// - Parameter sequence: the app's running numbers, shared by the snapshots of every
+    ///   account and the signed-out one.
     public init(
         transport: any WatchTransport,
         calendar: Calendar = .current,
         timing: PhoneWatchBridge.Timing = PhoneWatchBridge.Timing(),
+        sequence: WatchSnapshotSequence = WatchSnapshotSequence(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.transport = transport
         self.calendar = calendar
         self.timing = timing
+        self.sequence = sequence
         self.now = now
     }
 
@@ -91,7 +97,7 @@ public final class PhoneWatchAccountLink {
         closeBridge()
         let bridge = PhoneWatchBridge(
             transport: transport, storage: account.storage, port: account.port, accountKey: account.key,
-            calendar: calendar, timing: timing, now: now)
+            calendar: calendar, timing: timing, sequence: sequence, now: now)
         self.bridge = bridge
         state = .open(accountKey: account.key)
         running = Task {
@@ -119,6 +125,8 @@ public final class PhoneWatchAccountLink {
             switch envelope.decode() {
             case .incompatible, .commands:
                 publishSignedOut(at: since)
+            case .snapshotRequest:
+                publishSignedOut(at: since, isRequested: true)
             case .ack, .malformed, .snapshot:
                 break
             }
@@ -150,8 +158,11 @@ public final class PhoneWatchAccountLink {
         bridge = nil
     }
 
-    private func publishSignedOut(at date: Date) {
-        guard let envelope = try? WatchEnvelope.snapshot(.signedOut(at: date)) else { return }
+    private func publishSignedOut(at date: Date, isRequested: Bool = false) {
+        var snapshot = TodaySnapshot.signedOut(at: date)
+        snapshot.order = sequence.next()
+        guard let envelope = try? WatchEnvelope.snapshot(snapshot) else { return }
         transport.updateLatest(envelope)
+        if isRequested, transport.isReachable { transport.sendNow(envelope) }
     }
 }

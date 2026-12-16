@@ -8,9 +8,13 @@ import OpenTodoWatchBridge
 ///
 /// - **Rows:** the open Overdue, Today and This Evening tasks in the app's order,
 ///   re-bucketed at the account's day start (``TodaySnapshot/rebucketed(now:calendar:)``),
-///   so yesterday's tasks show as overdue after the day turned without new data.
+///   so after the day turned without new data yesterday's tasks show as overdue and the new
+///   day's tasks join: the app sends a week at a time (``TodaySnapshot/ahead``).
+/// - **Age:** ``freshness`` says when the state is of an earlier day ("As of …") or too old
+///   to know today's tasks at all.
 /// - **Completed in the widget:** a task with a queued completion stays in its place,
-///   checked, until the app took the command in and wrote a new state without it. Tasks
+///   checked, until the app took the command in and wrote a new state without it, or the
+///   day turned. Until then a tap reopens it (``WidgetCompletion/undo(taskID:drawnFor:state:queued:)``). Tasks
 ///   completed elsewhere are not listed: the widget shows what is left to do.
 /// - **States:** ``Status/signedOut`` while the app says no account is signed in;
 ///   ``Status/notReady`` before the app wrote anything readable (never opened since the
@@ -64,15 +68,19 @@ public struct WidgetTodayContent: Hashable, Sendable {
     public var openCount: Int
     /// When the app built the state ("Updated 14:02"); `nil` unless ``status`` is ready.
     public var updatedAt: Date?
+    /// Whether the state is of today, of an earlier day but covers today, or too old for it.
+    public var freshness: TodaySnapshot.Freshness
 
     public init(
-        status: Status, account: SharedAccount? = nil, rows: [Row] = [], openCount: Int = 0, updatedAt: Date? = nil
+        status: Status, account: SharedAccount? = nil, rows: [Row] = [], openCount: Int = 0, updatedAt: Date? = nil,
+        freshness: TodaySnapshot.Freshness = .current
     ) {
         self.status = status
         self.account = status == .ready ? account : nil
         self.rows = rows
         self.openCount = openCount
         self.updatedAt = updatedAt
+        self.freshness = freshness
     }
 
     /// The content at `now`.
@@ -84,14 +92,17 @@ public struct WidgetTodayContent: Hashable, Sendable {
     ) -> WidgetTodayContent {
         guard let state, state.version == ExtensionSchema.version else { return WidgetTodayContent(status: .notReady) }
         guard let account = state.account else { return WidgetTodayContent(status: .signedOut) }
-        let completed = Set(
-            queued.compactMap { command -> TaskID? in
-                guard command.accountID == account.id, case let .complete(id) = command.action else { return nil }
-                return id
-            })
+        let completions = queued.compactMap { command -> (id: TaskID, isToday: Bool)? in
+            guard command.accountID == account.id, case let .complete(id) = command.action else { return nil }
+            let day = state.today.accountDay(command.issuedAt, in: calendar)
+            return (id, day >= state.today.accountDay(now, in: calendar))
+        }
+        let completed = Set(completions.map(\.id))
+        // Like a task completed in the app: gone once the day turned.
+        let completedEarlier = completed.subtracting(completions.filter(\.isToday).map(\.id))
         let blocked = Set(state.notCompletableTaskIDs)
         let snapshot = state.today.rebucketed(now: now, calendar: calendar)
-        let open = snapshot.items.filter { !$0.isCompleted }
+        let open = snapshot.items.filter { !$0.isCompleted && !completedEarlier.contains($0.id) }
         // The app's order is Overdue, Today, This Evening; after the day turned, rows that
         // became overdue move up (stable within each group).
         let ordered = open.filter(\.isOverdue) + open.filter { !$0.isOverdue && !$0.isInEvening }
@@ -102,10 +113,16 @@ public struct WidgetTodayContent: Hashable, Sendable {
                 isEvening: item.isInEvening && !item.isOverdue, priority: item.priorityLevel,
                 isCompleted: completed.contains(item.id), canComplete: !blocked.contains(item.id))
         }
-        let hidden = max(0, state.today.totalCount - state.today.openItemCount)
-        let openCount = rows.count { !$0.isCompleted } + hidden
+        let openCount = rows.count { !$0.isCompleted } + snapshot.hiddenCount
         return WidgetTodayContent(
-            status: .ready, account: account, rows: rows, openCount: openCount, updatedAt: state.today.generatedAt)
+            status: .ready, account: account, rows: rows, openCount: openCount, updatedAt: state.today.generatedAt,
+            freshness: state.today.freshness(now: now, calendar: calendar))
+    }
+
+    /// When the app built the state, as shown at `now`: the time, with the date on another day
+    /// (``WatchFormatting/updatedTime(_:now:locale:calendar:)``).
+    public func updatedText(at now: Date, locale: Locale, calendar: Calendar) -> String? {
+        updatedAt.map { WatchFormatting.updatedTime($0, now: now, locale: locale, calendar: calendar) }
     }
 
     /// Where tapping `row` takes the user: its task in this content's account.
@@ -122,6 +139,21 @@ public struct WidgetTodayContent: Hashable, Sendable {
         let today = state.today.accountDay(now, in: calendar)
         return state.today.start(of: today.adding(days: 1), in: calendar)
     }
+
+    /// The times a timeline made at `now` needs an entry for: now, and each start of the
+    /// account's day up to the first one the state does not cover, where the widget begins to
+    /// say so. At least the next day's, so a state that is too old already is looked at again.
+    /// Empty unless the content is ready.
+    public static func timelineDates(state: SharedTodayState?, now: Date, calendar: Calendar) -> [Date] {
+        guard let state, state.version == ExtensionSchema.version, state.account != nil else { return [] }
+        let today = state.today.accountDay(now, in: calendar)
+        let covered = state.today.coveredThrough.map { today.days(until: $0) } ?? 0
+        let last = min(max(covered, 0) + 1, maximumTimelineDays)
+        return [now] + (1...last).compactMap { state.today.start(of: today.adding(days: $0), in: calendar) }
+    }
+
+    /// Enough for the days the app sends; a wrong clock must not make a timeline of years.
+    static let maximumTimelineDays = TodayAhead.sharedDays + 2
 }
 
 /// A completion made in the Today widget (issue #60).
@@ -161,5 +193,20 @@ public enum WidgetCompletion {
         guard !state.notCompletableTaskIDs.contains(task) else { return .failure(.notCompletable) }
         return .success(
             ExtensionCommand(id: id, accountID: current.id, action: .complete(task), issuedAt: date, source: .widget))
+    }
+
+    /// The queued commands to take back for a tap on the checked circle of `taskID`, drawn
+    /// for `account`: the completions the app has not taken in yet. None when the app took
+    /// them in meanwhile (the task is then reopened in the app, under Completed), or when
+    /// another account is signed in now.
+    public static func undo(
+        taskID: String, drawnFor account: String?, state: SharedTodayState?, queued: [ExtensionCommand]
+    ) -> [CommandID] {
+        guard let state, state.version == ExtensionSchema.version, let current = state.account,
+            let account, current.id == account
+        else { return [] }
+        return queued.filter {
+            $0.accountID == account && $0.source == .widget && $0.action == .complete(TaskID(taskID))
+        }.map(\.id)
     }
 }

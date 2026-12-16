@@ -280,7 +280,7 @@ struct WatchDayStartTests {
         #expect(!store.refreshDay())
         #expect(store.content().today.map(\.id) == [Planned.urgent.id])
         #expect(store.content().evening.map(\.id) == [Planned.evening.id])
-        #expect(store.nextWake(maximumWait: 86_400) == 2.5 * 3_600)
+        #expect(store.nextWake(maximumWait: 86_400, isPhoneReachable: true) == 2.5 * 3_600)
         clock.advance(by: 2.5 * 3_600)  // 04:30
         #expect(store.refreshDay())
         #expect(store.day == Times.today.adding(days: 1))

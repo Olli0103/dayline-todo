@@ -14,10 +14,14 @@ struct WatchCaptureView: View {
     var read: @MainActor (String) -> WatchDictation = { WatchDictation(line: $0) }
     /// The account's day start, for "Today" and "Tomorrow" on the review page.
     var dayStartMinutes = 0
-    let onAdd: @MainActor (WatchDictation) -> Bool
+    /// The Watch knows no account yet: the task waits on it ("Not assigned yet").
+    var isUnassigned = false
+    /// Queues the task, or says why not. Then the page stays, with the words and the reason.
+    let onAdd: @MainActor (WatchDictation) -> WatchCaptureRefusal?
 
     @Environment(\.dismiss) private var dismiss
     @State private var path: [WatchDictation] = []
+    @State private var refusal: WatchCaptureRefusal?
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -28,18 +32,37 @@ struct WatchCaptureView: View {
             .navigationTitle(Text("New task"))
             .navigationDestination(for: WatchDictation.self) { dictation in
                 WatchCaptureConfirmation(
-                    dictation: dictation, dayStartMinutes: dayStartMinutes,
+                    dictation: dictation, dayStartMinutes: dayStartMinutes, isUnassigned: isUnassigned,
                     add: { reviewed in
-                        if onAdd(reviewed) { dismiss() }
+                        refusal = onAdd(reviewed)
+                        if refusal == nil { dismiss() }
                     }
                 )
                 .navigationTitle(Text("Review task"))
+                .alert(
+                    Text("Task not added"),
+                    isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
+                    presenting: refusal
+                ) { _ in
+                    Button("OK", role: .cancel) {}
+                } message: { refusal in
+                    Text(Self.reason(refusal))
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) { dismiss() }
                 }
             }
+        }
+    }
+
+    private static func reason(_ refusal: WatchCaptureRefusal) -> LocalizedStringResource {
+        switch refusal {
+        case .blank: "The title is empty."
+        case .tooLong: "The text is too long for a title. Dictate a shorter one."
+        case .signedOut: "Signed out on iPhone"
+        case .otherAccount: "Another account is open on your iPhone now."
         }
     }
 }
@@ -60,6 +83,7 @@ struct WatchCaptureEntry: View {
 struct WatchCaptureConfirmation: View {
     let dictation: WatchDictation
     var dayStartMinutes = 0
+    var isUnassigned = false
     /// Adds what is on the page: with the date, or with every word as the title.
     let add: (WatchDictation) -> Void
 
@@ -74,6 +98,7 @@ struct WatchCaptureConfirmation: View {
         ScrollView {
             WatchCaptureConfirmationContent(
                 title: reviewed.title, due: reviewed.due, dayStartMinutes: dayStartMinutes,
+                isUnassigned: isUnassigned,
                 removeDate: { keepsWordsAsText = true },
                 add: { add(reviewed) })
         }
@@ -88,6 +113,8 @@ struct WatchCaptureConfirmationContent: View {
     /// The recognised due date; `nil` for none.
     var due: Due?
     var dayStartMinutes = 0
+    /// There is no Inbox to name yet: the button only says that the task is saved.
+    var isUnassigned = false
     /// The × on the date; `nil` for none.
     var removeDate: (() -> Void)?
     let add: () -> Void
@@ -102,7 +129,11 @@ struct WatchCaptureConfirmationContent: View {
                 WatchCaptureDueRow(due: due, dayStartMinutes: dayStartMinutes, remove: removeDate)
             }
             Button(action: add) {
-                WatchButtonLabel("Add to Inbox", systemImage: "tray.and.arrow.down")
+                if isUnassigned {
+                    WatchButtonLabel("Save on Watch", systemImage: "applewatch")
+                } else {
+                    WatchButtonLabel("Add to Inbox", systemImage: "tray.and.arrow.down")
+                }
             }
             .buttonStyle(.borderedProminent)
             // At the accessibility sizes the label takes several lines (the symbol, then
@@ -158,5 +189,5 @@ struct WatchCaptureDueRow: View {
 }
 
 #Preview {
-    WatchCaptureView(read: { WatchDictation($0, now: Date(), calendar: .current) }, onAdd: { _ in true })
+    WatchCaptureView(read: { WatchDictation($0, now: Date(), calendar: .current) }, onAdd: { _ in nil })
 }

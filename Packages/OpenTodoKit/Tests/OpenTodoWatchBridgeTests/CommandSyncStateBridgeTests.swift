@@ -186,7 +186,7 @@ struct CompletedTodaySnapshotTests {
             calendar: Times.calendar, timing: .immediate, now: { Times.now })
         let running = Task {
             await bridge.run(
-                today: repository.today(), completedToday: repository.completedToday(),
+                today: repository.todayAhead(days: TodayAhead.sharedDays), completedToday: repository.completedToday(),
                 statusChanges: AsyncStream { $0.finish() })
         }
         defer { running.cancel() }

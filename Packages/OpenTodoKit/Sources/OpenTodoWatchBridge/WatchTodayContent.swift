@@ -14,12 +14,23 @@ public enum WatchDueSummary: Hashable, Sendable {
     /// Due today at `time`, already converted to the viewer's zone. Views format it
     /// for the user's locale.
     case today(at: Date)
-    /// No due date (a task dictated into the Inbox).
+    /// In Today because of its deadline, which is today or passed, not because of its due
+    /// date (none, or a later day).
+    case deadline(CalendarDay)
+    /// No due date, in Today because its start day came.
+    case started
+    /// No date at all (a task dictated into the Inbox).
     case noDueDate
 
+    /// - Parameter now: already moved back by the account's day start.
     public init(item: TodaySnapshot.Item, now: Date, calendar: Calendar) {
+        let today = CalendarDay(now, in: calendar)
+        if let deadline = item.deadline, deadline <= today, item.due.map({ $0.local(in: calendar).date > today }) ?? true {
+            self = .deadline(deadline)
+            return
+        }
         guard let due = item.due else {
-            self = .noDueDate
+            self = item.start == nil ? .noDueDate : .started
             return
         }
         if item.isOverdue {
@@ -43,6 +54,21 @@ public enum WatchDueSummary: Hashable, Sendable {
     }
 }
 
+/// The question whether the tasks dictated before the Watch knew an account go into the one
+/// the iPhone app has open now. Answered with ``WatchTodayStore/assign(_:)``, which takes the
+/// offer itself: the user agreed to these tasks and this account, to nothing that changed since.
+public struct WatchAssignmentOffer: Hashable, Sendable {
+    /// The account the iPhone app has open (``TodaySnapshot/accountKey``).
+    public var accountKey: String
+    /// The changes to add, oldest first.
+    public var commandIDs: [CommandID]
+
+    public init(accountKey: String, commandIDs: [CommandID]) {
+        self.accountKey = accountKey
+        self.commandIDs = commandIDs
+    }
+}
+
 /// Everything the Watch Today screen shows: the latest snapshot with the Watch's own
 /// changes applied on top.
 public struct WatchTodayContent: Hashable, Sendable {
@@ -52,6 +78,9 @@ public struct WatchTodayContent: Hashable, Sendable {
         /// The state of the latest change made on this Watch, or `nil` when the row
         /// shows the snapshot unchanged.
         public var change: SyncState?
+        /// The change of a task that is for no account yet ("Not assigned yet",
+        /// ``WatchCommandQueue/Change/isUnassigned``): it can be deleted, not completed.
+        public var unassignedCommandID: CommandID?
         public var id: TaskID { item.id }
         public var isCompleted: Bool { item.isCompleted }
         /// 1 (highest) to 4 (``TaskItem/defaultPriority``, "no priority"), from the
@@ -68,8 +97,15 @@ public struct WatchTodayContent: Hashable, Sendable {
     public var evening: [Row]
     /// Tasks dictated on this Watch (they go to the Inbox, not Today).
     public var addedToInbox: [Row]
+    /// Tasks dictated before the Watch knew an account ("Not assigned yet"). They stay on the
+    /// Watch until the user adds them (``assignmentOffer``) or deletes them.
+    public var unassigned: [Row]
+    /// Set while there are ``unassigned`` tasks and the iPhone app has an account open.
+    public var assignmentOffer: WatchAssignmentOffer?
     /// When the iPhone built the snapshot ("Updated 14:02").
     public var updatedAt: Date
+    /// Whether the snapshot is of today, still covers today, or is too old for it.
+    public var freshness: TodaySnapshot.Freshness
     /// Today tasks that did not fit into the snapshot.
     public var hiddenCount: Int
     /// `true` while no snapshot from the iPhone has arrived yet
@@ -82,11 +118,14 @@ public struct WatchTodayContent: Hashable, Sendable {
     /// Changes dropped unsent at a sign-out or account switch ("2 changes not sent"),
     /// until the user dismisses the notice.
     public var discarded: WatchDiscardedChanges?
+    /// `true` while changes kept on the Watch could not be read
+    /// (``WatchCommandQueue/unreadableSince``), until the user dismisses the notice.
+    public var hasUnreadableChanges: Bool
 
-    /// `true` when Today has nothing to show (the dictated list does not count).
+    /// `true` when Today has nothing to show (the dictated lists do not count).
     public var isTodayEmpty: Bool { overdue.isEmpty && today.isEmpty && evening.isEmpty }
 
-    public var allRows: [Row] { overdue + today + evening + addedToInbox }
+    public var allRows: [Row] { overdue + today + evening + addedToInbox + unassigned }
 
     public func row(for id: TaskID) -> Row? {
         allRows.first { $0.id == id }
@@ -94,34 +133,56 @@ public struct WatchTodayContent: Hashable, Sendable {
 
     /// - Parameters:
     ///   - snapshot: The snapshot as shown now (already re-bucketed with the Watch's clock).
+    ///   - freshness: How old the received snapshot is at `now`
+    ///     (``TodaySnapshot/freshness(now:calendar:)``).
     ///   - now: The Watch's time. "Overdue for 2 days" counts the account's days (the
     ///     snapshot's ``TodaySnapshot/dayStartMinutes``).
-    public init(snapshot: TodaySnapshot, queue: WatchCommandQueue, now: Date, calendar: Calendar) {
+    public init(
+        snapshot: TodaySnapshot, queue: WatchCommandQueue, freshness: TodaySnapshot.Freshness = .current, now: Date,
+        calendar: Calendar
+    ) {
         // Changes the snapshot already reflects are not overlaid again: the snapshot is
         // the truth for them (it also carries rows completed from the Watch today).
         let applied = Set(snapshot.appliedCommandIDs)
         let accountNow = snapshot.accountTime(now, in: calendar)
+        let snapshotIDs = Set(snapshot.items.map(\.id))
         func makeRow(_ item: TodaySnapshot.Item) -> Row {
             var item = item
             item.isCompleted = queue.isCompleted(item.id, base: item.isCompleted, applied: applied)
+            var due = WatchDueSummary(item: item, now: accountNow, calendar: calendar)
+            // Without a date only a started task is in Today; an older iPhone app does not
+            // send the start day.
+            if due == .noDueDate, snapshotIDs.contains(item.id) { due = .started }
             return Row(
                 item: item,
-                due: WatchDueSummary(item: item, now: accountNow, calendar: calendar),
+                due: due,
                 change: queue.latestChange(for: item.id)?.state
             )
         }
-        let snapshotIDs = Set(snapshot.items.map(\.id))
         overdue = snapshot.items.filter(\.isOverdue).map(makeRow)
         today = snapshot.items.filter { !$0.isOverdue && !$0.isInEvening }.map(makeRow)
         evening = snapshot.items.filter { !$0.isOverdue && $0.isInEvening }.map(makeRow)
         addedToInbox = queue.dictated
             .filter { !snapshotIDs.contains($0.taskID) }
             .map { makeRow(TodaySnapshot.Item(id: $0.taskID, title: $0.title, due: nil, isOverdue: false)) }
+        let waiting = queue.unassigned
+        unassigned = waiting.map { change in
+            var row = makeRow(
+                TodaySnapshot.Item(
+                    id: change.taskID, title: change.command.dictatedTitle ?? "", due: nil, isOverdue: false))
+            row.unassignedCommandID = change.id
+            return row
+        }
+        assignmentOffer = snapshot.phoneAccount.key.flatMap { key in
+            waiting.isEmpty ? nil : WatchAssignmentOffer(accountKey: key, commandIDs: waiting.map(\.id))
+        }
         updatedAt = snapshot.generatedAt
+        self.freshness = freshness
         hiddenCount = snapshot.hiddenCount
         isWaitingForPhone = snapshot.isPlaceholder
         isPhoneSignedOut = snapshot.isSignedOut
         discarded = queue.discarded
+        hasUnreadableChanges = queue.unreadableSince != nil
     }
 }
 

@@ -27,6 +27,10 @@ public protocol Repository: Sendable {
     func subtaskRows() -> AsyncStream<[TaskItem]>
     /// Open tasks due today, with an Overdue section (see ``TodayBucketing``).
     func today() -> AsyncStream<TodayBuckets>
+    /// The tasks of ``today()`` and those that join it over the next `days` days, for the
+    /// Watch and the widgets, which keep showing Today while the app does not run.
+    /// Re-evaluated after every change and, like ``today()``, when the day changes.
+    func todayAhead(days: Int) -> AsyncStream<TodayAhead>
     /// Screen rows may defer notes and location until ``task(_:)`` loads the full task.
     func todayRows() -> AsyncStream<TodayBuckets>
     func upcomingRows() -> AsyncStream<[UpcomingDay]>
@@ -445,6 +449,8 @@ extension Repository {
 
     public func restore(_ item: TrashItem.ID) async throws { throw TrashRestoreError.unavailable }
 
+    /// Only today: for a repository that does not look ahead.
+    public func todayAhead(days: Int) -> AsyncStream<TodayAhead> { today().mapDistinct { TodayAhead($0) } }
     public func todayRows() -> AsyncStream<TodayBuckets> { today() }
     public func upcomingRows() -> AsyncStream<[UpcomingDay]> { upcoming() }
     public func subtaskRows() -> AsyncStream<[TaskItem]> { AsyncStream { $0.finish() } }

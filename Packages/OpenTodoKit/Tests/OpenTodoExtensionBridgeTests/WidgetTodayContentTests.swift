@@ -94,6 +94,95 @@ struct WidgetTodayContentTests {
     }
 }
 
+// The December 2026 audit, P1-3: a week without new data.
+@Suite("Today widget: the days ahead")
+struct WidgetDaysAheadTests {
+    private let calendar = utcCalendar
+    private var today: CalendarDay { CalendarDay(referenceNow, in: calendar) }
+
+    /// Today's task, one for each of the next two days, complete for six days.
+    private var state: SharedTodayState {
+        SharedTodayState(
+            account: SharedAccount(id: "account-1"),
+            today: TodaySnapshot(
+                generatedAt: referenceNow, items: [item("now", due: today)],
+                ahead: [1, 2].map {
+                    TodaySnapshot.Day(day: today.adding(days: $0), items: [item(TaskID("in-\($0)"), due: today.adding(days: $0))])
+                }, coveredThrough: today.adding(days: 6)))
+    }
+
+    private func content(_ state: SharedTodayState, days: Int, queued: [ExtensionCommand] = []) -> WidgetTodayContent {
+        WidgetTodayContent.make(
+            state: state, queued: queued, now: referenceNow.addingTimeInterval(Double(days) * 86_400), calendar: calendar)
+    }
+
+    @Test("Each day's tasks join on their day; the age is said, and when the state is too old")
+    func rollover() {
+        #expect(content(state, days: 0).rows.map(\.id) == ["now"])
+        #expect(content(state, days: 0).freshness == .current)
+        let tomorrow = content(state, days: 1)
+        #expect(tomorrow.rows.map(\.id) == ["now", "in-1"])
+        #expect(tomorrow.rows.map(\.isOverdue) == [true, false])
+        #expect(tomorrow.openCount == 2)
+        #expect(tomorrow.freshness == .earlierDay)
+        #expect(content(state, days: 2).openCount == 3)
+        #expect(content(state, days: 7).freshness == .outdated)
+        let earlier = SharedTodayState(
+            account: SharedAccount(id: "account-1"), today: TodaySnapshot(generatedAt: referenceNow, items: []))
+        #expect(content(earlier, days: 1).freshness == .outdated, "Written by an earlier version of the app")
+    }
+
+    @Test("One timeline entry per covered day, and one for the first day not covered")
+    func timeline() throws {
+        let dates = WidgetTodayContent.timelineDates(state: state, now: referenceNow, calendar: calendar)
+        let starts = try (1...7).map { try #require(today.adding(days: $0).start(in: calendar)) }
+        #expect(dates == [referenceNow] + starts)
+        // Nothing known about later days, or too old already: the next day is looked at.
+        let onlyToday = todayState(items: [item("a", due: today)])
+        #expect(
+            WidgetTodayContent.timelineDates(state: onlyToday, now: referenceNow, calendar: calendar)
+                == [referenceNow, starts[0]])
+        let late = referenceNow.addingTimeInterval(20 * 86_400)
+        #expect(WidgetTodayContent.timelineDates(state: state, now: late, calendar: calendar).count == 2)
+        // A wrong clock must not make years of entries.
+        let past = referenceNow.addingTimeInterval(-900 * 86_400)
+        #expect(WidgetTodayContent.timelineDates(state: state, now: past, calendar: calendar).count <= 9)
+        #expect(WidgetTodayContent.timelineDates(state: nil, now: referenceNow, calendar: calendar).isEmpty)
+        #expect(WidgetTodayContent.timelineDates(state: .signedOut, now: referenceNow, calendar: calendar).isEmpty)
+    }
+
+    @Test("A completion the app has not taken in is checked today and gone tomorrow")
+    func completedYesterday() {
+        let command = ExtensionCommand(
+            accountID: "account-1", action: .complete("now"), issuedAt: referenceNow, source: .widget)
+        #expect(content(state, days: 0, queued: [command]).rows.map(\.isCompleted) == [true])
+        let tomorrow = content(state, days: 1, queued: [command])
+        #expect(tomorrow.rows.map(\.id) == ["in-1"])
+        #expect(tomorrow.openCount == 1)
+    }
+
+    @Test("Undo takes back the queued completions of this task, widget and account only")
+    func undo() {
+        let mine = ExtensionCommand(
+            id: "c1", accountID: "account-1", action: .complete("now"), issuedAt: referenceNow, source: .widget)
+        let queued = [
+            mine,
+            ExtensionCommand(
+                id: "c2", accountID: "account-1", action: .complete("in-1"), issuedAt: referenceNow, source: .widget),
+            ExtensionCommand(
+                id: "c3", accountID: "account-2", action: .complete("now"), issuedAt: referenceNow, source: .widget),
+        ]
+        let undo = { (account: String?, state: SharedTodayState?) in
+            WidgetCompletion.undo(taskID: "now", drawnFor: account, state: state, queued: queued)
+        }
+        #expect(undo("account-1", state) == ["c1"])
+        #expect(undo("account-2", state).isEmpty, "Another account is signed in now")
+        #expect(undo(nil, state).isEmpty)
+        #expect(undo("account-1", .signedOut).isEmpty)
+        #expect(WidgetCompletion.undo(taskID: "now", drawnFor: "account-1", state: state, queued: []).isEmpty)
+    }
+}
+
 // Issue #60: a row drawn for one account is never opened or completed in another. The
 // widget's timeline entry can be on screen after the app opened another account, where the
 // same task ID can name another task.
