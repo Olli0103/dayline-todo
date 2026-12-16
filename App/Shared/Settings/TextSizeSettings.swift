@@ -63,7 +63,7 @@ struct TextSizeSettings: View {
                 .labelsHidden()
                 .accessibilityValue(sizeLabel)
                 .accessibilityIdentifier("settings-text-size")
-                sizeLabel.foregroundStyle(.secondary)
+                sizeLabel.foregroundStyle(.secondaryText)
             }
             Button {
                 value = nil

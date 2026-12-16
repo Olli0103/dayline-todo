@@ -1,8 +1,9 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
-/// The colour of status text that must stand out: overdue dates (``StatusRole/overdue``)
-/// and failed or refused changes (``StatusRole/attention``), with a contrast of at
+/// The colour of status text that must stand out: overdue dates (``StatusRole/overdue``),
+/// failed or refused changes (``StatusRole/attention``) and errors under a field
+/// (``StatusRole/error``), with a contrast of at
 /// least 4.5:1 in light and dark mode, with and without Increase Contrast.
 ///
 /// Dark mode uses system red and orange, which already reach that and adapt to
@@ -21,7 +22,7 @@ public struct StatusTint: ShapeStyle {
 
     public func resolve(in environment: EnvironmentValues) -> Color {
         guard environment.colorScheme == .light else {
-            return role == .overdue ? Color.red : Color.orange
+            return role == .attention ? Color.orange : Color.red
         }
         let tint = StatusPalette.light(role, increasedContrast: environment.colorSchemeContrast == .increased)
         return Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue)

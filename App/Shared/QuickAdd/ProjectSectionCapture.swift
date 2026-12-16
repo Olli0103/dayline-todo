@@ -40,6 +40,7 @@ struct ProjectSectionHeader: View {
                     .foregroundStyle(.secondaryText)
             }
             .padding(.vertical, 6)
+            .frame(minHeight: CompletionButton.minimumHitSize)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -72,9 +73,9 @@ struct SectionCapture: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "plus.circle").foregroundStyle(.tint)
-                        Text("Add Task", tableName: "QuickAdd").foregroundStyle(.secondary)
+                        Text("Add Task", tableName: "QuickAdd").foregroundStyle(.secondaryText)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .frame(maxWidth: .infinity, minHeight: max(34, CompletionButton.minimumHitSize), alignment: .leading)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)

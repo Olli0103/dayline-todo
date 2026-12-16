@@ -9,6 +9,8 @@ struct RootView: View {
         Group {
             #if os(iOS)
             PhoneRootView()
+                // One clock for the due texts of every row.
+                .minuteClock()
             #elseif os(macOS)
             MacRootView()
             #endif

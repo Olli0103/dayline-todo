@@ -125,7 +125,7 @@ private struct ActionBadge: View {
         .font(.title2)
         .foregroundStyle(.accentText)
         .frame(width: 76, height: 76)
-        .background(.regularMaterial, in: .circle)
+        .controlSurface(in: .circle)
         .opacity(show ? 1 : 0)
         .task {
             withAnimation(reduced ? .easeIn(duration: 0.15) : .snappy(duration: 0.32)) { show = true }

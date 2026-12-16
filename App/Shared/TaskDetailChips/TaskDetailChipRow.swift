@@ -443,7 +443,7 @@ struct TaskDetailChipRow: View {
             } label: {
                 ChipLabel(
                     title: title(Text("Deadline", tableName: "TaskDetail"), Text(verbatim: visibleValue)),
-                    symbol: "flag.checkered", symbolStyle: .orange)
+                    symbol: "flag.checkered", symbolStyle: StatusTint(.attention))
             }
             .buttonStyle(.plain)
             .chipControl(

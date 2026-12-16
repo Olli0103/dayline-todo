@@ -7,19 +7,20 @@ import tempfile
 import unittest
 
 from apple_plan import REQUIRED_FLOWS
+from partition import load_groups
 
 
 class WideDestinationsTests(unittest.TestCase):
     def run_wide(self, skip_ipad):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            cases = [dict(nodeType="Test Case", name=name + "()", result="Passed")
-                     for name in REQUIRED_FLOWS["WideSidebarUITests"]]
-            report = {"testNodes": [dict(name="OpenTodoUITests", children=[
-                dict(name="WideSidebarUITests", children=cases)])]}
+            suites = [dict(name=suite, children=[
+                dict(nodeType="Test Case", name=name + "()", result="Passed") for name in REQUIRED_FLOWS[suite]])
+                for suite in load_groups()["wide"]]
+            report = {"testNodes": [dict(name="OpenTodoUITests", children=suites)]}
             (root / "phone").write_text(json.dumps(report))
             if skip_ipad:
-                cases[-1]["result"] = "Skipped"
+                suites[0]["children"][-1]["result"] = "Skipped"
             (root / "tablet").write_text(json.dumps(report))
             for tool, command in {
                 "xcodebuild": 'echo "$*" >> "$RESULTS/builds"',

@@ -70,13 +70,17 @@ class PartitionTests(unittest.TestCase):
         self.assertEqual(verify(report, partition("drag")[1]), 1)
 
     def test_wide_requires_each_flow_on_each_destination(self):
-        methods = REQUIRED_FLOWS["WideSidebarUITests"]
-        source = Path("Tests/OpenTodoUITests/WideSidebarUITests.swift").read_text()
-        self.assertEqual(set(methods), set(re.findall(r"func (test\w+)\(", source)))
-        cases = [dict(nodeType="Test Case", name=name + "()", result="Passed") for name in methods]
-        report = {"testNodes": [dict(name="OpenTodoUITests", children=[
-            dict(name="WideSidebarUITests", children=cases)])]}
-        self.assertEqual(verify(report, partition("wide")[1]), len(methods))
+        suites, cases = [], []
+        for suite, file in (("WideSidebarUITests", "WideSidebarUITests"),
+                            ("WideAccessibilityAuditTests", "AccessibilityVisualAuditTests")):
+            methods = REQUIRED_FLOWS[suite]
+            source = Path("Tests/OpenTodoUITests", file + ".swift").read_text().split("class " + suite)[1]
+            self.assertEqual(set(methods), set(re.findall(r"func (test\w+)\(", source)))
+            children = [dict(nodeType="Test Case", name=name + "()", result="Passed") for name in methods]
+            suites.append(dict(name=suite, children=children))
+            cases += children
+        report = {"testNodes": [dict(name="OpenTodoUITests", children=suites)]}
+        self.assertEqual(verify(report, partition("wide")[1]), len(cases))
         for case in cases:
             case["result"] = "Skipped"
             with self.assertRaises(ValueError):

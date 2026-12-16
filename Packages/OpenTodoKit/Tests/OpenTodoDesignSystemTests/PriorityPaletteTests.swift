@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import OpenTodoDesignSystem
 
@@ -24,5 +25,27 @@ struct PriorityPaletteTests {
         for background in PriorityPalette.darkBackgrounds {
             #expect(PriorityPalette.orangeDark.contrastRatio(with: background) >= 3, "\(background)")
         }
+    }
+}
+
+/// Priority in words where only the circle's colour shows it.
+@Suite("Priority cue")
+struct PriorityCueTests {
+    private func cue(_ priority: Int, _ language: String, differentiate: Bool = true) -> String? {
+        PriorityPresentation(priority: priority, locale: Locale(identifier: language))?
+            .cueText(differentiateWithoutColor: differentiate)
+    }
+
+    @Test("P1 and P2 get words with Differentiate Without Color", arguments: ["en", "de"])
+    func tintedLevels(language: String) {
+        #expect(cue(1, language) == "P1")
+        #expect(cue(2, language) == "P2")
+    }
+
+    @Test("Levels without a colour, and everyone without the setting, get none")
+    func noCue() {
+        #expect(cue(3, "en") == nil)
+        #expect(cue(4, "en") == nil)
+        #expect(cue(1, "en", differentiate: false) == nil)
     }
 }

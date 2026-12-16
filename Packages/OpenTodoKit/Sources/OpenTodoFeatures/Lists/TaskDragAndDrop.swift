@@ -150,7 +150,7 @@ extension TaskLists {
     public func drop(_ task: TaskItem, onDay day: CalendarDay) async -> Bool {
         guard canMove(task) else { return false }
         var edited = task
-        edited.due = DueEditing.due(task.due, on: day)
+        edited.due = DueEditing.due(task.due, on: day, calendar: upcoming.calendar)
         guard let command = Command.update(task, to: edited) else { return true }
         return await undo.perform(command, action: .scheduled(.date(day)))
     }
@@ -260,7 +260,7 @@ extension TaskLists {
         }
         guard canMove(task) else { return false }
         var edited = task
-        edited.due = DueEditing.due(task.due, on: day)
+        edited.due = DueEditing.due(task.due, on: day, calendar: upcoming.calendar)
         guard let command = Command.update(task, to: edited) else { return true }
         let line: DayOrder.Placement? =
             ids.indices.contains(index) ? .before(ids[index]) : ids.last.map { .after($0) }

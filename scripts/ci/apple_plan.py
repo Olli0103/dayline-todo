@@ -118,6 +118,7 @@ REQUIRED_FLOWS = {
         "testRowsStandBesideTheSidebarAndCompleteFromTheCircle", "testCompletionCirclesStayAlignedAcrossLists",
         "testTaskDetailOpensBesideTheSidebar", "testRelaunchKeepsTheLabelChosenInTheSidebar",
     ),
+    "WideAccessibilityAuditTests": ("testSidebarWithListAndDetail", "testSidebarWithListAndDetailInGerman"),
     "ProjectOverviewUITests": OVERVIEW_FLOWS,
     "MacProjectOverviewUITests": OVERVIEW_FLOWS,
     "ProjectSectionCaptureUITests": SECTION_FLOWS,

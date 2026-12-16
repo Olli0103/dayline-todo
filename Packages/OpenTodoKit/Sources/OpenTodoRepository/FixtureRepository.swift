@@ -30,6 +30,9 @@ public actor FixtureRepository: Repository {
         case throwing(AppError)
         /// The next `perform` or `undo` throws the error, then the failure clears.
         case throwingOnce(AppError)
+        /// The next `perform` or `undo` fails as if the device's database could not be
+        /// written (``Swift/Error/isLocalStorageFailure``), then the failure clears.
+        case storageFailingOnce
         /// Writes apply locally, but their sync fails with the error: the task is
         /// marked ``SyncState/failed(_:)`` and the change stays queued.
         case failingSync(AppError)
@@ -1289,6 +1292,9 @@ public actor FixtureRepository: Repository {
         case let .throwingOnce(error):
             failure = nil
             throw error
+        case .storageFailingOnce:
+            failure = nil
+            throw LocalStoreError.corruptValue("simulated")
         case .failingSync, .rejecting, nil:
             return
         }

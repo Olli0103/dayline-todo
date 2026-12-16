@@ -108,14 +108,14 @@ struct CompletedTaskRow: View {
         let project = task.projectID.flatMap { lists.projects.project($0) }
         return NavigationLink(value: ListRoute.task(task.id)) {
             VStack(alignment: .leading, spacing: 4) {
-                TimelineView(.everyMinute) { timeline in
+                MinuteTimeline { now in
                     TaskRow(
                         task: task,
                         projectName: project?.name,
                         projectColor: project?.color,
                         labelNames: lists.labels.names(for: task),
                         context: context,
-                        now: timeline.date,
+                        now: now,
                         isCompletionEnabled: decision.isAllowed,
                         onToggleCompletion: { Task { await onReopen() } },
                         onRetrySync: { Task { await lists.status.retryFailedChanges() } }

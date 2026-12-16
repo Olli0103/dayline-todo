@@ -154,7 +154,7 @@ struct FilterTaskRow: View {
         let avatar = lists.team.rowAvatar(of: task)
         HStack(spacing: 8) {
             // Refreshes due texts at midnight, as in every list.
-            TimelineView(.everyMinute) { timeline in
+            MinuteTimeline { now in
                 TaskRow(
                     task: task,
                     projectName: project?.name,
@@ -162,7 +162,7 @@ struct FilterTaskRow: View {
                     labelNames: labelNames,
                     assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
                     isAssignedToUser: avatar?.isUser ?? false,
-                    now: timeline.date,
+                    now: now,
                     isCompletionEnabled: !isReadOnly,
                     onToggleCompletion: { Task { await onToggleCompletion() } },
                     onRetrySync: { Task { await lists.status.retryFailedChanges() } }
