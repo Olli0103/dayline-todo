@@ -45,11 +45,10 @@ def verify(event, run, get=read):
     data = get(f"actions/runs/{run}/jobs?filter=latest&per_page=100")
     require(data["total_count"] == len(data["jobs"]))
     phones = [job for job in data["jobs"] if job["name"].startswith("iPhone (")]
-    expected = {"iPhone (drag)": "failure", "iPhone (navigation)": "success",
-                "iPhone (editing)": "success", "iPhone (remaining)": "success"}
+    expected = {"iPhone (navigation)": "success", "iPhone (editing)": "failure", "iPhone (remaining)": "success"}
     require(len(phones) == len(expected) and {j["name"]: j["conclusion"] for j in phones} == expected)
-    steps = next(j["steps"] for j in phones if j["name"] == "iPhone (drag)")
-    require({"Test Dayline on iPhone simulator", "Test accent persistence",
+    steps = next(j["steps"] for j in phones if j["name"] == "iPhone (editing)")
+    require({"Test Dayline on iPhone simulator", "Test Inbox drag", "Test accent persistence",
              "Check package locks after SwiftPM and Xcode builds"} <=
             {s["name"] for s in steps if s["conclusion"] == "success"})
     failures = [s for s in steps if s["conclusion"] not in ("skipped", "success")]
