@@ -447,6 +447,54 @@ struct SignInModelTests {
         #expect(model.error == nil)
     }
 
+    @Test("Access asked for at the token check after a tunnel-only probe: Back goes through the login, not past it")
+    func accessLoginAfterTunnelProbe() async {
+        let (model, service) = Self.model(
+            .init(tokenValidation: [.failure(.accessGate), .success(FakeSignInService.fullToken)]))
+        await model.submitServer()
+        model.apiToken = Self.token
+        await model.submitAPIToken()
+        #expect(model.error == .accessGate)
+
+        await model.recover(.signIn)
+        #expect(model.step == .apiToken)
+        #expect(model.connectionMode == .accessLogin)
+        #expect(model.history == [.server, .accessLogin], "The token step is not an earlier step of the login")
+        model.goBack()
+        #expect(model.step == .accessLogin)
+        model.goBack()
+        #expect(model.step == .server)
+        #expect(!model.canGoBack)
+        #expect(await service.calls.filter { if case .accessLogin = $0 { true } else { false } }.count == 1)
+    }
+
+    @Test("Access asked for at the token check after a tunnel-only probe: the token goes with the login")
+    func accessLoginAfterTunnelProbeFinishes() async throws {
+        let (model, service) = Self.model(
+            .init(tokenValidation: [.failure(.accessGate), .success(FakeSignInService.fullToken)]))
+        await model.submitServer()
+        model.apiToken = Self.token
+        await model.submitAPIToken()
+        await model.recover(.signIn)
+        await model.submitAPIToken()
+        #expect(model.step == .done)
+        let result = try #require(model.result)
+        #expect(result.account.connectionMode == .accessLogin)
+        #expect(await service.calls.last == .validateToken(Self.address, accessMode: .accessLogin))
+    }
+
+    @Test("Switching from the Access login to a service token at the token check: Back skips the dropped steps")
+    func serviceTokenFromTokenStepGoesBackToServer() async {
+        let (model, _) = await Self.runUntilError(.accessGate)
+        #expect(model.history == [.server, .accessLogin])
+        await model.recover(.useServiceToken)
+        #expect(model.step == .serviceToken)
+        #expect(model.history == [.server], "Neither the left login nor the token step comes back")
+        model.goBack()
+        #expect(model.step == .server)
+        #expect(model.fieldToFocus == .server)
+    }
+
     @Test("Token rejected or expired: paste again clears the field and focuses it", arguments: [
         (SignInScenario.invalidToken, SignInModel.Recovery.pasteTokenAgain), (.expiredToken, .signIn),
     ])
