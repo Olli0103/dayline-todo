@@ -20,6 +20,8 @@ Dispatch **Release CI** on `main`. It runs Full CI, checks the changelog feed an
 
 The local upload script and Xcode Cloud archive hook require a clean checkout and a successful latest Release CI run for that commit on `main`. If GitHub cannot confirm the run, retry after access returns. Local `--no-upload` remains available offline. For `--upload-only`, use the original clean revision. Rebuild archives with missing, dirty or mismatched revision records. Keep the existing signing, entitlement and device checks.
 
+The archive check also confirms that Labs is absent, that every bundle is named Dayline and that the privacy manifests are complete. See [App Review notes](app-review.md) for the reviewer text and the open points before a submission.
+
 ## Builds without a tag
 
 Write optional tester instructions under What to test. The maintainer prepares signed builds separately.

@@ -1,0 +1,56 @@
+# App Review notes
+
+A draft for the maintainer, checked against the code. It is not a submission or a legal statement. Check it against the build you submit, and complete the [open points](#open-points-for-the-maintainer) first.
+
+## Text for the Notes field
+
+> Dayline is a task app for OpenTodo, a self-hosted task server. It is independent of the OpenTodo project.
+>
+> **You don't need a server or an account to review the main app.** On first launch choose Continue, then "Try the Demo Data", then "Get Started". The demo holds invented tasks on the device, sends nothing to a server and starts fresh at every launch. To leave it, open Settings and choose "Connect a Server…".
+>
+> Widgets, the Share extension, Siri and Shortcuts, Spotlight, reminder notifications and the Apple Watch app follow a signed-in account only. On the demo data they show a signed-out or empty state.
+>
+> Dayline has no accounts of its own, no purchases, no ads, no analytics and no tracking. People sign in to a server that they or someone they trust runs.
+>
+> Permissions are asked only when a feature is turned on:
+> - Calendars: Settings › Today & Upcoming › Show Calendar Events. Read only, on the device.
+> - Notifications: Settings › Notifications.
+> - Location (iPhone and iPad): Settings › Notifications › Location Reminders. "Always" is needed so that a reminder can fire on arriving at or leaving a place while the app is closed. The position stays on the device.
+> - Local network: only when the server is on the local network.
+>
+> Background modes (fetch, processing) sync tasks with the person's server and refresh reminders, widgets and the Watch.
+>
+> Privacy policy: Settings › Privacy › Privacy Policy, and the first welcome page.
+
+## What the archive check confirms
+
+[`verify_archive.py`](../scripts/release/verify_archive.py) fails an archive when one of these is not true. Release CI runs it on unsigned iOS and Mac archives.
+
+| Topic | Check |
+| --- | --- |
+| Hidden features (guideline 2.3.1) | No Labs code, strings or help in any file. [Labs](labs-access.md) exists in Debug builds only. |
+| Name | The app, the Watch app, the widgets, the Share extension and the Watch complication are all named Dayline. |
+| Privacy manifests | Every bundle has one and declares no tracking. |
+| Required-reason API | The app, the Watch app and the widgets declare UserDefaults with CA92.1. |
+
+## Privacy manifests
+
+| Bundle | UserDefaults | Why |
+| --- | --- | --- |
+| App | CA92.1 | Settings of the app itself |
+| Watch app, widgets | CA92.1 | They link `OpenTodoDesignSystem`, whose accent setting takes the app's own defaults. Release contains that type but doesn't call it there today, so this is the cautious declaration |
+| Share extension, Watch complication | None | They don't link the design system |
+
+Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources` on 2026-12-16: no file timestamp, system boot time, disk space or active keyboard API. Repeat the search when a target gains a dependency or a new system API. GRDB brings its own manifest.
+
+## Third-party code
+
+GRDB.swift is the only third-party code that ships. Settings › About › Licences shows its full MIT notice. `LegalInformationTests` fails when the package gains a dependency without a notice or when the text differs from the pinned version's file.
+
+## Open points for the maintainer
+
+- **Test account.** To let App Review try widgets, Siri, notifications and the Watch, provide a server and an API token in App Store Connect's sign-in fields. Never put them in this repository.
+- **Privacy policy.** The [published policy](../website/privacy.html) doesn't mention location reminders yet, though the app uses the location for them and says so under Settings › Privacy. Review and update it in both languages before submission.
+- **App privacy answers** in App Store Connect must match the policy and the manifests. Only the maintainer can give them.
+- **Export compliance.** The points under [What rests on judgement](release.md#what-rests-on-judgement-and-what-the-owner-confirms) are still the owner's to confirm.
+- **iPad.** The README and the release guide call iPad supported, the [roadmap](roadmap.md) lists an iPad app as later work. Settle this before choosing devices and screenshots.

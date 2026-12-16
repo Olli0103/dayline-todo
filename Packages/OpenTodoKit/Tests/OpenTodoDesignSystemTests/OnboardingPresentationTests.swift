@@ -24,6 +24,14 @@ struct OnboardingPresentationTests {
         #expect(page.points[1].accessibilityLabel == "Works offline, \(page.points[1].detail)")
     }
 
+    @Test("Only the welcome page links the privacy policy, in English and German")
+    func privacyPolicy() {
+        #expect(OnboardingPagePresentation(.welcome, locale: english).privacyPolicyTitle == "Privacy Policy")
+        #expect(OnboardingPagePresentation(.welcome, locale: german).privacyPolicyTitle == "Datenschutzerklärung")
+        #expect(OnboardingPagePresentation(.connect, locale: english).privacyPolicyTitle == nil)
+        #expect(OnboardingPagePresentation(.demoReady, locale: english).privacyPolicyTitle == nil)
+    }
+
     @Test("Welcome opened again while signed in: Done instead of Continue")
     func welcomeSignedIn() {
         let page = OnboardingPagePresentation(.welcome, actions: [.done], locale: german)

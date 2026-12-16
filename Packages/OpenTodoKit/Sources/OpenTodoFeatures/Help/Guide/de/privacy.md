@@ -12,7 +12,7 @@ Dayline spricht mit dem Server, den du verbindest, und mit keinem eigenen Dienst
 | Wonach du suchst | Bleibt auf diesem Gerät |
 | Text in der Schnelleingabe, während du schreibst | Dein Server, wenn die Erkennung an ist und du online bist |
 | Adresssuche | Dein Server und sein Kartendienst |
-| Dein Standort | Bleibt auf diesem iPhone |
+| Dein Standort | Bleibt auf diesem Gerät |
 | Kalendertermine | Bleiben auf diesem Gerät |
 | Anmeldedaten | Schlüsselbund dieses Geräts und dein Server |
 
@@ -28,4 +28,4 @@ Schalte **Daten, Prioritäten und #Projekte erkennen** unter **Einstellungen** �
 - **Problem melden** öffnet GitHub in deinem Browser. App-Version, Art des Geräts und Systemversion sind schon eingetragen.
 - **Diagnosedaten kopieren** kopiert technische Angaben, die du selbst einfügst. Sie enthalten keinen Aufgabentext, keine Tokens und keine Serveradresse.
 
-Dieselbe Übersicht findest du unter **Einstellungen** › **Datenschutz**. Diese Hilfe ist Teil der App und funktioniert ohne Verbindung.
+Dieselbe Übersicht findest du unter **Einstellungen** › **Datenschutz**, mit einem Link zur [Datenschutzerklärung](https://dayline-todo.app/privacy). Diese Hilfe ist Teil der App und funktioniert ohne Verbindung.

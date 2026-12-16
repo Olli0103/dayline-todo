@@ -258,6 +258,35 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(element("settings-privacy-location", in: app).waitForExistence(timeout: 5))
     }
 
+    /// The link to the privacy policy is offered, not opened: UI tests use no network.
+    @MainActor
+    func testPrivacyPolicyLinkIsOnThePrivacyPage() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "privacy", in: app)
+        let location = element("settings-privacy-location", in: app)
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        let policy = element("settings-privacy-policy", in: app)
+        for _ in 0..<3 where !policy.exists { location.swipeUp() }
+        XCTAssertTrue(policy.waitForExistence(timeout: 2), "The Privacy page links the policy")
+    }
+
+    @MainActor
+    func testAboutShowsTheFullLicenceText() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "about", in: app)
+        let version = element("settings-app-version", in: app)
+        XCTAssertTrue(version.waitForExistence(timeout: 5))
+        let licence = app.buttons["settings-licence-GRDB.swift"].firstMatch
+        for _ in 0..<3 where !licence.exists { version.swipeUp() }
+        XCTAssertTrue(licence.waitForExistence(timeout: 2), "About lists GRDB.swift")
+        licence.tap()
+        let text = element("settings-licence-text", in: app)
+        XCTAssertTrue(text.waitForExistence(timeout: 5), "The row opens the notice")
+        XCTAssertTrue(text.label.contains("Permission is hereby granted"), "In full")
+    }
+
     @MainActor
     func testSyncPageOffersDiagnostics() {
         let app = launch(resettingSettings: true)
@@ -459,6 +488,26 @@ final class MacSettingsTests: XCTestCase {
         let again = relaunched.popUpButtons["settings-weekend"].firstMatch
         XCTAssertTrue(again.waitForExistence(timeout: 5))
         XCTAssertEqual(again.value as? String, "Sunday", "Sunday is still the Weekend day after a relaunch")
+    }
+
+    @MainActor
+    func testPrivacyPolicyLinkAndLicenceText() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        app.toolbars.buttons["Privacy"].click()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["settings-privacy-policy"].firstMatch.waitForExistence(timeout: 5),
+            "The Privacy page links the policy")
+        app.toolbars.buttons["About"].click()
+        let licence = app.buttons["settings-licence-GRDB.swift"].firstMatch
+        XCTAssertTrue(licence.waitForExistence(timeout: 5), "About lists GRDB.swift")
+        licence.click()
+        XCTAssertTrue(
+            app.descendants(matching: .any)["settings-licence-text"].firstMatch.waitForExistence(timeout: 5),
+            "The button opens the notice")
+        let done = app.buttons["settings-licence-done"].firstMatch
+        done.click()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5), "Done closes it")
     }
 
     /// English fixture data in one fresh window (``MacLaunchArguments``: the bare

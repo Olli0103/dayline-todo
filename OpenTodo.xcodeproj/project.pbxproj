@@ -1072,6 +1072,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = YES;
 				ENABLE_RESOURCE_ACCESS_CALENDARS = YES;
+				EXCLUDED_SOURCE_FILE_NAMES = "*/App/Shared/Labs/* */App/Shared/LabsAccess/*";
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodo-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
@@ -1144,7 +1145,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodoShare-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1280,7 +1281,7 @@
 			buildSettings = {
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodoWatchComplication-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1473,7 +1474,7 @@
 			buildSettings = {
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodoWatchComplication-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1527,7 +1528,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodoWidgets-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1571,7 +1572,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodoWidgets-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -1657,7 +1658,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodoShare-Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = OpenTodo;
+				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

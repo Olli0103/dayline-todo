@@ -182,13 +182,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffne OpenTodo, um „Heute“ hier zu zeigen."
+            "value" : "Öffne Dayline, um „Heute“ hier zu zeigen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open OpenTodo to show Today here."
+            "value" : "Open Dayline to show Today here."
           }
         }
       }
@@ -214,13 +214,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffnet OpenTodo mit einer neuen Aufgabe zum Eintippen."
+            "value" : "Öffnet Dayline mit einer neuen Aufgabe zum Eintippen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opens OpenTodo with a new task ready to type."
+            "value" : "Opens Dayline with a new task ready to type."
           }
         }
       }
@@ -262,13 +262,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Melde dich bei OpenTodo an, um „Heute“ zu sehen."
+            "value" : "Melde dich bei Dayline an, um „Heute“ zu sehen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in to OpenTodo to see Today."
+            "value" : "Sign in to Dayline to see Today."
           }
         }
       }

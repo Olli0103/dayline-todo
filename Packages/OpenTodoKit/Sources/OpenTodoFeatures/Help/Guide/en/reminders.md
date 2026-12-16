@@ -16,7 +16,7 @@ Turn off **Show task titles** if others can see your screen. Notifications then 
 
 ## Reminders at a place
 
-1. On your iPhone, open **Settings** › **Notifications** and turn on **On this phone** under **Location Reminders**.
+1. On your iPhone or iPad, open **Settings** › **Notifications** and turn on **On this device** under **Location Reminders**.
 2. Allow location access and choose *Always*. With less, nothing can be watched while Dayline is closed.
 3. Open a task, select the plus sign and choose **Where** to add the place.
 4. Add a **Reminder** the same way and choose **When I arrive** or **When I leave**.

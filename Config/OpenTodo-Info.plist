@@ -63,9 +63,9 @@
 	     on Settings › Notifications › Location Reminders. Region monitoring needs no
 	     "location" background mode. German texts in App/Shared/InfoPlist.xcstrings. -->
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Dayline uses your location only for location reminders, to notice when you arrive at a place or leave it. Your position stays on this iPhone.</string>
+	<string>Dayline uses your location only for location reminders, to notice when you arrive at a place or leave it. Your position stays on this device.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Location reminders need “Always” to fire when you arrive at a place or leave it while Dayline is closed. Your position stays on this iPhone and is never sent to your server.</string>
+	<string>Location reminders need “Always” to fire when you arrive at a place or leave it while Dayline is closed. Your position stays on this device and is never sent to your server.</string>
 	<!-- Calendar events in Today and Upcoming (issue #322): asked for only when the user turns
 	     on Settings › Today & Upcoming › Show Calendar Events. Read only, on the device.
 	     German text in App/Shared/InfoPlist.xcstrings. -->

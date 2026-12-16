@@ -113,7 +113,7 @@ final class MacQuickEntryTests: XCTestCase {
         // Quick Entry waits a moment for a repository before it gives up.
         let message = element("quick-entry-sign-in", in: app)
         XCTAssertTrue(message.waitForExistence(timeout: 10), "Signed out, the panel asks to sign in first")
-        XCTAssertTrue(text("Sign in to OpenTodo first", in: app).exists, "The message says why")
+        XCTAssertTrue(text("Sign in to Dayline first", in: app).exists, "The message says why")
         XCTAssertTrue(app.buttons["quick-entry-open-app"].firstMatch.exists, "It offers Open Dayline")
         XCTAssertFalse(element("quick-add-title", in: app).exists, "No form that can't save")
 

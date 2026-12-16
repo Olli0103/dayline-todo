@@ -734,13 +734,13 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Deine Aufgaben bleiben auf deinem Server. Dieses iPhone vergisst deine Anmeldung und seine Kopie; wenn Änderungen noch nicht gesendet wurden, wirst du vorher gefragt."
+            "value": "Deine Aufgaben bleiben auf deinem Server. Dieses Gerät vergisst deine Anmeldung und seine Kopie; wenn Änderungen noch nicht gesendet wurden, wirst du vorher gefragt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your tasks stay on your server. This iPhone forgets your sign-in and its copy; if changes haven't been sent yet, you're asked first."
+            "value": "Your tasks stay on your server. This device forgets your sign-in and its copy; if changes haven't been sent yet, you're asked first."
           }
         }
       }

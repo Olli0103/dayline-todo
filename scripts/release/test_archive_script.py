@@ -68,23 +68,26 @@ if "archive" in args:
     archived_id = os.environ.get("FAKE_ARCHIVE_BUNDLE_ID") or bundle_id
     build = next(a.split("=", 1)[1] for a in args if a.startswith("CURRENT_PROJECT_VERSION="))
     app = Path(option("-archivePath")) / "Products" / "Applications" / "OpenTodo.app"
-    privacy = {"NSPrivacyTracking": False}
+    privacy = {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": [{
+        "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+        "NSPrivacyAccessedAPITypeReasons": ["CA92.1"],
+    }]}
     mac = option("-destination").endswith("macOS")
     group = ("TEAM000000." if mac else "group.") + archived_id
     info = plistlib.loads(Path("Config/OpenTodo-Info.plist").read_bytes())
     info.update({
         "OpenTodoDefaultServerURL": "", "OpenTodoKeychainAccessGroup": "",
-        "CFBundleIdentifier": archived_id, "CFBundleShortVersionString": "0.1.0",
+        "CFBundleDisplayName": "Dayline", "CFBundleIdentifier": archived_id, "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": build, "ITSAppUsesNonExemptEncryption": False, "OpenTodoAppGroup": group,
     })
     extensions = {
         "OpenTodoWidgets.appex": {
-            "CFBundleIdentifier": archived_id + ".widgets", "CFBundleShortVersionString": "0.1.0",
+            "CFBundleDisplayName": "Dayline", "CFBundleIdentifier": archived_id + ".widgets", "CFBundleShortVersionString": "0.1.0",
             "CFBundleVersion": build, "OpenTodoAppGroup": group,
             "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
         },
         "OpenTodoShare.appex": {
-            "CFBundleIdentifier": archived_id + ".share", "CFBundleShortVersionString": "0.1.0",
+            "CFBundleDisplayName": "Dayline", "CFBundleIdentifier": archived_id + ".share", "CFBundleShortVersionString": "0.1.0",
             "CFBundleVersion": build, "OpenTodoAppGroup": group,
             "NSExtension": {"NSExtensionPointIdentifier": "com.apple.share-services"},
         },
@@ -108,13 +111,13 @@ if "archive" in args:
             write(extension / "PrivacyInfo.xcprivacy", privacy)
         watch = app / "Watch" / "OpenTodoWatch.app"
         write(watch / "Info.plist", {
-            "CFBundleIdentifier": archived_id + ".watchkitapp", "CFBundleShortVersionString": "0.1.0",
+            "CFBundleDisplayName": "Dayline", "CFBundleIdentifier": archived_id + ".watchkitapp", "CFBundleShortVersionString": "0.1.0",
             "CFBundleVersion": build, "WKCompanionAppBundleIdentifier": archived_id,
         })
         write(watch / "PrivacyInfo.xcprivacy", privacy)
         complication = watch / "PlugIns" / "OpenTodoWatchComplication.appex"
         write(complication / "Info.plist", {
-            "CFBundleIdentifier": archived_id + ".watchkitapp.widgets", "CFBundleShortVersionString": "0.1.0",
+            "CFBundleDisplayName": "Dayline", "CFBundleIdentifier": archived_id + ".watchkitapp.widgets", "CFBundleShortVersionString": "0.1.0",
             "CFBundleVersion": build,
             "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
         })

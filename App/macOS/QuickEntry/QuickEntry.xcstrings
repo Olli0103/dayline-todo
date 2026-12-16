@@ -118,13 +118,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Melde dich zuerst bei OpenTodo an"
+            "value" : "Melde dich zuerst bei Dayline an"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign in to OpenTodo first"
+            "value" : "Sign in to Dayline first"
           }
         }
       }

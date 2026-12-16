@@ -1,6 +1,7 @@
-<!-- keywords: experiment, beta, versteckt, freischalten, test, multi-server-lab, version, labor -->
-
 # Was Labs ist
+
+> [!IMPORTANT]
+> Labs gibt es nur in Debug-Builds. Siehe [Labs in Dayline](../../labs-access.md).
 
 Labs enthält Experimente, die noch nicht fertig sind. Sie können sich ändern oder verschwinden, und sie sind von dem Dayline getrennt, das du jeden Tag verwendest.
 

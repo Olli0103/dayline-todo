@@ -11,6 +11,7 @@ public struct OnboardingFlowView: View {
     @Binding private var path: [OnboardingPage]
     private let actions: (OnboardingPage) -> [OnboardingAction]
     private let canClose: Bool
+    private let privacyPolicy: URL?
     private let perform: (OnboardingAction) -> Void
     private let onClose: () -> Void
 
@@ -18,18 +19,22 @@ public struct OnboardingFlowView: View {
     ///   - path: The pages pushed after the welcome page.
     ///   - actions: The buttons of a page, primary first.
     ///   - canClose: Adds Close, for pages opened again from Settings.
+    ///   - privacyPolicy: The address of the welcome page's Privacy Policy link; `nil` leaves
+    ///     the link out.
     ///   - perform: Carries out a button.
     ///   - onClose: Closes the pages without a choice.
     public init(
         path: Binding<[OnboardingPage]>,
         actions: @escaping (OnboardingPage) -> [OnboardingAction],
         canClose: Bool = false,
+        privacyPolicy: URL? = nil,
         perform: @escaping (OnboardingAction) -> Void,
         onClose: @escaping () -> Void = {}
     ) {
         _path = path
         self.actions = actions
         self.canClose = canClose
+        self.privacyPolicy = privacyPolicy
         self.perform = perform
         self.onClose = onClose
     }
@@ -43,7 +48,7 @@ public struct OnboardingFlowView: View {
     }
 
     private func page(_ page: OnboardingPage) -> some View {
-        OnboardingPageView(page, actions: actions(page), perform: perform)
+        OnboardingPageView(page, actions: actions(page), privacyPolicy: privacyPolicy, perform: perform)
             .toolbar {
                 if canClose {
                     ToolbarItem(placement: .cancellationAction) {
@@ -67,6 +72,7 @@ public struct OnboardingFlowView: View {
 public struct OnboardingPageView: View {
     private let page: OnboardingPage
     private let actions: [OnboardingAction]
+    private let privacyPolicy: URL?
     private let perform: (OnboardingAction) -> Void
 
     @Environment(\.locale) private var locale
@@ -81,10 +87,12 @@ public struct OnboardingPageView: View {
     static let columnWidth: CGFloat = 540
 
     public init(
-        _ page: OnboardingPage, actions: [OnboardingAction], perform: @escaping (OnboardingAction) -> Void
+        _ page: OnboardingPage, actions: [OnboardingAction], privacyPolicy: URL? = nil,
+        perform: @escaping (OnboardingAction) -> Void
     ) {
         self.page = page
         self.actions = actions
+        self.privacyPolicy = privacyPolicy
         self.perform = perform
     }
 
@@ -122,6 +130,18 @@ public struct OnboardingPageView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if let privacyPolicy, let title = presentation.privacyPolicyTitle {
+                    Link(destination: privacyPolicy) {
+                        Text(verbatim: title)
+                            .font(.subheadline)
+                            .foregroundStyle(.accentText)
+                            // A comfortable target for a single line of text.
+                            .frame(minHeight: 44)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("onboarding.privacyPolicy")
                 }
                 if barParts == .primary, presentation.secondary != nil || presentation.footnote != nil {
                     OnboardingButtons(presentation: presentation, parts: .secondary, perform: perform)

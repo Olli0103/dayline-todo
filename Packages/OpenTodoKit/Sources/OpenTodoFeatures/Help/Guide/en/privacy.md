@@ -12,7 +12,7 @@ Dayline talks to the server you connect, and to no service of its own. There is 
 | What you search for | Stays on this device |
 | Quick Add text while you type | Your server, if recognition is on and you're online |
 | Address search | Your server and its map provider |
-| Your position | Stays on this iPhone |
+| Your position | Stays on this device |
 | Calendar events | Stay on this device |
 | Sign-in details | This device's Keychain and your server |
 
@@ -28,4 +28,4 @@ Turn off **Recognise dates, priorities and #projects** under **Settings** › **
 - **Report a Problem** opens GitHub in your browser with the app version, kind of device and system version filled in.
 - **Copy Diagnostics** copies technical details for you to paste. They contain no task text, tokens or server address.
 
-You find the same overview under **Settings** › **Privacy**. This help is part of the app and works without a connection.
+You find the same overview under **Settings** › **Privacy**, with a link to the [privacy policy](https://dayline-todo.app/privacy). This help is part of the app and works without a connection.

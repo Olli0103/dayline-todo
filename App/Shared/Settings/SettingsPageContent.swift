@@ -732,6 +732,16 @@ private struct PrivacySettings: View {
                 "The app talks only to your own server, through Cloudflare when you set it up that way. No analytics, no tracking.",
                 tableName: "Settings")
         }
+        if let url = PrivacyPolicy.url {
+            Section {
+                Link(destination: url) {
+                    Text("Privacy Policy", tableName: "Settings").foregroundStyle(.accentText)
+                }
+                .accessibilityIdentifier("settings-privacy-policy")
+            } footer: {
+                Text("Opens dayline-todo.app in your browser.", tableName: "Settings")
+            }
+        }
     }
 }
 
@@ -778,6 +788,88 @@ private struct FeedbackSection: View {
     }
 }
 
+/// One third-party package under Licences. Opens its full notice: a pushed page on iPhone,
+/// a sheet on the Mac, whose Settings tabs have no navigation stack.
+private struct ThirdPartyNoticeRow: View {
+    let notice: ThirdPartyNotice
+
+    #if os(macOS)
+    @State private var isShown = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        LabeledContent {
+            Button {
+                isShown = true
+            } label: {
+                Text("Show Licence…", tableName: "Settings")
+            }
+            .accessibilityLabel(
+                Text(verbatim: "\(String(localized: "Show Licence…", table: "Settings")) \(notice.name)"))
+            .accessibilityIdentifier("settings-licence-\(notice.name)")
+        } label: {
+            Text(verbatim: notice.name)
+            Text(verbatim: notice.licence)
+        }
+        .sheet(isPresented: $isShown) {
+            NavigationStack {
+                ThirdPartyNoticePage(notice: notice)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button {
+                                isShown = false
+                            } label: {
+                                Text("Done", tableName: "Settings")
+                            }
+                            .accessibilityIdentifier("settings-licence-done")
+                        }
+                    }
+            }
+            .frame(width: 560, height: 440)
+        }
+        #else
+        NavigationLink {
+            ThirdPartyNoticePage(notice: notice)
+        } label: {
+            LabeledContent {
+                Text(verbatim: notice.licence)
+            } label: {
+                Text(verbatim: notice.name)
+            }
+        }
+        .accessibilityIdentifier("settings-licence-\(notice.name)")
+        #endif
+    }
+}
+
+/// The licence text of one package, word for word. It exists in English only and is marked
+/// as such, for VoiceOver.
+private struct ThirdPartyNoticePage: View {
+    let notice: ThirdPartyNotice
+
+    private var text: AttributedString {
+        var text = AttributedString(notice.text)
+        text.languageIdentifier = "en"
+        return text
+    }
+
+    var body: some View {
+        ScrollView {
+            Text(text)
+                .font(.callout)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("settings-licence-text")
+                .padding()
+        }
+        .navigationTitle(Text(verbatim: notice.name))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
+    }
+}
+
 private struct AboutSettings: View {
     let account: SignedInAccount?
     let onboarding: SettingsOnboardingActions?
@@ -790,8 +882,11 @@ private struct AboutSettings: View {
             } label: {
                 Text("Version", tableName: "Settings")
             }
-            // Five taps reveal Labs (docs/labs-access.md).
+            #if DEBUG
+            // Five taps reveal Labs, in Debug builds only (docs/labs-access.md).
             .revealsLabsAccess()
+            #endif
+            .accessibilityIdentifier("settings-app-version")
             LabeledContent {
                 if let version = account?.serverVersion {
                     Text(verbatim: "OpenTodo \(version)")
@@ -802,8 +897,10 @@ private struct AboutSettings: View {
                 Text("Server version", tableName: "Settings")
             }
         }
+        #if DEBUG
         // Hidden until the version row is tapped five times.
         LabsAccessSection()
+        #endif
         #if os(macOS)
         // On iPhone, Help is a row of the Settings list.
         OpenHelpSection()
@@ -814,11 +911,7 @@ private struct AboutSettings: View {
         }
         FeedbackSection(app: app)
         Section {
-            LabeledContent {
-                Text(verbatim: "MIT")
-            } label: {
-                Text(verbatim: "GRDB.swift")
-            }
+            ForEach(ThirdPartyNotice.all) { ThirdPartyNoticeRow(notice: $0) }
         } header: {
             Text("Licences", tableName: "Settings")
         } footer: {

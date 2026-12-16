@@ -118,13 +118,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein iPhone beobachtet die Orte deiner Ortserinnerungen, höchstens die 19 nächstgelegenen gleichzeitig. Wenn iOS fragt, wähle „Beim Verwenden der App erlauben“ und dann „Zu ‚Immer erlauben‘ ändern“. Mit „Beim Verwenden der App“ allein werden keine Orte beobachtet."
+            "value" : "Dein Gerät beobachtet die Orte deiner Ortserinnerungen, höchstens die 19 nächstgelegenen gleichzeitig. Wenn iOS fragt, wähle „Beim Verwenden der App erlauben“ und dann „Zu ‚Immer erlauben‘ ändern“. Mit „Beim Verwenden der App“ allein werden keine Orte beobachtet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For that, this iPhone watches the places of your location reminders: at most 19 at a time, the nearest to where you are. When iOS asks, choose “Allow While Using App”, then “Change to Always Allow”. With “While Using the App” only, nothing is watched."
+            "value" : "For that, this device watches the places of your location reminders: at most 19 at a time, the nearest to where you are. When iOS asks, choose “Allow While Using App”, then “Change to Always Allow”. With “While Using the App” only, nothing is watched."
           }
         }
       }
@@ -214,13 +214,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es wird nichts beobachtet: Ortungszugriff ist auf diesem iPhone nicht erlaubt."
+            "value" : "Es wird nichts beobachtet: Ortungszugriff ist auf diesem Gerät nicht erlaubt."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing is watched: location access is not allowed on this iPhone."
+            "value" : "Nothing is watched: location access is not allowed on this device."
           }
         }
       }
@@ -262,13 +262,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf diesem iPhone"
+            "value" : "Auf diesem Gerät"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On this phone"
+            "value" : "On this device"
           }
         }
       }
@@ -350,13 +350,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nur auf diesem iPhone"
+            "value" : "Nur auf diesem Gerät"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Only on this iPhone"
+            "value" : "Only on this device"
           }
         }
       }
@@ -398,13 +398,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erinnerungen, wenn du an einem Ort ankommst oder ihn verlässt, kommen auf diesem iPhone. Dein Standort bleibt auf diesem iPhone."
+            "value" : "Erinnerungen, wenn du an einem Ort ankommst oder ihn verlässt, kommen auf diesem Gerät. Dein Standort bleibt auf diesem Gerät."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reminders when you arrive at a place or leave it fire on this iPhone. Your position stays on this iPhone."
+            "value" : "Reminders when you arrive at a place or leave it fire on this device. Your position stays on this device."
           }
         }
       }
@@ -446,13 +446,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein Standort bleibt auf diesem iPhone. Er wird nie an deinen Server gesendet, nie protokolliert und ist nie Teil der Diagnose."
+            "value" : "Dein Standort bleibt auf diesem Gerät. Er wird nie an deinen Server gesendet, nie protokolliert und ist nie Teil der Diagnose."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your position stays on this iPhone. It is never sent to your server, never logged and never part of diagnostics."
+            "value" : "Your position stays on this device. It is never sent to your server, never logged and never part of diagnostics."
           }
         }
       }

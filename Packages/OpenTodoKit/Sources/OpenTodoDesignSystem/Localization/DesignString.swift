@@ -273,6 +273,7 @@ enum DesignString: String, CaseIterable, Sendable {
     case onboardingDemoDetail = "Connect your own server any time in Settings."
     case onboardingStartDemo = "Get Started"
     case onboardingClose = "Close"
+    case onboardingPrivacyPolicy = "Privacy Policy"
 
     // MARK: Comments (issue #159)
     case comments = "Comments"
