@@ -412,7 +412,7 @@ public final class ReminderResponseHandler {
         _ request: ReminderNotificationRequest, of account: AccountID, in repository: any Repository
     ) async -> (ReminderResponseOutcome, TaskItem?) {
         let taskID = request.taskID
-        guard let stored = await Self.first(repository.task(taskID)), let task = stored, !task.isDeleted else {
+        guard let task = try? await repository.currentTask(taskID), !task.isDeleted else {
             return (.ignored(.taskGone), nil)
         }
         return (await complete(task, request: request, of: account, in: repository), task)
@@ -437,7 +437,7 @@ public final class ReminderResponseHandler {
             guard stillFires else { return .ignored(.occurrenceMoved) }
         }
         let date = now()
-        guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
+        guard let commands = try? await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
             self.account == account
         else { return .ignored(.notStored) }
         // The task first; when it is not stored, none of its subtasks is completed (the
@@ -468,7 +468,7 @@ public final class ReminderResponseHandler {
         _ request: ReminderNotificationRequest, _ choice: ReminderSnoozeChoice, in repository: any Repository
     ) async -> ReminderResponseOutcome {
         let taskID = request.taskID
-        guard let stored = await Self.first(repository.task(taskID)), let task = stored, !task.isDeleted else {
+        guard let task = try? await repository.currentTask(taskID), !task.isDeleted else {
             return .ignored(.taskGone)
         }
         guard !task.isCompleted else { return .alreadyCompleted(taskID) }

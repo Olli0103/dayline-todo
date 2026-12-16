@@ -411,7 +411,7 @@ struct MacTaskListColumn: View {
                 }
             }
         } else {
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         }
     }
 
@@ -500,7 +500,7 @@ struct MacTaskListColumn: View {
                 }
             }
         } else {
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         }
     }
 
@@ -541,9 +541,9 @@ struct MacTaskListColumn: View {
         let model = lists.search
         switch model.phase {
         case .idle:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case .searching where model.results.isEmpty:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case .noResults:
             ContentUnavailableView.search(text: model.trimmedQuery)
         case .searching, .results:
@@ -577,7 +577,7 @@ struct MacTaskListColumn: View {
     ) -> some View {
         switch phase {
         case .loading:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case let .unavailable(error):
             MacUnavailableView(error: error) { await lists.status.retryFailedChanges() }
         case .waitingForSignIn:
@@ -602,6 +602,7 @@ struct MacTaskListColumn: View {
                 if let failure = lists.undo.failure {
                     MacWriteFailureBanner(failure: failure, undo: lists.undo, tasks: visibleRows)
                 }
+                MacLocalDataBanner(status: lists.status)
                 if let notice = lists.status.purgeNotice {
                     MacPurgeNoticeBanner(notice: notice) { await lists.status.dismissPurgeNotice() }
                 }
@@ -617,7 +618,7 @@ struct MacTaskListColumn: View {
 
     private var hasBanners: Bool {
         lists.status.banner != nil || lists.undo.failure != nil || lists.status.purgeNotice != nil
-            || !lists.status.refusedStructureChanges.isEmpty
+            || !lists.status.refusedStructureChanges.isEmpty || lists.status.localDataNotice != nil
     }
 
     private func taskList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {

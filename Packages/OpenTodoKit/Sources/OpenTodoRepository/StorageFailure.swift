@@ -1,8 +1,10 @@
 import OpenTodoPersistence
 
-extension Error {
-    /// `true` when a write failed because the device's own database could not be read or
-    /// written. Nothing was stored, and the same write may succeed later, for example once
-    /// there is free space again.
-    public var isLocalStorageFailure: Bool { LocalStoreError.isStorageFailure(self) }
+/// Tells a failure of this device's storage from a change that no longer fits.
+public enum StorageFailure {
+    /// `true` when `error` means that the local copy could not be read or written: a full
+    /// disk, an I/O error, a damaged value. Nothing was changed, and trying again may help.
+    public static func isCause(of error: any Error) -> Bool {
+        LocalStoreError.isStorageFailure(error)
+    }
 }

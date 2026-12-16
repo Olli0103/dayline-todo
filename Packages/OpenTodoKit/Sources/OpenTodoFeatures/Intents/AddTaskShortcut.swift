@@ -34,7 +34,7 @@ public enum ProjectShortcutQuery {
     /// The projects offered to pick from, in list order: the chosen workspace's, as in the
     /// app.
     public static func suggestedProjects(in repository: any Repository) async -> [Project] {
-        ProjectDestinations.projects(in: (await currentValue(of: repository.projects()) ?? []).sortedForList())
+        ProjectDestinations.projects(in: ((try? await repository.currentProjects()) ?? []).sortedForList())
     }
 
     /// The projects with these IDs, in list order. A shortcut keeps the project it was made

@@ -17,16 +17,26 @@ import OpenTodoModel
 ///   written). The store never deletes, replaces or resets a database.
 /// - Observable queries use GRDB's `ValueObservation`: the query runs again after
 ///   every committed transaction that touches its tables, and unchanged results are
-///   not yielded twice.
+///   not yielded twice. A query that fails is started again with a growing delay, and a
+///   task that cannot be decoded is left out of the lists (``QueryObservation``); both are
+///   reported by ``observeDataHealth()``.
+/// - Snapshot reads and transactions are strict: they throw for a value that cannot be
+///   decoded, so no write and no sync exchange is worked out from part of the data.
 /// - Search uses an FTS5 index over task titles and notes (`unicode61`, diacritics
 ///   removed), as prefix queries.
 public final class SQLiteLocalStore: LocalStore {
     typealias FaultInjector = @Sendable (WriteStep) throws -> Void
+    /// For tests: called before every observed query; a thrown error is the query's.
+    typealias ReadFaultInjector = @Sendable () throws -> Void
 
     private let writer: any DatabaseWriter
     private let faultInjector: FaultInjector?
     private let reminderCache: ReminderSnapshotCache
     private let reminderObservation: AnyDatabaseCancellable
+    private let readFaultInjector: ReadFaultInjector?
+    private let retryDelay: @Sendable (Int) -> Duration
+    private let health = ReadHealthMonitor()
+    private let reminderHealthID = UUID()
     private let observationQueue = DispatchQueue(label: "OpenTodoPersistence.SQLiteLocalStore.observation")
 
     /// Opens the database at `fileURL`, creating it if needed, and migrates it.
@@ -58,9 +68,14 @@ public final class SQLiteLocalStore: LocalStore {
         try SQLiteLocalStore(writer: DatabaseQueue(configuration: configuration()), faultInjector: faultInjector)
     }
 
-    init(writer: any DatabaseWriter, faultInjector: FaultInjector?) throws {
+    init(
+        writer: any DatabaseWriter, faultInjector: FaultInjector?, readFaultInjector: ReadFaultInjector? = nil,
+        retryDelay: @escaping @Sendable (Int) -> Duration = { SQLiteLocalStore.retryDelay(afterFailures: $0) }
+    ) throws {
         self.writer = writer
         self.faultInjector = faultInjector
+        self.readFaultInjector = readFaultInjector
+        self.retryDelay = retryDelay
         try Self.migrate(writer)
         let cache = ReminderSnapshotCache()
         reminderCache = cache
@@ -70,6 +85,13 @@ public final class SQLiteLocalStore: LocalStore {
         reminderObservation = DatabaseRegionObservation(tracking: [
             Table("reminders"), Table("tasks"), Table("projects"), Table("places"),
         ]).start(in: writer, onError: { _ in }, onChange: { _ in cache.invalidate() })
+        health.add(reminderHealthID) {}
+    }
+
+    /// The wait before an observed query runs again after its `failures`-th failure in a
+    /// row: half a second, doubled each time, at most 30 seconds.
+    static func retryDelay(afterFailures failures: Int) -> Duration {
+        .milliseconds(min(500 << min(max(failures, 1) - 1, 6), 30_000))
     }
 
     private static func configuration() -> Configuration {
@@ -152,7 +174,11 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func openTaskCountsSnapshot(now: Date, calendar: Calendar) async throws -> OpenTaskCounts {
-        try await writer.read { db in try SQLiteQueries.openTaskCounts(db, now: now, calendar: calendar) }
+        try await writer.read { db in
+            var counts = try SQLiteQueries.openTaskCounts(db, now: now, calendar: calendar)
+            counts.completedProjects = try SQLiteQueries.completedTaskCounts(db)
+            return counts
+        }
     }
 
     public func inboxSnapshot() async throws -> [TaskItem] {
@@ -208,14 +234,16 @@ public final class SQLiteLocalStore: LocalStore {
     public func reminderChanges() -> AsyncStream<Void> { reminderCache.changes() }
 
     public func reminderSnapshot() async throws -> ReminderSnapshot {
-        let cache = reminderCache
+        let (cache, health, healthID) = (reminderCache, health, reminderHealthID)
         return try await writer.writeWithoutTransaction { db in
             try cache.snapshot {
                 var snapshot = ReminderSnapshot()
+                let unreadable = UnreadableTasks()
                 try db.inSavepoint {
-                    snapshot = try SQLiteQueries.reminderSnapshot(db)
+                    snapshot = try SQLiteQueries.reminderSnapshot(db, unreadable: unreadable)
                     return .commit
                 }
+                health.update(healthID, unreadable: unreadable.ids, isFailing: false)
                 return snapshot
             }
         }
@@ -272,120 +300,132 @@ public final class SQLiteLocalStore: LocalStore {
     public func observeSpotlightTasks(
         calendar: Calendar, now: @escaping @Sendable () -> Date
     ) -> AsyncStream<[TaskSummary]> {
-        observe { db in try SQLiteQueries.spotlightTasks(db, now: now(), calendar: calendar) }
+        observe { db, unreadable in try SQLiteQueries.spotlightTasks(db, now: now(), calendar: calendar, unreadable: unreadable) }
     }
 
     public func observeTodayRows(calendar: Calendar, now: @escaping @Sendable () -> Date) -> AsyncStream<TodayBuckets> {
-        observe { db in try SQLiteQueries.today(db, now: now(), calendar: calendar, includeDetails: false) }
+        observe { db, unreadable in try SQLiteQueries.today(db, now: now(), calendar: calendar, includeDetails: false, unreadable: unreadable) }
     }
 
     public func observeUpcomingRows(calendar: Calendar, now: @escaping @Sendable () -> Date) -> AsyncStream<[UpcomingDay]> {
-        observe { db in try SQLiteQueries.upcoming(db, now: now(), calendar: calendar, includeDetails: false) }
+        observe { db, unreadable in try SQLiteQueries.upcoming(db, now: now(), calendar: calendar, includeDetails: false, unreadable: unreadable) }
     }
 
     public func observeInboxRows() -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.inbox(db, includeDetails: false) }
+        observe { db, unreadable in try SQLiteQueries.inbox(db, includeDetails: false, unreadable: unreadable) }
     }
 
     public func observeProjectRows(_ id: ProjectID) -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.projectTasks(db, id: id, includeDetails: false) }
+        observe { db, unreadable in try SQLiteQueries.projectTasks(db, id: id, includeDetails: false, unreadable: unreadable) }
     }
 
     public func observeGroupedProjectRows(_ id: ProjectID) -> AsyncStream<[SectionGroup]> {
-        observe { db in try SQLiteQueries.groupedProject(db, projectID: id, includeDetails: false) }
+        observe { db, unreadable in try SQLiteQueries.groupedProject(db, projectID: id, includeDetails: false, unreadable: unreadable) }
     }
 
     public func observeSearchRows(_ text: String) -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.search(db, text: text, includeDetails: false) }
+        observe { db, unreadable in try SQLiteQueries.search(db, text: text, includeDetails: false, unreadable: unreadable) }
     }
 
     public func observeToday(
         calendar: Calendar,
         now: @escaping @Sendable () -> Date
     ) -> AsyncStream<TodayBuckets> {
-        observe { db in try SQLiteQueries.today(db, now: now(), calendar: calendar) }
+        observe { db, unreadable in try SQLiteQueries.today(db, now: now(), calendar: calendar, unreadable: unreadable) }
     }
 
     public func observeUpcoming(
         calendar: Calendar,
         now: @escaping @Sendable () -> Date
     ) -> AsyncStream<[UpcomingDay]> {
-        observe { db in try SQLiteQueries.upcoming(db, now: now(), calendar: calendar) }
+        observe { db, unreadable in try SQLiteQueries.upcoming(db, now: now(), calendar: calendar, unreadable: unreadable) }
     }
 
     public func observeOpenTaskCounts(
         calendar: Calendar,
         now: @escaping @Sendable () -> Date
     ) -> AsyncStream<OpenTaskCounts> {
-        observe { db in try SQLiteQueries.openTaskCounts(db, now: now(), calendar: calendar) }
+        observe { db, unreadable in try SQLiteQueries.openTaskCounts(db, now: now(), calendar: calendar, unreadable: unreadable) }
+    }
+
+    public func observeCompletedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
+        observe { db, _ in try SQLiteQueries.completedTaskCounts(db) }
     }
 
     public func observeInbox() -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.inbox(db) }
+        observe { db, unreadable in try SQLiteQueries.inbox(db, unreadable: unreadable) }
     }
 
     public func observePlanned() -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.planned(db) }
+        observe { db, unreadable in try SQLiteQueries.planned(db, unreadable: unreadable) }
     }
 
     public func observeAssigned(to user: UserID) -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.assigned(db, to: user) }
+        observe { db, unreadable in try SQLiteQueries.assigned(db, to: user, unreadable: unreadable) }
     }
 
     public func observeProjects() -> AsyncStream<[Project]> {
-        observe { db in try SQLiteQueries.visibleProjects(db) }
+        observe { db, _ in try SQLiteQueries.visibleProjects(db) }
     }
 
     public func observeProject(_ id: ProjectID) -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.projectTasks(db, id: id) }
+        observe { db, unreadable in try SQLiteQueries.projectTasks(db, id: id, unreadable: unreadable) }
     }
 
     public func observeSearch(_ text: String) -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.search(db, text: text) }
+        observe { db, unreadable in try SQLiteQueries.search(db, text: text, unreadable: unreadable) }
     }
 
     public func observeSections(_ projectID: ProjectID) -> AsyncStream<[ProjectSection]> {
-        observe { db in try SQLiteQueries.sections(db, projectID: projectID) }
+        observe { db, _ in try SQLiteQueries.sections(db, projectID: projectID) }
     }
 
     public func observeGroupedProject(_ projectID: ProjectID) -> AsyncStream<[SectionGroup]> {
-        observe { db in try SQLiteQueries.groupedProject(db, projectID: projectID) }
+        observe { db, unreadable in try SQLiteQueries.groupedProject(db, projectID: projectID, unreadable: unreadable) }
     }
 
     public func observeLabels() -> AsyncStream<[TaskLabel]> {
-        observe { db in try SQLiteQueries.visibleLabels(db) }
+        observe { db, _ in try SQLiteQueries.visibleLabels(db) }
     }
 
     public func observeLabelTasks(_ id: LabelID) -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.labelTasks(db, labelID: id) }
+        observe { db, unreadable in try SQLiteQueries.labelTasks(db, labelID: id, unreadable: unreadable) }
     }
 
     public func observePlaces() -> AsyncStream<[Place]> {
-        observe { db in try SQLiteQueries.visiblePlaces(db) }
+        observe { db, _ in try SQLiteQueries.visiblePlaces(db) }
     }
 
     public func observeReminders(of taskID: TaskID) -> AsyncStream<[Reminder]> {
-        observe { db in try SQLiteQueries.liveReminders(db, taskID: taskID) }
+        observe { db, _ in try SQLiteQueries.liveReminders(db, taskID: taskID) }
     }
 
     public func observeComments(of taskID: TaskID) -> AsyncStream<[TaskComment]> {
-        observe { db in try SQLiteQueries.comments(db, taskID: taskID) }
+        observe { db, _ in try SQLiteQueries.comments(db, taskID: taskID) }
     }
 
     public func observeSubtaskRows() -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.subtaskRows(db) }
+        observe { db, unreadable in try SQLiteQueries.subtaskRows(db, unreadable: unreadable) }
     }
 
     public func observeSubtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
-        observe { db in try SQLiteQueries.subtasks(db, parentID: taskID) }
+        observe { db, unreadable in try SQLiteQueries.subtasks(db, parentID: taskID, unreadable: unreadable) }
     }
 
     public func observeVisibleTask(_ id: TaskID) -> AsyncStream<TaskItem?> {
-        observe { db in try SQLiteQueries.visibleTask(db, id: id) }
+        // An unreadable task is not a deleted one (`nil`): nothing is yielded for it.
+        observe { db, unreadable in
+            do {
+                return try SQLiteQueries.visibleTask(db, id: id)
+            } catch let LocalStoreError.corruptValue(value) {
+                unreadable.ids.insert(id.rawValue)
+                throw LocalStoreError.corruptValue(value)
+            }
+        }
     }
 
     public func observeOutbox() -> AsyncStream<OutboxSummary> {
-        observe { db in try SQLiteQueries.outboxSummary(db) }
+        observe { db, _ in try SQLiteQueries.outboxSummary(db) }
     }
 
     public func observeCompletedToday(
@@ -393,37 +433,42 @@ public final class SQLiteLocalStore: LocalStore {
         dayStartMinutes: Int,
         now: @escaping @Sendable () -> Date
     ) -> AsyncStream<[TaskItem]> {
-        observe { db in
-            try SQLiteQueries.completedToday(db, now: now(), calendar: calendar, dayStartMinutes: dayStartMinutes)
+        observe { db, unreadable in
+            try SQLiteQueries.completedToday(db, now: now(), calendar: calendar, dayStartMinutes: dayStartMinutes, unreadable: unreadable)
         }
     }
 
     public func observeCompleted(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage> {
-        observe { db in try SQLiteQueries.completed(db, scope: scope, limit: limit) }
+        observe { db, unreadable in try SQLiteQueries.completed(db, scope: scope, limit: limit, unreadable: unreadable) }
     }
 
     public func observeCommandRecord(_ id: CommandID) -> AsyncStream<CommandRecord> {
-        observe { db in try SQLiteQueries.commandRecord(db, id: id) }
+        observe { db, _ in try SQLiteQueries.commandRecord(db, id: id) }
     }
 
-    /// Runs `fetch` now and after every relevant commit. The stream finishes if the
-    /// query fails.
+    public func observeDataHealth() -> AsyncStream<LocalDataHealth> { health.stream() }
+
+    public func retryFailedReads() { health.retry() }
+
+    /// Runs `fetch` now and after every relevant commit, and again after a failure
+    /// (``QueryObservation``). Ends only when the stream is dropped.
     private func observe<Value: Sendable & Equatable>(
-        _ fetch: @escaping @Sendable (Database) throws -> Value
+        _ fetch: @escaping @Sendable (Database, UnreadableTasks) throws -> Value
     ) -> AsyncStream<Value> {
         let (stream, continuation) = AsyncStream.makeStream(
             of: Value.self,
             bufferingPolicy: .bufferingNewest(1)
         )
-        let cancellable = ValueObservation.tracking(fetch)
-            .removeDuplicates()
-            .start(
-                in: writer,
-                scheduling: .async(onQueue: observationQueue),
-                onError: { _ in continuation.finish() },
-                onChange: { value in continuation.yield(value) }
-            )
-        continuation.onTermination = { _ in cancellable.cancel() }
+        let fault = readFaultInjector
+        let observation = QueryObservation(
+            writer: writer, queue: observationQueue, health: health, retryDelay: retryDelay,
+            continuation: continuation,
+            fetch: { db, unreadable in
+                try fault?()
+                return try fetch(db, unreadable)
+            })
+        continuation.onTermination = { _ in observation.end() }
+        observation.start()
         return stream
     }
 }

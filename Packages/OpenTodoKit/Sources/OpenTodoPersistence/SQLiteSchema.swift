@@ -11,7 +11,7 @@ enum SQLiteSchema {
     /// Every migration, in order.
     static let migrationIdentifiers = [
         "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
-        "v13", "v14", "v15", "v16", "v17", "v18",
+        "v13", "v14", "v15", "v16", "v17", "v18", "v19",
     ]
 
     static func migrator(deviceID: @escaping @Sendable () -> String) -> DatabaseMigrator {
@@ -89,8 +89,23 @@ enum SQLiteSchema {
             try db.execute(sql: v18)
             try backfillArchivedProjects(db)
         }
+        migrator.registerMigration("v19") { db in
+            try db.execute(sql: v19)
+        }
         return migrator
     }
+
+    /// v19: the completed history, which only grows. Both indexes hold exactly the rows of
+    /// `SQLiteQueries.completedRow`, so the Completed list reads its page in order and the
+    /// counts need no task row (SQLite only takes an index as covering when it also has the
+    /// columns of its own condition, hence `deleted_at` and `skipped`). Without them each
+    /// commit scanned every completed task. Only indexes: no row is changed.
+    static let v19 = """
+        CREATE INDEX tasks_completed ON tasks (completed_at DESC, id, project_id, deleted_at, skipped)
+            WHERE completed_at IS NOT NULL AND deleted_at IS NULL AND skipped = 0;
+        CREATE INDEX tasks_completed_by_project ON tasks (project_id, completed_at DESC, id, deleted_at, skipped)
+            WHERE completed_at IS NOT NULL AND deleted_at IS NULL AND skipped = 0;
+        """
 
     /// v18 (issue #418): `projects.archived`, the project's `archived` boolean, additive
     /// only (upstream docs/sync.md v1.15.0, "Schema (v1)"). Before v18 the sync engine

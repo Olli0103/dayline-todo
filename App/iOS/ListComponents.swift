@@ -130,6 +130,12 @@ struct TaskListScaffold<Rows: View, Empty: View>: View {
 
     var body: some View {
         switch phase {
+        case .loading where status.localDataNotice != nil:
+            // Nothing arrives until the local copy can be read: say so, with Retry.
+            VStack(spacing: 0) {
+                ListStatusBanners(status: status)
+                LoadingList(kind: kind)
+            }
         case .loading:
             LoadingList(kind: kind)
         case let .unavailable(error):

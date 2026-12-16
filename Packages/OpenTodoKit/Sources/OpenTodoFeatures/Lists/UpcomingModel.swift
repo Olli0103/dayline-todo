@@ -509,8 +509,23 @@ public final class OpenCountsModel {
 
     /// Observes the counts until the calling task is cancelled.
     public func run() async {
-        for await counts in repository.sidebarCounts() {
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.observeOpen() }
+            group.addTask { await self.observeCompleted() }
+        }
+    }
+
+    private func observeOpen() async {
+        for await var counts in repository.sidebarCounts() {
+            // A repository without a stream for them may send both.
+            counts.completedProjects = counts.completedProjects ?? self.counts.completedProjects
             self.counts = counts
+        }
+    }
+
+    private func observeCompleted() async {
+        for await completed in repository.completedTaskCounts() {
+            counts.completedProjects = completed
         }
     }
 }

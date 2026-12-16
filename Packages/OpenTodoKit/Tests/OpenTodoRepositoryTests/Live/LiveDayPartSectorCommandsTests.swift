@@ -275,7 +275,7 @@ struct LiveDayPartSectorCommandsTests {
         }
         let liveToday = await firstValue(from: h.repository.today()) { ids($0) == ids(expectedToday) }
         #expect(liveToday != nil, "\(language) Today", sourceLocation: sourceLocation)
-        let expectedCounts = await fixture.openTaskCountsSnapshot()
+        let expectedCounts = await fixture.openTaskCountsSnapshot().withoutCompleted
         let liveCounts = await firstValue(from: h.repository.openTaskCounts()) { $0 == expectedCounts }
         #expect(liveCounts != nil, "\(language) counts", sourceLocation: sourceLocation)
         let expectedInbox = await fixture.inboxSnapshot().map(\.id)

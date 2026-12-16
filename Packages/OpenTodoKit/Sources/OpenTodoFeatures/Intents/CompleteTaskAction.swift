@@ -31,10 +31,12 @@ public enum CompleteTaskAction {
     public static func complete(
         _ id: TaskID, in repository: any Repository, at date: Date = Date()
     ) async -> CompleteTaskOutcome {
-        guard let task = await currentValue(of: repository.task(id)) ?? nil, !task.isDeleted else { return .notFound }
+        let found: TaskItem?
+        do { found = try await repository.currentTask(id) } catch { return .notStored }
+        guard let task = found, !task.isDeleted else { return .notFound }
         if task.isCompleted { return .alreadyCompleted(title: task.title) }
         if task.isRecurring, !task.canActOnOccurrence { return .repeats(title: task.title) }
-        guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
+        guard let commands = try? await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
         else { return .notStored }
         var stored: [CommandID] = []
         for command in commands {

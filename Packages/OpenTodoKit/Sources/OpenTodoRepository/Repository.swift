@@ -38,15 +38,20 @@ public protocol Repository: Sendable {
     func projectRows(_ id: ProjectID) -> AsyncStream<[TaskItem]>
     func groupedProjectRows(_ id: ProjectID) -> AsyncStream<[SectionGroup]>
     func searchRows(_ text: String) -> AsyncStream<[TaskItem]>
-    /// Counts for live sidebar subscribers.
+    /// Counts for live sidebar subscribers, like ``openTaskCounts()``.
     func sidebarCounts() -> AsyncStream<OpenTaskCounts>
+    /// The completed tasks of each visible project, the history behind the progress rings
+    /// (``OpenTaskCounts/completedProjects``). A stream of its own, so the badges never
+    /// wait for it. The default implementation yields nothing: not known.
+    func completedTaskCounts() -> AsyncStream<[ProjectID: Int]>
     /// Open tasks due after today, grouped by calendar day in the user's zone, earliest
     /// day first (see ``UpcomingGrouping``). Re-evaluated after every change and, like
     /// ``today()``, when the day changes.
     func upcoming() -> AsyncStream<[UpcomingDay]>
     /// Open-task counts of the Inbox, Today (overdue included) and each project, for
     /// badges and the project list (see ``OpenTaskCounts``). Re-evaluated after every
-    /// change and, like ``today()``, when the day changes.
+    /// change and, like ``today()``, when the day changes. Without the completed tasks
+    /// (``completedTaskCounts()``).
     func openTaskCounts() -> AsyncStream<OpenTaskCounts>
     /// Open Inbox tasks (no project and no plan, see ``TaskItem/isInInbox``), in
     /// list order.
@@ -147,6 +152,19 @@ public protocol Repository: Sendable {
     /// lists, it finds every task however it is planned: parked in Someday without a
     /// project, deferred or completed.
     func task(_ id: TaskID) -> AsyncStream<TaskItem?>
+
+    // The same reads once, for what decides a write or answers one question. They throw
+    // when the local copy cannot be read, where the streams wait until it can. The default
+    // implementations take the first value of the stream.
+
+    /// The first value of ``task(_:)``.
+    func currentTask(_ id: TaskID) async throws -> TaskItem?
+    /// The first value of ``subtasks(of:)``.
+    func currentSubtasks(of taskID: TaskID) async throws -> [TaskItem]
+    /// The first value of ``projects()``.
+    func currentProjects() async throws -> [Project]
+    /// The first value of ``sections(_:)``.
+    func currentSections(_ projectID: ProjectID) async throws -> [ProjectSection]
     /// Whether the account keeps open subtasks when their parent is completed: the synced
     /// `user_prefs.complete_subtasks` is `"keep"` (upstream openspec/specs/subtasks/spec.md
     /// v1.15.0, "Completing a parent"; REST `/api/v1/me` `keep_open_subtasks`). `false`, the
@@ -278,6 +296,12 @@ public protocol Repository: Sendable {
     func search(_ text: String) -> AsyncStream<[TaskItem]>
     /// Sync status for "Last synced 14:02", the pending-changes count and error banners.
     func status() -> AsyncStream<RepositoryStatus>
+    /// Whether the lists show everything the local copy holds, now and after every change.
+    /// The default implementation yields ``LocalDataHealth/healthy`` once.
+    func localDataHealth() -> AsyncStream<LocalDataHealth>
+    /// Reads again now what ``LocalDataHealth/isReadFailing`` is about. Without it the
+    /// repository tries again by itself, with growing pauses.
+    func retryLocalReads()
     /// Tasks completed since the start of the account's day (the repository's calendar
     /// and time zone, with the day starting at the account's day start like ``today()``),
     /// most recently completed first, never deleted ones and never those of a deleted
@@ -459,6 +483,40 @@ extension Repository {
     public func groupedProjectRows(_ id: ProjectID) -> AsyncStream<[SectionGroup]> { groupedProject(id) }
     public func searchRows(_ text: String) -> AsyncStream<[TaskItem]> { search(text) }
     public func sidebarCounts() -> AsyncStream<OpenTaskCounts> { openTaskCounts() }
+    public func completedTaskCounts() -> AsyncStream<[ProjectID: Int]> { AsyncStream { $0.finish() } }
+
+    public func localDataHealth() -> AsyncStream<LocalDataHealth> {
+        AsyncStream { continuation in
+            continuation.yield(.healthy)
+            continuation.finish()
+        }
+    }
+
+    public func retryLocalReads() {}
+
+    public func currentTask(_ id: TaskID) async throws -> TaskItem? {
+        try await Self.first(of: task(id)) ?? nil
+    }
+
+    public func currentSubtasks(of taskID: TaskID) async throws -> [TaskItem] {
+        try await Self.first(of: subtasks(of: taskID)) ?? []
+    }
+
+    public func currentProjects() async throws -> [Project] {
+        try await Self.first(of: projects()) ?? []
+    }
+
+    public func currentSections(_ projectID: ProjectID) async throws -> [ProjectSection] {
+        try await Self.first(of: sections(projectID)) ?? []
+    }
+
+    /// The first value of `stream`; `nil` when it ends without one.
+    /// - Throws: `CancellationError`, so that a cancelled read is not taken for "nothing".
+    private static func first<Value: Sendable>(of stream: AsyncStream<Value>) async throws -> Value? {
+        for await value in stream { return value }
+        try Task.checkCancellation()
+        return nil
+    }
 
     /// Midnight: for a repository without a day start.
     public var dayStartMinutes: Int { 0 }
@@ -622,8 +680,8 @@ extension Repository {
     /// parent always comes before its children). Each task is listed once, and the task
     /// itself never, even when the stored tree has a cycle (sync does not reject one,
     /// server-contract.md "Trees").
-    /// - Throws: `CancellationError` when the calling task is cancelled, rather than
-    ///   returning part of the tree.
+    /// - Throws: `CancellationError` when the calling task is cancelled, and the local
+    ///   copy's error when it cannot be read, rather than returning part of the tree.
     public func subtree(of taskID: TaskID) async throws -> [TaskItem] {
         var result: [TaskItem] = []
         var seen: Set<TaskID> = [taskID]
@@ -640,15 +698,6 @@ extension Repository {
     public func currentKeepsOpenSubtasks() async -> Bool {
         for await value in keepsOpenSubtasks() { return value }
         return false
-    }
-
-    /// The first snapshot of ``subtasks(of:)``.
-    private func currentSubtasks(of taskID: TaskID) async throws -> [TaskItem] {
-        for await children in subtasks(of: taskID) {
-            return children
-        }
-        try Task.checkCancellation()
-        return []
     }
 
     /// Creates a task from a draft in one step (Quick Add, Watch dictation).

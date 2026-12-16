@@ -31,7 +31,7 @@ public actor FixtureRepository: Repository {
         /// The next `perform` or `undo` throws the error, then the failure clears.
         case throwingOnce(AppError)
         /// The next `perform` or `undo` fails as if the device's database could not be
-        /// written (``Swift/Error/isLocalStorageFailure``), then the failure clears.
+        /// written (``StorageFailure``), then the failure clears.
         case storageFailingOnce
         /// Writes apply locally, but their sync fails with the error: the task is
         /// marked ``SyncState/failed(_:)`` and the change stays queued.
@@ -52,6 +52,7 @@ public actor FixtureRepository: Repository {
         case todayAhead(Int, AsyncStream<TodayAhead>.Continuation)
         case upcoming(AsyncStream<[UpcomingDay]>.Continuation)
         case counts(AsyncStream<OpenTaskCounts>.Continuation)
+        case completedCounts(AsyncStream<[ProjectID: Int]>.Continuation)
         case inbox(AsyncStream<[TaskItem]>.Continuation)
         case planned(AsyncStream<[TaskItem]>.Continuation)
         case projects(AsyncStream<[Project]>.Continuation)
@@ -916,6 +917,10 @@ public actor FixtureRepository: Repository {
         observe { .counts($0) }
     }
 
+    public nonisolated func completedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
+        observe { .completedCounts($0) }
+    }
+
     public nonisolated func inbox() -> AsyncStream<[TaskItem]> {
         observe { .inbox($0) }
     }
@@ -1129,9 +1134,13 @@ public actor FixtureRepository: Repository {
     public func openTaskCountsSnapshot() -> OpenTaskCounts {
         var counts = OpenTaskCounts.counting(
             listedTasks, now: dayNow(), calendar: calendar, archivedProjects: archivedProjectIDs)
-        counts.completedProjects = OpenTaskCounts.completedByProject(
-            tasks.values.lazy.filter { task in task.projectID.map { self.deletedProjects[$0] == nil } ?? true })
+        counts.completedProjects = completedTaskCountsSnapshot()
         return counts
+    }
+
+    private func completedTaskCountsSnapshot() -> [ProjectID: Int] {
+        OpenTaskCounts.completedByProject(
+            tasks.values.lazy.filter { task in task.projectID.map { self.deletedProjects[$0] == nil } ?? true })
     }
 
     public func inboxSnapshot() -> [TaskItem] {
@@ -1469,7 +1478,8 @@ public actor FixtureRepository: Repository {
         case let .today(c): result = c.yield(todaySnapshot()).isLive
         case let .todayAhead(days, c): result = c.yield(todayAheadSnapshot(days: days)).isLive
         case let .upcoming(c): result = c.yield(upcomingSnapshot()).isLive
-        case let .counts(c): result = c.yield(openTaskCountsSnapshot()).isLive
+        case let .counts(c): result = c.yield(openTaskCountsSnapshot().withoutCompleted).isLive
+        case let .completedCounts(c): result = c.yield(completedTaskCountsSnapshot()).isLive
         case let .inbox(c): result = c.yield(inboxSnapshot()).isLive
         case let .planned(c): result = c.yield(plannedSnapshot()).isLive
         case let .projects(c): result = c.yield(projectsSnapshot()).isLive

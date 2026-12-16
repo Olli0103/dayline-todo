@@ -48,21 +48,15 @@ public enum ReopenDecision: Hashable, Sendable {
     /// The live repository checks the role and archive state again in its write transaction.
     /// - Throws: ``CommandError/unsupported(_:_:)`` when the project is read-only or this
     ///   client does not make the write; ``CommandError/taskNotFound(_:)`` when the task is
-    ///   gone, as after the user lost access to its project.
+    ///   gone, as after the user lost access to its project; the local copy's error when it
+    ///   cannot be read.
     static func check(_ taskID: TaskID, in repository: any Repository) async throws {
         // Every project of the account, not only those of the chosen workspace.
         let repository = repository.unscoped
         var team = await repository.currentTeam()
-        for await projects in repository.projects() {
-            team.archivedProjects = Set(projects.archived.map(\.id))
-            break
-        }
+        team.archivedProjects = Set(try await repository.currentProjects().archived.map(\.id))
         // Last, so that a task that moved meanwhile is judged by where it is now.
-        var stored: TaskItem?
-        for await task in repository.task(taskID) {
-            stored = task
-            break
-        }
+        let stored = try await repository.currentTask(taskID)
         // A cancelled read ends early and would look like a project without restrictions.
         try Task.checkCancellation()
         guard let stored else { throw CommandError.taskNotFound(taskID) }

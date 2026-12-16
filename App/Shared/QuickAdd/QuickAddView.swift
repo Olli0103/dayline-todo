@@ -785,6 +785,8 @@ struct QuickAddView: View {
             String(localized: "This section is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
         case .projectUnavailable:
             String(localized: "This project is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
+        case .storage:
+            StorageFailurePresentation.detail(locale: locale)
         case .conflict:
             String(localized: "The task can't be saved as it is.", table: "QuickAdd", locale: locale)
         }

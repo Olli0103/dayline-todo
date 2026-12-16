@@ -367,6 +367,20 @@ enum DesignString: String, CaseIterable, Sendable {
     // MARK: Purge notice (issue #299)
     case purgedOneTitle = "A task with changes that weren't sent yet was deleted on the server."
     /// The argument is the number of tasks, at least 2.
+    // Reading and writing the local copy (LocalDataNoticePresentation).
+    case localReadFailedTitle =
+        "Couldn't read your tasks"
+    case localReadFailedDetail =
+        "The copy on this device can't be read right now. The lists may be out of date."
+    case unreadableOneTitle =
+        "A task can't be shown"
+    case unreadableManyTitle =
+        "%lld tasks can't be shown"
+    case unreadableDetail =
+        "The data stored for this on this device is damaged. Everything else is shown."
+    case storageFailedDetail =
+        "The storage on this device couldn't be read or written. Check the free space, then try again."
+
     case purgedManyTitle = "%lld tasks with changes that weren't sent yet were deleted on the server."
     case purgedOneDetail =
         "It was removed for good, or its shared project is no longer in your account, so its changes couldn't be kept."

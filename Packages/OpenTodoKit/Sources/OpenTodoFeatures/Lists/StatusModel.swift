@@ -19,6 +19,10 @@ public final class StatusModel {
     /// user entered (``Repository/refusedStructureChanges()``, issue #26): the lists show a
     /// notice for each until ``dismissRefusedStructureChange(_:)`` or a correction.
     public private(set) var refusedStructureChanges: [RefusedStructureChange] = []
+    /// Whether the lists show everything the local copy holds (``Repository/localDataHealth()``).
+    private var localData = LocalDataHealth.healthy
+    /// How many unreadable tasks the user was told about and dismissed.
+    private var dismissedUnreadableTasks = 0
     /// The window's structure model: the user's current rights, and entering a refused
     /// change again (``StructureModel/correct(_:name:)``).
     @ObservationIgnored public weak var structure: StructureModel?
@@ -39,13 +43,30 @@ public final class StatusModel {
     /// The one-time notice of tasks deleted with unsent changes, if any (issue #299).
     public var purgeNotice: PurgeNotice? { PurgeNotice(taskCount: purgedUnsentTasks) }
 
-    /// Observes the repository's status and purge notice until the calling task is
+    /// What the lists cannot show of the local copy, if anything.
+    public var localDataNotice: LocalDataNotice? {
+        if localData.isReadFailing { return .readFailed }
+        guard localData.unreadableTaskCount > dismissedUnreadableTasks else { return nil }
+        return .unreadable(taskCount: localData.unreadableTaskCount)
+    }
+
+    /// The notice's action: reads the local copy again now, or dismisses the notice of
+    /// damaged tasks until more of them are found.
+    public func act(on notice: LocalDataNotice) {
+        switch notice {
+        case .readFailed: repository.retryLocalReads()
+        case let .unreadable(taskCount): dismissedUnreadableTasks = max(dismissedUnreadableTasks, taskCount)
+        }
+    }
+
+    /// Observes the repository's status and its notices until the calling task is
     /// cancelled.
     public func run() async {
         await withDiscardingTaskGroup { group in
             group.addTask { await self.observeStatus() }
             group.addTask { await self.observePurges() }
             group.addTask { await self.observeRefusals() }
+            group.addTask { await self.observeLocalData() }
         }
     }
 
@@ -80,10 +101,24 @@ public final class StatusModel {
         }
     }
 
+    private func observeLocalData() async {
+        for await health in repository.localDataHealth() where health != localData {
+            localData = health
+        }
+    }
+
     /// Retries every change that failed to sync (the banner's and rows' Retry).
     public func retryFailedChanges() async {
         await repository.retryFailed()
     }
+}
+
+/// The notice that the lists do not show everything the local copy holds.
+public enum LocalDataNotice: Hashable, Sendable {
+    /// The local copy cannot be read: the lists keep what they last showed. Offers Retry.
+    case readFailed
+    /// Tasks whose stored values are damaged are left out of the lists; the rest is shown.
+    case unreadable(taskCount: Int)
 }
 
 /// The one-time notice that tasks with changes not sent yet were deleted on the server

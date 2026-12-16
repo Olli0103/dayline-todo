@@ -263,8 +263,7 @@ public final class ReportingModel {
     }
 
     private func isOnDevice(_ id: TaskID) async -> Bool {
-        for await task in repository.task(id) { return task != nil }
-        return false
+        (try? await repository.currentTask(id)) != nil
     }
 
     // MARK: - Loading

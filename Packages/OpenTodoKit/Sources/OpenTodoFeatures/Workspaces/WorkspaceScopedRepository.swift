@@ -90,6 +90,10 @@ public final class WorkspaceScopedRepository: Repository {
         scopedCounts(base.sidebarCounts(), inbox: inboxRows(), today: todayRows())
     }
 
+    public func completedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
+        scoped(base.completedTaskCounts()) { counts, scope, _ in scope.completedCounts(counts) }
+    }
+
     public func inboxRows() -> AsyncStream<[TaskItem]> { scopedTasks(base.inboxRows()) }
     public func searchRows(_ text: String) -> AsyncStream<[TaskItem]> { scopedTasks(base.searchRows(text)) }
     public func projectRows(_ id: ProjectID) -> AsyncStream<[TaskItem]> { base.projectRows(id) }
@@ -183,6 +187,21 @@ public final class WorkspaceScopedRepository: Repository {
     public func subtaskRows() -> AsyncStream<[TaskItem]> { scopedTasks(base.subtaskRows()) }
     public func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> { base.subtasks(of: taskID) }
     public func task(_ id: TaskID) -> AsyncStream<TaskItem?> { base.task(id) }
+    public func currentTask(_ id: TaskID) async throws -> TaskItem? { try await base.currentTask(id) }
+    public func currentSubtasks(of taskID: TaskID) async throws -> [TaskItem] {
+        try await base.currentSubtasks(of: taskID)
+    }
+    public func currentSections(_ projectID: ProjectID) async throws -> [ProjectSection] {
+        try await base.currentSections(projectID)
+    }
+    /// The current workspace's, like ``projects()``.
+    public func currentProjects() async throws -> [Project] {
+        let projects = try await base.currentProjects()
+        return try await currentScope().projects(projects)
+    }
+    /// The whole account's local copy, in every workspace.
+    public func localDataHealth() -> AsyncStream<LocalDataHealth> { base.localDataHealth() }
+    public func retryLocalReads() { base.retryLocalReads() }
     public func keepsOpenSubtasks() -> AsyncStream<Bool> { base.keepsOpenSubtasks() }
     public func groupsTodayByDayPart() -> AsyncStream<Bool> { base.groupsTodayByDayPart() }
     public func offersTimeSectors() -> AsyncStream<Bool> { base.offersTimeSectors() }
@@ -260,7 +279,7 @@ public final class WorkspaceScopedRepository: Repository {
                 return command
             }
             let scope = try await currentScope()
-            guard scope.isPartitioned, let task = await ParentResolver.first(of: base.task(taskID)) else {
+            guard scope.isPartitioned, let task = try await base.currentTask(taskID) else {
                 return command
             }
             let parents = await ParentResolver(base: base).parents(of: [task], in: scope)
@@ -515,7 +534,7 @@ actor WorkspaceScopeHub {
 /// Finds the parent tasks the partition needs and a list does not hold: a task without
 /// a known project follows its parent task (upstream `Partition.taskRow`). Few tasks need
 /// this (subtasks without a project whose parent is listed elsewhere), so each is read
-/// once per list update through ``Repository/task(_:)``.
+/// once per list update through ``Repository/currentTask(_:)``.
 final class ParentResolver: Sendable {
     private let base: any Repository
 
@@ -533,7 +552,7 @@ final class ParentResolver: Sendable {
             rounds += 1
             var next: [TaskItem] = []
             for id in missing {
-                if let parent = await Self.first(of: base.task(id)) {
+                if let parent = try? await base.currentTask(id) {
                     found[id] = parent
                     next.append(parent)
                 }
@@ -541,12 +560,6 @@ final class ParentResolver: Sendable {
             missing = scope.missingParents(of: next, known: found).subtracting(tasks.map(\.id))
         }
         return found
-    }
-
-    /// The first value of a ``Repository/task(_:)`` stream.
-    static func first(of stream: AsyncStream<TaskItem?>) async -> TaskItem? {
-        for await value in stream { return value }
-        return nil
     }
 }
 
