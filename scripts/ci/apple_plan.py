@@ -117,6 +117,7 @@ REQUIRED_FLOWS = {
         "testSidebarKeepsItsRowsWhileItScrolls", "testHidingTheSidebarKeepsTheListAndBringsTheRowsBack",
         "testRowsStandBesideTheSidebarAndCompleteFromTheCircle", "testCompletionCirclesStayAlignedAcrossLists",
         "testTaskDetailOpensBesideTheSidebar", "testRelaunchKeepsTheLabelChosenInTheSidebar",
+        "testKeyboardCommandsActOnTheListAndTheOpenTask",
     ),
     "WideAccessibilityAuditTests": ("testSidebarWithListAndDetail", "testSidebarWithListAndDetailInGerman"),
     "ProjectOverviewUITests": OVERVIEW_FLOWS,

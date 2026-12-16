@@ -4,21 +4,33 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
-/// A dedicated column keeps sidebar text off the task list, even in portrait.
-/// The five tabs and the sidebar share NavigationState across resizing and folding.
+/// The regular-width layout (an iPad, the iPhone Duo open, the largest iPhones in landscape;
+/// issue #314): the system's split view with its glass sidebar, the list beside it and the
+/// open task in an inspector, as on the Mac.
+///
+/// The split view is balanced: the sidebar takes its own space, so nothing of the list is ever
+/// under it, in portrait either (issue #382). Where the window has no room for the sidebar, the
+/// list and a task, the sidebar goes away while the task is open (``WideSidebarVisibility``).
+///
+/// It shares ``NavigationState`` with the tab bar's layout (``PhoneTabs``), which keeps the
+/// list, the open task and the search text across resizing and folding.
 struct WideSidebarLayout: View {
     @AppStorage(SidebarStyle.key) private var sidebarStyle = SidebarStyle.clear
     let lists: TaskLists
     @Binding var navigation: NavigationState
     let account: SignedInAccount?
-    /// The Add task and Undo bar, or `nil` where it would cover a task detail.
+    /// The Add task and Undo bar, or `nil` where there is nothing to add to (Trash).
     let accessory: PhoneAccessory?
+    /// Keeps the open detail across layouts; `nil` outside the shell.
+    let continuity: TaskDetailContinuity?
     let onOpenTask: @MainActor (TaskID) -> Void
     let onShowSettings: () -> Void
-    @Environment(\.accentColorChoice) private var accent
+    /// The window's remembered sidebar choice (the shell's scene storage).
+    @Binding private var prefersSidebar: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var model: ProjectsOverviewModel
-    @State private var showsSidebarRows: Bool
+    @State private var visibility: WideSidebarVisibility
+    @State private var height: CGFloat = 0
     @State private var showsHelp = false
     @State private var projectsOpen = true
     @State private var labelsOpen = false
@@ -32,7 +44,8 @@ struct WideSidebarLayout: View {
         account: SignedInAccount?,
         accessory: PhoneAccessory?,
         overview: ProjectsOverviewModel? = nil,
-        prefersSidebar: Bool = true,
+        continuity: TaskDetailContinuity? = nil,
+        prefersSidebar: Binding<Bool> = .constant(true),
         onOpenTask: @escaping @MainActor (TaskID) -> Void,
         onShowSettings: @escaping () -> Void
     ) {
@@ -40,27 +53,42 @@ struct WideSidebarLayout: View {
         _navigation = navigation
         self.account = account
         self.accessory = accessory
+        self.continuity = continuity
+        _prefersSidebar = prefersSidebar
         if case .label? = navigation.wrappedValue.wideSidebarItem { _labelsOpen = State(initialValue: true) }
-        _showsSidebarRows = State(initialValue: prefersSidebar)
+        var visibility = WideSidebarVisibility(prefersSidebar: prefersSidebar.wrappedValue)
+        visibility.inspectorChanged(isShown: navigation.wrappedValue.openTask != nil)
+        _visibility = State(initialValue: visibility)
         _model = State(initialValue: overview ?? lists.projectsOverviewModel())
         self.onOpenTask = onOpenTask
         self.onShowSettings = onShowSettings
     }
 
     var body: some View {
-        GeometryReader { proxy in
-            HStack(spacing: 0) {
-                if showsSidebarRows {
-                    sidebar(short: proxy.size.height < 680)
-                        .frame(width: min(proxy.size.width * 0.43, typeSize.isAccessibilitySize ? 384 : 288))
-                    Divider()
-                }
-                TabView(selection: $navigation.selection) {
-                    listTabs
-                }
-                .tabViewStyle(.tabBarOnly)
-            }
+        NavigationSplitView(columnVisibility: columnVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 240, ideal: sidebarWidth, max: max(360, sidebarWidth))
+        } detail: {
+            let item = shownItem
+            // A container that outlives the list: choosing another one never rebuilds the
+            // inspector's column.
+            ZStack { column(item).id(item) }
+                .inspector(isPresented: showsInspector) { inspector }
         }
+        .navigationSplitViewStyle(.balanced)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { size in
+            height = size.height
+            visibility.layoutChanged(width: Double(size.width), sidebarWidth: Double(sidebarWidth))
+        }
+        .onChange(of: typeSize) {
+            visibility.layoutChanged(sidebarWidth: Double(sidebarWidth))
+        }
+        .onChange(of: navigation.openTask != nil) { _, isOpen in
+            visibility.inspectorChanged(isShown: isOpen)
+        }
+        .onChange(of: visibility.prefersSidebar) { _, prefers in prefersSidebar = prefers }
         .onChange(of: model.archivedItems, initial: true) {
             if case let .project(id) = shownItem, model.archivedItems.contains(where: { $0.id == id }) {
                 archiveOpen = true
@@ -74,56 +102,77 @@ struct WideSidebarLayout: View {
         .environment(\.showsCaptureAccessory, accessory != nil)
     }
 
-    private func sidebar(short: Bool) -> some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if lists.workspaces.isVisible {
-                        // The shell closes what belongs to the previous workspace (PhoneShell).
-                        WorkspaceSwitcher(model: lists.workspaces)
-                            .padding(12)
-                    }
-                    destinations(short: short)
-                    groups
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 2)
+    // MARK: - The sidebar
+
+    private var sidebarWidth: CGFloat { typeSize.isAccessibilitySize ? 384 : 288 }
+
+    /// A short window (an iPhone in landscape, the open Duo), where the pinned rows would
+    /// leave little room for the lists.
+    private var isShort: Bool { height > 0 && height < 680 }
+
+    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding {
+            visibility.isShown ? .all : .detailOnly
+        } set: { new in
+            // Beside an open task there may be no room: the user asked for the lists.
+            if visibility.userChanged(to: new != .detailOnly) { navigation.inspectWideTask(nil) }
+        }
+    }
+
+    private var selection: Binding<WideSidebarItem?> {
+        Binding {
+            shownItem
+        } set: { item in
+            if let item { navigation = navigation.selectingWideSidebarItem(item) }
+        }
+    }
+
+    private var sidebar: some View {
+        List(selection: selection) {
+            if lists.workspaces.isVisible {
+                // The shell closes what belongs to the previous workspace (PhoneShell).
+                WorkspaceSwitcher(model: lists.workspaces)
+                    .selectionDisabled()
             }
-            .clipped()
-            Divider()
+            destinations
+            groups
+        }
+        .listStyle(.sidebar)
+        .environment(\.defaultMinListRowHeight, 44)
+        .safeAreaBar(edge: .bottom) {
             Group {
-                if short || typeSize.isAccessibilitySize { footerIcons } else { footer }
+                if isShort || typeSize.isAccessibilitySize { footerIcons } else { footer }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, short ? 0 : 6)
+            .padding(.vertical, isShort ? 0 : 6)
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
     }
 
-    @ViewBuilder private func destinations(short: Bool) -> some View {
-        row(.inbox, "inbox", Text("Inbox"), .inbox, lists.counts.badge(for: .inbox))
-            .dropDestination(for: TaskDragItem.self) { (items: [TaskDragItem], _: DropSession) in
-                lists.performDrop(items) { task in _ = await lists.drop(task, onProject: nil) }
+    private var destinations: some View {
+        Section {
+            row(.inbox, "inbox", Text("Inbox"), .inbox, lists.counts.badge(for: .inbox))
+                .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onProject: nil) }
+            row(.today, "today", Text("Today"), .today, lists.counts.badge(for: .today))
+            row(.upcoming, "upcoming", Text("Upcoming"), .upcoming)
+            if lists.team.offersAssignedToMe {
+                link(.assigned, "assigned", TeamText.assignedToMe, lists.assigned.tasks.count) { AssignedToMeIcon() }
             }
-        row(.today, "today", Text("Today"), .today, lists.counts.badge(for: .today))
-        row(.upcoming, "upcoming", Text("Upcoming"), .upcoming)
-        if lists.team.offersAssignedToMe {
-            link(.assigned, "assigned", TeamText.assignedToMe, lists.assigned.tasks.count) { AssignedToMeIcon() }
-        }
-        row(.filters, "filters", FiltersText.title, .filters)
-        row(.reporting, "reporting", ReportingText.title, .reporting)
-        if !short && !typeSize.isAccessibilitySize {
-            link(.search, "search", Text("Search")) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            row(.filters, "filters", FiltersText.title, .filters)
+            row(.reporting, "reporting", ReportingText.title, .reporting)
+            if !isShort && !typeSize.isAccessibilitySize {
+                link(.search, "search", Text("Search")) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondaryText)
+                }
             }
         }
     }
 
-    private var groups: some View {
-        VStack(spacing: 0) {
-            Divider().padding(.top, 4)
+    @ViewBuilder private var groups: some View {
+        Section {
             HStack(spacing: 0) {
-                row(.projects, "projects", Text("Projects"), .projects)
+                line(Text("Projects"), 0) { SidebarGlyph(icon: .projects, style: sidebarStyle) }
+                    .marked("projects", isSelected: shownItem == .projects)
                 if !model.items.isEmpty {
                     Button {
                         projectsOpen.toggle()
@@ -133,28 +182,31 @@ struct WideSidebarLayout: View {
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
                     }
-                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondaryText)
+                    .pointerHighlight()
                     .accessibilityLabel(Text("Projects", tableName: "Projects"))
                     .accessibilityValue(Text(projectsOpen ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
                     .accessibilityIdentifier("wide-group-projects")
                 }
             }
+            .tag(WideSidebarItem.projects)
             if projectsOpen {
                 ForEach(projectRows) { row in
                     projectLink(row.item)
-                        .padding(.leading, row.parentName == nil ? 12 : 26)
+                        .padding(.leading, row.parentName == nil ? 0 : 14)
                         .accessibilityHint(
                             row.parentName.map { Text("Sub-project of \($0)", tableName: "Projects") }
                                 ?? Text(verbatim: "")
                         )
-                        .dropDestination(for: TaskDragItem.self) { (items: [TaskDragItem], _: DropSession) in
-                            lists.performDrop(items) { task in
-                                guard lists.acceptsDrop(in: row.id) else { return }
-                                _ = await lists.drop(task, onProject: row.id)
-                            }
+                        .tag(WideSidebarItem.project(row.id))
+                        .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: row.id)) { task in
+                            _ = await lists.drop(task, onProject: row.id)
                         }
                 }
             }
+        }
+        Section {
             heading(Text("Labels", tableName: "Projects"), "labels", model.labels.count, $labelsOpen)
             if labelsOpen {
                 ForEach(model.labels) { label in
@@ -181,82 +233,89 @@ struct WideSidebarLayout: View {
     }
 
     private func heading(_ title: Text, _ id: String, _ count: Int, _ open: Binding<Bool>) -> some View {
-        VStack(spacing: 0) {
-            Divider()
-            Button {
-                open.wrappedValue.toggle()
-            } label: {
-                HStack(spacing: 8) {
-                    title.font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                    Text(count, format: .number).monospacedDigit()
-                    if count > 0 {
-                        Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.forward")
-                            .accessibilityHidden(true)
-                    }
+        Button {
+            open.wrappedValue.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                title.font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Text(count, format: .number).monospacedDigit()
+                if count > 0 {
+                    Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.forward")
+                        .accessibilityHidden(true)
                 }
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .disabled(count == 0)
-            .accessibilityAddTraits(.isHeader)
-            .accessibilityIdentifier("wide-group-\(id)")
-            .accessibilityValue(Text(open.wrappedValue && count > 0 ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
+            .font(.caption)
+            .foregroundStyle(.secondaryText)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .padding(.top, 2)
+        .buttonStyle(.plain)
+        .pointerHighlight()
+        .disabled(count == 0)
+        .selectionDisabled()
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("wide-group-\(id)")
+        .accessibilityValue(Text(open.wrappedValue && count > 0 ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
     }
 
+    /// Completed, Trash and Help stay in reach under the rows. They are outside the list's
+    /// selection, so they are buttons that look like its rows.
     private var footer: some View {
         VStack(spacing: 2) {
-            row(.completed, "completed", CompletedText.title, .completed)
-            row(.trash, "trash", Text("Trash", tableName: "Trash"), .trash)
-            Button {
-                showsHelp = true
-            } label: {
-                line(Text("Help", tableName: "Help"), 0) { SidebarGlyph(icon: .help, style: sidebarStyle) }
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("sidebar-help")
+            footerRow(.completed, "wide-sidebar-completed", CompletedText.title, .completed)
+            footerRow(.trash, "wide-sidebar-trash", Text("Trash", tableName: "Trash"), .trash)
+            footerRow(nil, "sidebar-help", Text("Help", tableName: "Help"), .help)
+        }
+    }
+
+    private func footerRow(_ item: WideSidebarItem?, _ id: String, _ title: Text, _ icon: SidebarIcon) -> some View {
+        footerButton(item, id) {
+            line(title, 0) { SidebarGlyph(icon: icon, style: sidebarStyle) }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
         }
     }
 
     private var footerIcons: some View {
         HStack {
-            Button {
-                navigation = navigation.selectingWideSidebarItem(.search)
-            } label: {
-                Image(systemName: "magnifyingglass")
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(
-                        shownItem == .search ? accent.dynamicColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12)
-                    )
-                    .contentShape(Rectangle())
+            footerIcon(.search, "wide-sidebar-search", Text("Search")) { Image(systemName: "magnifyingglass") }
+            footerIcon(.completed, "wide-sidebar-completed", CompletedText.title) {
+                SidebarGlyph(icon: .completed, style: sidebarStyle)
             }
-            .accessibilityLabel(Text("Search"))
-            .accessibilityIdentifier("wide-sidebar-search")
-            .accessibilityAddTraits(shownItem == .search ? .isSelected : [])
-            footerButton(.completed, "wide-sidebar-completed", CompletedText.title, .completed)
-            footerButton(.trash, "wide-sidebar-trash", Text("Trash", tableName: "Trash"), .trash)
-            footerButton(nil, "sidebar-help", Text("Help", tableName: "Help"), .help)
+            footerIcon(.trash, "wide-sidebar-trash", Text("Trash", tableName: "Trash")) {
+                SidebarGlyph(icon: .trash, style: sidebarStyle)
+            }
+            footerIcon(nil, "sidebar-help", Text("Help", tableName: "Help")) {
+                SidebarGlyph(icon: .help, style: sidebarStyle)
+            }
         }
     }
 
-    private func footerButton(_ item: WideSidebarItem?, _ id: String, _ title: Text, _ icon: SidebarIcon) -> some View {
-        Button {
+    private func footerIcon<Icon: View>(
+        _ item: WideSidebarItem?, _ id: String, _ title: Text, @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        footerButton(item, id) { icon().frame(maxWidth: .infinity, minHeight: 44) }
+            .accessibilityLabel(title)
+    }
+
+    /// - Parameter item: The list to show, or `nil` for Help.
+    private func footerButton<Content: View>(
+        _ item: WideSidebarItem?, _ id: String, @ViewBuilder label: () -> Content
+    ) -> some View {
+        let isSelected = item != nil && item == shownItem
+        return Button {
             if let item { navigation = navigation.selectingWideSidebarItem(item) } else { showsHelp = true }
         } label: {
-            SidebarGlyph(icon: icon, style: sidebarStyle)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .background(shownItem == item ? accent.dynamicColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12))
-                .contentShape(Rectangle())
+            label()
+                .fontWeight(isSelected ? .semibold : .regular)
+                .background(isSelected ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.clear), in: .capsule)
+                .contentShape(.capsule)
         }
-        .accessibilityLabel(title)
+        .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: 22)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier(id)
-        .accessibilityAddTraits(shownItem == item ? .isSelected : [])
     }
 
     private func row(_ item: WideSidebarItem, _ id: String, _ title: Text, _ icon: SidebarIcon, _ count: Int = 0)
@@ -265,23 +324,18 @@ struct WideSidebarLayout: View {
         link(item, id, title, count) { SidebarGlyph(icon: icon, style: sidebarStyle) }
     }
 
+    /// A row of the list: the system selects it, marks it and moves through the rows with the
+    /// arrow keys.
     private func link<Icon: View>(
         _ item: WideSidebarItem, _ id: String, _ title: Text, _ count: Int = 0, @ViewBuilder icon: () -> Icon
     ) -> some View {
-        Button {
-            navigation = navigation.selectingWideSidebarItem(item)
-        } label: {
-            line(title, count, icon: icon)
-                .fontWeight(item == shownItem ? .semibold : .regular)
-                .background(item == shownItem ? accent.dynamicColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(item == shownItem ? .isSelected : [])
-        .accessibilityIdentifier("wide-sidebar-\(id)")
+        line(title, count, icon: icon)
+            .marked(id, isSelected: item == shownItem)
+            .tag(item)
     }
 
     private func line<Icon: View>(_ title: Text, _ count: Int, @ViewBuilder icon: () -> Icon) -> some View {
-        let badge = Text(count, format: .number).font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+        let badge = Text(count, format: .number).font(.subheadline).monospacedDigit().foregroundStyle(.secondaryText)
         return Group {
             if typeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 6) {
@@ -292,6 +346,7 @@ struct WideSidebarLayout: View {
                     }
                     title.fixedSize(horizontal: false, vertical: true)
                 }
+                .padding(.vertical, 6)
             } else {
                 HStack(spacing: 10) {
                     icon().frame(width: 26)
@@ -301,81 +356,8 @@ struct WideSidebarLayout: View {
                 }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, typeSize.isAccessibilitySize ? 12 : 6)
-        .frame(maxWidth: .infinity, minHeight: sidebarStyle == .compact ? 44 : 46, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-    }
-
-    @TabContentBuilder<Destination>
-    private var listTabs: some TabContent<Destination> {
-        Tab(value: Destination.inbox) {
-            column(.inbox)
-        } label: {
-            Label {
-                Text("Inbox")
-            } icon: {
-                SidebarGlyph(icon: .inbox, style: sidebarStyle)
-            }
-        }
-        .badge(lists.counts.badge(for: .inbox))
-        // A task dropped here leaves its project (issue #336).
-        .dropDestination(for: TaskDragItem.self) { items in
-            lists.performDrop(items) { task in _ = await lists.drop(task, onProject: nil) }
-        }
-        .customizationID("dayline.inbox")
-        .customizationBehavior(.disabled, for: .sidebar, .tabBar)
-
-        Tab(value: Destination.today) {
-            column(.today)
-        } label: {
-            Label {
-                Text("Today")
-            } icon: {
-                SidebarGlyph(icon: .today, style: sidebarStyle)
-            }
-        }
-        .badge(lists.counts.badge(for: .today))
-        .customizationID("dayline.today")
-        .customizationBehavior(.disabled, for: .sidebar, .tabBar)
-
-        // No count, as on the Mac: Upcoming has no end.
-        Tab(value: Destination.upcoming) {
-            column(.upcoming)
-        } label: {
-            Label {
-                Text("Upcoming")
-            } icon: {
-                SidebarGlyph(icon: .upcoming, style: sidebarStyle)
-            }
-        }
-        .customizationID("dayline.upcoming")
-        .customizationBehavior(.disabled, for: .sidebar, .tabBar)
-
-        Tab(value: Destination.projects) {
-            let item: WideSidebarItem = navigation.selection == .projects ? shownItem : .projects
-            column(item).id(item)
-        } label: {
-            Label {
-                Text("Projects")
-            } icon: {
-                SidebarGlyph(icon: .projects, style: sidebarStyle)
-            }
-        }
-        .customizationID("dayline.projects")
-        .customizationBehavior(.disabled, for: .sidebar, .tabBar)
-
-        Tab(value: Destination.search, role: .search) {
-            column(.search)
-        } label: {
-            Label {
-                Text("Search")
-            } icon: {
-                Image(systemName: "magnifyingglass")
-            }
-        }
-        .customizationID("dayline.search")
-        .customizationBehavior(.disabled, for: .sidebar, .tabBar)
     }
 
     /// A project of the sidebar; `parentName` for a sub-project.
@@ -394,24 +376,13 @@ struct WideSidebarLayout: View {
 
     // MARK: - The list column
 
-    /// Each tab keeps its stack. An inline title leaves the full column for tasks.
+    /// The chosen list with what it has pushed. An inline title leaves the column for tasks.
     private func column(_ item: WideSidebarItem) -> some View {
         let bar = WideCaptureBar(accessory: accessory)
         return NavigationStack(path: path(item)) {
             root(item)
-                .navigationBarTitleDisplayMode(showsSidebarRows ? .inline : .automatic)
+                .navigationBarTitleDisplayMode(visibility.isShown ? .inline : .automatic)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            showsSidebarRows.toggle()
-                        } label: {
-                            Image(systemName: "sidebar.leading")
-                        }
-                        .accessibilityLabel(
-                            Text(showsSidebarRows ? "Hide Sidebar" : "Show Sidebar", tableName: "Settings")
-                        )
-                        .accessibilityIdentifier("wide-sidebar-toggle")
-                    }
                     ToolbarItem(placement: .topBarLeading) {
                         NotificationBell(lists: lists, onOpen: onOpenTask)
                     }
@@ -421,10 +392,10 @@ struct WideSidebarLayout: View {
                 }
                 .parentCompletionOffer(lists.parentOffer)
                 .wideCaptureBar(bar)
-                .phoneListRoutes(lists: lists, onOpenTask: onOpenTask, anchor: anchor, captureBar: bar)
+                .phoneListRoutes(
+                    lists: lists, onOpenTask: onOpenTask, anchor: anchor, captureBar: bar, continuity: continuity)
         }
-        .toolbarVisibility(showsSidebarRows ? .hidden : .visible, for: .tabBar)
-        .environment(\.taskListLeadingMargin, showsSidebarRows ? 20 : nil)
+        .environment(\.taskListLeadingMargin, visibility.isShown ? 20 : nil)
         .taskRowActionsHost(lists: lists)
         // Rows that scroll under the title or the Add Task bar are covered, not only
         // softened: they stayed readable behind "Today" and its date (issue #382) and
@@ -432,7 +403,7 @@ struct WideSidebarLayout: View {
         .scrollEdgeEffectStyle(.hard, for: [.top, .bottom])
     }
 
-    /// The list of a tab.
+    /// The chosen list.
     @ViewBuilder
     private func root(_ item: WideSidebarItem) -> some View {
         switch item {
@@ -463,27 +434,16 @@ struct WideSidebarLayout: View {
         }
     }
 
-    /// The tab that shows the current list; Projects while its own list is open.
-    private var shownItem: WideSidebarItem {
-        if !showsSidebarRows && navigation.selection == .projects { return .projects }
-        return navigation.wideSidebarItem ?? .projects
-    }
+    /// The sidebar row that shows the current list; Projects while its own list is open.
+    private var shownItem: WideSidebarItem { navigation.wideSidebarItem ?? .projects }
 
-    /// What `item`'s stack has pushed. Only the shown tab has a path: the navigation
-    /// state keeps one per iPhone tab, and a project, a label, Completed, Assigned to me
-    /// and Trash share the Projects tab's.
+    /// What `item`'s stack has pushed, without the open task. A stack that is going away
+    /// must not write its path into the list that replaced it.
     private func path(_ item: WideSidebarItem) -> Binding<[ListRoute]> {
         Binding {
-            guard shownItem == item else { return [] }
-            // With no sidebar, keep the full Projects path so Back can reach its root.
-            return showsSidebarRows ? navigation.wideColumnPath : navigation.path(for: navigation.selection)
+            shownItem == item ? navigation.wideColumnPath : []
         } set: { path in
-            guard shownItem == item else { return }
-            if showsSidebarRows {
-                navigation.setWideColumnPath(path)
-            } else {
-                navigation.setPath(path, for: navigation.selection)
-            }
+            if shownItem == item { navigation.setWideColumnPath(path) }
         }
     }
 
@@ -502,6 +462,59 @@ struct WideSidebarLayout: View {
             lists.search.query = query
             navigation.searchQuery = query
         }
+    }
+
+    // MARK: - The inspector
+
+    private var showsInspector: Binding<Bool> {
+        Binding {
+            navigation.openTask != nil
+        } set: { isShown in
+            if !isShown { navigation.inspectWideTask(nil) }
+        }
+    }
+
+    /// The open task beside its list. The detail saves every edit by itself, so closing it or
+    /// choosing another task needs no question.
+    private var inspector: some View {
+        Group {
+            if let task = navigation.openTask {
+                NavigationStack {
+                    TaskDetailScreen(
+                        lists: lists, taskID: task, initialTask: lists.knownTask(task), continuity: continuity
+                    )
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button {
+                                navigation.inspectWideTask(nil)
+                            } label: {
+                                Label {
+                                    Text("Close Task", tableName: "Pad")
+                                } icon: {
+                                    Image(systemName: "xmark")
+                                }
+                            }
+                            .accessibilityIdentifier("wide-inspector-close")
+                        }
+                    }
+                }
+                .id(task)
+            }
+        }
+        .environment(\.closeTaskDetail) { navigation.inspectWideTask(nil) }
+        .inspectorColumnWidth(min: 300, ideal: WideSidebarVisibility.inspectorWidth, max: 520)
+    }
+}
+
+extension View {
+    /// What every sidebar row has in common: its identifier, the pointer's highlight and
+    /// being read as selected.
+    fileprivate func marked(_ id: String, isSelected: Bool) -> some View {
+        fontWeight(isSelected ? .semibold : .regular)
+            .pointerHighlight()
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityIdentifier("wide-sidebar-\(id)")
     }
 }
 

@@ -17,6 +17,8 @@ struct TaskOutlineRow<Content: View>: View {
         } else {
             outline
                 #if os(iOS)
+                // The list's selection is the task, also for a row inside the stack.
+                .tag(entry.id)
                 // The stack is the list row, so the link's insets no longer reach the list.
                 .taskListRowInsets()
                 #endif

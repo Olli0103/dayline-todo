@@ -22,6 +22,10 @@ struct SearchScreen: View {
     @Environment(\.quickAdd) private var quickAdd
     @Environment(\.quickAddNamespace) private var quickAddNamespace
 
+    /// ⌘F asks for the field; `nil` outside the shell.
+    @Environment(\.searchFieldRequest) private var fieldRequest
+    @FocusState private var isSearchFocused: Bool
+
     private var model: SearchModel { lists.search }
 
     /// The add row, as the control Quick Add grows from.
@@ -42,6 +46,15 @@ struct SearchScreen: View {
             text: $query,
             placement: .navigationBarDrawer(displayMode: .always),
             prompt: Text("Tasks and projects", tableName: "Search"))
+        .searchFocused($isSearchFocused)
+        .onChange(of: fieldRequest?.isWaiting, initial: true) {
+            guard let fieldRequest, fieldRequest.isWaiting else { return }
+            Task {
+                // The field has to be on screen first.
+                await Task.yield()
+                if fieldRequest.take() { isSearchFocused = true }
+            }
+        }
         // The store is searched once typing pauses; the Search key doesn't wait (#251).
         .onSubmit(of: .search) { model.submit() }
         // Select (issue #366), for the results.
@@ -103,7 +116,7 @@ struct SearchScreen: View {
     // MARK: - Results
 
     private func resultsList(_ results: SearchResults) -> some View {
-        List {
+        SelectableTaskList(tasks: results.tasks.map(\.id)) {
             // A change made on a result that couldn't be stored shows here, where it was
             // made, and so does the sync status (issue #126), as above every task list,
             // after "Sign in again" (issue #311).

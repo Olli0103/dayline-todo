@@ -16,12 +16,15 @@ struct PhoneTabs: View {
     let account: SignedInAccount?
     let accessory: PhoneAccessory
     let showsAccessory: Bool
+    /// Keeps the open detail across layouts; `nil` outside the shell.
+    let continuity: TaskDetailContinuity?
     let onOpenTask: @MainActor (TaskID) -> Void
     let onShowSettings: () -> Void
 
     init(
         lists: TaskLists, navigation: Binding<NavigationState>, account: SignedInAccount?,
         accessory: PhoneAccessory, showsAccessory: Bool = true,
+        continuity: TaskDetailContinuity? = nil,
         onOpenTask: @escaping @MainActor (TaskID) -> Void,
         onShowSettings: @escaping () -> Void
     ) {
@@ -30,6 +33,7 @@ struct PhoneTabs: View {
         self.account = account
         self.accessory = accessory
         self.showsAccessory = showsAccessory
+        self.continuity = continuity
         self.onOpenTask = onOpenTask
         self.onShowSettings = onShowSettings
     }
@@ -122,7 +126,7 @@ struct PhoneTabs: View {
                 }
                 // "Complete the parent too?" on every list, never on a task detail (#148).
                 .parentCompletionOffer(lists.parentOffer)
-                .phoneListRoutes(lists: lists, onOpenTask: onOpenTask, anchor: anchor)
+                .phoneListRoutes(lists: lists, onOpenTask: onOpenTask, anchor: anchor, continuity: continuity)
         }
         // Row actions and the When sheet for every list of the tab (WP-35).
         .taskRowActionsHost(lists: lists)
@@ -157,11 +161,13 @@ struct PhoneTabs: View {
 extension View {
     /// The screens a list pushes in the iPhone shell, in a tab's stack and in the wide
     /// layout's list column: a project, a task's detail (with Undo in its bar), a label,
-    /// Completed, the project overview and Assigned to me (issue #159).
+    /// Completed, the project overview and Assigned to me (issue #159). The wide layout
+    /// never pushes a task: its detail is in the inspector.
     /// - Parameter captureBar: The wide layout's Add Task and Undo bar, which every pushed
     ///   list carries below its rows (``WideCaptureBar``); `nil` in a tab's stack.
     func phoneListRoutes(
-        lists: TaskLists, onOpenTask: @escaping (TaskID) -> Void, anchor: @escaping (ListKey) -> Binding<String?>, captureBar: WideCaptureBar? = nil
+        lists: TaskLists, onOpenTask: @escaping (TaskID) -> Void, anchor: @escaping (ListKey) -> Binding<String?>, captureBar: WideCaptureBar? = nil,
+        continuity: TaskDetailContinuity? = nil
     ) -> some View {
         navigationDestination(for: ListRoute.self) { route in
             switch route {
@@ -170,7 +176,8 @@ extension View {
                     .parentCompletionOffer(lists.parentOffer)
                     .wideCaptureBar(captureBar)
             case let .task(id):
-                TaskDetailScreen(lists: lists, taskID: id, initialTask: lists.knownTask(id))
+                TaskDetailScreen(
+                    lists: lists, taskID: id, initialTask: lists.knownTask(id), continuity: continuity)
                     .modifier(DetailUndo(undo: lists.undo))
             case let .label(id):
                 LabelScreen(lists: lists, labelID: id, scrollAnchor: anchor(.label(id)))

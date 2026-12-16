@@ -99,22 +99,91 @@ extension NavigationState {
     }
 
     /// What the list column pushes on top of the sidebar's list: the selected tab's path,
-    /// without the project, label or Completed that the sidebar row already stands for.
+    /// without the project, label or Completed that the sidebar row already stands for, and
+    /// without the open task, which stands beside the list in the inspector (``openTask``).
     public var wideColumnPath: [ListRoute] {
-        let path = path(for: selection)
-        guard selection == .projects, let first = path.first, WideSidebarItem(projectsRoute: first) != nil else {
-            return path
-        }
-        return Array(path.dropFirst())
+        wideParts.column
     }
 
-    /// Replaces ``wideColumnPath``, keeping the route the sidebar row stands for.
+    /// Replaces ``wideColumnPath``, keeping the route the sidebar row stands for. The open
+    /// task stays while the column shows the same list (a navigation stack also writes its
+    /// path back unchanged), and closes when the column moves to another one. A task at the
+    /// end of `columnPath` becomes the open task.
     public mutating func setWideColumnPath(_ columnPath: [ListRoute]) {
-        let path = path(for: selection)
-        if selection == .projects, let first = path.first, WideSidebarItem(projectsRoute: first) != nil {
-            setPath([first] + columnPath, for: .projects)
-        } else {
-            setPath(columnPath, for: selection)
+        let parts = wideParts
+        guard columnPath != parts.column else { return }
+        setPath(parts.root + columnPath, for: selection)
+    }
+
+    /// Shows `task` in the inspector beside the list, in place of the one that is open, or
+    /// closes the inspector with `nil`. On the same path the compact layout pushes the task
+    /// over its list, so a window that becomes narrow keeps it open.
+    public mutating func inspectWideTask(_ task: TaskID?) {
+        let parts = wideParts
+        setPath(parts.root + parts.column + (task.map { [.task($0)] } ?? []), for: selection)
+    }
+
+    /// The selected tab's path in two parts: the route the sidebar row stands for, and the
+    /// lists pushed on top of it. Tasks are in neither.
+    private var wideParts: (root: [ListRoute], column: [ListRoute]) {
+        let lists = path(for: selection).filter { route in
+            if case .task = route { false } else { true }
         }
+        guard selection == .projects, let first = lists.first, WideSidebarItem(projectsRoute: first) != nil else {
+            return ([], lists)
+        }
+        return ([first], Array(lists.dropFirst()))
+    }
+}
+
+/// Whether the regular-width layout shows its sidebar.
+///
+/// The user's choice is kept (``prefersSidebar``, in scene storage). A window that is too
+/// narrow for the sidebar, the list and a task beside each other puts the sidebar away while
+/// the task is open and brings it back afterwards, so neither the list nor the task is
+/// squeezed or covered. Showing the sidebar there anyway closes the task.
+public struct WideSidebarVisibility: Hashable, Sendable {
+    /// The list column's least width beside an open task.
+    public static let minimumListWidth: Double = 360
+    /// The inspector's usual width.
+    public static let inspectorWidth: Double = 340
+
+    /// What the user chose with the sidebar button or its command.
+    public private(set) var prefersSidebar: Bool
+    /// The window's width; `nil` before the first layout.
+    private var width: Double?
+    private var sidebarWidth: Double = 0
+    private var hasInspector = false
+
+    public init(prefersSidebar: Bool = true) {
+        self.prefersSidebar = prefersSidebar
+    }
+
+    /// The sidebar is on screen.
+    public var isShown: Bool { prefersSidebar && !isCrowded }
+
+    /// An open task leaves no room for the sidebar.
+    private var isCrowded: Bool {
+        guard hasInspector, let width else { return false }
+        return width < sidebarWidth + Self.minimumListWidth + Self.inspectorWidth
+    }
+
+    /// - Parameter width: The window's new width; `nil` when only the sidebar's changed (the
+    ///   text size).
+    public mutating func layoutChanged(width: Double? = nil, sidebarWidth: Double) {
+        if let width { self.width = width }
+        self.sidebarWidth = sidebarWidth
+    }
+
+    public mutating func inspectorChanged(isShown: Bool) {
+        hasInspector = isShown
+    }
+
+    /// The user showed or hid the sidebar.
+    /// - Returns: `true` when the open task has to close to make room for it.
+    public mutating func userChanged(to shown: Bool) -> Bool {
+        guard shown != isShown else { return false }
+        prefersSidebar = shown
+        return shown && isCrowded
     }
 }

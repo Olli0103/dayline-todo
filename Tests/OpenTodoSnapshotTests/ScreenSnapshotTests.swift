@@ -1108,7 +1108,7 @@ struct ScreenSnapshotTests {
         "Regular width: Today with the sidebar hidden",
         arguments: ScreenDisplay.regularWidth, ScreenVariant.appearances)
     func regularWidthSidebarHidden(_ display: ScreenDisplay, _ variant: ScreenVariant) async throws {
-        // The sidebar hidden: the system's tab bar, the list across the window.
+        // The sidebar hidden: the list across the window, the system's button brings it back.
         let fixture = ScreenFixture()
         let lists = fixture.lists
         let (overview, observing) = observedOverview(fixture)
@@ -1117,7 +1117,7 @@ struct ScreenSnapshotTests {
             wideSidebar(fixture, NavigationState(selection: .today), overview, prefersSidebar: false), fixture,
             variant, on: display,
             when: { !lists.today.tasks.isEmpty && overview.hasLoadedEverything },
-            // The tab bar and the Add Task bar's glass can still change after the settle time.
+            // The Add Task bar's glass can still change after the settle time.
             redrawsUntilStable: true)
     }
 
@@ -1147,7 +1147,7 @@ struct ScreenSnapshotTests {
         return WideSidebarLayout(
             lists: lists, navigation: .constant(state), account: .placeholder,
             accessory: PhoneAccessory(context: context, undo: lists.undo), overview: overview,
-            prefersSidebar: prefersSidebar, onOpenTask: { _ in }
+            prefersSidebar: .constant(prefersSidebar), onOpenTask: { _ in }
         ) {}
         .environment(\.quickAdd, fixture.quickAdd())
     }

@@ -59,7 +59,7 @@ Dayline is free and available in English and German. You don't need a Dayline ac
   <img src="docs/assets/screens/watch-today.webp" width="22%" alt="The Today list on Apple Watch">
 </p>
 
-**On Mac**, bring up Quick Entry over another app, then use the keyboard to organise tasks in the sidebar, list and inspector. **On Apple Watch**, dictate a task into the Inbox or check off an item in Today. The Watch keeps your changes until the paired iPhone confirms them.
+**On iPad**, the sidebar, the list and the open task stand side by side, with keyboard shortcuts, pointer support and several windows. **On Mac**, bring up Quick Entry over another app, then use the keyboard to organise tasks in the sidebar, list and inspector. **On Apple Watch**, dictate a task into the Inbox or check off an item in Today. The Watch keeps your changes until the paired iPhone confirms them.
 
 Dayline also supports Siri, Shortcuts, Spotlight, the Share sheet and Control Center. The interface supports Dynamic Type, VoiceOver and Reduce Motion. All screenshots use fictional tasks.
 
