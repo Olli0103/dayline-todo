@@ -18,6 +18,9 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(next.waitForExistence(timeout: 10), "The first launch shows the welcome page")
         XCTAssertTrue(app.staticTexts["Welcome to Dayline"].exists)
         XCTAssertFalse(app.tabBars.firstMatch.exists, "No list behind the onboarding")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["onboarding.privacyPolicy"].firstMatch.exists,
+            "The welcome page links the privacy policy")
         next.tap()
 
         let demo = app.buttons["onboarding.tryDemo"]

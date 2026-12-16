@@ -23,7 +23,7 @@ Turn on **Reminders** on every device that should show them. A reminder you just
 
 ## A place doesn't trigger
 
-- Check that **On this phone** is on and location access is set to *Always*.
+- Check that **On this device** is on and location access is set to *Always*.
 - The text below the switch says how many places are watched. An iPhone can watch only the nearest ones at the same time.
 - Open the task and check that its reminder says **Armed**. If not, choose **Arm Again**.
 - The location needs a point on the map. A name alone isn't enough.

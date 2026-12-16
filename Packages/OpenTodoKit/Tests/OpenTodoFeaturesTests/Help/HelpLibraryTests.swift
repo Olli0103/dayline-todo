@@ -74,7 +74,7 @@ struct HelpLibraryTests {
         arguments: [
             (HelpLanguage.english, "sections", "sections"), (.english, "QUICK entry", "quick-entry"),
             (.english, "api token", "connect-server"), (.english, "recurring", "repeating-tasks"),
-            (.english, "favourites", "labs-servers"), (.english, "offline", "sync-and-offline"),
+            (.english, "offline", "sync-and-offline"),
             (.german, "abschnitt", "sections"), (.german, "uberfallig", "plan-dates"),
             (.german, "grosse schrift", "accessibility"), (.german, "papierkorb", "complete-and-undo"),
             (.german, "tastatur", "mac-shortcuts"),

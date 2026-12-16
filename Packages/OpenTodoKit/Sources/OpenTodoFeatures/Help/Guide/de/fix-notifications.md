@@ -23,7 +23,7 @@ Schalte **Erinnerungen** auf jedem Gerät ein, das sie zeigen soll. Eine gerade 
 
 ## Ein Ort löst nichts aus
 
-- Prüfe, ob **Auf diesem iPhone** an ist und der Ortungszugriff auf *Immer* steht.
+- Prüfe, ob **Auf diesem Gerät** an ist und der Ortungszugriff auf *Immer* steht.
 - Der Text unter dem Schalter sagt, wie viele Orte beobachtet werden. Ein iPhone kann nur die nächstgelegenen gleichzeitig beobachten.
 - Öffne die Aufgabe und prüfe, ob bei der Erinnerung **Aktiv** steht. Wenn nicht, wähle **Wieder aktivieren**.
 - Der Ort braucht einen Punkt auf der Karte. Ein Name allein reicht nicht.

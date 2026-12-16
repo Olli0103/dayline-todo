@@ -1,6 +1,7 @@
-<!-- keywords: multiple servers, favorites, favourites, star, pin, workspace filter, saved view, hide project, two accounts, combine -->
-
 # Several servers in Labs
+
+> [!IMPORTANT]
+> Labs exists in Debug builds only. See [Labs in Dayline](../../labs-access.md).
 
 The Multi-Server Lab shows the projects of two servers in one list. Everything here is part of [Labs](labs.md) and read-only.
 

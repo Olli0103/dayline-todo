@@ -584,13 +584,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du erhältst die Erinnerung auf diesem iPhone, wenn du Ortserinnerungen unter „Einstellungen › Mitteilungen“ aktiviert hast."
+            "value" : "Du erhältst die Erinnerung auf diesem Gerät, wenn du Ortserinnerungen unter „Einstellungen › Mitteilungen“ aktiviert hast."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fires on this iPhone while Location Reminders is on in Settings › Notifications."
+            "value" : "Fires on this device while Location Reminders is on in Settings › Notifications."
           }
         }
       }

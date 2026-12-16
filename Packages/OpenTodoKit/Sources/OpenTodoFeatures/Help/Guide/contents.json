@@ -56,14 +56,6 @@
         { "id": "fix-notifications", "symbol": "bell.slash", "devices": ["iphone", "mac"] },
         { "id": "get-support", "symbol": "lifepreserver", "devices": ["iphone", "mac"] }
       ]
-    },
-    {
-      "id": "labs",
-      "title": { "en": "Labs", "de": "Labs" },
-      "articles": [
-        { "id": "labs", "symbol": "flask", "devices": ["iphone", "mac"] },
-        { "id": "labs-servers", "symbol": "square.stack.3d.up", "devices": ["iphone", "mac"] }
-      ]
     }
   ]
 }

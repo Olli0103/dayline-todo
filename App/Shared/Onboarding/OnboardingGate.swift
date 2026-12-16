@@ -34,6 +34,7 @@ private struct OnboardingGate: ViewModifier {
                     path: $model.path,
                     actions: { model.actions(on: $0) },
                     canClose: model.canClose,
+                    privacyPolicy: PrivacyPolicy.url,
                     perform: { model.perform($0) },
                     onClose: { model.close() }
                 )

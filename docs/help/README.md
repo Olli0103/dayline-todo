@@ -56,13 +56,6 @@ Anleitungen für iPhone, Mac und Apple Watch. Dieselben Artikel stecken in der A
 | [Fix missing notifications](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/en/fix-notifications.md) | [Fehlende Mitteilungen beheben](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/de/fix-notifications.md) |
 | [Get support](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/en/get-support.md) | [Hilfe bekommen](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/de/get-support.md) |
 
-## Labs
-
-| English | Deutsch |
-| --- | --- |
-| [What Labs is](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/en/labs.md) | [Was Labs ist](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/de/labs.md) |
-| [Several servers in Labs](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/en/labs-servers.md) | [Mehrere Server in Labs](../../Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/de/labs-servers.md) |
-
 ## More about the Mac
 
 [Every menu command](mac-commands.md) and [Quick Entry in detail](mac-quick-entry.md) are longer references that exist only here.

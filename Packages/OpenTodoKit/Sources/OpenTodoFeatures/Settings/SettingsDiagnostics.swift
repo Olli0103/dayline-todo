@@ -105,7 +105,7 @@ public struct SettingsDiagnostics: Sendable {
 
     /// The text to copy.
     public var text: String {
-        var lines = ["OpenTodo for Apple diagnostics"]
+        var lines = ["Dayline diagnostics"]
         lines.append("Generated: \(Self.timestamp(generatedAt))")
         lines.append("App: \(Self.code(app.version)) (\(Self.code(app.build)))")
         lines.append("System: \(Self.code(app.system))")

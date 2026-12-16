@@ -708,6 +708,22 @@
         }
       }
     },
+    "Done" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
+    },
     "Every colour stays readable in light and dark mode and with Increase Contrast. Red, orange and green are kept for priorities, deadlines and sync status." : {
       "localizations" : {
         "de" : {
@@ -777,13 +793,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Installiere OpenTodo auf deiner Apple Watch in der Watch-App auf diesem iPhone."
+            "value" : "Installiere Dayline auf deiner Apple Watch in der Watch-App auf diesem iPhone."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Install OpenTodo on your Apple Watch in the Watch app on this iPhone."
+            "value" : "Install Dayline on your Apple Watch in the Watch app on this iPhone."
           }
         }
       }
@@ -1254,6 +1270,22 @@
         }
       }
     },
+    "Opens dayline-todo.app in your browser." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet dayline-todo.app in deinem Browser."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens dayline-todo.app in your browser."
+          }
+        }
+      }
+    },
     "Opens the public feedback tracker on GitHub in your browser. Only the app version, the kind of device and the system version are filled in." : {
       "localizations" : {
         "de" : {
@@ -1346,6 +1378,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Privacy"
+          }
+        }
+      }
+    },
+    "Privacy Policy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datenschutzerklärung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy Policy"
           }
         }
       }
@@ -1618,6 +1666,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shortcuts & Siri"
+          }
+        }
+      }
+    },
+    "Show Licence…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lizenz anzeigen…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Licence…"
           }
         }
       }
@@ -2332,13 +2396,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deine Aufgaben bleiben auf deinem Server. Dieses iPhone vergisst deine Anmeldung und seine Kopie; wenn Änderungen noch nicht gesendet wurden, wirst du vorher gefragt."
+            "value" : "Deine Aufgaben bleiben auf deinem Server. Dieses Gerät vergisst deine Anmeldung und seine Kopie; wenn Änderungen noch nicht gesendet wurden, wirst du vorher gefragt."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your tasks stay on your server. This iPhone forgets your sign-in and its copy; if changes haven't been sent yet, you're asked first."
+            "value" : "Your tasks stay on your server. This device forgets your sign-in and its copy; if changes haven't been sent yet, you're asked first."
           }
         }
       }

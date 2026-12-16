@@ -1,6 +1,6 @@
 # Multi-server test for Dayline 1.0
 
-The Labs screen is a read-only task browser for internal testing. Use dedicated test accounts. Connecting runs the real sign-in and sync clients. Normal Dayline windows, widgets, Watch, reminders and shortcuts keep using the normal account.
+The Labs screen is a read-only task browser for internal testing, in [Debug builds only](labs-access.md). Use dedicated test accounts. Connecting runs the real sign-in and sync clients. Normal Dayline windows, widgets, Watch, reminders and shortcuts keep using the normal account.
 
 ## Offline walkthrough
 

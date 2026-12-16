@@ -390,13 +390,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diese Aufgabe gibt es in OpenTodo nicht mehr."
+            "value" : "Diese Aufgabe gibt es in Dayline nicht mehr."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "That task isn't in OpenTodo anymore."
+            "value" : "That task isn't in Dayline anymore."
           }
         }
       }

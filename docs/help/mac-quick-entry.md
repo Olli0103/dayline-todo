@@ -39,7 +39,7 @@ Press the keys in any app and Quick Entry opens over it.
 - **Undo:** a task saved from Quick Entry can be undone in the Dayline window like one added there: Edit › Undo Add Task (⌘Z). Redo (⇧⌘Z) adds it again. With several windows open, the active one (or the next one you switch to) has it in its undo history.
 - **Esc** closes Quick Entry. If you have typed something, Dayline asks first whether to discard it.
 - If saving fails, Quick Entry stays open, keeps your text and says why. Return tries again.
-- If you are not signed in, Quick Entry says “Sign in to OpenTodo first”. **Open Dayline** (Return) takes you to the app to sign in; **Close** (Esc) closes Quick Entry.
+- If you are not signed in, Quick Entry says “Sign in to Dayline first”. **Open Dayline** (Return) takes you to the app to sign in; **Close** (Esc) closes Quick Entry.
 - With VoiceOver, Quick Entry reads as a window named "Quick Entry"; every chip says what it is set to.
 
 ## Deutsch
@@ -79,5 +79,5 @@ Drückst du die Tasten in einer beliebigen App, öffnet sich die Schnelleingabe 
 - **Widerrufen:** Eine aus der Schnelleingabe gesicherte Aufgabe lässt sich im Dayline-Fenster widerrufen wie eine dort hinzugefügte: Bearbeiten › „Aufgabe hinzufügen“ widerrufen (⌘Z). Wiederholen (⇧⌘Z) fügt sie wieder hinzu. Sind mehrere Fenster offen, hat das aktive (oder das nächste, zu dem du wechselst) sie in seinem Verlauf.
 - **Esc** schließt die Schnelleingabe. Hast du etwas getippt, fragt Dayline zuerst, ob es verworfen werden soll.
 - Schlägt das Sichern fehl, bleibt die Schnelleingabe offen, behält deinen Text und sagt, warum. Zeilenschalter versucht es noch einmal.
-- Bist du nicht angemeldet, sagt die Schnelleingabe „Melde dich zuerst bei OpenTodo an“. **Dayline öffnen** (Zeilenschalter) bringt dich zur App, um dich anzumelden; **Schließen** (Esc) schließt die Schnelleingabe.
+- Bist du nicht angemeldet, sagt die Schnelleingabe „Melde dich zuerst bei Dayline an“. **Dayline öffnen** (Zeilenschalter) bringt dich zur App, um dich anzumelden; **Schließen** (Esc) schließt die Schnelleingabe.
 - Mit VoiceOver heißt das Fenster „Schnelleingabe“; jeder Chip sagt, worauf er steht.

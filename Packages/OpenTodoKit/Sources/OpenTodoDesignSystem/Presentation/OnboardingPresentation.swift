@@ -39,6 +39,8 @@ public struct OnboardingPagePresentation: Hashable, Sendable {
     public var secondary: Button?
     /// A line under the buttons that says what the second button does.
     public var footnote: String?
+    /// The title of the link to the privacy policy, on the welcome page only.
+    public var privacyPolicyTitle: String?
     /// The title of Close, offered when the pages were opened again from Settings.
     public var closeTitle: String
 
@@ -58,6 +60,7 @@ public struct OnboardingPagePresentation: Hashable, Sendable {
         }
         primary = buttons[0]
         secondary = buttons.dropFirst().first
+        privacyPolicyTitle = page == .welcome ? text(.onboardingPrivacyPolicy) : nil
         switch page {
         case .welcome:
             symbolName = "sun.horizon.fill"

@@ -1,3 +1,5 @@
+// Labs only (docs/labs-access.md): no Release build contains this file's code.
+#if DEBUG
 import Foundation
 import Observation
 import OpenTodoAPI
@@ -326,3 +328,4 @@ extension AccountCoordinator {
         return coordinator
     }
 }
+#endif

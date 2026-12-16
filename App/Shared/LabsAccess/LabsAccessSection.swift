@@ -5,7 +5,6 @@ extension View {
     func revealsLabsAccess(gate: LabsAccessGate = .shared) -> some View {
         contentShape(.rect)
             .onTapGesture(count: 5) { gate.reveal() }
-            .accessibilityIdentifier("settings-app-version")
     }
 }
 

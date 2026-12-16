@@ -46,6 +46,9 @@ enum OnboardingDisplay: String, CaseIterable, Sendable, CustomStringConvertible 
 }
 #endif
 
+/// The app passes its own address (`PrivacyPolicy` in OpenTodoFeatures); the previews never open it.
+private let galleryPrivacyPolicy = URL(string: "https://example.com/privacy")
+
 /// One onboarding page as the app shows it: the flow with the pages before it pushed,
 /// so pushed pages have the system's back button. Fixed date, calendar and locale.
 struct OnboardingGallery: View {
@@ -65,6 +68,7 @@ struct OnboardingGallery: View {
         OnboardingFlowView(
             path: .constant(Self.path(to: page)),
             actions: OnboardingPagePresentation.defaultActions,
+            privacyPolicy: galleryPrivacyPolicy,
             perform: { _ in }
         )
         .galleryContext(language)
@@ -84,6 +88,7 @@ struct OnboardingPageGallery: View {
         OnboardingPageView(
             page,
             actions: OnboardingPagePresentation.defaultActions(page),
+            privacyPolicy: galleryPrivacyPolicy,
             perform: { _ in }
         )
         .galleryContext(language)
