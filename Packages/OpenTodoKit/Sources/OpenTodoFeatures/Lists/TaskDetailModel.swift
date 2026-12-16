@@ -91,6 +91,9 @@ public final class TaskDetailModel {
     private var openedTitle: String?
     /// The words of the suggestion the user applied or dismissed.
     private var settledSuggestionWords: [String]?
+    /// The title that a restored ``titleDraft`` was an edit of, when the task has another
+    /// one by now: the draft is in the field, and only the user leaving the field saves it.
+    private var heldTitleBase: String?
 
     public let undo: UndoCoordinator
     public let status: StatusModel
@@ -117,12 +120,21 @@ public final class TaskDetailModel {
     /// pushed over it (issue #396).
     @ObservationIgnored private var runCount = 0
     private var isRunning: Bool { runCount > 0 }
+    /// Where unsaved text survives the app ending; `nil` keeps it in this model only.
+    @ObservationIgnored private let editDrafts: TaskEditDraftStore?
+    let editorID = UUID()
+    @ObservationIgnored private var hasAdoptedDrafts = false
+    /// Out of ``subtaskDraft`` and not stored yet: still unsaved when the app ends now.
+    @ObservationIgnored private var subtaskBeingAdded: String?
+    /// Edits that were asked for and have not finished.
+    @ObservationIgnored private var editsInProgress = 0
 
     /// - Parameters:
     ///   - taskID: The task to show.
     ///   - initialTask: The task as the list showed it, so the screen has content
     ///     before the first snapshot arrives.
     ///   - noteDrafts: Where an unsettled note draft outlives the detail (issue #27).
+    ///   - editDrafts: Where unsaved text outlives the app.
     ///   - now: The clock for completion times, When choices and today's date.
     public init(
         taskID: TaskID,
@@ -133,6 +145,7 @@ public final class TaskDetailModel {
         projects: ProjectsModel,
         team: TeamModel? = nil,
         noteDrafts: NoteDraftShelf? = nil,
+        editDrafts: TaskEditDraftStore? = nil,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.taskID = taskID
@@ -142,6 +155,7 @@ public final class TaskDetailModel {
         self.projects = projects
         self.team = team
         self.heldNoteDrafts = noteDrafts
+        self.editDrafts = editDrafts
         self.now = now
         if let initialTask, initialTask.id == taskID {
             update(initialTask)
@@ -263,6 +277,8 @@ public final class TaskDetailModel {
     public func run() async {
         runCount += 1
         if runCount == 1 { observeSections(of: task?.projectID) }
+        editDrafts?.register(self)
+        adoptRecordedDrafts()
         await withDiscardingTaskGroup { group in
             group.addTask { await self.followTask() }
             group.addTask { await self.observeLabels() }
@@ -273,6 +289,8 @@ public final class TaskDetailModel {
         sectionsObserver?.cancel()
         sectionsObserver = nil
         sectionsProjectID = nil
+        // The screen is gone: what it could not save waits for the task's next detail.
+        editDrafts?.record(self)
     }
 
     // MARK: - Edits
@@ -282,6 +300,7 @@ public final class TaskDetailModel {
     public func commitTitle() async {
         await serially { [self] in
             guard let task else { return }
+            heldTitleBase = nil
             // An encrypted title is never in the draft and can't be replaced (issue #401).
             guard task.canEditTitle else {
                 titleDraft = task.editableTitle
@@ -369,6 +388,7 @@ public final class TaskDetailModel {
     public func discardUnsavedNoteDraft() {
         unsavedNoteDraft = nil
         shelveNoteDraft()
+        editDrafts?.record(self)
     }
 
     /// Sets the due day, keeping an existing time and time zone; `nil` removes the
@@ -655,7 +675,9 @@ public final class TaskDetailModel {
                 subtask.position = last + 1
             }
             subtaskDraft = ""
+            subtaskBeingAdded = title
             stored = await undo.perform(.create(id: .generate(), task: subtask), action: .subtaskAdded(title: title))
+            subtaskBeingAdded = nil
         }
         return stored
     }
@@ -872,9 +894,15 @@ public final class TaskDetailModel {
         guard let held = heldNoteDrafts?.draft(of: task.id) else { return }
         hasShelvedNoteDraft = true
         unsavedNoteDraft = held.unsaved
-        guard let draft = held.draft, (Self.savedNotes(draft) ?? "") != task.editableNotes else { return }
+        if let draft = held.draft { restoreNotes(draft, base: held.base, over: task) }
+    }
+
+    /// Puts an unsaved draft back into the field, as an edit of `base` that waits for the
+    /// user's choice.
+    private func restoreNotes(_ draft: String, base: String, over task: TaskItem) {
+        guard (Self.savedNotes(draft) ?? "") != task.editableNotes else { return }
         notesDraft = draft
-        notesDraftBase = held.base
+        notesDraftBase = base
         if !task.canEditNotes || isReadOnly {
             setAsideUnsavedNotes(showing: task.editableNotes)
         } else {
@@ -918,12 +946,91 @@ public final class TaskDetailModel {
     /// saved once).
     private func serially(_ edit: @escaping @MainActor () async -> Void) async {
         let previous = editQueue
+        editsInProgress += 1
         let current = Task {
             await previous?.value
             await edit()
+            editsInProgress -= 1
+            // Off the device's drafts once saved, on them when the write failed.
+            editDrafts?.record(self)
         }
         editQueue = current
         await current.value
+    }
+
+    // MARK: Unsaved text when the app ends
+
+    /// The screen closes: saves what was typed, as leaving each field does.
+    public func leave() {
+        // Counted at once: a detail of the same task that opens meanwhile must not take
+        // over the text that is being saved here.
+        editsInProgress += 1
+        Task {
+            await finishEdits(addsSubtask: true)
+            editsInProgress -= 1
+            editDrafts?.record(self)
+        }
+    }
+
+    /// The window goes to the background: titles and notes are saved. A subtask being typed
+    /// stays in its field and is kept on the device (``TaskEditDraftStore``).
+    public func enterBackground() {
+        editDrafts?.record(self)
+        Task { await finishEdits(addsSubtask: false) }
+    }
+
+    /// Takes over what an earlier detail of the task could not save, also one of an earlier
+    /// launch. An edit of the value that is still stored is saved now, as it would have
+    /// been; one that meets another value is put into its field and waits for the user.
+    /// What has no place here stays on the device.
+    private func adoptRecordedDrafts() {
+        guard !hasAdoptedDrafts, isRunning, phase == .loaded, let task, let editDrafts else { return }
+        hasAdoptedDrafts = true
+        let drafts = editDrafts.drafts(of: task.id, for: self)
+        guard !drafts.isEmpty else { return }
+        for draft in drafts {
+            var rest = draft
+            if let title = draft.title, !adoptTitle(title, over: task) { rest.title = nil }
+            if let notes = draft.notes, !adoptNotes(notes, over: task) { rest.notes = nil }
+            if let unsaved = draft.unsavedNotes, unsavedNoteDraft == nil || unsavedNoteDraft == unsaved {
+                unsavedNoteDraft = unsaved
+                rest.unsavedNotes = nil
+            }
+            rest.subtasks.removeAll { $0 == unstoredSubtask }
+            if canAddSubtask, !isReadOnly, subtaskDraft.isEmpty, !rest.subtasks.isEmpty {
+                subtaskDraft = rest.subtasks.removeFirst()
+            }
+            editDrafts.adopted(draft, leaving: rest, by: self)
+        }
+        shelveNoteDraft()
+        Task { await finishEdits(addsSubtask: false) }
+    }
+
+    /// - Returns: `true` when the edit has no place here and stays on the device.
+    private func adoptTitle(_ edit: TaskEditDraft.Edit, over task: TaskItem) -> Bool {
+        guard !task.isTitleEncrypted, Self.normalizedTitle(edit.text) != task.title, edit.text != titleDraft
+        else { return false }
+        guard task.canEditTitle, !isReadOnly, titleDraft == task.editableTitle else { return true }
+        titleDraft = edit.text
+        heldTitleBase = edit.base == task.title ? nil : edit.base
+        return false
+    }
+
+    /// - Returns: `true` when the edit has no place here and stays on the device.
+    private func adoptNotes(_ edit: TaskEditDraft.Edit, over task: TaskItem) -> Bool {
+        guard edit.text != notesDraft, edit.text != unsavedNoteDraft else { return false }
+        guard notesDraft == notesDraftBase, unsavedNoteDraft == nil else { return true }
+        restoreNotes(edit.text, base: edit.base, over: task)
+        // The note is still the one that was edited: nothing to ask, it is saved.
+        if edit.base == task.editableNotes, !edit.isHeld { isNotesDraftHeld = false }
+        return false
+    }
+
+    /// The title of a subtask of this task whose write failed and can be retried.
+    private var unstoredSubtask: String? {
+        guard case let .perform(.create(_, subtask), _) = undo.failure?.operation, subtask.parentID == taskID
+        else { return nil }
+        return subtask.title
     }
 
     /// The task's reminder `id` as last seen, unless deleted.
@@ -966,11 +1073,15 @@ public final class TaskDetailModel {
         if old == nil || titleDraft == old?.editableTitle || !new.canEditTitle {
             titleDraft = new.editableTitle
         }
+        if titleDraft == new.editableTitle { heldTitleBase = nil }
         followNotes(of: new, isFirst: old == nil)
         task = new
         phase = .loaded
         if old == nil { adoptHeldNoteDraft(for: new) }
         shelveNoteDraft()
+        adoptRecordedDrafts()
+        // A retried write or a sync may have stored what the draft holds.
+        editDrafts?.refresh(self)
         if isRunning, new.projectID != sectionsProjectID {
             observeSections(of: new.projectID)
         }
@@ -982,6 +1093,7 @@ public final class TaskDetailModel {
         guard let found else {
             phase = .missing
             dropNoteDrafts()
+            editDrafts?.forget(taskID)
             return
         }
         if found != task || phase != .loaded {
@@ -1045,6 +1157,7 @@ public final class TaskDetailModel {
                     heldNoteDrafts?.hold(held, for: copy)
                     heldNoteDrafts?.hold(nil, for: id)
                 }
+                editDrafts?.move(id, to: copy)
                 taskID = copy
                 return true
             }
@@ -1075,6 +1188,8 @@ public final class TaskDetailModel {
     private func observeSubtasks(_ id: TaskID) async {
         for await subtasks in repository.subtasks(of: id) where subtasks != self.subtasks {
             self.subtasks = subtasks
+            // A subtask whose write failed may have been added by Retry.
+            editDrafts?.refresh(self)
         }
     }
 
@@ -1082,5 +1197,43 @@ public final class TaskDetailModel {
         for await reminders in repository.reminders(of: id) where reminders != self.reminders {
             self.reminders = reminders
         }
+    }
+}
+
+// MARK: - Unsaved text (``TaskEditDraftStore``)
+
+extension TaskDetailModel: TaskEditor {
+    var isEditorOpen: Bool { isRunning }
+    var isSavingEdits: Bool { editsInProgress > 0 }
+
+    /// What is typed and not saved. Never text of an encrypted title or note, which is not
+    /// written to the device in the clear, and nothing of a task that is gone.
+    var unfinishedEdit: TaskEditDraft? {
+        guard let task, phase == .loaded else { return nil }
+        var draft = TaskEditDraft(id: editorID, taskID: taskID)
+        let title = Self.normalizedTitle(titleDraft)
+        if task.canEditTitle, !title.isEmpty, title != task.title, titleDraft != task.editableTitle {
+            draft.title = TaskEditDraft.Edit(text: titleDraft, base: heldTitleBase ?? task.editableTitle)
+        }
+        if !task.areNotesEncrypted {
+            if notesDraft != notesDraftBase, (Self.savedNotes(notesDraft) ?? "") != task.editableNotes {
+                draft.notes = TaskEditDraft.Edit(
+                    text: notesDraft, base: notesDraftBase, isHeld: noteConflict != nil)
+            }
+            draft.unsavedNotes = unsavedNoteDraft
+        }
+        draft.subtasks = [unstoredSubtask, subtaskBeingAdded, Self.normalizedTitle(subtaskDraft)].compactMap { $0 }
+            .filter { !$0.isEmpty }
+        return draft.isEmpty ? nil : draft
+    }
+
+    /// Saves the title and the notes as leaving their field does, after the edits in
+    /// progress. A cleared title is left as it is, so the user can go on typing, and so is
+    /// a title or a note draft that meets another version.
+    public func finishEdits(addsSubtask: Bool) async {
+        if heldTitleBase == nil, !isReadOnly, !Self.normalizedTitle(titleDraft).isEmpty { await commitTitle() }
+        // Always, also without a change: it waits for the edits before it.
+        await commitNotes()
+        if addsSubtask, !isReadOnly, !Self.normalizedTitle(subtaskDraft).isEmpty { await commitSubtask() }
     }
 }

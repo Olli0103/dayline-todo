@@ -21,7 +21,9 @@ import UIKit
 /// reminders and completion as soon as they change. There is no Save button and no
 /// hidden unsaved state. Undo is in the toolbar, with what it undoes as
 /// the subtitle (the shell's `DetailUndo`), because the bottom accessory is off on a
-/// pushed detail.
+/// pushed detail. Text still in a field when the app goes to the background is saved too,
+/// except a subtask or comment being written, which is kept on the device
+/// (``TaskEditDraftStore``).
 ///
 /// The one thing not saved on its own is a note draft that meets another version (issue
 /// #27): when another device changed the note during editing, or the note became
@@ -66,6 +68,7 @@ struct TaskDetailScreen: View {
 
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     /// The author of new comments (issue #159).
     @Environment(\.commentAccountID) private var commentAccountID
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -137,6 +140,10 @@ struct TaskDetailScreen: View {
         }
         .onDisappear {
             commit(focusedField)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // This window only: on iPad another one can stay in front.
+            if phase == .background { model.enterBackground() }
         }
         .sheet(isPresented: $isShowingWhen) {
             whenPicker

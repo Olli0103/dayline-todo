@@ -15,6 +15,10 @@ struct OpenTodoApp: App {
     /// fixture data in UI tests and Debug demos (`--fixtures`).
     @State private var accounts: AppAccounts
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    /// Quit waits until the edits in the task details are saved.
+    @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
+    #endif
 
     init() {
         // For Instruments and the performance tests (issue #414): no data, only intervals.
@@ -32,6 +36,8 @@ struct OpenTodoApp: App {
         // Before any window exists: the system can launch the app in the background for an
         // App Intent or a Watch command (WP-32), which then reach the account's repository.
         LaunchSignpost.interval("LaunchConnect") { accounts.connect() }
+        // Unsaved text in the task details goes to disk at the same moments; the Mac's Quit
+        // and the way to the background also save it (`AppTaskEdits`).
         // Quick Add and the Mac's Quick Entry write their drafts at most twice a second
         // (WP-61, issue #253); what is still only in memory is written before the app ends.
         // Leaving the foreground writes it too (`AppAccounts.scenePhaseChanged`), which covers
@@ -44,7 +50,10 @@ struct OpenTodoApp: App {
         #endif
         for name in notifications {
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { AppQuickAddDraft.flush() }
+                MainActor.assumeIsolated {
+                    AppQuickAddDraft.flush()
+                    AppTaskEdits.shared.record()
+                }
             }
         }
         #if os(iOS)
@@ -69,6 +78,7 @@ struct OpenTodoApp: App {
                 // requests are scoped to it.
                 .environment(\.routeOwner, RouteOwner(accounts))
                 .environment(\.repositoryUndoScope, accounts.undoScope)
+                .environment(\.taskEditDrafts, accounts.taskEditDrafts)
                 .environment(\.syncRefresh, accounts.refresh)
                 .environment(\.liveUpdates, accounts.liveUpdates)
                 // The device's calendar events in Today and Upcoming (issue #322).

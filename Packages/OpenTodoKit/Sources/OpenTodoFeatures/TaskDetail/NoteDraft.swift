@@ -42,17 +42,22 @@ public struct HeldNoteDraft: Hashable, Sendable {
 /// One per ``TaskLists``, so per window and repository: an account switch rebuilds the
 /// lists and nothing crosses to another account. A draft is kept under its task's ID and
 /// given back only to a detail that found that task again, so it never shows on another
-/// task and not after the task is gone or out of the user's reach. In memory only:
-/// nothing is stored on disk or sent.
+/// task and not after the task is gone or out of the user's reach. In memory only: what
+/// must survive the app ending is in the account's ``TaskEditDraftStore``.
 @MainActor
 public final class NoteDraftShelf {
     private var drafts: [TaskID: HeldNoteDraft] = [:]
 
     private let repository: (any Repository)?
+    private let editDrafts: TaskEditDraftStore?
     private var observations: [TaskID: Task<Void, Never>] = [:]
 
-    public init(repository: (any Repository)? = nil) {
+    /// - Parameters:
+    ///   - repository: Where the tasks of the drafts are watched; a draft goes with its task.
+    ///   - editDrafts: The same text on the device, which goes with the task too.
+    public init(repository: (any Repository)? = nil, editDrafts: TaskEditDraftStore? = nil) {
         self.repository = repository
+        self.editDrafts = editDrafts
     }
 
     deinit {
@@ -76,8 +81,11 @@ public final class NoteDraftShelf {
             for await task in repository.task(taskID) where task == nil {
                 let copy = await repository.replacement(of: taskID)
                 guard !Task.isCancelled, let self else { return }
-                if let copy, copy != taskID, drafts[copy] == nil {
-                    hold(drafts[taskID], for: copy)
+                if let copy, copy != taskID {
+                    if drafts[copy] == nil { hold(drafts[taskID], for: copy) }
+                    editDrafts?.move(taskID, to: copy)
+                } else {
+                    editDrafts?.forget(taskID)
                 }
                 hold(nil, for: taskID)
                 return

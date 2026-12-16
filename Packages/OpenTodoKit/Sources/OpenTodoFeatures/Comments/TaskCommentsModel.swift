@@ -62,17 +62,25 @@ public final class TaskCommentsModel {
     @ObservationIgnored private var sentCommands: [CommentID: (command: CommandID, body: String)] = [:]
     @ObservationIgnored private var followers: [CommentID: Task<Void, Never>] = [:]
     @ObservationIgnored private var isRunning = false
+    /// Where an unsent comment survives leaving the task and the app ending.
+    @ObservationIgnored private let editDrafts: TaskEditDraftStore?
+    let editorID = UUID()
+    @ObservationIgnored private var hasAdoptedDrafts = false
+    @ObservationIgnored private var sending: Task<Bool, Never>?
 
     /// - Parameters:
     ///   - taskID: The task whose comments to show.
     ///   - accountID: The signed-in account's server ID, the author of new comments.
     ///   - now: The clock for the creation time of a new comment.
     ///   - team: The account's team, which names the authors.
+    ///   - editDrafts: Where an unsent comment outlives this model.
     public init(
         taskID: TaskID, accountID: String?, repository: any Repository, undo: UndoCoordinator,
-        team: TeamModel? = nil, now: @escaping @Sendable () -> Date = { Date() }
+        team: TeamModel? = nil, editDrafts: TaskEditDraftStore? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.taskID = taskID
+        self.editDrafts = editDrafts
         self.team = team
         self.accountID = accountID.flatMap { $0.isEmpty ? nil : $0 }
         self.repository = repository
@@ -123,6 +131,7 @@ public final class TaskCommentsModel {
     /// Follows the task and its comments until the calling task is cancelled.
     public func run() async {
         isRunning = true
+        editDrafts?.register(self)
         for (commentID, sent) in sentCommands where followers[commentID] == nil {
             follow(commentID, command: sent.command)
         }
@@ -133,6 +142,13 @@ public final class TaskCommentsModel {
         isRunning = false
         for follower in followers.values { follower.cancel() }
         followers = [:]
+        editDrafts?.record(self)
+    }
+
+    /// Keeps the comment being written on the device. It is never sent on its own: other
+    /// people read it.
+    public func keepDraft() {
+        editDrafts?.record(self)
     }
 
     /// Writes the draft as a new top-level comment. Returns whether it was stored; the
@@ -144,9 +160,20 @@ public final class TaskCommentsModel {
             let commentID = command.commentID
         else { return false }
         isSending = true
-        defer { isSending = false }
         wasRefused = false
+        // A task of its own, so leaving the app can wait for it (``finishEdits(addsSubtask:)``).
+        let sending = Task { await store(command, commentID: commentID) }
+        self.sending = sending
+        return await sending.value
+    }
+
+    private func store(_ command: Command, commentID: CommentID) async -> Bool {
         let text = draft
+        defer {
+            isSending = false
+            sending = nil
+            editDrafts?.refresh(self)
+        }
         guard await undo.perform(command, action: .commentAdded) else { return false }
         if draft == text { draft = "" }
         if case let .addComment(_, comment) = command {
@@ -176,6 +203,20 @@ public final class TaskCommentsModel {
     private func observeTask() async {
         for await task in repository.task(taskID) where task != self.task {
             self.task = task
+            if task == nil { editDrafts?.record(self) } else { adoptRecordedDraft() }
+        }
+    }
+
+    /// Puts a comment that was typed earlier and not sent back into the empty field.
+    private func adoptRecordedDraft() {
+        guard !hasAdoptedDrafts, canCompose, let editDrafts else { return }
+        hasAdoptedDrafts = true
+        for recorded in editDrafts.drafts(of: taskID, for: self) {
+            guard let comment = recorded.comment, draft.isEmpty || draft == comment else { continue }
+            draft = comment
+            var rest = recorded
+            rest.comment = nil
+            editDrafts.adopted(recorded, leaving: rest, by: self)
         }
     }
 
@@ -224,9 +265,27 @@ public final class TaskCommentsModel {
     }
 }
 
+extension TaskCommentsModel: TaskEditor {
+    var isEditorOpen: Bool { isRunning }
+    var isSavingEdits: Bool { isSending }
+
+    /// The comment being written; nothing of a task that is gone.
+    var unfinishedEdit: TaskEditDraft? {
+        guard task != nil, !draft.allSatisfy(\.isWhitespace) else { return nil }
+        return TaskEditDraft(id: editorID, taskID: taskID, comment: draft)
+    }
+
+    /// Waits for a comment that is being stored; the one being written is not sent.
+    func finishEdits(addsSubtask: Bool) async {
+        _ = await sending?.value
+    }
+}
+
 extension TaskLists {
     /// A model for one task's comments (issue #159), written as `accountID`.
     public func commentsModel(_ id: TaskID, accountID: String?) -> TaskCommentsModel {
-        TaskCommentsModel(taskID: id, accountID: accountID, repository: repository, undo: undo, team: team, now: now)
+        TaskCommentsModel(
+            taskID: id, accountID: accountID, repository: repository, undo: undo, team: team, editDrafts: editDrafts,
+            now: now)
     }
 }
