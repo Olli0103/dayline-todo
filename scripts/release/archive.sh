@@ -276,7 +276,7 @@ for p in "${platforms[@]}"; do
     fi
 
     echo "[$p] Checking the archive..."
-    app="$archive/Products/Applications/OpenTodo.app"
+    app="$archive/Products/Applications/Dayline.app"
     verify_args=(--archive "$archive" --platform "$p" --build-number "$build_number")
     verify_args+=(--export-method "$export_method")
     if [[ -n "$expected_bundle_id" ]]; then

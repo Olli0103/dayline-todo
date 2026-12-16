@@ -41,6 +41,9 @@ def write_plist(path: Path, value: dict) -> None:
 def app_info(**overrides) -> dict:
     info = {
         "UIDeviceFamily": [1, 2],
+        "CFBundleName": "Dayline",
+        "CFBundleDisplayName": "Dayline",
+        "CFBundleExecutable": "Dayline",
         "CFBundleIdentifier": BUNDLE_ID,
         "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": BUILD,
@@ -121,7 +124,7 @@ class VerifyArchiveTests(unittest.TestCase):
 
     @property
     def app(self) -> Path:
-        return self.archive / "Products" / "Applications" / "OpenTodo.app"
+        return self.archive / "Products" / "Applications" / "Dayline.app"
 
     def make_ios(
         self, info: dict | None = None, watch: dict | None = None, watch_privacy: bool = True,
@@ -133,7 +136,7 @@ class VerifyArchiveTests(unittest.TestCase):
         watch = watch or watch_info()
         write_plist(self.app / "Info.plist", info)
         write_plist(self.app / "PrivacyInfo.xcprivacy", PRIVACY)
-        (self.app / "OpenTodo").write_bytes(b"\x00binary\x00")
+        (self.app / "Dayline").write_bytes(b"\x00binary\x00")
         watch_app = self.app / "Watch" / "OpenTodoWatch.app"
         write_plist(watch_app / "Info.plist", watch)
         if watch_privacy:
@@ -164,7 +167,7 @@ class VerifyArchiveTests(unittest.TestCase):
         write_plist(contents / "Info.plist", info)
         write_plist(contents / "Resources" / "PrivacyInfo.xcprivacy", PRIVACY)
         (contents / "MacOS").mkdir(parents=True)
-        (contents / "MacOS" / "OpenTodo").write_bytes(b"\x00binary\x00")
+        (contents / "MacOS" / "Dayline").write_bytes(b"\x00binary\x00")
         for name, present, extension_info, privacy in (
             ("OpenTodoWidgets.appex", with_widgets, widgets or widgets_info(info), widgets_privacy),
             ("OpenTodoShare.appex", with_share, share or share_info(info), share_privacy),
@@ -297,7 +300,7 @@ class VerifyArchiveTests(unittest.TestCase):
 
     def test_debug_host_anywhere_in_the_app_fails_without_printing_it(self) -> None:
         self.make_ios()
-        (self.app / "OpenTodo").write_bytes(b"\x00prefix TODO.DebugHost.TEST/api\x00")
+        (self.app / "Dayline").write_bytes(b"\x00prefix TODO.DebugHost.TEST/api\x00")
         failures, output = self.run_verify("ios", forbidden_text="https://todo.debughost.test/")
         self.assertEqual(failures, 1)
         self.assertIn("found in 1 file(s)", output)
@@ -403,10 +406,16 @@ class VerifyArchiveTests(unittest.TestCase):
         failures, _ = self.run_verify("ios")
         self.assertGreaterEqual(failures, 1)
 
+    def test_mac_dock_name_must_match_display_name(self) -> None:
+        self.make_mac(mac_info(CFBundleName="OpenTodo"))
+        failures, output = self.run_verify("macos")
+        self.assertIn("FAIL  macos: CFBundleName is Dayline", output)
+        self.assertGreaterEqual(failures, 1)
+
     def test_missing_archive_app_fails(self) -> None:
         failures, output = self.run_verify("ios")
         self.assertEqual(failures, 1)
-        self.assertIn("archive contains OpenTodo.app", output)
+        self.assertIn("archive contains Dayline.app", output)
 
     # Export compliance and privacy
 

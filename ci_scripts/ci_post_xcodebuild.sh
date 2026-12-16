@@ -32,19 +32,19 @@ case "${CI_PRODUCT_PLATFORM:-}" in
     *) fail "Unexpected platform '${CI_PRODUCT_PLATFORM:-}' for an archive; OpenTodo archives iOS (with the Watch app) and macOS." ;;
 esac
 
-# Prints the first OpenTodo.app under the directory "$1"; nothing when there is none.
+# Prints the first Dayline.app under the directory "$1"; nothing when there is none.
 app_under() {
     # "|| true": an unreadable folder on the way must not end the script (set -e, pipefail).
-    find "$1" -type d -name OpenTodo.app -prune -print 2>/dev/null | sort | head -n 1 || true
+    find "$1" -type d -name Dayline.app -prune -print 2>/dev/null | sort | head -n 1 || true
 }
 
-# Prints the OpenTodo.app that "$1" holds: "$1" may be the app itself, a directory with the app,
+# Prints the Dayline.app that "$1" holds: "$1" may be the app itself, a directory with the app,
 # an installer package, or a directory with one. A package is expanded into the new directory
 # "$2". Prints nothing when no app is found.
 find_distributed_app() {
     local signed="$1" expanded="$2" found="" package=""
     if [[ -d "$signed" ]]; then
-        if [[ "$(basename "$signed")" == OpenTodo.app ]]; then
+        if [[ "$(basename "$signed")" == Dayline.app ]]; then
             echo "$signed"
             return 0
         fi
@@ -84,7 +84,7 @@ check_distributed_app() {
     fi
     distributed="$(find_distributed_app "$signed" "$checks/distributed")"
     if [[ -z "$distributed" ]]; then
-        echo "skip  $name: no OpenTodo.app found at CI_APP_STORE_SIGNED_APP_PATH (not the app, a directory with it or a package that expands to it)"
+        echo "skip  $name: no Dayline.app found at CI_APP_STORE_SIGNED_APP_PATH (not the app, a directory with it or a package that expands to it)"
         return 0
     fi
     # An app whose entitlements cannot be read fails in verify_archive.py: it has no application
@@ -96,8 +96,8 @@ check_distributed_app() {
 
 cd "${CI_PRIMARY_REPOSITORY_PATH:?CI_PRIMARY_REPOSITORY_PATH is not set}"
 archive="${CI_ARCHIVE_PATH:?CI_ARCHIVE_PATH is not set}"
-app="$archive/Products/Applications/OpenTodo.app"
-[[ -d "$app" ]] || fail "No OpenTodo.app in the archive at CI_ARCHIVE_PATH."
+app="$archive/Products/Applications/Dayline.app"
+[[ -d "$app" ]] || fail "No Dayline.app in the archive at CI_ARCHIVE_PATH."
 
 if [[ "$platform" == macos ]]; then
     info="$app/Contents/Info.plist"
