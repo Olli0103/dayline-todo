@@ -1,0 +1,40 @@
+import Foundation
+import OpenTodoFeatures
+import Testing
+@testable import OpenTodo
+
+/// The help inside the built app: the articles are in its bundle, and their inline Markdown
+/// becomes text the views can show. What the articles say is checked by `HelpGuideTests`.
+@MainActor
+@Suite("Help in the app")
+struct HelpTests {
+    @Test("Both languages are bundled", arguments: [("en_GB", "first-steps"), ("de_DE", "first-steps")])
+    func bundled(_ identifier: String, _ first: String) throws {
+        let locale = Locale(identifier: identifier)
+        let library = try #require(AppHelp.library(for: locale))
+        #expect(library.articles.first?.id == first)
+        let english = try HelpLibrary.bundled(.english).articles.first?.title
+        #expect((library.articles.first?.title == english) == (HelpLanguage(locale: locale) == .english))
+    }
+
+    @Test("Markdown becomes styled text, and links are underlined and keep their target")
+    func inlineMarkdown() {
+        let text = HelpText.attributed("Choose **New Task** (`⌘N`), see [Sections](sections.md).")
+        #expect(String(text.characters) == "Choose New Task (⌘N), see Sections.")
+        #expect(text.runs.contains { $0.inlinePresentationIntent == .stronglyEmphasized })
+        #expect(text.runs.contains { $0.inlinePresentationIntent == .code })
+        let links = text.runs.filter { $0.link != nil }
+        #expect(links.map(\.link) == [URL(string: "sections.md")])
+        #expect(links.allSatisfy { $0.underlineStyle == .single })
+    }
+
+    @Test("No article shows raw Markdown", arguments: HelpLanguage.allCases)
+    func noRawMarkdown(_ language: HelpLanguage) throws {
+        for article in try HelpLibrary.bundled(language).articles {
+            for source in [article.summary] + article.blocks.flatMap(\.texts) {
+                let shown = String(HelpText.attributed(source).characters)
+                #expect(!shown.contains("**") && !shown.contains("`") && !shown.contains("]("), "\(article.id)")
+            }
+        }
+    }
+}

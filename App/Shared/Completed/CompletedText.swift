@@ -45,7 +45,7 @@ enum CompletedText {
         Text("\(count) completed", tableName: "Completed")
     }
 
-    /// Why the circle of a completed task is off (``CompletedModel/reopenRefusal(for:)``).
+    /// Why the circle of a completed task is off (``ReopenDecision/explanation``).
     /// Since issue #221 every completed task can be reopened, a skipped repetition and a
     /// repeating task that ended included, so this shows only if a reopening is refused
     /// again. The rules are in docs/architecture.md, "Writes this client refuses".

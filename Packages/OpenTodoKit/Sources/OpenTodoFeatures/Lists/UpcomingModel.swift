@@ -173,6 +173,8 @@ public final class UpcomingModel {
     public private(set) var dayOrder = DayOrderSettings.none
     /// The repository's latest days, before the order by part of the day.
     @ObservationIgnored private var latest: [UpcomingDay] = []
+    /// The day order's places in the rows as shown, built on first use (``dayOrderIndex``).
+    @ObservationIgnored private var storedDayOrderIndex: DayOrderIndex?
     /// The repository's latest planned tasks, before grouping.
     @ObservationIgnored private var latestPlanned: [TaskItem] = []
 
@@ -331,6 +333,7 @@ public final class UpcomingModel {
             day.tasks = dayOrderRuns(day.tasks).flatMap { DayOrder.sorted($0, by: dayOrder) }
             return day
         }
+        storedDayOrderIndex = nil
         let listed = Set(latest.flatMap { $0.tasks.map(\.id) })
         plannedTasks = latestPlanned.filter { !listed.contains($0.id) }
         listedIDs = listed.union(plannedTasks.map(\.id))
@@ -352,8 +355,27 @@ public final class UpcomingModel {
     /// OpenSpec builtin-view-options v1.15.0, "Manual order of the day"). `nil` for a task
     /// no day lists.
     public func dayOrderGroup(of task: TaskItem) -> [TaskItem]? {
-        guard let day = days.first(where: { day in day.tasks.contains { $0.id == task.id } }) else { return nil }
-        return dayOrderRuns(day.tasks).first { run in run.contains { $0.id == task.id } }
+        dayOrderIndex.group(of: task.id)
+    }
+
+    /// The place `step` takes `task` to among its ``dayOrderGroup(of:)``, `nil` when it
+    /// stays.
+    func dayOrderPlacement(of task: TaskItem, _ step: ManualOrder.Step) -> DayOrder.Placement? {
+        dayOrderIndex.placement(of: task.id, step)
+    }
+
+    /// One index per list state: ``show()`` drops it, and so do others' tasks shown or
+    /// hidden and another time zone.
+    private var dayOrderIndex: DayOrderIndex {
+        // Read also when the index is there, so that a row that asks follows the list.
+        _ = allDays
+        let conditions = DayOrderIndex.Conditions(
+            hidesOthersTasksFor: team?.hidesOthersTasksFor,
+            dayPartTimeZone: usesDayParts ? calendar.timeZone.identifier : nil)
+        if let storedDayOrderIndex, storedDayOrderIndex.conditions == conditions { return storedDayOrderIndex }
+        let index = DayOrderIndex(runs: days.flatMap { dayOrderRuns($0.tasks) }, conditions: conditions)
+        storedDayOrderIndex = index
+        return index
     }
 
     /// `rows`, one day's tasks, split where the day order stops: all of them as one run,

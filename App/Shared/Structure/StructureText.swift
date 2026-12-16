@@ -45,6 +45,25 @@ enum StructureText {
         }
     }
 
+    /// What archiving a project does (issue #418), for its confirmation.
+    static func archiveMessage(hasSubprojects: Bool, isShared: Bool) -> String {
+        var sentences = [
+            String(
+                localized: "It moves to Archived. Its tasks stay as they are and can't be changed until you restore it.",
+                table: "Structure")
+        ]
+        if hasSubprojects {
+            sentences.append(
+                String(
+                    localized: "Its sub-projects are archived too. You restore each project on its own.",
+                    table: "Structure"))
+        }
+        if isShared {
+            sentences.append(String(localized: "It is archived for every member.", table: "Structure"))
+        }
+        return sentences.joined(separator: " ")
+    }
+
     /// Why a change was not made.
     static func failure(_ failure: StructureFailure) -> String {
         switch failure {

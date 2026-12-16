@@ -24,8 +24,12 @@ public enum ListRoute: Hashable, Sendable, Codable {
     /// Every completed task, newest first, by day (Projects tab, issue #89).
     case completed
     case trash
+    /// Every project with its progress, to find and manage them (Projects tab).
+    case projectOverview
     /// The open tasks assigned to the user (Projects tab, issue #159).
     case assigned
+    case filters
+    case reporting
 }
 
 /// Identifies one scrollable list, for remembering its scroll position.
@@ -43,6 +47,8 @@ public enum ListKey: Hashable, Sendable {
     case trash
     /// Assigned to me (``ListRoute/assigned``).
     case assigned
+    case filters
+    case reporting
 
     /// A stable string, used as the key in ``NavigationState/scrollAnchors``.
     public var rawValue: String {
@@ -56,6 +62,8 @@ public enum ListKey: Hashable, Sendable {
         case .search: "search"
         case .completed: "completed"
         case .trash: "trash"
+        case .filters: "filters"
+        case .reporting: "reporting"
         case .assigned: "assigned"
         }
     }
@@ -77,6 +85,10 @@ public struct NavigationState: Hashable, Sendable, Codable {
     public var searchQuery: String
     /// The first visible row of each list, by ``ListKey/rawValue``: a task or project ID.
     public var scrollAnchors: [String: String]
+    /// The workspace the projects, tasks and labels in ``paths`` were opened in; `nil`
+    /// before it is known and on a server without workspaces. ``entering(_:keeping:)``
+    /// sets it. Optional, so state stored without it still decodes.
+    public internal(set) var workspace: WorkspaceID?
 
     public init(
         selection: Destination = .today,

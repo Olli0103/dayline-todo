@@ -11,12 +11,14 @@ import SwiftUI
 /// Click the field, then press the keys: at least two of ⌃, ⌥ and ⌘ with a key. Esc stops
 /// recording and keeps the previous shortcut; Delete removes it. A shortcut macOS, Dayline
 /// or another app already uses is refused with the reason, and the field keeps waiting.
-/// While it waits, the keys go to the field only (a local key monitor), and the current
-/// shortcut is off, so pressing it again records it.
+/// While it waits, the keys typed in this window go to the field only
+/// (``ShortcutRecorderMonitor``), and the current shortcut is off, so pressing it again
+/// records it. Going to another window or app stops recording and keeps the previous shortcut.
 struct QuickEntryShortcutSection: View {
     let model: QuickEntryShortcutModel
 
-    @State private var monitor: Any?
+    @State private var monitor = ShortcutRecorderMonitor()
+    @State private var host = HostWindow()
 
     var body: some View {
         Section {
@@ -60,22 +62,17 @@ struct QuickEntryShortcutSection: View {
                 "Press the shortcut in any app to open Quick Entry. While recording, Esc stops and Delete removes the shortcut.",
                 tableName: "Settings")
         }
-        .onChange(of: model.isRecording, initial: true) { _, isRecording in
-            if isRecording { startMonitor() } else { stopMonitor() }
-        }
-        .onDisappear {
-            model.cancelRecording()
-            stopMonitor()
-        }
+        .onDisappear { monitor.cancel() }
     }
 
     /// The field: the shortcut, "Type Shortcut" while recording, or "Record Shortcut".
     private var recorder: some View {
         Button {
             if model.isRecording {
-                model.cancelRecording()
+                monitor.cancel()
             } else {
-                model.beginRecording()
+                monitor.begin(model, in: host.window)
+                guard model.isRecording else { return }
                 // Announce what to do, since the field's text changes under the pointer.
                 AccessibilityNotification.Announcement(
                     String(localized: "Type the shortcut", table: "Settings")
@@ -95,6 +92,7 @@ struct QuickEntryShortcutSection: View {
             }
             .frame(minWidth: 140)
         }
+        .background { HostWindowReader(host: host).accessibilityHidden(true) }
         .accessibilityLabel(accessibilityLabel)
         // Voice Control: the field's text as shown, then what it does (issue #413).
         .accessibilityInputLabels(inputLabels)
@@ -112,34 +110,6 @@ struct QuickEntryShortcutSection: View {
         if model.isRecording { return Text("Type the shortcut", tableName: "Settings") }
         guard let shortcut = model.shortcut else { return Text("Record Shortcut", tableName: "Settings") }
         return Text("Keyboard shortcut: \(shortcut.displayString)", tableName: "Settings")
-    }
-
-    // MARK: - Keys while recording
-
-    private func startMonitor() {
-        guard monitor == nil else { return }
-        let model = model
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let action = ShortcutRecorderInput.action(for: event)
-            // Key events arrive on the main thread.
-            let isTaken = MainActor.assumeIsolated { () -> Bool in
-                guard model.isRecording else { return false }
-                switch action {
-                case .cancel: model.cancelRecording()
-                case .clear: model.clear()
-                case let .record(shortcut): model.record(shortcut)
-                case .ignore: break
-                }
-                return true
-            }
-            // Every key goes to the recorder while it waits, never to the window.
-            return isTaken ? nil : event
-        }
-    }
-
-    private func stopMonitor() {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
     }
 
     /// The text for a ``GlobalShortcutProblem/messageKey``, as literals so Xcode keeps them in

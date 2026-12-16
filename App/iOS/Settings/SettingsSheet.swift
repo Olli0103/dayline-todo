@@ -125,6 +125,8 @@ private struct SettingsSheetContent: View {
     let onboarding: SettingsOnboardingActions?
 
     @State private var model: SettingsModel
+    /// The open pages: a Settings page, or Help and its articles.
+    @State private var path = NavigationPath()
     @Environment(\.dismiss) private var dismiss
     @Environment(SignInGateModel.self) private var gate: SignInGateModel?
 
@@ -146,7 +148,7 @@ private struct SettingsSheetContent: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 // The account card opens Account & Server, where Sign Out is at the
                 // bottom (design review S-2: a rare, destructive action stays out of the
@@ -179,6 +181,18 @@ private struct SettingsSheetContent: View {
                             .accessibilityIdentifier("settings-page-\(page.rawValue)")
                         }
                     }
+                }
+
+                // The guides, built in (docs/help/README.md).
+                Section {
+                    NavigationLink(value: HelpRoute.library) {
+                        Label {
+                            Text("Help", tableName: "Help")
+                        } icon: {
+                            SettingsTile(systemName: "questionmark", color: .teal)
+                        }
+                    }
+                    .accessibilityIdentifier("settings-help")
                 }
 
                 let comingLater = UnavailableSetting.disabled(on: nil, platform: .iPhone)
@@ -214,6 +228,10 @@ private struct SettingsSheetContent: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .accessibilityIdentifier("settings-\(page.rawValue)")
                 .toolbar { closeButton }
+            }
+            .navigationDestination(for: HelpRoute.self) { route in
+                HelpScreen(route: route) { path.append($0) }
+                    .toolbar { closeButton }
             }
             .toolbar { closeButton }
         }

@@ -33,10 +33,24 @@ struct QuickAddView: View {
     enum Style {
         case sheet
         case popover
+        case inline
     }
 
     @Bindable var model: QuickAddModel
-    var style = Style.sheet
+    let style: Style
+    #if os(macOS)
+    // Keep the outgoing row's value intact when save/discard clears the model.
+    // Replacing an active field's string during removal re-enters AppKit accessibility.
+    @State private var inlineTitle: String
+    #endif
+
+    init(model: QuickAddModel, style: Style = .sheet) {
+        self.model = model
+        self.style = style
+        #if os(macOS)
+        _inlineTitle = State(initialValue: style == .inline ? model.title : "")
+        #endif
+    }
 
     @AppStorage(QuickAddRecognitionPreference.key)
     private var recognitionEnabled = QuickAddRecognitionPreference.defaultValue
@@ -46,6 +60,8 @@ struct QuickAddView: View {
     @State private var isPickingDate = false
     /// The Repeat chip's Custom… editor (issue #312).
     @State private var isEditingCustomRepeat = false
+    /// "Discard the earlier draft?" (issue #39).
+    @State private var isConfirmingEarlierDiscard = false
     /// The editor's text: ``QuickAddModel/title`` with the recognised words highlighted.
     @State private var text = AttributedString()
     /// The editor's insertion point or selection, kept when ``restyle()`` replaces the
@@ -62,6 +78,8 @@ struct QuickAddView: View {
     /// The accent the user chose; recognised words are highlighted in it.
     @Environment(\.accentColorChoice) private var accent
     @Environment(\.colorScheme) private var colorScheme
+
+    @AppStorage(FeedbackPreference.haptics) private var haptics = true
 
     var body: some View {
         layout
@@ -80,7 +98,8 @@ struct QuickAddView: View {
                     guard !Task.isCancelled else { return }
                     let retries = titleFocus.shouldRetry(
                         isFocused: isTitleFocused,
-                        isShowingOtherUI: model.isConfirmingDiscard || isPickingDate || isEditingCustomRepeat)
+                        isShowingOtherUI: model.isConfirmingDiscard || isPickingDate || isEditingCustomRepeat
+                            || isConfirmingEarlierDiscard)
                     if titleFocus.isSettled { return }
                     if retries { isTitleFocused = true }
                 }
@@ -95,14 +114,22 @@ struct QuickAddView: View {
                 if String(text.characters) != model.title { restyle() }
             }
             .onChange(of: model.tokens) { _, _ in restyle() }
-            .onChange(of: model.failure) { _, failure in
+            // Also when the form opens with one: a draft whose inline editor lost its heading.
+            .onChange(of: model.failure, initial: true) { _, failure in
                 guard let failure else { return }
                 AccessibilityNotification.Announcement(failureText(failure)).post()
             }
-            .sensoryFeedback(.selection, trigger: model.due)
-            .sensoryFeedback(.selection, trigger: model.priority)
-            .sensoryFeedback(.selection, trigger: model.projectID)
-            .sensoryFeedback(.selection, trigger: model.recurrence)
+            .onChange(of: model.draftProblem, initial: true) { _, problem in
+                guard let problem else { return }
+                // After whatever is being read: the notice never interrupts typing.
+                var announcement = AttributedString(draftProblemText(problem))
+                announcement.accessibilitySpeechAnnouncementPriority = .low
+                AccessibilityNotification.Announcement(announcement).post()
+            }
+            .sensoryFeedback(.selection, trigger: model.due) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: model.priority) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: model.projectID) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: model.recurrence) { _, _ in haptics }
             .confirmationDialog(
                 Text("Discard this task?", tableName: "QuickAdd"),
                 isPresented: $model.isConfirmingDiscard,
@@ -148,6 +175,11 @@ struct QuickAddView: View {
             }
             .presentationDetents([.height(sheetHeight)])
             .presentationDragIndicator(.hidden)
+        case .inline:
+            VStack(alignment: .leading, spacing: 10) {
+                fields
+                bottomBar
+            }
         case .popover:
             VStack(alignment: .leading, spacing: 16) {
                 fields
@@ -170,6 +202,9 @@ struct QuickAddView: View {
             if let failure = model.failure {
                 failureMessage(failure)
             }
+            if let problem = model.draftProblem {
+                draftProblemMessage(problem)
+            }
             if let hint = model.projectHint {
                 projectHintMessage(hint)
             }
@@ -187,11 +222,46 @@ struct QuickAddView: View {
             get: { text },
             set: { edited in
                 text = edited
-                textChanged(edited)
+                textChanged(String(edited.characters))
             })
     }
 
+    @ViewBuilder
     private var titleEditor: some View {
+        #if os(macOS)
+        if style == .inline {
+            // In a selectable NSTableView row, updating an attributed TextEditor's
+            // selection can re-enter layout through the table's accessibility children.
+            // Keep the native field's caret independent of recognition updates.
+            TextField(
+                QuickAddPresentation(locale: locale).placeholder,
+                text: Binding(
+                    get: { inlineTitle },
+                    set: { value in
+                        guard model.inlineHeading != nil else { return }
+                        textChanged(value)
+                        inlineTitle = model.title
+                    })
+            )
+            .onChange(of: model.title) { _, title in
+                if model.inlineHeading != nil, inlineTitle != title { inlineTitle = title }
+            }
+            .textFieldStyle(.plain)
+            .font(.title3.weight(.medium))
+            .focused($isTitleFocused)
+            .onSubmit { submit() }
+            .onExitCommand { model.cancel() }
+            .accessibilityLabel(Text("Task name", tableName: "QuickAdd"))
+            .accessibilityIdentifier("quick-add-title")
+        } else {
+            attributedTitleEditor
+        }
+        #else
+        attributedTitleEditor
+        #endif
+    }
+
+    private var attributedTitleEditor: some View {
         TextEditor(text: editorText, selection: $selection)
             .font(.title3.weight(.medium))
             // Typed characters without attributes of their own take this colour.
@@ -243,8 +313,7 @@ struct QuickAddView: View {
 
     /// The editor's text changed: keep the line in the model, one line only, and save on
     /// Return (``QuickAddLine/input(old:new:)``).
-    private func textChanged(_ new: AttributedString) {
-        let typed = String(new.characters)
+    private func textChanged(_ typed: String) {
         guard typed != model.title else { return }
         // The user typed: focus is where it belongs, never ask for it again.
         titleFocus.userTyped()
@@ -263,6 +332,9 @@ struct QuickAddView: View {
     /// replacing the text because of them would lose the insertion point (issue #191).
     /// When the text is replaced, the insertion point keeps its place in the line.
     private func restyle() {
+        #if os(macOS)
+        guard style != .inline else { return }
+        #endif
         let wanted = QuickAddEditorText(line: model.title, tokens: model.tokens)
         let shownLine = String(text.characters)
         let shown = QuickAddEditorText(line: shownLine, highlights: highlightedRanges(in: text))
@@ -344,7 +416,12 @@ struct QuickAddView: View {
             isTitleFocused = true
             return
         }
-        Task { await model.save() }
+        Task {
+            if await model.save(), let saved = model.lastSaved {
+                TaskSounds.shared.play(.plus)
+                NewTaskArrival.shared.show(saved.task.id)
+            }
+        }
     }
 
     // MARK: - Cancel, target and Add
@@ -352,7 +429,7 @@ struct QuickAddView: View {
     @ViewBuilder
     private var bottomBar: some View {
         switch style {
-        case .sheet:
+        case .sheet, .inline:
             // One row while the target's whole name fits in it; otherwise (accessibility
             // text sizes, a long project name) the target gets a row of its own above
             // Cancel and Add, so its name is never cut (issue #270). VoiceOver reads the
@@ -408,7 +485,7 @@ struct QuickAddView: View {
                 .controlSize(.large)
                 .tint(Color.primary)
                 .modifier(BarGlyphSize())
-        case .popover:
+        case .popover, .inline:
             button
                 .labelStyle(.titleOnly)
                 .buttonStyle(.bordered)
@@ -441,7 +518,7 @@ struct QuickAddView: View {
                 .buttonBorderShape(.circle)
                 .controlSize(.large)
                 .modifier(BarGlyphSize())
-        case .popover:
+        case .popover, .inline:
             button
                 .labelStyle(.titleOnly)
                 .buttonStyle(.borderedProminent)
@@ -501,7 +578,15 @@ struct QuickAddView: View {
 
     /// The chosen project's name, or "Inbox".
     private var targetName: String {
-        model.projectName ?? projectFallbackName
+        // A project that is gone (deleted, or no longer shared) is not the Inbox.
+        // One that only the server's reading names may still arrive with the next sync.
+        let isGone =
+            model.projectID != nil && model.projectName == nil && model.projects.hasLoaded
+            && !model.isRecognised(.project)
+        guard !isGone else { return String(localized: "Project unavailable", table: "QuickAdd", locale: locale) }
+        let project = model.projectName ?? projectFallbackName
+        guard let section = model.draft.section else { return project }
+        return project + " › " + section.name
     }
 
     /// "Inbox" for a task without a project, with or without a date, as the task detail's
@@ -516,14 +601,23 @@ struct QuickAddView: View {
     private func failureMessage(_ failure: QuickAddModel.Failure) -> some View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Couldn't save the task", tableName: "QuickAdd")
-                    .font(.subheadline.weight(.semibold))
-                Text(verbatim: failureDetail(failure))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondaryText)
-                Text("Your text is kept. Add tries again.", tableName: "QuickAdd")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondaryText)
+                if failure.needsAnotherTarget {
+                    // Also shown before any save, so it doesn't say that one failed.
+                    Text(verbatim: failureDetail(failure))
+                        .font(.subheadline.weight(.semibold))
+                    Text("Your text is kept.", tableName: "QuickAdd")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                } else {
+                    Text("Couldn't save the task", tableName: "QuickAdd")
+                        .font(.subheadline.weight(.semibold))
+                    Text(verbatim: failureDetail(failure))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                    Text("Your text is kept. Add tries again.", tableName: "QuickAdd")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
         } icon: {
@@ -532,6 +626,95 @@ struct QuickAddView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("quick-add-error")
+    }
+
+    // MARK: - The stored draft
+
+    /// What is wrong with the draft kept on the device (issue #39): a quiet line below the
+    /// title with Retry and, for a draft that can't be read, Discard. Typing and Add
+    /// keep working.
+    private func draftProblemMessage(_ problem: QuickAddDraftProblem) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Label {
+                Text(verbatim: draftProblemText(problem))
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondaryText)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("quick-add-draft-problem")
+            // Side by side, or below each other when the text is large.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 20) { draftProblemActions(problem) }
+                VStack(alignment: .leading, spacing: 0) { draftProblemActions(problem) }
+            }
+            .font(.footnote.weight(.semibold))
+            .buttonStyle(.borderless)
+        }
+        .confirmationDialog(
+            Text("Discard the earlier draft?", tableName: "QuickAdd"),
+            isPresented: $isConfirmingEarlierDiscard,
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive) {
+                model.discardEarlierDraft()
+            } label: {
+                Text("Discard", tableName: "QuickAdd")
+            }
+            Button(role: .cancel) {
+            } label: {
+                Text("Cancel", tableName: "QuickAdd")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func draftProblemActions(_ problem: QuickAddDraftProblem) -> some View {
+        // A draft that only waits for its turn needs no retry.
+        if problem != .earlierWaiting {
+            Button {
+                model.retryDraft()
+            } label: {
+                Text("Retry", tableName: "QuickAdd")
+                    .frame(minHeight: ControlMetrics.height)
+                    .contentShape(.rect)
+            }
+            .accessibilityIdentifier("quick-add-draft-retry")
+        }
+        if problem == .unreadable || problem == .earlierWaiting {
+            Button(role: .destructive) {
+                isConfirmingEarlierDiscard = true
+            } label: {
+                Text("Discard Earlier Draft", tableName: "QuickAdd")
+                    .frame(minHeight: ControlMetrics.height)
+                    .contentShape(.rect)
+            }
+            .accessibilityIdentifier("quick-add-draft-discard")
+        }
+    }
+
+    private func draftProblemText(_ problem: QuickAddDraftProblem) -> String {
+        switch problem {
+        case .unreadable:
+            String(
+                localized: "An earlier draft can't be read. It's kept until you discard it.", table: "QuickAdd",
+                locale: locale)
+        case .earlierWaiting:
+            String(
+                localized: "Your earlier draft can be read again. It opens after this task.", table: "QuickAdd",
+                locale: locale)
+        case .notStored:
+            String(
+                localized: "This draft couldn't be stored on the device. Your text stays here while Dayline is open.",
+                table: "QuickAdd", locale: locale)
+        case .notRemoved:
+            String(
+                localized: "A finished draft couldn't be removed. It may appear again after a restart.",
+                table: "QuickAdd", locale: locale)
+        }
     }
 
     // MARK: - Project hint
@@ -571,13 +754,18 @@ struct QuickAddView: View {
         switch failure {
         case let .error(error):
             ErrorPresentation(error, locale: locale).title
+        case .sectionUnavailable:
+            String(localized: "This section is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
+        case .projectUnavailable:
+            String(localized: "This project is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
         case .conflict:
             String(localized: "The task can't be saved as it is.", table: "QuickAdd", locale: locale)
         }
     }
 
     private func failureText(_ failure: QuickAddModel.Failure) -> String {
-        String(localized: "Couldn't save the task", table: "QuickAdd", locale: locale) + ". "
+        guard !failure.needsAnotherTarget else { return failureDetail(failure) }
+        return String(localized: "Couldn't save the task", table: "QuickAdd", locale: locale) + ". "
             + failureDetail(failure)
     }
 

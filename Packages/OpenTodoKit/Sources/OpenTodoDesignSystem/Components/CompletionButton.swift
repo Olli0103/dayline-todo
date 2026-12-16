@@ -76,6 +76,8 @@ public struct CompletionButton: View {
         self.action = action
     }
 
+    @Environment(\.taskHapticsEnabled) private var haptics
+
     public var body: some View {
         let presentation = CompletionPresentation(
             isCompleted: isCompleted, isSkipped: isSkipped, priority: priority, locale: locale)
@@ -93,6 +95,7 @@ public struct CompletionButton: View {
                     }
                 }
                 .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace.magic(fallback: .replace)))
+                .symbolEffect(.bounce, value: !reduceMotion && isCompleted)
                 .animation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy, value: isCompleted)
                 .frame(width: circle, height: circle)
                 // The hit area reaches past the circle to the minimum target size; the
@@ -105,7 +108,7 @@ public struct CompletionButton: View {
         .accessibilityLabel(Text(verbatim: presentation.actionName))
         .accessibilityIdentifier("completion-button")
         .sensoryFeedback(trigger: isCompleted) { old, new in
-            !old && new ? .success : nil
+            haptics && !old && new ? .success : nil
         }
     }
 

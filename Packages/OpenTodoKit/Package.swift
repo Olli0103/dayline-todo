@@ -72,7 +72,9 @@ let package = Package(
             name: "OpenTodoFeatures",
             dependencies: [
                 "OpenTodoRepository", "OpenTodoAPI", "OpenTodoCredentials", "OpenTodoSync", "OpenTodoExtensionBridge",
-            ]
+            ],
+            // Dayline Help, as Markdown: read on GitHub and bundled for offline use (docs/help/README.md).
+            resources: [.copy("Help/Guide")]
         ),
         // SwiftUI components, WP-10. Text logic is Linux-safe; views need SwiftUI.
         // Fixtures feed the previews and snapshot galleries (DEBUG only).

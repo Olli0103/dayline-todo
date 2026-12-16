@@ -153,6 +153,13 @@ def files_containing(root: Path, needles: list[bytes]) -> list[Path]:
     return hits
 
 
+def check_universal_ios(report: Report, info: dict, label: str) -> None:
+    families = info.get("UIDeviceFamily")
+    report.check(
+        isinstance(families, list) and 1 in families and 2 in families,
+        f"ios: {label} supports iPhone and iPad", f"UIDeviceFamily is {families!r}")
+
+
 def check_local_networking(report: Report, info: dict, label: str) -> None:
     ats = info.get("NSAppTransportSecurity")
     valid = isinstance(ats, dict) and set(ats) == {"NSAllowsLocalNetworking"} and ats["NSAllowsLocalNetworking"] is True
@@ -317,6 +324,8 @@ def check_extension(
     extension_resources = extension_contents / "Resources" if is_mac else extension
     info = load_plist(extension_contents / "Info.plist")
     if report.check(info is not None, f"{platform}: {label} Info.plist readable"):
+        if platform == "ios" and container_label == "app":
+            check_universal_ios(report, info, label)
         point = (info.get("NSExtension") or {}).get("NSExtensionPointIdentifier")
         report.check(
             point == extension_point,
@@ -401,6 +410,8 @@ def verify(
     if not report.check(info is not None, f"{platform}: app Info.plist readable"):
         return report.failures
 
+    if platform == "ios":
+        check_universal_ios(report, info, "app")
     check_local_networking(report, info, platform)
 
     server = info.get("OpenTodoDefaultServerURL", "")

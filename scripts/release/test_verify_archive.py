@@ -40,6 +40,7 @@ def write_plist(path: Path, value: dict) -> None:
 
 def app_info(**overrides) -> dict:
     info = {
+        "UIDeviceFamily": [1, 2],
         "CFBundleIdentifier": BUNDLE_ID,
         "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": BUILD,
@@ -61,6 +62,7 @@ def mac_info(**overrides) -> dict:
 def widgets_info(app: dict, **overrides) -> dict:
     """The widget extension's Info.plist matching the app's."""
     info = {
+        "UIDeviceFamily": [1, 2],
         "CFBundleIdentifier": f"{app['CFBundleIdentifier']}.widgets",
         "CFBundleShortVersionString": app["CFBundleShortVersionString"],
         "CFBundleVersion": BUILD,
@@ -74,6 +76,7 @@ def widgets_info(app: dict, **overrides) -> dict:
 def share_info(app: dict, **overrides) -> dict:
     """The Share extension's Info.plist matching the app's."""
     info = {
+        "UIDeviceFamily": [1, 2],
         "CFBundleIdentifier": f"{app['CFBundleIdentifier']}.share",
         "CFBundleShortVersionString": app["CFBundleShortVersionString"],
         "CFBundleVersion": BUILD,
@@ -203,6 +206,21 @@ class VerifyArchiveTests(unittest.TestCase):
         self.assertIn("ok    ios: OpenTodoWatchComplication.appex embedded in the Watch app", output)
         self.assertIn("ok    ios: Share extension has no push entitlement", output)
         self.assertIn("ok    ios: Watch complication has no Keychain access group", output)
+
+    def test_ios_requires_both_device_families_in_app_and_extensions(self) -> None:
+        for target in ("info", "widgets", "share"):
+            for families in ([1], [2], None):
+                with self.subTest(target=target, families=families):
+                    app = app_info()
+                    plist = {"info": app, "widgets": widgets_info(app), "share": share_info(app)}[target]
+                    if families is None:
+                        del plist["UIDeviceFamily"]
+                    else:
+                        plist["UIDeviceFamily"] = families
+                    self.make_ios(**{target: plist})
+                    failures, output = self.run_verify("ios")
+                    self.assertEqual(failures, 1, output)
+                    self.assertIn("UIDeviceFamily", output)
 
     def test_clean_mac_archive_passes(self) -> None:
         self.make_mac()

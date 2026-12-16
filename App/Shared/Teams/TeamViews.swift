@@ -11,7 +11,7 @@ enum TeamText {
     static var showOthersTasks: Text { Text("Show tasks assigned to others", tableName: "Teams") }
     static var viewerNote: Text { Text("You can view this project", tableName: "Teams") }
     static var archivedNote: Text {
-        Text("This project is archived. Restore it in the OpenTodo web app to change it.", tableName: "Teams")
+        Text("This project is archived. Restore it to change it.", tableName: "Teams")
     }
     static var sharedProject: Text { Text("Shared project", tableName: "Teams") }
     static var assignee: Text { Text("Assignee", tableName: "Teams") }

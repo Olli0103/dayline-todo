@@ -88,10 +88,30 @@ public final class StructureModel {
     }
 
     /// The user's rights in a project. None in an archived one (issue #418): it is
-    /// renamed, given sections or deleted after it was restored.
+    /// renamed, given sections or deleted after it was restored (``canRestore(_:)``).
     public func rights(of id: ProjectID) -> ProjectRights {
         if projects?.archivedIDs.contains(id) == true { return .archived }
         return rights[id] ?? .personal
+    }
+
+    /// The user's role in a project, archived or not: ``rights(of:)`` without the
+    /// read-only state of an archived one.
+    private func role(in id: ProjectID) -> ProjectRights { rights[id] ?? .personal }
+
+    /// `true` when the app offers Archive for the project: it is not archived, and it is the
+    /// user's own or they are its owner or an admin.
+    public func canArchive(_ id: ProjectID) -> Bool { rights(of: id).canArchiveProject }
+
+    /// `true` when the app offers Restore for the project: it is archived, and it is the
+    /// user's own or they are its owner or an admin.
+    public func canRestore(_ id: ProjectID) -> Bool {
+        projects?.archivedIDs.contains(id) == true && role(in: id).canArchiveProject
+    }
+
+    /// `true` when archiving the project also archives sub-projects, so the confirmation
+    /// says so.
+    public func archivesSubprojects(with id: ProjectID) -> Bool {
+        StructurePlanner.projectsToArchive(id, in: projects?.projects ?? [], rights: role(in:)).contains { $0.id != id }
     }
 
     // MARK: Projects
@@ -132,6 +152,22 @@ public final class StructureModel {
     @discardableResult
     public func moveProject(_ project: Project, _ step: ManualOrder.Step) async -> StructureFailure? {
         await run(StructureCommand(.moveProject(project.id, step)), .project, .moved, name: project.name)
+    }
+
+    /// Archives the project with its sub-projects (issue #418). Undo restores exactly the
+    /// projects this archived. Nothing, and no Undo, when it is archived already.
+    @discardableResult
+    public func archiveProject(_ project: Project) async -> StructureFailure? {
+        if projects?.project(project.id)?.isArchived == true { return nil }
+        return await run(StructureCommand(.archiveProject(project.id)), .projectArchived(name: project.name))
+    }
+
+    /// Restores one archived project; its sub-projects stay archived. Nothing, and no Undo,
+    /// when it is not archived any more (another device restored it).
+    @discardableResult
+    public func restoreProject(_ project: Project) async -> StructureFailure? {
+        if projects?.project(project.id)?.isArchived == false { return nil }
+        return await run(StructureCommand(.unarchiveProject(project.id)), .projectRestored(name: project.name))
     }
 
     // MARK: Sections
@@ -227,8 +263,11 @@ public final class StructureModel {
     private func run(
         _ command: StructureCommand, _ kind: StructureUndo.Kind, _ change: StructureUndo.Change, name: String
     ) async -> StructureFailure? {
-        let action = UndoAction.structure(
-            StructureUndo(kind, change, name: name.trimmingCharacters(in: .whitespacesAndNewlines)))
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return await run(command, .structure(StructureUndo(kind, change, name: name)))
+    }
+
+    private func run(_ command: StructureCommand, _ action: UndoAction) async -> StructureFailure? {
         guard let error = await undo.perform(command, action: action) else { return nil }
         return StructureFailure(error, labels: labels())
     }

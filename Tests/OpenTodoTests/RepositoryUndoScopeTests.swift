@@ -4,6 +4,27 @@ import Testing
 
 @MainActor
 struct RepositoryUndoScopeTests {
+    #if os(macOS)
+    @Test func windowQuickAddCannotRegisterLateOrRedoAfterSwitchingAccounts() async {
+        let manager = UndoManager()
+        let scope = RepositoryUndoScope()
+        let target = QuickAddUndoTarget(
+            undo: { _ in
+                Issue.record("Quick Add reversed a command after the account changed")
+                return nil
+            }, undoManager: manager, scope: scope)
+        target.register("save")
+        #expect(manager.canUndo)
+        manager.undo()
+        #expect(manager.canRedo)
+        scope.invalidate()
+        target.register("late")
+        #expect(!manager.canUndo)
+        #expect(!manager.canRedo)
+        await Task.yield()
+    }
+    #endif
+
     @Test func closingOneRepositoryLeavesOtherUndoStepsAlone() {
         let manager = UndoManager()
         let scope = RepositoryUndoScope()

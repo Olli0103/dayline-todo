@@ -77,6 +77,8 @@ public struct UndoActionText: Hashable, Sendable {
             self.init("Marked %lld tasks as not done", .number(count), table: Self.selectionTable)
         case let .deletedTasks(count): self.init("Deleted %lld tasks", .number(count), table: Self.selectionTable)
         case let .structure(change): self.init(Self.key(for: change), .text(change.name), table: Self.structureTable)
+        case let .projectArchived(name): self.init("Project archived: %@", .text(name), table: Self.structureTable)
+        case let .projectRestored(name): self.init("Project restored: %@", .text(name), table: Self.structureTable)
         case .assigneeChanged: self.init("Assignee changed", table: Self.teamsTable)
         }
     }

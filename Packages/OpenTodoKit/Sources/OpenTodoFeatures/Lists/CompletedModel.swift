@@ -14,9 +14,9 @@ import OpenTodoRepository
 /// circle reopens a task (`completed_at` and `completed_by` null), with the usual undo
 /// toast. Since issue #221 that includes a done occurrence record (it becomes an open
 /// occurrence of its date) and a repeating series that ended; a skipped record is not
-/// listed (``CompletedList/isCompletion(_:)``, issue #83). Should
-/// the repository ever refuse a reopening, ``reopenRefusal(for:)`` says why the circle is
-/// off and no write is made (docs/architecture.md, "Writes this client refuses").
+/// listed (``CompletedList/isCompletion(_:)``, issue #83). Whether a
+/// row can be reopened is one rule for every control and for the write
+/// (``ReopenDecision``): not in a project the user may only view, nor in an archived one.
 @Observable
 @MainActor
 public final class CompletedModel {
@@ -117,21 +117,30 @@ public final class CompletedModel {
     }
 
     /// Reopens a completed task with the undo toast ("Marked as not done: …").
-    /// - Returns: `true` when the change was stored; `false` for an open task, for one
-    ///   this client cannot reopen (``reopenRefusal(for:)``, nothing is written), or when
-    ///   the write failed (kept for Retry, like every write).
+    ///
+    /// The coordinator decides again from the stored role and archive state
+    /// (``ReopenDecision/check(_:in:)``), so a row that still looks writable writes nothing
+    /// once access was lost; the failure banner says why.
+    /// - Parameter focus: Asked to continue on the row that takes the task's place in this
+    ///   list (``rowAfterReopening(_:)``) once it is reopened. A refused task keeps its row
+    ///   and the focus.
+    /// - Returns: `true` when the change was stored; `false` for an open task, or when the
+    ///   write was refused or failed (``UndoCoordinator/failure``).
     @discardableResult
-    public func reopen(_ task: TaskItem) async -> Bool {
-        guard task.isCompleted, Self.reopenRefusal(for: task) == nil else { return false }
-        return await undo.toggleCompletion(of: task, playsFeedback: false)
+    public func reopen(_ task: TaskItem, focus: RowFocusModel? = nil) async -> Bool {
+        guard task.isCompleted else { return false }
+        // Before the write: the task is gone from the rows when it returns.
+        let next = rowAfterReopening(task.id)
+        guard await undo.toggleCompletion(of: task, playsFeedback: false) else { return false }
+        focus?.restore(next)
+        return true
     }
 
-    /// Why the circle cannot reopen `task`, or `nil` when it can: the same rule the
-    /// repository applies to the write (``TaskItem/unsupportedWrite(for:)``), so the list
-    /// never offers a write that would be refused.
-    public static func reopenRefusal(for task: TaskItem) -> UnsupportedWrite? {
-        guard let command = Command.uncomplete(task) else { return nil }
-        return task.unsupportedWrite(for: command)
+    /// The row to continue on once `id` is reopened: the completed task below it, or the
+    /// one above when it is the last. Without another one `id` itself: a project shows it
+    /// among its open tasks then.
+    public func rowAfterReopening(_ id: TaskID) -> TaskID {
+        TaskSelection.neighbour(of: id, in: tasks.map(\.id)) ?? id
     }
 
     /// The project name a row shows.

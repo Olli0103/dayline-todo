@@ -64,6 +64,9 @@ public struct TeamNotificationAccount: Sendable {
 /// server ID, the switches and the account's ``TeamNotificationLog`` (the five-minute limit,
 /// kept across launches). Nothing is posted while every switch is off or the system does
 /// not allow notifications. Exchanges are handled one after another.
+///
+/// The same changes go into the notifications bell (``NotificationInbox``), also those that
+/// are not posted: too old, within the five minutes, or not allowed by the system.
 @MainActor
 public final class TeamNotificationCoordinator {
     public let settings: TeamNotificationSettingsModel
@@ -72,17 +75,20 @@ public final class TeamNotificationCoordinator {
 
     private let poster: any TeamNotificationPoster
     private let logs: any TeamNotificationLogStore
+    private let inbox: NotificationInbox?
     private let now: @Sendable () -> Date
     private var listener: Task<Void, Never>?
     private var tail: Task<Void, Never>?
 
     public init(
         settings: TeamNotificationSettingsModel, poster: any TeamNotificationPoster,
-        logs: any TeamNotificationLogStore, now: @escaping @Sendable () -> Date = { Date() }
+        logs: any TeamNotificationLogStore, inbox: NotificationInbox? = nil,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.settings = settings
         self.poster = poster
         self.logs = logs
+        self.inbox = inbox
         self.now = now
     }
 
@@ -133,6 +139,9 @@ public final class TeamNotificationCoordinator {
 
     private func handle(_ signals: [TeamSignal], for accountID: AccountID) async {
         guard let account, account.id == accountID, settings.preferences.isAnyOn else { return }
+        inbox?.record(
+            signals.compactMap { NotificationEvent($0, me: account.serverID, preferences: settings.preferences) },
+            for: accountID)
         await settings.refreshAuthorization()
         guard settings.postsNotifications else { return }
         let date = now()

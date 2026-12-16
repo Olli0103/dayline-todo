@@ -1,0 +1,31 @@
+<!-- keywords: data, tracking, analytics, security, location, calendar, encryption, gdpr, who can see -->
+
+# What leaves your device
+
+Dayline talks to the server you connect, and to no service of its own. There is no Dayline account, no advertising and no analytics.
+
+## Where your data is
+
+| Data | Where it goes |
+| --- | --- |
+| Tasks, projects and comments | Your server and this device |
+| What you search for | Stays on this device |
+| Quick Add text while you type | Your server, if recognition is on and you're online |
+| Address search | Your server and its map provider |
+| Your position | Stays on this iPhone |
+| Calendar events | Stay on this device |
+| Sign-in details | This device's Keychain and your server |
+
+If your server is behind Cloudflare, the connection runs through Cloudflare. Whoever runs your server can have access to what is stored on it.
+
+## Keep Quick Add text on the device
+
+Turn off **Recognise dates, priorities and #projects** under **Settings** › **Quick Add**. Your text is then sent only when you save the task.
+
+## Other times something is handed over
+
+- **Open in Maps** gives that one place to Apple Maps.
+- **Report a Problem** opens GitHub in your browser with the app version, kind of device and system version filled in.
+- **Copy Diagnostics** copies technical details for you to paste. They contain no task text, tokens or server address.
+
+You find the same overview under **Settings** › **Privacy**. This help is part of the app and works without a connection.

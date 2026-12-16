@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "All done for today.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für heute alles erledigt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All done for today."
+          }
+        }
+      }
+    },
     "Notes: %@": {
       "extractionState": "manual",
       "localizations": {
@@ -4313,6 +4330,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "Discard Draft"
+          }
+        }
+      }
+    },
+    "Also not archived: %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ebenfalls nicht archiviert: %@."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Also not archived: %@."
+          }
+        }
+      }
+    },
+    "The server didn't archive this project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat dieses Projekt nicht archiviert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server didn't archive this project."
+          }
+        }
+      }
+    },
+    "The server didn't restore this project.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Server hat dieses Projekt nicht wiederhergestellt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server didn't restore this project."
           }
         }
       }

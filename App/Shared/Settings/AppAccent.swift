@@ -50,13 +50,18 @@ enum SettingsLaunchOptions {
     static func resetIfRequested(_ defaults: UserDefaults = .standard) {
         // An interrupted UI test may leave this per-project preference enabled.
         // Remove the stored value once so the real toggle can still write it.
-        #if os(iOS)
+        if defaults.bool(forKey: "OpenTodoResetWorkCompleted"), ProcessInfo.processInfo.arguments.contains("--fixtures") {
+            defaults.removeObject(forKey: CompletedPreferences.showsCompletedKey(for: ProjectID("fixture-en-project-work")))
+        }
         if defaults.bool(forKey: "OpenTodoResetHomeCompleted"), ProcessInfo.processInfo.arguments.contains("--fixtures") {
             defaults.removeObject(forKey: CompletedPreferences.showsCompletedKey(for: ProjectID("fixture-en-project-home")))
         }
-        #endif
         guard defaults.bool(forKey: "OpenTodoResetSettings") else { return }
+        for key in [FeedbackPreference.sound, FeedbackPreference.haptics, FeedbackPreference.tone] {
+            defaults.removeObject(forKey: key)
+        }
         defaults.removeObject(forKey: AccentPreference.key)
+        defaults.removeObject(forKey: SidebarStyle.key)
         defaults.removeObject(forKey: TextSizePreference.key)
         defaults.removeObject(forKey: WhenPreferences.weekendDayKey)
         defaults.removeObject(forKey: QuickAddRecognitionPreference.key)

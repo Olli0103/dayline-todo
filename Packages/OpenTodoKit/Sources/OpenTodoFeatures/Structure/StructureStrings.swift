@@ -91,6 +91,17 @@ public enum StructureStrings {
         "It is deleted for every member. Copies of its open tasks go to your Inbox, and its sub-projects move up a level.",
         "Its open tasks stay in the project, under No section.",
         "It is taken off every task that carries it.",
+        // Archiving and restoring a project (issue #418).
+        "Project archived: %@",
+        "Project restored: %@",
+        "Archive Project",
+        "Restore Project",
+        "Archive…",
+        "Restore",
+        "Archive “%@”?",
+        "It moves to Archived. Its tasks stay as they are and can't be changed until you restore it.",
+        "Its sub-projects are archived too. You restore each project on its own.",
+        "It is archived for every member.",
         // A project's screen after the project was deleted from it (issue #393).
         "Project deleted",
         "You can restore it from the Trash.",

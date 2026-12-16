@@ -1,21 +1,48 @@
 import Foundation
+import Observation
+
+/// What is wrong with the stored Quick Add draft (issue #39). Quick Add shows it below the
+/// title and never stops the user from typing or saving the task.
+public enum QuickAddDraftProblem: Hashable, Sendable {
+    /// There is an earlier draft, but it can't be read. It is kept until the user discards it.
+    case unreadable
+    /// The earlier draft can be read again while another task is being typed. It opens once
+    /// that task is saved or discarded.
+    case earlierWaiting
+    /// The current text could not be written. It is only in memory; the file still holds the
+    /// last draft that could be written.
+    case notStored
+    /// The draft of a saved or discarded task could not be removed from the device.
+    case notRemoved
+}
 
 /// Keeps the Quick Add draft across app termination, so text the user typed is never
 /// lost (docs/design.md principle 3). Quick Add writes every change: an edited draft
 /// is stored, an unedited, saved or discarded one is removed (`nil`).
 @MainActor
 public protocol QuickAddDraftStore: AnyObject {
-    /// The stored draft, or `nil` if there is none or it can't be read.
+    /// The stored draft, or `nil` if there is none or it can't be read (``problem`` tells
+    /// the two apart).
     func load() -> QuickAddDraft?
     /// Stores `draft`, or removes the stored draft for `nil`.
     func save(_ draft: QuickAddDraft?)
     /// Writes a draft that ``save(_:)`` only scheduled, now. Stores that write at once
     /// (the default) have nothing to do.
     func flush()
+    /// What is wrong with the stored draft; `nil` when nothing is. Observable.
+    var problem: QuickAddDraftProblem? { get }
+    /// Tries again what failed: writing or removing the draft, or reading the earlier one,
+    /// which ``load()`` then answers with unless another draft is in its place.
+    func retry()
+    /// Deletes the earlier draft that could not be read. The current draft stays.
+    func discardEarlier()
 }
 
 extension QuickAddDraftStore {
     public func flush() {}
+    public var problem: QuickAddDraftProblem? { nil }
+    public func retry() { flush() }
+    public func discardEarlier() {}
 }
 
 /// A draft store in memory, for tests and previews.
@@ -37,50 +64,213 @@ public final class InMemoryQuickAddDraftStore: QuickAddDraftStore {
     }
 }
 
+/// The file operations of ``FileQuickAddDraftStore``. Tests replace single ones to make them fail.
+public struct QuickAddDraftFiles: Sendable {
+    /// Reads a file; throws `CocoaError.fileReadNoSuchFile` when there is none.
+    public var read: @MainActor (URL) throws -> Data = { try Data(contentsOf: $0) }
+    /// Replaces a file in one step: a failure leaves the old content.
+    public var write: @MainActor (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
+    /// Writes into the existing file, which works in a folder that takes no new files.
+    public var overwrite: @MainActor (Data, URL) throws -> Void = { try $0.write(to: $1) }
+    /// Moves a file; throws when there is one at the destination.
+    public var move: @MainActor (URL, URL) throws -> Void = { try FileManager.default.moveItem(at: $0, to: $1) }
+    public var remove: @MainActor (URL) throws -> Void = { try FileManager.default.removeItem(at: $0) }
+
+    public init() {}
+}
+
 /// A draft store in one small JSON file, written atomically on every change, so a
 /// draft survives the app being terminated at any moment.
 ///
-/// A missing, damaged or outdated file reads as "no draft": the draft is a safety net
-/// and never blocks Quick Add. Write errors are ignored for the same reason; the draft
-/// stays in memory and the next change tries again.
+/// Failures never block Quick Add; ``problem`` reports them (issue #39):
+///
+/// - **A write fails:** the file keeps the last draft that could be written, and the store
+///   keeps the current one in memory, where ``load()`` finds it. The next change,
+///   ``flush()`` and ``retry()`` write it again.
+/// - **The file can't be read** (damaged, from a newer version, not accessible right now):
+///   that is not "no draft". The file stays, and moves aside to ``earlierURL`` before
+///   another draft is written. It comes back by itself once it can be read and no other
+///   draft is in its place; ``discardEarlier()`` deletes it.
+/// - **The file can't be removed** after its task was saved or discarded: it is marked as
+///   empty instead. If that fails too, ``load()`` ignores it, and it is removed later.
+@Observable
 @MainActor
 public final class FileQuickAddDraftStore: QuickAddDraftStore {
     public let url: URL
+    /// Where a draft that can't be read waits while another one is being typed.
+    public let earlierURL: URL
+    public private(set) var problem: QuickAddDraftProblem?
 
-    /// - Parameter url: The file. Its folder is created when needed.
-    public init(url: URL) {
+    @ObservationIgnored private let files: QuickAddDraftFiles
+    /// The current draft while it could not be written.
+    @ObservationIgnored private var unwritten: QuickAddDraft?
+    /// The file belongs to a finished task but could not be removed.
+    @ObservationIgnored private var isRemovalPending = false
+    /// The file at ``url`` could not be read, so nothing may replace it.
+    @ObservationIgnored private var isFileUnreadable = false
+    /// The state of the file at ``earlierURL``; `nil` when there is none.
+    @ObservationIgnored private var earlier: QuickAddDraftProblem?
+
+    /// - Parameters:
+    ///   - url: The file. Its folder is created when needed.
+    ///   - files: The file operations (tests make them fail).
+    public init(url: URL, files: QuickAddDraftFiles = QuickAddDraftFiles()) {
         self.url = url
+        self.files = files
+        earlierURL = url.deletingPathExtension().appendingPathExtension("earlier.json")
     }
 
     public func load() -> QuickAddDraft? {
-        guard let data = try? Data(contentsOf: url),
-            let stored = try? JSONDecoder().decode(Stored.self, from: data),
-            stored.version == Self.version
-        else { return nil }
-        return stored.draft
+        if let unwritten { return unwritten }
+        if isRemovalPending { return nil }
+        defer { refreshProblem() }
+        isFileUnreadable = false
+        switch read(url) {
+        case let .draft(draft):
+            earlier = earlierState()
+            return draft
+        case .unreadable:
+            isFileUnreadable = true
+            return nil
+        case .missing:
+            earlier = earlierState()
+            // Only a draft that is back in its place is handed out, so that saving it
+            // removes it.
+            guard earlier == .earlierWaiting, (try? files.move(earlierURL, url)) != nil else { return nil }
+            earlier = nil
+            guard case let .draft(draft) = read(url) else {
+                isFileUnreadable = true
+                return nil
+            }
+            return draft
+        }
     }
 
     public func save(_ draft: QuickAddDraft?) {
+        defer { refreshProblem() }
+        unwritten = draft
         guard let draft else {
-            try? FileManager.default.removeItem(at: url)
+            remove()
             return
         }
-        guard let data = try? JSONEncoder().encode(Stored(version: Self.version, draft: draft)) else { return }
+        isRemovalPending = false
         do {
-            try data.write(to: url, options: .atomic)
+            if isFileUnreadable {
+                try files.move(url, earlierURL)
+                isFileUnreadable = false
+                earlier = earlierState()
+            }
+            try write(JSONEncoder().encode(Stored(version: Self.version, draft: draft)))
+            unwritten = nil
+        } catch {
+            // The draft stays in `unwritten`.
+        }
+    }
+
+    public func flush() {
+        if let unwritten {
+            save(unwritten)
+        } else if isRemovalPending {
+            save(nil)
+        }
+    }
+
+    public func retry() {
+        flush()
+        // Looks at both files again.
+        _ = load()
+    }
+
+    public func discardEarlier() {
+        if isFileUnreadable, delete(url) { isFileUnreadable = false }
+        if delete(earlierURL) { earlier = nil }
+        flush()
+        refreshProblem()
+    }
+
+    // MARK: - Private
+
+    private func refreshProblem() {
+        let current: QuickAddDraftProblem? =
+            if isFileUnreadable {
+                .unreadable
+            } else if unwritten != nil {
+                .notStored
+            } else if isRemovalPending {
+                .notRemoved
+            } else {
+                earlier
+            }
+        if problem != current { problem = current }
+    }
+
+    private enum Reading {
+        case missing
+        case unreadable
+        case draft(QuickAddDraft)
+    }
+
+    private func read(_ file: URL) -> Reading {
+        do {
+            let stored = try JSONDecoder().decode(Stored.self, from: files.read(file))
+            guard stored.version == Self.version else { return .unreadable }
+            // Without a draft: a finished one whose file could not be removed.
+            return stored.draft.map(Reading.draft) ?? .missing
+        } catch {
+            return Self.isNoSuchFile(error) ? .missing : .unreadable
+        }
+    }
+
+    private func earlierState() -> QuickAddDraftProblem? {
+        switch read(earlierURL) {
+        case .missing: nil
+        case .unreadable: .unreadable
+        case .draft: .earlierWaiting
+        }
+    }
+
+    private func write(_ data: Data) throws {
+        do {
+            try files.write(data, url)
         } catch {
             // The folder may not exist yet.
             try? FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            try files.write(data, url)
         }
+    }
+
+    /// Removes the finished draft. A file that could not be read is another draft and stays.
+    private func remove() {
+        isRemovalPending = false
+        guard !isFileUnreadable, !delete(url) else { return }
+        do {
+            try files.overwrite(JSONEncoder().encode(Stored(version: Self.version, draft: nil)), url)
+        } catch {
+            isRemovalPending = true
+        }
+    }
+
+    /// Whether there is no file at `file` any more.
+    private func delete(_ file: URL) -> Bool {
+        do {
+            try files.remove(file)
+            return true
+        } catch {
+            return Self.isNoSuchFile(error)
+        }
+    }
+
+    private static func isNoSuchFile(_ error: any Error) -> Bool {
+        guard let error = error as? CocoaError else { return false }
+        return error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
     }
 
     private static let version = 1
 
     private struct Stored: Codable {
         var version: Int
-        var draft: QuickAddDraft
+        var draft: QuickAddDraft?
     }
 }
 
@@ -91,7 +281,9 @@ public final class FileQuickAddDraftStore: QuickAddDraftStore {
 /// ``AccountSession`` makes one when the account's repository opens and closes it when the
 /// repository closes (sign-out, or another account signing in). A closed store reads no
 /// draft and writes none, so a Quick Add still open on the old account can't write its
-/// draft back after the folder was deleted, or into another account.
+/// draft back after the folder was deleted, or into another account. It reports no problem
+/// either: what is wrong with one account's draft is never shown in another.
+@Observable
 @MainActor
 public final class AccountQuickAddDraftStore: QuickAddDraftStore {
     private var store: (any QuickAddDraftStore)?
@@ -114,6 +306,16 @@ public final class AccountQuickAddDraftStore: QuickAddDraftStore {
 
     public func flush() {
         store?.flush()
+    }
+
+    public var problem: QuickAddDraftProblem? { store?.problem }
+
+    public func retry() {
+        store?.retry()
+    }
+
+    public func discardEarlier() {
+        store?.discardEarlier()
     }
 
     /// Ends the store: from now on it reads no draft and writes none. The stored draft
@@ -190,9 +392,25 @@ public final class CoalescingQuickAddDraftStore: QuickAddDraftStore {
 
     public func flush() {
         cancelScheduledWrite()
-        guard let draft = pending else { return }
+        guard let draft = pending else {
+            // What the base could not write or remove earlier.
+            base.flush()
+            return
+        }
         pending = nil
         base.save(draft)
+    }
+
+    public var problem: QuickAddDraftProblem? { base.problem }
+
+    public func retry() {
+        // The unwritten draft first, so the earlier one can't take its place.
+        flush()
+        base.retry()
+    }
+
+    public func discardEarlier() {
+        base.discardEarlier()
     }
 
     private func cancelScheduledWrite() {

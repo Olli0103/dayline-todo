@@ -23,7 +23,8 @@ import SwiftUI
 /// drags projects and labels into order. What a shared project's role does not allow is
 /// not offered (``StructureModel/rights(of:)``). Labels are managed here, in their section
 /// of this tab, rather than in Settings: docs/ux-concept.md §3.2 puts them in the Projects
-/// tab, and a change is seen where the label is listed.
+/// tab, and a change is seen where the label is listed. The toolbar's Project Overview
+/// lists every project at every depth with its progress (``ProjectOverviewScreen``).
 ///
 struct ProjectsScreen: View {
     let lists: TaskLists
@@ -46,6 +47,20 @@ struct ProjectsScreen: View {
         self.lists = lists
         _scrollAnchor = scrollAnchor
         _model = State(initialValue: model ?? lists.projectsOverviewModel())
+    }
+
+    private var filtersLink: some View {
+        NavigationLink(value: ListRoute.filters) {
+            Label { FiltersText.title } icon: { Image(systemName: "square.grid.2x2") }
+        }
+        .accessibilityIdentifier("projects-filters")
+    }
+
+    private var reportingLink: some View {
+        NavigationLink(value: ListRoute.reporting) {
+            Label { ReportingText.title } icon: { Image(systemName: "chart.bar") }
+        }
+        .accessibilityIdentifier("projects-reporting")
     }
 
     var body: some View {
@@ -72,6 +87,8 @@ struct ProjectsScreen: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .accessibilityIdentifier("projects-empty-new-project")
+                filtersLink
+                reportingLink
                 // Completed tasks need no project (issue #168): the list stays reachable.
                 CompletedListRow()
                     .buttonStyle(.bordered)
@@ -85,9 +102,11 @@ struct ProjectsScreen: View {
                 }
             }
         } rows: {
+            filtersLink
+            reportingLink
             // The workspace switcher (issue #196), only with two or more workspaces. Every
-            // tab shows the chosen workspace; this tab is the root of its stack, so no
-            // project of the previous workspace stays open here.
+            // tab shows the chosen workspace; the shell closes what the tabs still have open
+            // from the previous one (PhoneShell).
             if lists.workspaces.isVisible {
                 Section {
                     WorkspaceSwitcher(model: lists.workspaces)
@@ -160,14 +179,16 @@ struct ProjectsScreen: View {
                 }
             }
             // Archived projects (issue #418): below the projects and labels, folded away
-            // until asked for. One opens like any project, read-only; none is managed,
-            // ordered or offered as a place for a task.
+            // until asked for. One opens like any project, read-only; it can be
+            // restored, and is not otherwise managed, ordered or offered as a place for a task.
             if !model.archivedItems.isEmpty {
                 Section {
                     ArchivedProjectsToggle(count: model.archivedItems.count, isExpanded: $showsArchived)
                     if showsArchived {
                         ForEach(model.archivedItems) { item in
                             ProjectListRow(item: item)
+                                .contextMenu { restoreAction(item.project) }
+                                .swipeActions(edge: .trailing) { restoreAction(item.project).tint(.blue) }
                         }
                     }
                 }
@@ -183,6 +204,18 @@ struct ProjectsScreen: View {
         }
         .navigationTitle(Text("Projects", tableName: "Projects"))
         .toolbar {
+            // Every project with its progress, to find and manage them; on the leading side,
+            // as Add, Edit and the account fill the trailing one.
+            ToolbarItem(placement: .topBarLeading) {
+                NavigationLink(value: ListRoute.projectOverview) {
+                    Label {
+                        ProjectOverviewScreen.title
+                    } icon: {
+                        Image(systemName: "chart.bar.horizontal.page")
+                    }
+                }
+                .accessibilityIdentifier("projects-open-overview")
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 addMenu
             }
@@ -199,6 +232,11 @@ struct ProjectsScreen: View {
         .structureDeletion($deletion, structure: lists.structure)
         .structureFailureAlert($failure)
         .task { await model.run() }
+    }
+
+    /// Restore, for an archived project the user may restore (issue #418).
+    private func restoreAction(_ project: Project) -> some View {
+        StructureArchivedProjectMenu(project: project, structure: lists.structure, failure: $failure)
     }
 
     private var trashLink: some View {

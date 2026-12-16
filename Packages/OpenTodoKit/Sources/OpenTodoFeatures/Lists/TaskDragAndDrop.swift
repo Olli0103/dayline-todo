@@ -274,14 +274,10 @@ extension TaskLists {
     }
 
     private func dayPlacement(of task: TaskItem, _ step: ManualOrder.Step, page: DayOrderPage) -> DayOrder.Placement? {
-        guard !task.isCompleted, !task.isDeleted, let group = dayOrderGroup(of: task, page: page) else { return nil }
-        return DayOrder.placement(of: task.id.rawValue, in: group.map(\.id.rawValue), step)
-    }
-
-    private func dayOrderGroup(of task: TaskItem, page: DayOrderPage) -> [TaskItem]? {
-        switch page {
-        case .today: today.dayOrderGroup(of: task)
-        case .upcoming: upcoming.dayOrderGroup(of: task)
+        guard !task.isCompleted, !task.isDeleted else { return nil }
+        return switch page {
+        case .today: today.dayOrderPlacement(of: task, step)
+        case .upcoming: upcoming.dayOrderPlacement(of: task, step)
         }
     }
 

@@ -222,19 +222,19 @@
         }
       }
     },
-    "Pinned" : {
-      "comment" : "Labs sidebar, header of the section with pinned projects of all servers; also the pin icon's accessibility label.",
+    "Favorites" : {
+      "comment" : "Labs sidebar, header of the section with the favorite projects of all servers.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pinned"
+            "value" : "Favorites"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Angepinnt"
+            "value" : "Favoriten"
           }
         }
       }
@@ -273,36 +273,70 @@
         }
       }
     },
-    "Pin" : {
-      "comment" : "Labs sidebar, project row action: pin the project to the top.",
+    "Add to Favorites" : {
+      "comment" : "Labs sidebar, project row action: also show the project in Favorites at the top.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pin"
+            "value" : "Add to Favorites"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anpinnen"
+            "value" : "Zu Favoriten hinzufügen"
           }
         }
       }
     },
-    "Unpin" : {
-      "comment" : "Labs sidebar, project row action: remove the pin.",
+    "Remove from Favorites" : {
+      "comment" : "Labs sidebar, project row action: take the project out of Favorites.",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unpin"
+            "value" : "Remove from Favorites"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lösen"
+            "value" : "Aus Favoriten entfernen"
+          }
+        }
+      }
+    },
+    "Workspaces in Project List" : {
+      "comment" : "Labs sidebar, accessibility label of a server's workspace filter menu; its value is the server's name.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspaces in Project List"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arbeitsbereiche in der Projektliste"
+          }
+        }
+      }
+    },
+    "Sub-projects of %@" : {
+      "comment" : "Labs sidebar, accessibility label of the triangle that folds a project; its value says expanded or collapsed.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sub-projects of %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterprojekte von %@"
           }
         }
       }

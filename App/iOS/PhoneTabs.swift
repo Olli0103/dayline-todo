@@ -10,22 +10,27 @@ import SwiftUI
 /// write the same ``NavigationState``, so a project chosen in the sidebar is the Projects
 /// tab with that project open after folding.
 struct PhoneTabs: View {
+    @AppStorage(SidebarStyle.key) private var sidebarStyle = SidebarStyle.clear
     let lists: TaskLists
     @Binding var navigation: NavigationState
     let account: SignedInAccount?
     let accessory: PhoneAccessory
     let showsAccessory: Bool
+    let onOpenTask: @MainActor (TaskID) -> Void
     let onShowSettings: () -> Void
 
     init(
         lists: TaskLists, navigation: Binding<NavigationState>, account: SignedInAccount?,
-        accessory: PhoneAccessory, showsAccessory: Bool = true, onShowSettings: @escaping () -> Void
+        accessory: PhoneAccessory, showsAccessory: Bool = true,
+        onOpenTask: @escaping @MainActor (TaskID) -> Void,
+        onShowSettings: @escaping () -> Void
     ) {
         self.lists = lists
         _navigation = navigation
         self.account = account
         self.accessory = accessory
         self.showsAccessory = showsAccessory
+        self.onOpenTask = onOpenTask
         self.onShowSettings = onShowSettings
     }
 
@@ -39,7 +44,7 @@ struct PhoneTabs: View {
                 Label {
                     Text("Inbox")
                 } icon: {
-                    Image(systemName: "tray")
+                    SidebarGlyph(icon: .inbox, style: sidebarStyle)
                 }
             }
             .badge(lists.counts.badge(for: .inbox))
@@ -56,7 +61,7 @@ struct PhoneTabs: View {
                 Label {
                     Text("Today")
                 } icon: {
-                    Image(systemName: "sun.max")
+                    SidebarGlyph(icon: .today, style: sidebarStyle)
                 }
             }
             .badge(lists.counts.badge(for: .today))
@@ -69,7 +74,7 @@ struct PhoneTabs: View {
                 Label {
                     Text("Upcoming")
                 } icon: {
-                    Image(systemName: "calendar")
+                    SidebarGlyph(icon: .upcoming, style: sidebarStyle)
                 }
             }
 
@@ -81,7 +86,7 @@ struct PhoneTabs: View {
                 Label {
                     Text("Projects")
                 } icon: {
-                    Image(systemName: "rectangle.stack")
+                    SidebarGlyph(icon: .projects, style: sidebarStyle)
                 }
             }
 
@@ -110,11 +115,14 @@ struct PhoneTabs: View {
         NavigationStack(path: path(destination)) {
             root()
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        NotificationBell(lists: lists, onOpen: onOpenTask)
+                    }
                     AccountToolbarItem(account: account, hasSyncProblem: lists.status.banner != nil, action: onShowSettings)
                 }
                 // "Complete the parent too?" on every list, never on a task detail (#148).
                 .parentCompletionOffer(lists.parentOffer)
-                .phoneListRoutes(lists: lists, anchor: anchor)
+                .phoneListRoutes(lists: lists, onOpenTask: onOpenTask, anchor: anchor)
         }
         // Row actions and the When sheet for every list of the tab (WP-35).
         .taskRowActionsHost(lists: lists)
@@ -149,11 +157,11 @@ struct PhoneTabs: View {
 extension View {
     /// The screens a list pushes in the iPhone shell, in a tab's stack and in the wide
     /// layout's list column: a project, a task's detail (with Undo in its bar), a label,
-    /// Completed and Assigned to me (issue #159).
+    /// Completed, the project overview and Assigned to me (issue #159).
     /// - Parameter captureBar: The wide layout's Add Task and Undo bar, which every pushed
     ///   list carries below its rows (``WideCaptureBar``); `nil` in a tab's stack.
     func phoneListRoutes(
-        lists: TaskLists, anchor: @escaping (ListKey) -> Binding<String?>, captureBar: WideCaptureBar? = nil
+        lists: TaskLists, onOpenTask: @escaping (TaskID) -> Void, anchor: @escaping (ListKey) -> Binding<String?>, captureBar: WideCaptureBar? = nil
     ) -> some View {
         navigationDestination(for: ListRoute.self) { route in
             switch route {
@@ -173,6 +181,15 @@ extension View {
                     .wideCaptureBar(captureBar)
             case .trash:
                 TrashScreen(lists: lists)
+            case .filters:
+                FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
+                    .wideCaptureBar(captureBar)
+            case .reporting:
+                ReportingView(lists: lists, onOpen: onOpenTask).id(lists.owner)
+                    .wideCaptureBar(captureBar)
+            case .projectOverview:
+                ProjectOverviewDestination(lists: lists)
+                    .wideCaptureBar(captureBar)
             case .assigned:
                 AssignedScreen(lists: lists, scrollAnchor: anchor(.assigned))
                     .parentCompletionOffer(lists.parentOffer)

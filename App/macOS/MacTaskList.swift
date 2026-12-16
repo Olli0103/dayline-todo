@@ -32,11 +32,15 @@ struct MacListActions {
 struct MacTaskListColumn: View {
     let lists: TaskLists
     let item: SidebarItem?
-    let project: ProjectModel?
+    let onOpenTask: (TaskID) -> Void
+    @Environment(\.quickAdd) private var quickAdd
+    let project: ProjectSectionsModel?
     /// The open project's completed tasks, while its View › Show Completed is on (#168).
     let projectCompleted: CompletedModel?
     /// The Completed list, while it is selected (#89).
     let completed: CompletedModel?
+    /// The page of the sidebar's Projects row; the window has its sheets.
+    let projectOverview: ProjectOverviewScreen
     let isSearching: Bool
     @Binding var selection: Set<TaskID>
     var focus: FocusState<MacFocus?>.Binding
@@ -81,7 +85,15 @@ struct MacTaskListColumn: View {
                 case .inbox: inbox
                 case .upcoming: upcoming
                 case .assigned: assignedList
-                case .project: projectList
+                case .filters: FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
+                case .reporting: ReportingView(lists: lists, onOpen: onOpenTask).id(lists.owner)
+                case .projects: projectOverview
+                case .project:
+                    projectList
+                        .id(project?.projectID)
+                        .onDisappear { [project] in
+                            if let project { quickAdd?.leaveInlineEditor(in: project.projectID) }
+                        }
                 case .completed: completedList
                 case .trash: TrashScreen(lists: lists)
                 case nil:
@@ -113,6 +125,7 @@ struct MacTaskListColumn: View {
                     CalendarEventListRows(occurrences: events)
                 }
             }
+            if !events.isEmpty && model.buckets.isEmpty { CalendarDayFinish() }
             ForEach(model.sections) { section in
                 Section {
                     if section.group == .overdue {
@@ -343,7 +356,7 @@ struct MacTaskListColumn: View {
                     }
                 } rows: {
                     Section {
-                        rows(project.tasks, context: .project(project.projectID), drops: .project(project.projectID))
+                        EmptyView()
                     } header: {
                         // The full name, wrapped: the window title can't show long names.
                         // A shared project has the people symbol (issue #159, Q5), one the
@@ -356,13 +369,33 @@ struct MacTaskListColumn: View {
                                         .foregroundStyle(DesignColor.headingText)
                                         .fixedSize(horizontal: false, vertical: true)
                                         .accessibilityAddTraits(.isHeader)
-                                    if project.isShared {
+                                    if lists.team.isShared(project.projectID) {
                                         SharedProjectSymbol()
                                     }
                                 }
-                                if project.isReadOnly {
-                                    ViewerNote(isArchived: project.isArchived)
+                                if lists.team.isReadOnly(project.projectID) {
+                                    ViewerNote(isArchived: lists.team.isArchived(project.projectID))
                                 }
+                            }
+                        }
+                    }
+                    ForEach(project.sections) { group in
+                        Section {
+                            if group.showsHeading {
+                                ProjectSectionHeader(model: project, item: group)
+                                    .selectionDisabled()
+                                    .listRowSeparator(.hidden)
+                                    .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: project.projectID)) { task in
+                                        _ = await lists.drop(task, onHeading: .section(project.projectID, group.section?.id),
+                                                             list: group.tasks)
+                                    }
+                            }
+                            if project.isExpanded(group) {
+                                rows(group.tasks, context: .project(project.projectID),
+                                     drops: .project(project.projectID, group.section?.id))
+                                SectionCapture(model: project, item: group, lists: lists)
+                                    .selectionDisabled()
+                                    .listRowSeparator(.hidden)
                             }
                         }
                     }
@@ -378,7 +411,7 @@ struct MacTaskListColumn: View {
 
     /// The open list's phase, except that completed tasks shown under an empty project
     /// are content, not "No open tasks".
-    private func projectPhase(_ project: ProjectModel) -> ListPhase {
+    private func projectPhase(_ project: ProjectSectionsModel) -> ListPhase {
         if project.phase == .empty, let projectCompleted, !projectCompleted.tasks.isEmpty { return .content }
         return project.phase
     }
@@ -419,8 +452,8 @@ struct MacTaskListColumn: View {
     }
 
     /// Every completed task, newest first, under day headings (#89, ``CompletedModel``).
-    /// The circle (or Space) reopens a task with Edit › Undo; a task this client cannot
-    /// reopen says why under its row.
+    /// The circle (or Space) reopens a task with Edit › Undo where ``ReopenDecision`` allows
+    /// it; a task this client cannot reopen says why under its row.
     @ViewBuilder
     private var completedList: some View {
         if let completed {
@@ -467,7 +500,7 @@ struct MacTaskListColumn: View {
 
     private func completedRow(_ task: TaskItem, context: TaskRowContext = .standard) -> some View {
         let project = task.projectID.flatMap { lists.projects.project($0) }
-        let refusal = CompletedModel.reopenRefusal(for: task)
+        let decision = lists.team.reopenDecision(for: task)
         return VStack(alignment: .leading, spacing: 2) {
             MacTaskRow(
                 task: task,
@@ -478,13 +511,13 @@ struct MacTaskListColumn: View {
                 assigneeAvatar: lists.team.rowAvatar(of: task),
                 context: context,
                 isSelected: selection.contains(task.id),
-                isCompletionEnabled: !isReadOnly(task),
+                isCompletionEnabled: decision.isAllowed,
                 onToggleCompletion: { actions.toggleCompletion(task) },
                 onRetrySync: actions.retrySync,
                 commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
                 onOpen: { actions.editTitle(task.id) }
             )
-            if let refusal {
+            if let refusal = decision.explanation {
                 CompletedText.refusal(refusal)
                     .font(.footnote)
                     .foregroundStyle(.secondaryText)
@@ -594,7 +627,15 @@ struct MacTaskListColumn: View {
     }
 
     private func selectableList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
-        List(selection: $selection) {
+        // A disclosure button can still own the keyboard after a row click.
+        // Transfer focus on list input only, leaving inspector-driven changes alone.
+        let rowSelection = Binding(
+            get: { selection },
+            set: { ids in
+                selection = ids
+                if !ids.isEmpty { focus.wrappedValue = .list }
+            })
+        return List(selection: rowSelection) {
             if hasBanners {
                 Section {
                     banners
@@ -769,7 +810,8 @@ struct MacTaskListColumn: View {
         switch item {
         case .today: return lists.dayRows(tasks, among: Set(lists.today.tasks.map(\.id)))
         case .upcoming: return lists.dayRows(tasks, among: lists.upcoming.listedIDs)
-        case .project, .inbox: return lists.tree.rows(tasks)
+        case .project: return lists.tree.rows(tasks, reserving: Set(project?.tasks.map(\.id) ?? []))
+        case .inbox: return lists.tree.rows(tasks)
         default: return lists.tree.flatRows(tasks)
         }
     }
@@ -818,7 +860,7 @@ struct MacTaskListColumn: View {
             return .list(task, in: TaskLists.headingRows(of: task, in: rows), lists: lists)
         case .upcoming:
             return .day(task, lists: lists, page: .upcoming)
-        case .assigned, .completed, .trash, nil:
+        case .assigned, .filters, .reporting, .projects, .completed, .trash, nil:
             return nil
         }
     }
@@ -831,8 +873,8 @@ struct MacTaskListColumn: View {
         case keepsOrder
         /// The Inbox's manual order.
         case inbox
-        /// A project's open tasks, its headings mixed (no section headers on the Mac).
-        case project(ProjectID)
+        /// One project heading, including the unsectioned group.
+        case project(ProjectID, SectionID?)
         /// A day of Upcoming: the task takes its place in the day order and, from another
         /// day, moves to it (issue #390).
         case day(CalendarDay)
@@ -853,7 +895,7 @@ struct MacTaskListColumn: View {
         switch drops {
         case .keepsOrder: break
         case .inbox: _ = await lists.drop(task, at: index, in: tasks, heading: .inbox)
-        case let .project(id): _ = await lists.drop(task, at: index, inProjectRows: tasks, of: id)
+        case let .project(id, section): _ = await lists.drop(task, at: index, in: tasks, heading: .section(id, section))
         case let .day(day): _ = await lists.dropInUpcoming(task, at: index, in: tasks, day: day)
         case .dayOrder: _ = await lists.dropInDay(task, at: index, in: tasks)
         }
@@ -888,9 +930,9 @@ struct MacTaskListColumn: View {
         case .inbox: return lists.inboxRows
         case .upcoming: return lists.upcomingRows
         case .assigned: return lists.assigned.tasks
-        case .project: return lists.tree.rows(project?.tasks ?? []).map(\.task) + (projectCompleted?.tasks ?? [])
+        case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (projectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .trash, nil: return []
+        case .filters, .reporting, .projects, .trash, nil: return []
         }
     }
 

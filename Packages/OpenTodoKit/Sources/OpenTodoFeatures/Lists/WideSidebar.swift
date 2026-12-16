@@ -16,6 +16,8 @@ public enum WideSidebarItem: Hashable, Sendable {
     /// Assigned to me, under Upcoming while the account shares a project, as on the Mac
     /// (issue #334); on the iPhone it is a row of the Projects tab.
     case assigned
+    case filters
+    case reporting
     case search
     /// The Projects tab's own list (no project open).
     case projects
@@ -30,6 +32,8 @@ public enum WideSidebarItem: Hashable, Sendable {
         case let .project(id): .project(id)
         case let .label(id): .label(id)
         case .completed: .completed
+        case .filters: .filters
+        case .reporting: .reporting
         case .assigned: .assigned
         case .trash: .trash
         case .inbox, .today, .upcoming, .search, .projects: nil
@@ -37,15 +41,17 @@ public enum WideSidebarItem: Hashable, Sendable {
     }
 
     /// The sidebar item for a route that can serve as the root of a tab's stack; `nil`
-    /// for a task.
+    /// for a task, and for the project overview, which stays on top of the Projects row.
     init?(projectsRoute route: ListRoute) {
         switch route {
         case let .project(id): self = .project(id)
         case let .label(id): self = .label(id)
         case .completed: self = .completed
+        case .filters: self = .filters
+        case .reporting: self = .reporting
         case .assigned: self = .assigned
         case .trash: self = .trash
-        case .task: return nil
+        case .task, .projectOverview: return nil
         }
     }
 }
@@ -83,7 +89,7 @@ extension NavigationState {
             if state.path(for: .projects).first.flatMap(WideSidebarItem.init(projectsRoute:)) != nil {
                 state.setPath([], for: .projects)
             }
-        case .project, .label, .completed, .assigned, .trash:
+        case .project, .label, .completed, .assigned, .filters, .reporting, .trash:
             state.selection = .projects
             if let route = item.projectsRoute, state.path(for: .projects).first != route {
                 state.setPath([route], for: .projects)

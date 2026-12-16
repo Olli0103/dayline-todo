@@ -40,16 +40,13 @@ final class QuickAddIntentBridge {
     /// app.
     func follow(_ repository: (any Repository)?, owner: RouteOwner = .fixtures) {
         target.follow(repository, owner: owner)
-        repositoryGeneration += 1
         onRepositoryChange?()
     }
 
+    /// Called every time the app sets the repository (sign-in, sign-out, account switch),
+    /// before ``follow(_:owner:)`` returns, so a holder of a model built on the old one ends
+    /// it at once (the Mac's Quick Entry panel, `QuickEntryController`).
     @ObservationIgnored var onRepositoryChange: (@MainActor () -> Void)?
-
-    /// Increases every time the app sets the repository (sign-in, sign-out, account
-    /// switch), so a holder of a model built on the old one knows to rebuild it (the Mac's
-    /// Quick Entry panel).
-    @ObservationIgnored private(set) var repositoryGeneration = 0
 
     /// A window's repository (`quickAddSheet(_:)`). Used only while the app has not set one
     /// with ``follow(_:)``, which is the case in previews.

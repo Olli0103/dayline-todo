@@ -2,12 +2,16 @@ import Foundation
 import OpenTodoModel
 
 /// A list in the sidebar of the Mac window (docs/design.md, "Platform layouts";
-/// docs/ux-concept.md §3.3): Inbox, Today, Upcoming, Assigned to me, a project, or
-/// Completed. Search is the toolbar's search field, not a sidebar item.
+/// docs/ux-concept.md §3.3): Inbox, Today, Upcoming, Assigned to me, the project overview,
+/// a project, or Completed. Search is the toolbar's search field, not a sidebar item.
 public enum SidebarItem: Hashable, Sendable {
     case inbox
     case today
     case upcoming
+    /// The overview of every project, the root of the sidebar's projects.
+    case projects
+    case filters
+    case reporting
     case project(ProjectID)
     /// Every completed task, newest first, by day (issue #89).
     case completed
@@ -22,6 +26,9 @@ public enum SidebarItem: Hashable, Sendable {
         case .inbox: "inbox"
         case .today: "today"
         case .upcoming: "upcoming"
+        case .filters: "filters"
+        case .reporting: "reporting"
+        case .projects: "projects"
         case let .project(id): "project:\(id.rawValue)"
         case .completed: "completed"
         case .trash: "trash"
@@ -38,6 +45,10 @@ public enum SidebarItem: Hashable, Sendable {
             self = .today
         case "upcoming":
             self = .upcoming
+        case "filters": self = .filters
+        case "reporting": self = .reporting
+        case "projects":
+            self = .projects
         case "completed":
             self = .completed
         case "trash":
@@ -57,6 +68,9 @@ public enum SidebarItem: Hashable, Sendable {
         case .inbox: .inbox
         case .today: .today
         case .upcoming: .upcoming
+        case .filters: .filters
+        case .reporting: .reporting
+        case .projects: .projects
         case let .project(id): .project(id)
         case .completed: .completed
         case .trash: .trash

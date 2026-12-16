@@ -575,6 +575,8 @@ private struct AppearanceSettings: View {
                 "Every colour stays readable in light and dark mode and with Increase Contrast. Red, orange and green are kept for priorities, deadlines and sync status.",
                 tableName: "Settings")
         }
+        SidebarStyleSettings()
+        FeedbackSettings()
     }
 }
 
@@ -802,6 +804,10 @@ private struct AboutSettings: View {
         }
         // Hidden until the version row is tapped five times.
         LabsAccessSection()
+        #if os(macOS)
+        // On iPhone, Help is a row of the Settings list.
+        OpenHelpSection()
+        #endif
         // The onboarding again (issue #193).
         if let onboarding {
             ShowWelcomeSection(actions: onboarding)

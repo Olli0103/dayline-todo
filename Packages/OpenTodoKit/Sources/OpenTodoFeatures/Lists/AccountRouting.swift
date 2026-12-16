@@ -163,7 +163,7 @@ extension ListRoute {
     public var namesObject: Bool {
         switch self {
         case .project, .task, .label: true
-        case .completed, .trash, .assigned: false
+        case .completed, .trash, .projectOverview, .filters, .reporting, .assigned: false
         }
     }
 }

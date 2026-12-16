@@ -71,6 +71,11 @@ public struct StructureSnapshot: Sendable {
 ///   only the owner stays assigned), a tombstone on each of its live tasks, and for each
 ///   live note a copy in the owner's personal notes in the project's workspace followed by
 ///   the note's tombstone; tasks and notes in ID order, as the web app reads them.
+/// - `archiveProject` (`ops.ts`, `archiveProject`): `archived` true on the project, then on
+///   each live project below it that is not archived, in `descendants` order. A
+///   sub-project the user may not archive is left out: the web app writes it and the server
+///   refuses it, which ends the same. Restoring writes `archived` false on the one project
+///   ("Unarchiving does not cascade", docs/sync.md).
 /// - `moveTaskAcrossScopes` (`ops.ts`, `moveTaskAcrossScopes`, `planProjectChange`, issue
 ///   #334): copies of the task and its subtree in the destination (the task's copy with
 ///   the placement's section and workspace and `position` now; only members of the
@@ -84,7 +89,7 @@ public struct StructureSnapshot: Sendable {
 /// - `deleteLabel` (`labels.ts`, `planDeleteLabel`): `labels` without it on every task
 ///   that carries it, then the label's `deleted_at`.
 /// - moves (`move.ts`, `sections.ts`, `labels.ts`): ``ManualOrder``, among the live
-///   siblings (projects with the same parent in the same workspace; the sections of the
+///   siblings (projects that are not archived, with the same parent in the same workspace; the sections of the
 ///   project; every live label).
 /// - `placeInDayOrder` (`viewOrderMove.ts`, `moveInViewOrder` on `user_prefs`, issue #390):
 ///   `today_manual_order` and, on the first move under another order, `today_sort_by`
@@ -161,9 +166,12 @@ public enum StructurePlanner {
         case let .moveProject(id, step):
             let project = try live(id, in: snapshot.projects)
             guard snapshot.rights(of: id).canEditProject else { throw .notAllowed }
-            let known = Set(snapshot.projects.map(\.id))
+            // As the web app's tree: an archived project is in no list, so it is not a
+            // neighbour to step over, and its sub-projects are at the top level.
+            let active = snapshot.projects.active
+            let known = Set(active.map(\.id))
             func parent(of item: Project) -> ProjectID? { item.parentID.flatMap { known.contains($0) ? $0 : nil } }
-            let siblings = snapshot.projects.filter { item in
+            let siblings = active.filter { item in
                 guard parent(of: item) == parent(of: project) else { return false }
                 // A project of another workspace is never a neighbour a move steps over.
                 return parent(of: project) != nil || item.workspaceID == project.workspaceID
@@ -172,6 +180,19 @@ public enum StructurePlanner {
                 ManualOrder.Item(id: $0.id.rawValue, position: $0.position, isWritable: snapshot.rights(of: $0.id).canEditProject)
             }
             return try positions(.project, items, moving: id.rawValue, step, current: siblings.map { ($0.id.rawValue, $0.position) })
+
+        case let .archiveProject(id):
+            _ = try live(id, in: snapshot.projects)
+            guard snapshot.rights(of: id).canArchiveProject else { throw .notAllowed }
+            return projectsToArchive(id, in: snapshot.projects, rights: snapshot.rights(of:)).map { project in
+                FieldWrite(.project, project.id.rawValue, "archived", .bool(true), previous: .bool(false))
+            }
+
+        case let .unarchiveProject(id):
+            let project = try live(id, in: snapshot.projects)
+            guard snapshot.rights(of: id).canArchiveProject else { throw .notAllowed }
+            guard project.isArchived else { return [] }
+            return [FieldWrite(.project, id.rawValue, "archived", .bool(false), previous: .bool(true))]
 
         case let .createSection(id, projectID, name):
             let name = try trimmed(name)
@@ -368,6 +389,18 @@ public enum StructurePlanner {
             writes.append(FieldWrite(.task, original.id, "deleted_at", nowMillis, previous: .null))
         }
         return writes
+    }
+
+    /// What archiving `id` archives: the project, then every project below it, without the
+    /// ones that are archived already or that the user may not archive.
+    public static func projectsToArchive(
+        _ id: ProjectID, in projects: [Project], rights: (ProjectID) -> ProjectRights
+    ) -> [Project] {
+        let byID = Dictionary(projects.map { ($0.id.rawValue, $0) }, uniquingKeysWith: { first, _ in first })
+        let parents = byID.compactMapValues { $0.parentID?.rawValue }
+        return ([id.rawValue] + descendants(of: id.rawValue, parents: parents))
+            .compactMap { byID[$0] }
+            .filter { !$0.isArchived && rights($0.id).canArchiveProject }
     }
 
     /// The IDs below `id` (upstream `descendants` in web/src/lib/tree.ts: children by

@@ -1074,7 +1074,11 @@ struct ScreenSnapshotTests {
     func regularWidthToday(_ display: ScreenDisplay, _ variant: ScreenVariant) async throws {
         // The sidebar with the lists, projects, labels, Completed and Trash; Today with
         // Overdue in the list column, Add task at the bottom.
-        let fixture = ScreenFixture()
+        let fixture = ScreenFixture { data in
+            let garden = Fixtures.SampleProject.garden.id(FixtureScenario.uiLanguage)
+            guard let index = data.projects.firstIndex(where: { $0.id == garden }) else { return }
+            data.projects[index].isArchived = true
+        }
         let lists = fixture.lists
         let (overview, observing) = observedOverview(fixture)
         defer { observing.cancel() }
@@ -1097,8 +1101,6 @@ struct ScreenSnapshotTests {
         try await snapshot(
             wideSidebar(fixture, state, overview), fixture, variant, on: display,
             when: { lists.projects.name(for: work) != nil && overview.hasLoadedEverything },
-            // On the iPad in portrait the sidebar comes in over the list: the list's bar
-            // background can still be fading when the settle time is up.
             redrawsUntilStable: true)
     }
 
@@ -1145,7 +1147,7 @@ struct ScreenSnapshotTests {
         return WideSidebarLayout(
             lists: lists, navigation: .constant(state), account: .placeholder,
             accessory: PhoneAccessory(context: context, undo: lists.undo), overview: overview,
-            prefersSidebar: prefersSidebar
+            prefersSidebar: prefersSidebar, onOpenTask: { _ in }
         ) {}
         .environment(\.quickAdd, fixture.quickAdd())
     }
@@ -1169,7 +1171,7 @@ struct ScreenSnapshotTests {
         let context = QuickAddContext(destination: state.selection, path: state.path(for: state.selection))
         return PhoneTabs(
             lists: lists, navigation: .constant(state), account: .placeholder,
-            accessory: PhoneAccessory(context: context, undo: lists.undo)
+            accessory: PhoneAccessory(context: context, undo: lists.undo), onOpenTask: { _ in }
         ) {}
         .environment(\.quickAdd, fixture.quickAdd())
     }

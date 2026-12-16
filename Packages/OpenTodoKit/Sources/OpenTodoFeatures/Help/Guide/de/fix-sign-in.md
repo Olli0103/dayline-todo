@@ -1,0 +1,30 @@
+<!-- keywords: anmeldung fehlgeschlagen, login, token ungültig, erneut anmelden, abgelaufen, nicht erreichbar, cloudflare blockiert, sitzung, 401, geht nicht -->
+
+# Probleme bei der Anmeldung lösen
+
+Meist liegt es an der Adresse, am Token oder an einer abgelaufenen Cloudflare-Anmeldung. Deine Aufgaben und nicht gesendeten Änderungen bleiben währenddessen auf dem Gerät.
+
+## Dayline findet den Server nicht
+
+1. Öffne dieselbe Adresse im Browser dieses Geräts.
+2. Lädt sie dort auch nicht, liegt es am Server oder an deinem Netzwerk.
+3. Prüfe die Adresse in Dayline. Öffentliche Server brauchen `https://`.
+4. Bei einem Server zu Hause verbinde dich mit deinem Heimnetz und erlaube Dayline in den Systemeinstellungen den Zugriff auf das lokale Netzwerk.
+
+## Das Token funktioniert nicht
+
+Kopiere das Token noch einmal, ohne Leerzeichen davor oder danach. Sagt Dayline **Dieses Token kann nicht synchronisieren**, erstelle in der OpenTodo-Web-App ein neues mit *vollem Zugriff* für alle Arbeitsbereiche.
+
+## Dayline bittet dich, dich erneut anzumelden
+
+Mit Cloudflare Access endet deine Anmeldung nach einer Zeit, die der Betreiber des Servers festlegt. Wähle in der Meldung **Anmelden** und melde dich neu an. Was du inzwischen geändert hast, wird danach gesendet.
+
+## Die Seite im Browser hängt
+
+Lade die Seite im Browser neu. Du kannst auch abbrechen und **Mit E-Mail-Code anmelden** wählen, das in der App bleibt. Google funktioniert nur im Browser.
+
+## Cloudflare blockiert die App
+
+Siehst du **Cloudflare blockiert die App**, kann das nur der Betreiber des Servers beheben. Er braucht eine Regel, die Anfragen an die OpenTodo-API durchlässt.
+
+Klappt es immer noch nicht? [Hol dir Hilfe](get-support.md).

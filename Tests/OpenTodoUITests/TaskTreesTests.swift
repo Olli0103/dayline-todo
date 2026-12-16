@@ -146,9 +146,13 @@ final class TaskTreesTests: XCTestCase {
         XCTAssertFalse(subtask.exists)
 
         goBack(in: app)
+        let home = element("project-row-fixture-en-project-home", in: app)
+        waitUntil("Back returns to the Projects list", in: app) { home.exists }
+        // Trash is below the projects and labels. The list may not create its row
+        // until we scroll, and the floating Undo accessory can cover it.
         let trash = element("projects-open-trash", in: app)
-        XCTAssertTrue(trash.waitForExistence(timeout: 5))
-        if !trash.isHittable { app.swipeUp() }
+        scrollClearOfBottomBars(trash, in: app)
+        waitUntil("Trash can be opened from Projects", in: app) { trash.exists && trash.isHittable }
         trash.tap()
         let actions = element("trash-actions-task-fixture-en-long-title", in: app)
         XCTAssertTrue(actions.waitForExistence(timeout: 5))
@@ -159,9 +163,9 @@ final class TaskTreesTests: XCTestCase {
         XCTAssertTrue(actions.waitForNonExistence(timeout: 5))
 
         goBack(in: app)
-        let home = element("project-row-fixture-en-project-home", in: app)
-        XCTAssertTrue(home.waitForExistence(timeout: 5))
-        if !home.isHittable { app.swipeDown() }
+        waitUntil("Back returns from Trash to Projects", in: app) { trash.exists || home.exists }
+        if !home.exists || !home.isHittable { app.swipeDown() }
+        waitUntil("Home can be opened after restoring the tree", in: app) { home.exists && home.isHittable }
         home.tap()
         waitForHomeTree("Home shows the restored task and its subtask", in: app)
     }

@@ -73,7 +73,7 @@ struct CompletedModelTests {
         defer { observe.cancel() }
         #expect(await eventually { model.phase == .content })
         // The list never offers a write the repository would refuse: no row is refused.
-        #expect(model.tasks.allSatisfy { CompletedModel.reopenRefusal(for: $0) == nil })
+        #expect(model.tasks.allSatisfy { lists.team.reopenDecision(for: $0).isAllowed })
         let before = model.tasks.map(\.id)
 
         // Issue #83 (owner, 2026-12-10): a skipped record is not a completion and is not
@@ -85,7 +85,7 @@ struct CompletedModelTests {
         // Issue #221: a done record becomes an open occurrence of its date.
         let done = model.tasks.first { $0.id == T.weeklyReview.en }!
         #expect(done.isOccurrence && !done.serverFacts.isSkipped)
-        #expect(CompletedModel.reopenRefusal(for: done) == nil)
+        #expect(ReopenDecision(for: done, in: .none).isAllowed)
         #expect(await model.reopen(done))
         #expect(lists.undo.toast?.action == .reopened(title: done.title))
         #expect(lists.undo.failure == nil)
@@ -104,9 +104,9 @@ struct CompletedModelTests {
         let series = TaskItem(
             id: "series", title: "Every Monday", completedAt: Fixtures.referenceDate,
             createdAt: Fixtures.referenceDate, serverFacts: TaskServerFacts(recurrence: "every monday"))
-        #expect(CompletedModel.reopenRefusal(for: series) == nil)
+        #expect(ReopenDecision(for: series, in: .none).isAllowed)
         let plain = TaskItem(id: "plain", title: "Plain", completedAt: Fixtures.referenceDate, createdAt: .now)
-        #expect(CompletedModel.reopenRefusal(for: plain) == nil)
+        #expect(ReopenDecision(for: plain, in: .none).isAllowed)
 
         let repository = makeRepository()
         let (lists, run) = makeLists(repository)
