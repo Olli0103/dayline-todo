@@ -760,7 +760,7 @@ struct ScreenSnapshotTests {
             NavigationStack {
                 ProjectScreen(
                     lists: fixture.lists, projectID: fixture.teamProject(.renovation), scrollAnchor: .constant(nil))
-            }, fixture, variant)
+            }, fixture, variant, when: { fixture.teamProjectIsReady(.renovation) })
     }
 
     @Test("Project the user may only view", arguments: ScreenVariant.allCases)
@@ -771,7 +771,7 @@ struct ScreenSnapshotTests {
             NavigationStack {
                 ProjectScreen(
                     lists: fixture.lists, projectID: fixture.teamProject(.familyCalendar), scrollAnchor: .constant(nil))
-            }, fixture, variant)
+            }, fixture, variant, when: { fixture.teamProjectIsReady(.familyCalendar) })
     }
 
     @Test("Task detail with its assignee", arguments: ScreenVariant.allCases)
@@ -861,7 +861,10 @@ struct ScreenSnapshotTests {
             }, fixture, variant,
             // At AX5 the fifth task (Return the borrowed ladder) is below the viewport.
             expectedPictures: variant == .ax5 ? 2 : 3,
-            when: { lists.team.ownAvatar != nil && lists.team.mayHaveAvatar(Fixtures.teamMemberAlex) })
+            when: {
+                fixture.teamProjectIsReady(.renovation) && lists.team.ownAvatar != nil
+                    && lists.team.mayHaveAvatar(Fixtures.teamMemberAlex)
+            })
     }
 
     @Test("Projects with the account's profile picture", arguments: ScreenVariant.allCases)
@@ -1312,11 +1315,15 @@ struct ScreenSnapshotTests {
         // Data that changes what the screen lays out is there before its first layout,
         // so that layout is the one drawn: rows arriving later can collapse a large title
         // in one run and not in the next.
-        let deadline = ContinuousClock.now + ScreenWindow.settleTime
+        // A busy simulator can take longer to deliver the initial repository
+        // observations than the UI needs to settle. Never compare a loading list.
+        let deadline = ContinuousClock.now + .seconds(30)
         while !ready(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        #expect(ready(), "The screen's data loaded")
+        try #require(
+            ready(),
+            "Fixture timeout (30s): \(testName) \(display) \(variant) \(fixture.language.rawValue)")
         let image = try await ScreenWindow.draw(
             content.screenContext(fixture, variant), staticLayout: staticLayout, variant: variant, display: display,
             expectedPictures: expectedPictures, redrawsUntilStable: redrawsUntilStable)
@@ -1568,6 +1575,12 @@ struct ScreenFixture {
 
     func teamProject(_ project: TeamProject) -> ProjectID {
         ProjectID("fixture-\(language.rawValue)-\(project.rawValue)")
+    }
+
+    // Project rows can arrive before the name and membership used by the header and assignees.
+    func teamProjectIsReady(_ project: TeamProject) -> Bool {
+        let id = teamProject(project)
+        return lists.projects.name(for: id) != nil && lists.team.isShared(id)
     }
 
     /// A task of `Fixtures.teamSample` by its key, such as `get-quotes`.

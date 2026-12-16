@@ -323,8 +323,22 @@ Project icons: the server's `project.icon` is "an icon name from the app's set, 
 
 1. Tap: the circle becomes `checkmark.circle.fill` (Iris, or the priority colour) with `.symbolEffect(.bounce)`; **success haptic**.
 2. The title strikes through and fades to secondary.
-3. After about 0.8 s the row leaves the list (`.snappy`); the accessory turns into "Completed: … · Undo" for 5 s (not timed under VoiceOver).
+3. The filled circle stays for 350 ms before the row submits the completion. The accessory offers Undo once the change is saved.
 4. Reduce Motion: no bounce, a cross-fade instead of the slide. Every step also has text.
+
+**Settings › Appearance › Feedback** controls app sounds and haptics independently on iPhone, iPad and Mac. Both start enabled. The completion tone defaults to Iris. Selecting Cork or Pearl previews the new tone. The Watch keeps its system feedback.
+
+| Local action | Sound | Visual feedback |
+|---|---|---|
+| Complete one task or a selection | Selected tone once | Checkmark and strike-through |
+| Complete the last open task in Today, including Overdue and This Evening | Feierabend | A sun opens around the checkmark in the chosen accent. Calendar events stay visible. |
+| Complete the last open task of the displayed project | Feierabend | Stars around a folder. Today takes precedence if both lists finish together. |
+| Reopen or undo completion | Zurück | Restore the row or open circle |
+| Save in Quick Add or Quick Entry | Plus | The new row slides into place |
+| Schedule for tomorrow | Morgen | Brief calendar flip |
+| Empty the Inbox | No extra sound | The tray moves once |
+
+Only a successful local action triggers a sound. Opening an empty list or receiving a sync update stays silent. The finale replaces the normal completion tone. Reduce Motion keeps the checkmark, sun and text and omits the moving rays and particles.
 
 ### 4.6 Empty states
 

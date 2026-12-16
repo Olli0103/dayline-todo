@@ -79,6 +79,8 @@ struct QuickAddView: View {
     @Environment(\.accentColorChoice) private var accent
     @Environment(\.colorScheme) private var colorScheme
 
+    @AppStorage(FeedbackPreference.haptics) private var haptics = true
+
     var body: some View {
         layout
             .onAppear {
@@ -124,10 +126,10 @@ struct QuickAddView: View {
                 announcement.accessibilitySpeechAnnouncementPriority = .low
                 AccessibilityNotification.Announcement(announcement).post()
             }
-            .sensoryFeedback(.selection, trigger: model.due)
-            .sensoryFeedback(.selection, trigger: model.priority)
-            .sensoryFeedback(.selection, trigger: model.projectID)
-            .sensoryFeedback(.selection, trigger: model.recurrence)
+            .sensoryFeedback(.selection, trigger: model.due) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: model.priority) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: model.projectID) { _, _ in haptics }
+            .sensoryFeedback(.selection, trigger: model.recurrence) { _, _ in haptics }
             .confirmationDialog(
                 Text("Discard this task?", tableName: "QuickAdd"),
                 isPresented: $model.isConfirmingDiscard,
@@ -414,7 +416,12 @@ struct QuickAddView: View {
             isTitleFocused = true
             return
         }
-        Task { await model.save() }
+        Task {
+            if await model.save(), let saved = model.lastSaved {
+                TaskSounds.shared.play(.plus)
+                NewTaskArrival.shared.show(saved.task.id)
+            }
+        }
     }
 
     // MARK: - Cancel, target and Add

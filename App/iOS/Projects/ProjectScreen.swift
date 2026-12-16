@@ -160,6 +160,7 @@ struct ProjectScreen: View {
             if case let .project(project) = deleted, project.id == model.projectID, isPresented { dismiss() }
         }
         .structureFailureAlert($failure)
+        .onAppear { lists.undo.feedback.project = model }
         .task { await model.run() }
         .onDisappear { quickAdd?.leaveInlineEditor(in: model.projectID) }
         .task(id: showsCompleted) {

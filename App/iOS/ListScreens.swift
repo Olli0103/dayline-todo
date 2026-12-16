@@ -49,6 +49,7 @@ struct TodayScreen: View {
                 }
                 .accessibilityIdentifier("today-calendar-events")
             }
+            if !events.isEmpty && model.buckets.isEmpty { CalendarDayFinish() }
             ForEach(model.sections) { section in
                 Section {
                     rows(section)

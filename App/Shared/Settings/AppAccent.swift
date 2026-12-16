@@ -57,6 +57,9 @@ enum SettingsLaunchOptions {
             defaults.removeObject(forKey: CompletedPreferences.showsCompletedKey(for: ProjectID("fixture-en-project-home")))
         }
         guard defaults.bool(forKey: "OpenTodoResetSettings") else { return }
+        for key in [FeedbackPreference.sound, FeedbackPreference.haptics, FeedbackPreference.tone] {
+            defaults.removeObject(forKey: key)
+        }
         defaults.removeObject(forKey: AccentPreference.key)
         defaults.removeObject(forKey: SidebarStyle.key)
         defaults.removeObject(forKey: TextSizePreference.key)

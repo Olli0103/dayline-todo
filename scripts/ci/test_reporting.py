@@ -31,6 +31,22 @@ class ReportingTests(unittest.TestCase):
                        for i, name in enumerate(["Build app", "Boot simulator", "Test app"], 1)])
         self.assertEqual(list(job_table([job]))[-1], "|iPhone|success|60|240|60|60|60|60|")
 
+    def test_rerun_excludes_previous_results(self):
+        times = [f"2026-12-14T10:0{i}:00Z" for i in range(4)]
+        job = dict(name="editing", conclusion="success", created_at=times[1],
+                   started_at=times[2], completed_at=times[3], run_attempt=2)
+        jobs = [dict(job, run_attempt=1), dict(job, started_at=times[0]), job]
+        rows = list(job_table(jobs, 2))
+        self.assertIn("attempt 2", rows[0])
+        self.assertEqual(rows[3:], ["|editing|success|60|60|0|0|0|60|"])
+
+    def test_unassigned_cancellation_only_waited(self):
+        job = dict(name="Mac", conclusion="cancelled", created_at="2026-12-14T10:00:00Z",
+                   started_at=None, completed_at="2026-12-14T10:45:00Z", runner_id=None, steps=[])
+        self.assertEqual(list(job_table([job]))[-1], "|Mac|cancelled|2700|0|0|0|0|0|")
+        job.update(runner_id=42, started_at="2026-12-14T10:40:00Z")
+        self.assertEqual(list(job_table([job]))[-1], "|Mac|cancelled|2400|300|0|0|0|300|")
+
     def test_cases_and_summary_safety(self):
         self.assertEqual(list(cases({"children": [{"nodeType": "Test Case", "name": "search",
                                                     "durationInSeconds": 12}]})), [(12, "search")])

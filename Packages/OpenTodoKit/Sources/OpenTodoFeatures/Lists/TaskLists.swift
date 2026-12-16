@@ -78,6 +78,9 @@ public final class TaskLists {
         upcoming = UpcomingModel(
             repository: repository, undo: undo, status: status, projects: projects, team: team, now: now,
             calendar: calendar)
+        undo.feedback.today = today
+        undo.feedback.inbox = inbox
+        undo.feedback.upcoming = upcoming
         counts = OpenCountsModel(repository: repository, today: today)
         workspaces = WorkspaceSwitcherModel(repository: repository)
         search = SearchModel(repository: repository, undo: undo, status: status, projects: projects)

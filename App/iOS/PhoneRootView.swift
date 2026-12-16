@@ -154,7 +154,7 @@ struct PhoneShell: View {
             guard !Task.isCancelled, !voiceOverEnabled, quickAdd.lastSaved?.id == id else { return }
             hiddenQuickAddConfirmation = id
         }
-        .sensoryFeedback(.success, trigger: lists.undo.completionFeedbackCount)
+        .taskFeedback(lists)
     }
 
     private func registerQuickAddUndo() {

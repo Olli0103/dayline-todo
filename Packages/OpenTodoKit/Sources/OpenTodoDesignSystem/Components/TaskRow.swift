@@ -213,6 +213,7 @@ public struct TaskRow: View {
         .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .opacity(isFadingOut ? 0 : 1)
+        .modifier(TaskArrival(id: task.id))
         // The list answered the completion but kept the row: a repeating task moved on to
         // its next date, or a list that shows done tasks has it completed now. The row
         // shows that at once instead of staying struck through (or, with Reduce Motion,

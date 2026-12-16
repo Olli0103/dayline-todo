@@ -576,6 +576,7 @@ private struct AppearanceSettings: View {
                 tableName: "Settings")
         }
         SidebarStyleSettings()
+        FeedbackSettings()
     }
 }
 

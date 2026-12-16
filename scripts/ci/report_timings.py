@@ -17,11 +17,12 @@ def elapsed(item, start="started_at", end="completed_at"):
         return None
     def date(key):
         return datetime.datetime.fromisoformat(item[key].replace("Z", "+00:00"))
-    return max(0, int((date(end) - date(start)).total_seconds()))
+    seconds = (date(end) - date(start)).total_seconds()
+    return int(seconds) if seconds >= 0 else None
 
 
-def job_table(jobs):
-    yield "### Job times in seconds"
+def job_table(jobs, attempt=1):
+    yield f"### Job times in seconds · attempt {attempt}"
     yield "|Job|Result|Queue|Execution|Build|Boot|Tests|Other|"
     yield "|---|---|---:|---:|---:|---:|---:|---:|"
     for job in jobs:
@@ -29,7 +30,16 @@ def job_table(jobs):
         if not outcome or outcome == "skipped":
             continue
         queue = elapsed(job, "created_at", "started_at")
-        total = elapsed(job)
+        # A partial rerun can include earlier results with the new creation
+        # time but the original start time. Never charge their execution twice.
+        if job.get("run_attempt", attempt) != attempt or (
+                attempt > 1 and job.get("created_at") and job.get("started_at") and queue is None):
+            continue
+        if not job.get("runner_id") and not job.get("steps") and outcome in ("cancelled", "abandoned", "failure"):
+            queue = elapsed(job, "created_at")
+            total = 0
+        else:
+            total = elapsed(job)
         buckets = [0, 0, 0]
         for step in job.get("steps") or []:
             name = step["name"].lower()
@@ -80,7 +90,7 @@ def results(root):
 
 if __name__ == "__main__":
     if sys.argv[1] == "jobs":
-        print("\n".join(job_table(json.load(sys.stdin)["jobs"])))
+        print("\n".join(job_table(json.load(sys.stdin)["jobs"], int(os.environ["GITHUB_RUN_ATTEMPT"]))))
     else:
         import contextlib
         import io

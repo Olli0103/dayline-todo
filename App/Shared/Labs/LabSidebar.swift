@@ -15,6 +15,7 @@ struct LabSidebar: View {
     private let onOpen: (ProjectRef) -> Void
     private let model: LabSidebarModel
 
+    @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var filter = ""
     @State private var showsHidden = false
@@ -328,6 +329,8 @@ struct LabSidebar: View {
                     togglePin(row)
                 } label: {
                     Image(systemName: row.isPinned ? "star.fill" : "star")
+                        .contentTransition(reduced ? .opacity : .symbolEffect(.replace))
+                        .symbolEffect(.bounce, value: !reduced && row.isPinned)
                         .foregroundStyle(row.isPinned ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         .frame(minWidth: Self.controlSize, minHeight: Self.controlSize)
                         .contentShape(.rect)

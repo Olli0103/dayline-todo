@@ -10,6 +10,25 @@ final class QuickAddTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    @MainActor
+    func testLastTodayTaskCelebratesAndUndoRestoresIt() {
+        let app = launch(defaults: ["OpenTodoFixtureScenario": "empty", "feedback.sounds": "NO"])
+        let heading = app.staticTexts["All done for today."]
+        XCTAssertTrue(app.staticTexts["Nothing planned for today"].waitForExistence(timeout: 10))
+        XCTAssertFalse(heading.exists)
+        let title = openQuickAdd(in: app)
+        app.typeText("Book tickets")
+        waitForValue("Book tickets", of: title)
+        app.typeText("\n")
+        let row = taskRows(titled: "Book tickets", in: app).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 28)).tap()
+        XCTAssertTrue(heading.waitForExistence(timeout: 6))
+        app.buttons["undo-button"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertFalse(heading.exists)
+    }
+
     // Parser tests reset the draft in teardown. The discard flow has its own UI test.
     @MainActor
     func testRecognisesPriorityOffline() {

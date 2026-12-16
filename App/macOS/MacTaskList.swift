@@ -125,6 +125,7 @@ struct MacTaskListColumn: View {
                     CalendarEventListRows(occurrences: events)
                 }
             }
+            if !events.isEmpty && model.buckets.isEmpty { CalendarDayFinish() }
             ForEach(model.sections) { section in
                 Section {
                     if section.group == .overdue {
