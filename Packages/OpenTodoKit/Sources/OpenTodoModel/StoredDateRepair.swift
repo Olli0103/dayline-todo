@@ -138,18 +138,23 @@ public enum StoredDateRepair {
         let last = CalendarDay(max(createdAt, now), in: .utcGregorian).adding(days: 366 * 20)
         var found: [CalendarDay: [Calendar.Identifier]] = [:]
         for identifier in calendars {
-            var calendar = Calendar(identifier: identifier)
+            // Some Foundation runtimes return the local Amete Mihret year for Amete Alem.
+            // Both use the same months and days, with Amete Alem 5,500 years ahead.
+            let isAmeteAlem = identifier == .ethiopicAmeteAlem
+            let year = isAmeteAlem ? stored.year - 5500 : stored.year
+            guard year > 0 else { continue }
+            var calendar = Calendar(identifier: isAmeteAlem ? .ethiopicAmeteMihret : identifier)
             calendar.timeZone = Calendar.utcGregorian.timeZone
             // The era is not stored (Reiwa 8 and Heisei 8 are both year 8): try those of the
             // task's creation and of now.
             let eras = Set([createdAt, now].map { calendar.component(.era, from: $0) })
             for era in eras {
                 let parts = DateComponents(
-                    era: era, year: stored.year, month: stored.month, day: stored.day, hour: 12)
+                    era: era, year: year, month: stored.month, day: stored.day, hour: 12)
                 guard let date = calendar.date(from: parts) else { continue }
                 // Foundation rolls a date that does not exist over to the next one.
                 let back = calendar.dateComponents([.year, .month, .day], from: date)
-                guard back.year == stored.year, back.month == stored.month, back.day == stored.day else { continue }
+                guard back.year == year, back.month == stored.month, back.day == stored.day else { continue }
                 let day = CalendarDay(date, in: .utcGregorian)
                 guard first <= day, day <= last, found[day]?.contains(identifier) != true else { continue }
                 found[day, default: []].append(identifier)

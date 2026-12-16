@@ -40,7 +40,11 @@ struct StoredDateRepairTests {
 
     @Test("Each calendar's date leads back to the meant one", arguments: StoredDateRepair.calendars)
     func roundTrip(_ identifier: Calendar.Identifier) throws {
-        let findings = StoredDateRepair.findings(in: [task(deadline: wrong(meant, identifier))], now: now)
+        // Use the date written by Apple devices even when the test host maps both
+        // Ethiopic identifiers to Amete Mihret (2019, a plausible Gregorian year).
+        let stored =
+            identifier == .ethiopicAmeteAlem ? CalendarDay(year: 7519, month: 4, day: 7) : wrong(meant, identifier)
+        let findings = StoredDateRepair.findings(in: [task(deadline: stored)], now: now)
         let finding = try #require(findings.first)
         #expect(finding.field == .deadline)
         #expect(finding.candidates.contains { $0.day == meant && $0.calendars.contains(identifier) })
@@ -66,7 +70,8 @@ struct StoredDateRepairTests {
         var deleted = task(due: .allDay(wrong(meant, .buddhist)))
         deleted.deletedAt = now
         let tasks = [
-            task(), task(due: .allDay(meant), deadline: CalendarDay(year: 1999, month: 1, day: 1)),
+            task(), task(deadline: CalendarDay(year: 2019, month: 4, day: 7)),
+            task(due: .allDay(meant), deadline: CalendarDay(year: 1999, month: 1, day: 1)),
             task(due: .allDay(CalendarDay(year: 2100, month: 1, day: 1)), start: .someday), completed, deleted,
         ]
         #expect(StoredDateRepair.findings(in: tasks, now: now).isEmpty)
