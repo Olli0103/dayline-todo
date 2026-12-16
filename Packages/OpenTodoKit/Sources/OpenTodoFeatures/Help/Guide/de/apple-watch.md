@@ -21,8 +21,12 @@ Projekte, Suche und Bearbeiten gibt es auf iPhone und Mac.
 
 ## Wenn das iPhone nicht in der Nähe ist
 
-Änderungen bleiben auf deiner Watch und werden gesendet, sobald das iPhone wieder erreichbar ist.
+Änderungen bleiben auf deiner Watch und werden gesendet, sobald das iPhone wieder erreichbar ist. **Heute** stimmt bis zu einer Woche lang. Das Datum über der Liste zeigt, wann sie zuletzt vom iPhone kam.
+
+## Noch nicht zugeordnet
+
+Aufgaben, die du diktierst, bevor die Watch dein Konto kennt, warten unter **Noch nicht zugeordnet**. Ist auf deinem iPhone ein Konto geöffnet, wähle **Zum Eingang hinzufügen**. Zum Entfernen streichst du auf der Aufgabe nach links und wählst **Löschen**.
 
 ## Wenn die Liste veraltet ist
 
-Öffne auf dem iPhone **Einstellungen** › **Apple Watch** und wähle **Heute jetzt senden**. Verlangt die Watch ein Update, installiere auf beiden Geräten die aktuelle Version. Die Seite erscheint nur, wenn eine Watch gekoppelt ist.
+Die Watch fragt dein iPhone nach neuen Daten, sobald es erreichbar ist. Zum Senden von Hand öffne auf dem iPhone **Einstellungen** › **Apple Watch** und wähle **Heute jetzt senden**. Verlangt die Watch ein Update, installiere auf beiden Geräten die aktuelle Version. Die Seite erscheint nur, wenn eine Watch gekoppelt ist.

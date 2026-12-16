@@ -214,6 +214,52 @@ struct WatchTodayModelTests {
         #expect(model.updateNotice == nil)
     }
 
+    @Test("Out of range, an overdue status query does not wake the app every second")
+    func noWakeLoopWhileUnreachable() throws {
+        let (model, link) = makeModel()
+        model.complete(plumberID)
+        let id = try #require(model.queue.changes.first?.id)
+        link.receive(.ack(.received(id)))
+        link.setPhoneReachable(false)
+        clock.advance(by: WatchResendPolicy.standard.statusQueryInterval + 1)
+        #expect(model.refresh() == 60)
+    }
+
+    @Test("An old snapshot is asked for once the iPhone is reachable, and not at every wake-up")
+    func requestsSnapshot() {
+        let (model, link) = makeModel(reachable: false)
+        clock.advance(by: 31 * 60)
+        model.refresh()
+        #expect(link.snapshotRequests.isEmpty)
+        link.setPhoneReachable(true)
+        model.refresh()
+        #expect(link.snapshotRequests.count == 1)
+    }
+
+    @Test("Dictated before an account was known: sent only after the user adds it, or deleted")
+    func unassigned() throws {
+        let link = RecordingLink()
+        let model = WatchTodayModel(store: makeStore(), link: link)
+        #expect(model.addFromDictation("Buy stamps"))
+        #expect(model.addFromDictation("Call the plumber"))
+        link.receive(.snapshot(fixtureSnapshot()))
+        #expect(link.deliveries.isEmpty)
+        model.deleteUnassigned(try #require(model.content.unassigned.first?.unassignedCommandID))
+        #expect(model.content.unassigned.map(\.item.title) == ["Call the plumber"])
+        model.assign(try #require(model.content.assignmentOffer))
+        #expect(link.sentIDs == [model.queue.changes.map(\.id)])
+        #expect(model.content.unassigned.isEmpty)
+    }
+
+    @Test("Signed out on the iPhone: a capture says why it was not added")
+    func captureRefused() {
+        let (model, link) = makeModel()
+        let account = model.phoneAccount
+        link.receive(.snapshot(.signedOut(at: referenceNow.addingTimeInterval(60))))
+        #expect(model.capture(WatchDictation(line: "Buy stamps"), startedFor: account) == .signedOut)
+        #expect(link.deliveries.isEmpty)
+    }
+
     @Test("At midnight the list re-buckets without new data")
     func dayTurns() {
         let (model, _) = makeModel()

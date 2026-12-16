@@ -71,6 +71,13 @@ public final class WorkspaceScopedRepository: Repository {
     // MARK: Filtered reads
 
     public func today() -> AsyncStream<TodayBuckets> { scopedToday(base.today()) }
+    public func todayAhead(days: Int) -> AsyncStream<TodayAhead> {
+        scoped(base.todayAhead(days: days)) { ahead, scope, resolver in
+            TodayAhead(
+                tasks: scope.tasks(ahead.tasks, parents: await resolver.parents(of: ahead.tasks, in: scope)),
+                through: ahead.through)
+        }
+    }
     public func todayRows() -> AsyncStream<TodayBuckets> { scopedToday(base.todayRows()) }
     public func upcoming() -> AsyncStream<[UpcomingDay]> { scopedUpcoming(base.upcoming()) }
     public func upcomingRows() -> AsyncStream<[UpcomingDay]> { scopedUpcoming(base.upcomingRows()) }

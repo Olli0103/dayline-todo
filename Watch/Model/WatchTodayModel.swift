@@ -10,7 +10,8 @@ import OpenTodoWatchBridge
 ///
 /// Sending: the whole unconfirmed queue goes out at launch, when the link becomes ready
 /// or the iPhone reachable, and after every new change; ``refresh()`` sends what the
-/// resend policy says is due and notices the day change (at the account's day start).
+/// resend policy says is due and notices the day change (at the account's day start). Each
+/// time, a snapshot that has grown old is asked for again.
 @Observable
 @MainActor
 final class WatchTodayModel {
@@ -79,6 +80,32 @@ final class WatchTodayModel {
         publish()
     }
 
+    /// The user read the notice about changes that could not be read.
+    func dismissUnreadable() {
+        store.dismissUnreadable()
+        publish()
+    }
+
+    /// Which account the iPhone app has open, for a capture that begins now.
+    var phoneAccount: WatchPhoneAccount { snapshot.phoneAccount }
+
+    /// The user agreed to add the tasks "Not assigned yet" to the account open on the iPhone.
+    func assign(_ offer: WatchAssignmentOffer) {
+        if store.assign(offer) {
+            savedFeedback += 1
+            send(force: true)
+        } else {
+            // Another account by now: the list shows what is on offer.
+            publish()
+        }
+    }
+
+    /// Deletes a task that is for no account yet.
+    func deleteUnassigned(_ id: CommandID) {
+        store.deleteUnassigned(id)
+        publish()
+    }
+
     var calendar: Calendar { store.calendar }
 
     func complete(_ taskID: TaskID) {
@@ -133,10 +160,16 @@ final class WatchTodayModel {
     /// and does nothing for a blank line.
     @discardableResult
     func addFromDictation(_ dictation: WatchDictation) -> Bool {
-        guard store.addFromDictation(dictation) else { return false }
+        capture(dictation, startedFor: store.phoneAccount) == nil
+    }
+
+    /// Adds a reviewed dictation to the Inbox of the account open when the capture began, or
+    /// keeps it "Not assigned yet" without one. Returns why not, when it was refused.
+    func capture(_ dictation: WatchDictation, startedFor account: WatchPhoneAccount) -> WatchCaptureRefusal? {
+        if let refusal = store.capture(dictation, startedFor: account) { return refusal }
         savedFeedback += 1
         send(force: true)
-        return true
+        return nil
     }
 
     /// Notices a new day (the list re-buckets) and sends whatever the resend policy says
@@ -146,7 +179,7 @@ final class WatchTodayModel {
     func refresh() -> TimeInterval {
         store.refreshDay()
         send(force: false)
-        return store.nextWake()
+        return store.nextWake(isPhoneReachable: link.isPhoneReachable)
     }
 
     private func receive(_ inbound: WatchInbound) {
@@ -160,6 +193,9 @@ final class WatchTodayModel {
     private func send(force: Bool) {
         if let delivery = store.delivery(isPhoneReachable: link.isPhoneReachable, force: force) {
             link.send(delivery)
+        }
+        if let request = store.takeSnapshotRequest(isPhoneReachable: link.isPhoneReachable) {
+            link.requestSnapshot(request)
         }
         publish()
     }

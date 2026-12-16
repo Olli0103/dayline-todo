@@ -26,13 +26,25 @@ struct WatchTaskDetailContent: View {
     let model: WatchTodayModel
     let taskID: TaskID
 
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
         if let row = model.content.row(for: taskID) {
             VStack(alignment: .leading, spacing: 12) {
-                WatchTaskSummary(row: row, titleFont: .headline)
+                WatchTaskSummary(row: row, today: model.day, titleFont: .headline)
                 // Standard watchOS button styles: full width and at least 44 pt
                 // high by themselves, drawn by the system with Liquid Glass.
-                if row.isCompleted {
+                if let commandID = row.unassignedCommandID {
+                    // For no account yet: nothing to complete, but it can go.
+                    Button(role: .destructive) {
+                        model.deleteUnassigned(commandID)
+                        dismiss()
+                    } label: {
+                        WatchButtonLabel("Delete", systemImage: "trash")
+                    }
+                    .buttonStyle(.bordered)
+                    .watchButtonBorder()
+                } else if row.isCompleted {
                     Button {
                         model.uncomplete(taskID)
                     } label: {

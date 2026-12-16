@@ -10,6 +10,7 @@ import OpenTodoModel
 // | iPhone → Watch | updateApplicationContext (latest wins)          | TodaySnapshot                 |
 // | Watch → iPhone | transferUserInfo, plus sendMessage if reachable | WatchCommandBatch (in order)  |
 // | iPhone → Watch | transferUserInfo, plus sendMessage if reachable | Ack                           |
+// | Watch → iPhone | sendMessage if reachable                        | WatchSnapshotRequest          |
 
 /// The latest Today list for the Watch. Kept small: application context has a size
 /// limit, so the item count is capped and only the fields the Watch shows are sent.
@@ -24,14 +25,21 @@ import OpenTodoModel
 /// snapshot from before the day turned shows yesterday's Today tasks as overdue. The day
 /// turns at the account's day start (``dayStartMinutes``), as on the iPhone.
 ///
+/// The days after it: ``ahead`` holds the tasks that join Today on each of the next days,
+/// complete up to ``coveredThrough``, so the list stays right while the iPhone app does not
+/// run. Past that day it can only say how old it is (``freshness(now:calendar:)``).
+///
+/// Which of two snapshots is newer is decided by ``order``, not by the iPhone's clock, which
+/// can be corrected backwards (``supersedes(_:)``).
+///
 /// The account (issue #149): ``accountKey`` names the account the snapshot is from, and a
 /// snapshot with ``signedOut`` says the iPhone app is signed out (``signedOut(at:)``). The
 /// Watch drops what it kept for another account when either arrives
 /// (``WatchCommandQueue/discardChanges(notFor:now:)``).
 ///
 /// Fields added after the first release (``appliedCommandIDs``, ``dayStartMinutes``,
-/// ``accountKey``, ``signedOut``, ``Item/deadline``, ``Item/completedAt``,
-/// ``Item/priority``, ``Item/isEvening``) are optional on the wire: an older Watch ignores
+/// ``accountKey``, ``signedOut``, ``ahead``, ``coveredThrough``, ``order``, ``Item/deadline``,
+/// ``Item/completedAt``, ``Item/priority``, ``Item/isEvening``, ``Item/start``) are optional on the wire: an older Watch ignores
 /// their keys, and a newer Watch reads a missing key from an older iPhone as `nil`
 /// (``WatchSchema``).
 public struct TodaySnapshot: Hashable, Sendable, Codable {
@@ -39,6 +47,8 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     public static let maximumItemCount = 50
     /// The most completed items a snapshot carries.
     public static let maximumCompletedItemCount = 10
+    /// The most items of the days after today a snapshot carries (``ahead``).
+    public static let maximumAheadItemCount = 50
 
     /// When the iPhone built this snapshot ("Updated 14:02" on the Watch).
     public var generatedAt: Date
@@ -78,9 +88,49 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// Encoded only when `true`; missing means signed in, or an older iPhone app.
     public var signedOut: Bool?
 
+    /// The open tasks that join Today on a day after the snapshot's, each on its first day,
+    /// earliest day first. Kept apart from ``items`` so an older Watch, which knows only
+    /// those, shows and counts what it always did. `nil` when there are none, and from an
+    /// older iPhone app (optional on the wire).
+    public var ahead: [Day]?
+
+    /// The last day this snapshot has every task for. `nil` from an older iPhone app: only
+    /// the day it was built on. Tasks left out for size move it back, so a short list is
+    /// never taken for a complete one.
+    public var coveredThrough: CalendarDay?
+
+    /// Where this snapshot stands among the iPhone's snapshots; `nil` from an older iPhone
+    /// app (optional on the wire).
+    public var order: Order?
+
+    /// The tasks that join Today on one day.
+    public struct Day: Hashable, Sendable, Codable {
+        public var day: CalendarDay
+        public var items: [Item]
+
+        public init(day: CalendarDay, items: [Item]) {
+            self.day = day
+            self.items = items
+        }
+    }
+
+    /// The iPhone's running number of a snapshot (``WatchSnapshotSequence``).
+    public struct Order: Hashable, Sendable, Codable {
+        /// One run of numbers: a new random one when the iPhone could not continue its
+        /// count (a new installation). Numbers of different series are not comparable.
+        public var series: String
+        public var number: Int
+
+        public init(series: String, number: Int) {
+            self.series = series
+            self.number = number
+        }
+    }
+
     public init(
         generatedAt: Date, items: [Item], totalCount: Int? = nil, appliedCommandIDs: [CommandID] = [],
-        dayStartMinutes: Int? = nil, accountKey: String? = nil, signedOut: Bool = false
+        dayStartMinutes: Int? = nil, accountKey: String? = nil, signedOut: Bool = false, ahead: [Day] = [],
+        coveredThrough: CalendarDay? = nil, order: Order? = nil
     ) {
         self.generatedAt = generatedAt
         self.items = Array(items.prefix(Self.maximumItemCount))
@@ -92,10 +142,31 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
         }
         self.accountKey = accountKey.flatMap { $0.isEmpty ? nil : $0 }
         self.signedOut = signedOut ? true : nil
+        self.ahead = ahead.isEmpty ? nil : ahead
+        self.coveredThrough = coveredThrough
+        self.order = order
+        while (self.ahead ?? []).reduce(0, { $0 + $1.items.count }) > Self.maximumAheadItemCount {
+            dropLastAheadItem()
+        }
+    }
+
+    /// Leaves out the last task of the last day ahead; the snapshot is then complete only up
+    /// to the day before it. `false` when there is none.
+    @discardableResult
+    mutating func dropLastAheadItem() -> Bool {
+        guard var days = ahead, var last = days.popLast() else { return false }
+        if last.items.popLast() != nil {
+            let complete = last.day.adding(days: -1)
+            coveredThrough = coveredThrough.map { min($0, complete) }
+        }
+        if !last.items.isEmpty { days.append(last) }
+        ahead = days.isEmpty ? nil : days
+        return true
     }
 
     private enum CodingKeys: String, CodingKey {
         case generatedAt, items, totalCount, appliedCommandIDs, dayStartMinutes, accountKey, signedOut
+        case ahead, coveredThrough, order
     }
 
     public init(from decoder: any Decoder) throws {
@@ -107,7 +178,10 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
             appliedCommandIDs: try container.decodeIfPresent([CommandID].self, forKey: .appliedCommandIDs) ?? [],
             dayStartMinutes: try container.decodeIfPresent(Int.self, forKey: .dayStartMinutes),
             accountKey: try container.decodeIfPresent(String.self, forKey: .accountKey),
-            signedOut: try container.decodeIfPresent(Bool.self, forKey: .signedOut) ?? false
+            signedOut: try container.decodeIfPresent(Bool.self, forKey: .signedOut) ?? false,
+            ahead: try container.decodeIfPresent([Day].self, forKey: .ahead) ?? [],
+            coveredThrough: try container.decodeIfPresent(CalendarDay.self, forKey: .coveredThrough),
+            order: try container.decodeIfPresent(Order.self, forKey: .order)
         )
     }
 
@@ -116,21 +190,41 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// of ``TodayBuckets/evening`` are marked ``Item/isEvening``.
     public init(
         generatedAt: Date, buckets: TodayBuckets, completed: [Item] = [], appliedCommandIDs: [CommandID] = [],
-        dayStartMinutes: Int? = nil, accountKey: String? = nil
+        dayStartMinutes: Int? = nil, accountKey: String? = nil, ahead: [Day] = [], coveredThrough: CalendarDay? = nil
     ) {
         let done = completed.prefix(Self.maximumCompletedItemCount).map { item in
             var item = item
             item.isCompleted = true
             return item
         }
-        let open =
-            buckets.overdue.map { Item($0, isOverdue: true) }
-            + buckets.today.map { Item($0, isOverdue: false) }
-            + buckets.evening.map { Item($0, isOverdue: false, isEvening: true) }
+        let open = Self.items(of: buckets)
         let items = Array(open.prefix(Self.maximumItemCount - done.count)) + done
         self.init(
             generatedAt: generatedAt, items: items, totalCount: buckets.count, appliedCommandIDs: appliedCommandIDs,
-            dayStartMinutes: dayStartMinutes, accountKey: accountKey)
+            dayStartMinutes: dayStartMinutes, accountKey: accountKey, ahead: ahead, coveredThrough: coveredThrough)
+    }
+
+    /// A snapshot of Today at `now` and of the days after it (``TodayAhead``): the buckets,
+    /// what joins on each day, and how far that reaches.
+    public init(
+        at now: Date, ahead: TodayAhead, calendar: Calendar, completed: [Item] = [],
+        appliedCommandIDs: [CommandID] = [], dayStartMinutes: Int? = nil, accountKey: String? = nil
+    ) {
+        let accountNow = DayStart(minutes: dayStartMinutes ?? 0).accountTime(now, in: calendar)
+        self.init(
+            generatedAt: now, buckets: ahead.buckets(now: accountNow, calendar: calendar), completed: completed,
+            appliedCommandIDs: appliedCommandIDs, dayStartMinutes: dayStartMinutes, accountKey: accountKey,
+            ahead: ahead.joining(after: accountNow, calendar: calendar).map {
+                Day(day: $0.day, items: Self.items(of: $0.buckets))
+            },
+            coveredThrough: ahead.through)
+    }
+
+    /// The rows of `buckets` in display order, This Evening's marked (``Item/isEvening``).
+    private static func items(of buckets: TodayBuckets) -> [Item] {
+        buckets.overdue.map { Item($0, isOverdue: true) }
+            + buckets.today.map { Item($0, isOverdue: false) }
+            + buckets.evening.map { Item($0, isOverdue: false, isEvening: true) }
     }
 
     /// The snapshot of a Watch that has never heard from the iPhone.
@@ -166,11 +260,44 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// `true` when some of Today's tasks did not fit.
     public var isTruncated: Bool { hiddenCount > 0 }
 
-    /// `true` when two snapshots show the same thing (only ``generatedAt`` may differ).
+    /// `true` when two snapshots show the same thing (only ``generatedAt`` and ``order`` may
+    /// differ).
     public func hasSameContent(as other: TodaySnapshot) -> Bool {
         items == other.items && totalCount == other.totalCount && appliedCommandIDs == other.appliedCommandIDs
             && dayStartMinutes == other.dayStartMinutes && accountKey == other.accountKey
-            && signedOut == other.signedOut
+            && signedOut == other.signedOut && ahead == other.ahead && coveredThrough == other.coveredThrough
+    }
+
+    /// Whether this snapshot replaces `current` on the Watch.
+    ///
+    /// Within one ``Order/series`` the higher number is the newer one, whatever the iPhone's
+    /// clock said when each was built. A snapshot of another series, or the first one with
+    /// an order, comes from an iPhone app that starts counting: it is taken. Without an order
+    /// (an older iPhone app) the time of building decides, as before.
+    public func supersedes(_ current: TodaySnapshot) -> Bool {
+        guard let order else { return generatedAt >= current.generatedAt && self != current }
+        guard let held = current.order, held.series == order.series else { return true }
+        return order.number > held.number
+    }
+
+    /// How far a snapshot can be trusted at a later time.
+    public enum Freshness: Hashable, Sendable {
+        /// Built on the account's current day.
+        case current
+        /// Built on an earlier day, but it covers today: the tasks are those the iPhone knew
+        /// of then.
+        case earlierDay
+        /// Today is past what it covers: tasks of today can be missing.
+        case outdated
+    }
+
+    /// ``Freshness`` at `now` in `calendar`, by the account's days. A snapshot without data of
+    /// its own (``none``, signed out) is never old.
+    public func freshness(now: Date, calendar: Calendar) -> Freshness {
+        guard !isPlaceholder, !isSignedOut else { return .current }
+        let (built, today) = (accountDay(generatedAt, in: calendar), accountDay(now, in: calendar))
+        guard today > built else { return .current }
+        return today <= (coveredThrough ?? built) ? .earlierDay : .outdated
     }
 
     // MARK: The account's day
@@ -199,8 +326,9 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// This snapshot as the Watch shows it at `now` in `calendar`, on the account's day (it
     /// turns at ``dayStartMinutes``, at midnight without one):
     /// - overdue is recomputed from each due date and deadline, so once the day turned
-    ///   yesterday's Today tasks move to Overdue (tasks that became due today come with the
-    ///   next snapshot);
+    ///   yesterday's Today tasks move to Overdue;
+    /// - the tasks of ``ahead`` whose day has come join the list, after the others; those still
+    ///   to come stay in ``ahead``;
     /// - open tasks that are not due by today are dropped (only possible after a
     ///   time-zone change);
     /// - completed tasks are kept only on the day they were completed;
@@ -210,17 +338,12 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     public func rebucketed(now: Date, calendar: Calendar) -> TodaySnapshot {
         let now = accountTime(now, in: calendar)
         let today = CalendarDay(now, in: calendar)
+        // Tasks that did not fit stay "more on iPhone", whatever joins or leaves below.
+        let hidden = hiddenCount
         var result = self
         result.items = items.compactMap { original in
             var item = original
-            if item.due != nil || item.deadline != nil {
-                // The item's hard dates as an open task (WP-27b: a deadline today keeps a task
-                // in Today, a passed one makes it overdue). Without either (a started task),
-                // the iPhone's bucket stays until the next snapshot.
-                let probe = TaskItem(
-                    id: item.id, title: "", due: item.due, deadline: item.deadline,
-                    createdAt: Date(timeIntervalSince1970: 0))
-                let bucket = TodayBucketing.bucket(for: probe, now: now, calendar: calendar)
+            if let bucket = original.bucket(now: now, calendar: calendar) {
                 if bucket == .upcoming, !item.isCompleted { return nil }
                 item.isOverdue = bucket == .overdue
             }
@@ -228,6 +351,23 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
             if item.isCompleted, let completedDay, completedDay != today { return nil }
             return item
         }
+        // A repeating task can be listed twice: completed today, and due again tomorrow.
+        var listed = Set(result.items.map(\.id))
+        var waiting: [Day] = []
+        for day in ahead ?? [] {
+            var still = day
+            still.items = day.items.filter { item in
+                guard let bucket = item.bucket(now: now, calendar: calendar), bucket != .upcoming else { return true }
+                guard listed.insert(item.id).inserted else { return true }
+                var joined = item
+                joined.isOverdue = bucket == .overdue
+                result.items.append(joined)
+                return false
+            }
+            if !still.items.isEmpty { waiting.append(still) }
+        }
+        result.ahead = waiting.isEmpty ? nil : waiting
+        result.totalCount = hidden + result.openItemCount
         return result
     }
 
@@ -254,6 +394,10 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
         /// issue #113, optional on the wire). `nil` from an older iPhone, read as `false`
         /// (``isInEvening``).
         public var isEvening: Bool?
+        /// The task's start day, when it has no due date: "On its start day it appears in
+        /// Today". Says when an item of ``TodaySnapshot/ahead`` joins, and that a task without
+        /// a date is there because it started. `nil` from an older iPhone (optional on the wire).
+        public var start: CalendarDay?
 
         public init(
             id: TaskID,
@@ -264,7 +408,8 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
             completedAt: Date? = nil,
             deadline: CalendarDay? = nil,
             priority: Int? = nil,
-            isEvening: Bool? = nil
+            isEvening: Bool? = nil,
+            start: CalendarDay? = nil
         ) {
             self.id = id
             self.title = title
@@ -275,6 +420,7 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
             self.completedAt = isCompleted ? completedAt : nil
             self.priority = priority
             self.isEvening = isEvening
+            self.start = start
         }
 
         /// The row of `task`, with its priority; `isEvening` when the iPhone lists it in
@@ -289,8 +435,20 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
                 completedAt: task.completedAt,
                 deadline: task.deadline,
                 priority: task.priority,
-                isEvening: isEvening
+                isEvening: isEvening,
+                start: task.due == nil ? task.start?.day : nil
             )
+        }
+
+        /// Where the item's own dates put it as an open task (WP-27b: a deadline today keeps a
+        /// task in Today, a passed one makes it overdue); `nil` without any date (a started
+        /// task from an older iPhone), whose bucket is the iPhone's until the next snapshot.
+        func bucket(now: Date, calendar: Calendar) -> DueBucket? {
+            guard due != nil || deadline != nil || start != nil else { return nil }
+            let probe = TaskItem(
+                id: id, title: "", due: due, deadline: deadline, start: start.map(StartValue.date),
+                createdAt: Date(timeIntervalSince1970: 0))
+            return TodayBucketing.bucket(for: probe, now: now, calendar: calendar)
         }
 
         /// The priority the Watch shows: ``priority``, or 4 ("no priority") when the
@@ -414,6 +572,14 @@ public struct WatchCommand: Hashable, Sendable, Codable, Identifiable {
     /// An unassigned change cannot be applied by any account.
     public func belongs(toAccount key: String) -> Bool { accountKey == key }
 
+    /// The same change for the account `key`: the IDs stay, so it is still applied once. Only
+    /// for a change nobody owned, after the user said which account it is for
+    /// (``WatchTodayStore/assign(_:)``).
+    func assigned(toAccount key: String) -> WatchCommand {
+        WatchCommand(
+            id: id, kind: kind, payload: payload, issuedAt: issuedAt, accountKey: key, recognised: recognised)
+    }
+
     var fitsWireLimits: Bool {
         guard issuedAt >= .distantPast, issuedAt <= .distantFuture else { return false }
         let ids = [id.rawValue, taskID.rawValue, accountKey ?? ""]
@@ -495,6 +661,18 @@ public struct WatchCommandBatch: Hashable, Sendable, Codable {
             commands.append(command)
         }
         self.commands = commands
+    }
+}
+
+/// The Watch asks for the latest snapshot: its own is from an earlier day, or old. The iPhone
+/// answers with a ``TodaySnapshot``, also when nothing changed. An iPhone app from before this
+/// message ignores it, so it keeps the schema version (``WatchSchema``).
+public struct WatchSnapshotRequest: Hashable, Sendable, Codable {
+    /// When the Watch asked, by its clock (diagnostics).
+    public var requestedAt: Date
+
+    public init(requestedAt: Date) {
+        self.requestedAt = requestedAt
     }
 }
 

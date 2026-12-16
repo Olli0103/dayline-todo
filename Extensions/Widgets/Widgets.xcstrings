@@ -49,6 +49,22 @@
         }
       }
     },
+    "As of %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stand: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As of %@"
+          }
+        }
+      }
+    },
     "Complete Task" : {
       "localizations" : {
         "de" : {
@@ -61,6 +77,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Complete Task"
+          }
+        }
+      }
+    },
+    "Reopen Task" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe wieder öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen Task"
           }
         }
       }
@@ -97,6 +129,38 @@
         }
       }
     },
+    "Mark Task as Not Done" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe als nicht erledigt markieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark Task as Not Done"
+          }
+        }
+      }
+    },
+    "Mark “%@” as not done" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ als nicht erledigt markieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark “%@” as not done"
+          }
+        }
+      }
+    },
     "New Task" : {
       "localizations" : {
         "de" : {
@@ -125,6 +189,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open OpenTodo to show Today here."
+          }
+        }
+      }
+    },
+    "Open the app to update Today." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffne die App, um „Heute“ zu aktualisieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the app to update Today."
           }
         }
       }

@@ -6,6 +6,16 @@ import OpenTodoModel
 /// (docs/architecture.md, "Watch"), plus the resend decisions of a
 /// ``WatchResendPolicy``.
 ///
+/// Unsent changes exist nowhere else, so a stored queue that cannot be read is never taken
+/// for an empty one and never overwritten:
+/// - **Cannot be read right now** (the file is there, reading it fails): it stays where it is
+///   and is tried again (``retryLoading()``). A change made meanwhile moves it aside first; if
+///   even that fails, the change is only in memory (``isPersisted``).
+/// - **Damaged, or of a newer app version** (read, but does not decode): it is set aside at once.
+/// - Copies set aside are tried again at every launch, and their changes taken over once they
+///   can be read (after an app update, for example). ``WatchCommandQueue/unreadableSince``
+///   tells the user until then.
+///
 /// The Watch's Today model owns one and hands each ``WatchDelivery`` it returns to the
 /// WatchConnectivity link. Main-actor bound, like the model.
 @MainActor
@@ -18,8 +28,14 @@ public final class WatchCommandOutbox {
 
     private let storage: any WatchBridgeStorage
     private let now: () -> Date
+    /// The stored queue is there but could not be read: not to be overwritten.
+    private var isStoredQueueUnread = false
+    /// A copy was set aside in this run because it could not be read; it may be readable
+    /// later in the same run.
+    private var retriesCopies = false
 
-    /// Loads the queue from `storage`. A missing or damaged file starts an empty queue.
+    /// Loads the queue from `storage`, with what an earlier launch had to set aside. A
+    /// missing file starts an empty queue; so does an unreadable one, which is kept.
     public init(
         storage: any WatchBridgeStorage,
         policy: WatchResendPolicy = .standard,
@@ -28,7 +44,9 @@ public final class WatchCommandOutbox {
         self.storage = storage
         self.policy = policy
         self.now = now
-        self.queue = storage.loadValue(WatchCommandQueue.self) ?? WatchCommandQueue()
+        self.queue = WatchCommandQueue()
+        loadStored()
+        recoverCopies()
     }
 
     /// An outbox that keeps nothing on disk (previews, the prototype).
@@ -86,7 +104,118 @@ public final class WatchCommandOutbox {
         if queue.dismissDiscarded() { persist() }
     }
 
+    /// The user read the notice about an unreadable queue. Its copy is kept.
+    public func dismissUnreadable() {
+        guard queue.unreadableSince != nil else { return }
+        queue.unreadableSince = nil
+        persist()
+    }
+
+    // MARK: - Unassigned captures
+
+    /// Makes unassigned changes those of the account `key` and saves
+    /// (``WatchCommandQueue/assign(_:toAccount:now:)``).
+    @discardableResult
+    func assign(_ ids: Set<CommandID>, toAccount key: String) -> Bool {
+        guard queue.assign(ids, toAccount: key, now: now()) else { return false }
+        persist()
+        return true
+    }
+
+    /// Deletes an unassigned change and saves.
+    @discardableResult
+    func removeUnassigned(_ id: CommandID) -> Bool {
+        guard queue.removeUnassigned(id) else { return false }
+        persist()
+        return true
+    }
+
+    // MARK: - Loading and saving
+
+    /// Tries again to read a stored queue that could not be read. Returns `true` when its
+    /// changes were taken over; the owner then drops those of another account. Cheap when
+    /// everything was read.
+    @discardableResult
+    public func retryLoading() -> Bool {
+        var changed = false
+        if isStoredQueueUnread {
+            changed = loadStored()
+            // What was made meanwhile is only in memory.
+            if !isStoredQueueUnread { persist() }
+        }
+        if retriesCopies, recoverCopies() { changed = true }
+        return changed
+    }
+
+    /// Reads the stored queue in front of ``queue``. `true` when it had something.
+    @discardableResult
+    private func loadStored() -> Bool {
+        let data: Data?
+        do {
+            data = try storage.load()
+        } catch {
+            isStoredQueueUnread = true
+            isPersisted = false
+            return false
+        }
+        isStoredQueueUnread = false
+        guard let data else { return false }
+        guard let stored = try? WatchMessageCoder.decode(WatchCommandQueue.self, from: data) else {
+            isStoredQueueUnread = !setStoredAside()
+            // Keeps the note; not yet possible when the damaged file is still in place.
+            if isStoredQueueUnread { isPersisted = false } else { persist() }
+            return !isStoredQueueUnread
+        }
+        queue.merge(earlier: stored)
+        return true
+    }
+
+    /// Moves the stored queue out of the way and notes it for the user. `false` when that
+    /// failed: it must not be overwritten.
+    private func setStoredAside() -> Bool {
+        do {
+            try storage.setAside()
+        } catch {
+            return false
+        }
+        queue.unreadableSince = queue.unreadableSince ?? now()
+        return true
+    }
+
+    /// Takes over the copies set aside that can be read by now. A copy is deleted only once
+    /// its changes are saved. `true` when there was one.
+    @discardableResult
+    private func recoverCopies() -> Bool {
+        guard !isStoredQueueUnread else { return false }
+        var recovered: [String] = []
+        let names = storage.setAsideNames()
+        // The latest first: each goes in front of what is there already.
+        for name in names.reversed() {
+            guard let data = try? storage.loadSetAside(name),
+                let copy = try? WatchMessageCoder.decode(WatchCommandQueue.self, from: data)
+            else { continue }
+            queue.merge(earlier: copy)
+            recovered.append(name)
+        }
+        if recovered.count == names.count { retriesCopies = false }
+        guard !recovered.isEmpty else { return false }
+        if recovered.count == names.count { queue.unreadableSince = nil }
+        persist()
+        if isPersisted {
+            for name in recovered { try? storage.removeSetAside(name) }
+        }
+        return true
+    }
+
     private func persist() {
+        if isStoredQueueUnread {
+            guard setStoredAside() else {
+                isPersisted = false
+                return
+            }
+            isStoredQueueUnread = false
+            retriesCopies = true
+        }
         isPersisted = storage.saveValue(queue)
     }
 }

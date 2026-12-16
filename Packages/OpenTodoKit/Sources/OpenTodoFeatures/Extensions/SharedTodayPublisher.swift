@@ -5,7 +5,8 @@ import OpenTodoRepository
 import OpenTodoWatchBridge
 
 /// Keeps the widgets' Today state (``SharedTodayState`` in the App Group folder) in step
-/// with the open account's Today list (WP-51). Written only for a signed-in live account:
+/// with the open account's Today list and that of the next days (WP-51; a week at a
+/// time, so the widgets stay right while the app does not run). Written only for a signed-in live account:
 /// the app never starts one on fixture data (``AppLaunchMode/sharesDataWithExtensions``),
 /// so demo tasks never reach the widgets of a device with a live account.
 ///
@@ -35,11 +36,12 @@ public actor SharedTodayPublisher {
     private let container: SharedContainer
     private let account: SharedAccount
     private let dayStartMinutes: @Sendable () -> Int?
+    private let calendar: Calendar
     private let onChange: @Sendable () -> Void
     private let timing: Timing
     private let now: @Sendable () -> Date
 
-    private var latest: TodayBuckets?
+    private var latest: TodayAhead?
     private var pending: Task<Void, Never>?
     private var isStopped = false
 
@@ -49,21 +51,23 @@ public actor SharedTodayPublisher {
     ///   - onChange: called after the file changed (reload the widgets).
     public init(
         container: SharedContainer, account: SharedAccount, dayStartMinutes: @escaping @Sendable () -> Int? = { nil },
-        timing: Timing = Timing(), now: @escaping @Sendable () -> Date = { Date() },
+        calendar: Calendar = .autoupdatingCurrent, timing: Timing = Timing(),
+        now: @escaping @Sendable () -> Date = { Date() },
         onChange: @escaping @Sendable () -> Void
     ) {
         self.container = container
         self.account = account
         self.dayStartMinutes = dayStartMinutes
+        self.calendar = calendar
         self.timing = timing
         self.now = now
         self.onChange = onChange
     }
 
     /// Publishes every Today list of `today` until cancelled.
-    public func run(today: AsyncStream<TodayBuckets>) async {
-        for await buckets in today {
-            todayChanged(buckets)
+    public func run(today: AsyncStream<TodayAhead>) async {
+        for await ahead in today {
+            todayChanged(ahead)
         }
         pending?.cancel()
         pending = nil
@@ -79,9 +83,9 @@ public actor SharedTodayPublisher {
     }
 
     /// A new Today list.
-    public func todayChanged(_ buckets: TodayBuckets) {
+    public func todayChanged(_ ahead: TodayAhead) {
         guard !isStopped else { return }
-        latest = buckets
+        latest = ahead
         guard timing.interval > 0 else {
             publish()
             return
@@ -98,15 +102,15 @@ public actor SharedTodayPublisher {
         }
     }
 
-    /// Writes `buckets` now, without waiting for the interval (after a background sync,
+    /// Writes `ahead` now, without waiting for the interval (after a background sync,
     /// issue #377: the app may be suspended before a waiting list has its turn). `true`
     /// when what the widgets show differs from the stored state: only then is the file
     /// written and `onChange` called (reload the widgets); an unchanged list reloads
     /// nothing, which saves WidgetKit's reload budget.
     @discardableResult
-    public func publishNow(_ buckets: TodayBuckets) -> Bool {
+    public func publishNow(_ ahead: TodayAhead) -> Bool {
         guard !isStopped else { return false }
-        latest = buckets
+        latest = ahead
         pending?.cancel()
         pending = nil
         return publish()
@@ -120,21 +124,22 @@ public actor SharedTodayPublisher {
     @discardableResult
     private func publish() -> Bool {
         guard !isStopped, let latest else { return false }
-        let state = Self.state(account: account, buckets: latest, now: now(), dayStartMinutes: dayStartMinutes())
+        let state = Self.state(
+            account: account, ahead: latest, now: now(), calendar: calendar, dayStartMinutes: dayStartMinutes())
         guard (try? container.writeState(state)) == true else { return false }
         onChange()
         return true
     }
 
-    /// The state the widgets get for `buckets`: the open Overdue, Today and This Evening
-    /// tasks (the Watch's snapshot rules and cap), and which of them cannot be completed
-    /// there (a repeating series).
+    /// The state the widgets get for `ahead`: the open Overdue, Today and This Evening
+    /// tasks at `now` and those joining on the next days (the Watch's snapshot rules and
+    /// caps), and which of them cannot be completed there (a repeating series).
     public static func state(
-        account: SharedAccount, buckets: TodayBuckets, now: Date, dayStartMinutes: Int?
+        account: SharedAccount, ahead: TodayAhead, now: Date, calendar: Calendar, dayStartMinutes: Int?
     ) -> SharedTodayState {
-        let snapshot = TodaySnapshot(generatedAt: now, buckets: buckets, dayStartMinutes: dayStartMinutes)
-        let listed = Set(snapshot.items.map(\.id))
-        let blocked = buckets.all.filter {
+        let snapshot = TodaySnapshot(at: now, ahead: ahead, calendar: calendar, dayStartMinutes: dayStartMinutes)
+        let listed = Set((snapshot.items + (snapshot.ahead ?? []).flatMap(\.items)).map(\.id))
+        let blocked = ahead.tasks.filter {
             listed.contains($0.id) && ($0.isRecurring || !$0.canChangeCompletion)
         }.map(\.id)
         return SharedTodayState(account: account, today: snapshot, notCompletableTaskIDs: blocked)

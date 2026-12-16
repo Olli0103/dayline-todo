@@ -21,8 +21,12 @@ Projects, search and editing are on iPhone and Mac.
 
 ## When the iPhone isn't near
 
-Changes stay on your Watch and are sent when the iPhone is in reach again.
+Changes stay on your Watch and are sent when the iPhone is in reach again. **Today** stays right for up to a week. The date above the list shows when it last came from your iPhone.
+
+## Not assigned yet
+
+Tasks you dictate before the Watch knows your account wait under **Not assigned yet**. Once an account is open on your iPhone, choose **Add to Inbox**. To remove one, swipe left on it and choose **Delete**.
 
 ## If the list is out of date
 
-On the iPhone, open **Settings** › **Apple Watch** and choose **Send Today Now**. If the Watch asks for an update, install the current version on both devices. The page appears only when a Watch is paired.
+The Watch asks your iPhone for new data when it's in reach. To send it yourself, open **Settings** › **Apple Watch** on the iPhone and choose **Send Today Now**. If the Watch asks for an update, install the current version on both devices. The page appears only when a Watch is paired.

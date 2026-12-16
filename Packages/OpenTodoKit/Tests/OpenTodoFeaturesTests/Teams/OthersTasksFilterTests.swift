@@ -95,6 +95,18 @@ struct OthersTasksFilterTests {
         #expect(withoutTheirs?.contains { $0.id == measureHallway } == false)
     }
 
+    @Test("The week the Watch and the widgets get follows the switch, and keeps how far it reaches")
+    func aheadFeed() async throws {
+        let repository = makeTeamRepository()
+        let all = await value(of: repository.todayAhead(days: TodayAhead.sharedDays)) { _ in true }
+        #expect(all?.tasks.contains { $0.id == measureHallway } == true)
+        let hidden = await value(of: OthersTasksFilter.todayAhead(of: repository)) {
+            $0.tasks.contains { $0.id == orderPaint }
+        }
+        #expect(hidden?.tasks.contains { $0.id == measureHallway } == false)
+        #expect(hidden?.through != nil && hidden?.through == all?.through)
+    }
+
     @Test("The feed updates when the switch changes while it is followed, and ends with its query")
     func feedFollowsChanges() async throws {
         let repository = makeTeamRepository()

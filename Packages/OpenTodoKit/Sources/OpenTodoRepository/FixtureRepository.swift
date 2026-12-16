@@ -49,6 +49,7 @@ public actor FixtureRepository: Repository {
 
     private enum Observer: Sendable {
         case today(AsyncStream<TodayBuckets>.Continuation)
+        case todayAhead(Int, AsyncStream<TodayAhead>.Continuation)
         case upcoming(AsyncStream<[UpcomingDay]>.Continuation)
         case counts(AsyncStream<OpenTaskCounts>.Continuation)
         case inbox(AsyncStream<[TaskItem]>.Continuation)
@@ -903,6 +904,10 @@ public actor FixtureRepository: Repository {
         observe { .today($0) }
     }
 
+    public nonisolated func todayAhead(days: Int) -> AsyncStream<TodayAhead> {
+        observe { .todayAhead(days, $0) }.mapDistinct { $0 }
+    }
+
     public nonisolated func upcoming() -> AsyncStream<[UpcomingDay]> {
         observe { .upcoming($0) }
     }
@@ -1108,6 +1113,13 @@ public actor FixtureRepository: Repository {
 
     public func todaySnapshot() -> TodayBuckets {
         TodayBucketing.buckets(for: dayListTasks, now: dayNow(), calendar: calendar)
+    }
+
+    public func todayAheadSnapshot(days: Int) -> TodayAhead {
+        let later = calendar.date(byAdding: .day, value: days, to: dayNow()) ?? dayNow()
+        return TodayAhead(
+            tasks: TodayBucketing.buckets(for: dayListTasks, now: later, calendar: calendar).all,
+            through: CalendarDay(later, in: calendar))
     }
 
     public func upcomingSnapshot() -> [UpcomingDay] {
@@ -1455,6 +1467,7 @@ public actor FixtureRepository: Repository {
         let result: Bool
         switch observer {
         case let .today(c): result = c.yield(todaySnapshot()).isLive
+        case let .todayAhead(days, c): result = c.yield(todayAheadSnapshot(days: days)).isLive
         case let .upcoming(c): result = c.yield(upcomingSnapshot()).isLive
         case let .counts(c): result = c.yield(openTaskCountsSnapshot()).isLive
         case let .inbox(c): result = c.yield(inboxSnapshot()).isLive

@@ -17,12 +17,15 @@ import Synchronization
 ///   `synced` only when ``Port/progress`` reports the server's confirmation, or `failed`
 ///   / `rejected`. Acks go through the queued channel and, when reachable, also as an
 ///   immediate message.
-/// - **Snapshot.** The latest Today buckets, plus Today's tasks completed today (from
+/// - **Snapshot.** Today and the days after it (``TodayAhead``), sorted at the time of
+///   sending, plus Today's tasks completed today (from
 ///   the Repository's "completed today" query, so completions made on the iPhone or the
 ///   Mac count too, and from the Watch's own commands until the query shows them) and
 ///   the IDs of applied Watch commands, go to the Watch as application context when the
 ///   content changes, at most once per ``Timing/snapshotInterval``. Only a snapshot the
-///   transport reports as ``WatchHandoff/accepted`` counts as sent (issue #405).
+///   transport reports as ``WatchHandoff/accepted`` counts as sent (issue #405). Each
+///   carries the next number of the app's ``WatchSnapshotSequence``. A Watch that asks
+///   (``WatchSnapshotRequest``) gets it again even if unchanged, at once when reachable.
 /// - **Account** (issue #149). One bridge serves one account. Its snapshots carry the
 ///   account's opaque key (``TodaySnapshot/accountKey``), and a Watch command tagged with
 ///   another account's key is never performed, acked or recorded: the bridge publishes its
@@ -120,6 +123,7 @@ public actor PhoneWatchBridge {
     private let calendar: Calendar
     private let now: @Sendable () -> Date
     private let timing: Timing
+    private let sequence: WatchSnapshotSequence
 
     private var ledger: PhoneCommandLedger
     private var intakeChain: Task<Void, Never>?
@@ -127,7 +131,16 @@ public actor PhoneWatchBridge {
     private var isRefreshing = false
     private var refreshAgain = false
 
-    private var latestBuckets: TodayBuckets?
+    /// The Repository's latest list.
+    private enum Latest {
+        /// Today and the days after it; what Today is now follows from the clock.
+        case ahead(TodayAhead)
+        /// Today as it was sorted when it was reported, nothing about the days after it.
+        case buckets(TodayBuckets)
+    }
+    private var latest: Latest?
+    /// The Watch asked for a snapshot: the next one also goes as an immediate message.
+    private var isSnapshotRequested = false
     /// Today rows completed from the Watch, until the task shows up open again or the day
     /// ends. In memory only: after a restart such rows come from ``completedToday`` alone.
     private var completedFromWatch: [TaskID: TodaySnapshot.Item] = [:]
@@ -160,9 +173,11 @@ public actor PhoneWatchBridge {
         accountKey: String? = nil,
         calendar: Calendar = .autoupdatingCurrent,
         timing: Timing = Timing(),
+        sequence: WatchSnapshotSequence = WatchSnapshotSequence(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.transport = transport
+        self.sequence = sequence
         self.storage = storage
         self.port = port
         self.accountKey = accountKey.flatMap { $0.isEmpty ? nil : $0 }
@@ -176,7 +191,7 @@ public actor PhoneWatchBridge {
 
     /// Runs until cancelled: publishes Today updates, and re-checks the progress of
     /// outstanding commands at the start and on every Repository status change.
-    public func run(today: AsyncStream<TodayBuckets>, statusChanges: AsyncStream<Void>) async {
+    public func run(today: AsyncStream<TodayAhead>, statusChanges: AsyncStream<Void>) async {
         await run(today: today, completedToday: nil, statusChanges: statusChanges)
     }
 
@@ -184,12 +199,12 @@ public actor PhoneWatchBridge {
     /// today (`Repository.completedToday()`), so completions made on the iPhone or the Mac
     /// stay visible on the Watch.
     public func run(
-        today: AsyncStream<TodayBuckets>, completedToday: AsyncStream<[TaskItem]>?, statusChanges: AsyncStream<Void>
+        today: AsyncStream<TodayAhead>, completedToday: AsyncStream<[TaskItem]>?, statusChanges: AsyncStream<Void>
     ) async {
         await refreshProgress()
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
-                for await buckets in today { await self.todayChanged(buckets) }
+                for await ahead in today { await self.todayChanged(ahead) }
             }
             if let completedToday {
                 group.addTask {
@@ -237,6 +252,10 @@ public actor PhoneWatchBridge {
         peerCompatibility = peerCompatibility.updated(by: inbound)
         // Snapshots and acks only go the other way; anything else is not for us.
         if case .incompatible = inbound { republish() }
+        if case .snapshotRequest = inbound {
+            isSnapshotRequested = true
+            republish()
+        }
         guard let accountKey, case let .commands(received) = inbound, !received.isEmpty else { return }
         let commands = received.filter { $0.belongs(toAccount: accountKey) }
         if commands.count < received.count { republish() }
@@ -360,7 +379,7 @@ public actor PhoneWatchBridge {
         switch command.kind {
         case .complete:
             let current =
-                latestBuckets.flatMap { buckets in
+                buckets(at: now()).flatMap { buckets in
                     buckets.all.first { $0.id == command.taskID }.map {
                         TodaySnapshot.Item(
                             $0, isOverdue: buckets.overdue.contains($0), isEvening: buckets.evening.contains($0))
@@ -426,11 +445,32 @@ public actor PhoneWatchBridge {
 
     // MARK: - Snapshot
 
-    /// A new Today list from the Repository.
+    /// A new list of Today and the days after it from the Repository.
+    public func todayChanged(_ ahead: TodayAhead) {
+        todayChanged(.ahead(ahead))
+    }
+
+    /// A new Today list from the Repository, without the days after it.
     public func todayChanged(_ buckets: TodayBuckets) {
-        latestBuckets = buckets
+        todayChanged(.buckets(buckets))
+    }
+
+    private func todayChanged(_ new: Latest) {
+        latest = new
         awaitingBucketsSince = nil
         schedulePublish()
+    }
+
+    /// Today at `date`. From ``TodayAhead`` by the clock, so it is right also when the app
+    /// was suspended since the list came, and the day turned.
+    private func buckets(at date: Date) -> TodayBuckets? {
+        switch latest {
+        case let .ahead(ahead):
+            let dayStart = DayStart(minutes: port.dayStartMinutes() ?? 0)
+            return ahead.buckets(now: dayStart.accountTime(date, in: calendar), calendar: calendar)
+        case let .buckets(buckets): return buckets
+        case nil: return nil
+        }
     }
 
     /// A new "completed today" list from the Repository (most recently completed first).
@@ -455,7 +495,7 @@ public actor PhoneWatchBridge {
     private var publishGeneration = 0
 
     private func schedulePublish() {
-        guard !isClosed, latestBuckets != nil else { return }
+        guard !isClosed, latest != nil else { return }
         let delay = timing.publishDelay(
             now: now(), lastPublishedAt: lastPublishedAt, awaitingBucketsSince: awaitingBucketsSince)
         publishGeneration += 1
@@ -484,11 +524,18 @@ public actor PhoneWatchBridge {
     }
 
     private func publishNow() {
-        guard !isClosed, let snapshot = makeSnapshot() else { return }
+        guard !isClosed, var snapshot = makeSnapshot() else { return }
         if let lastPublished, lastPublished.hasSameContent(as: snapshot) { return }
+        snapshot.order = sequence.next()
         guard let envelope = try? WatchEnvelope.snapshot(snapshot) else { return }
         var handoff = WatchHandoff.skipped
-        guard unlessClosed({ handoff = transport.updateLatest(envelope) }) else { return }
+        let isRequested = isSnapshotRequested
+        guard unlessClosed({
+            handoff = transport.updateLatest(envelope)
+            // The application context may take its time; the Watch waits for this one.
+            if isRequested, transport.isReachable { transport.sendNow(envelope) }
+        }) else { return }
+        isSnapshotRequested = false
         lastHandoff = handoff
         // The throttle counts every attempt; the content and "Last sent" only what
         // WatchConnectivity took. A skipped or refused snapshot is not remembered, so the
@@ -501,8 +548,8 @@ public actor PhoneWatchBridge {
     }
 
     private func makeSnapshot() -> TodaySnapshot? {
-        guard let buckets = latestBuckets else { return nil }
         let date = now()
+        guard let latest, let buckets = buckets(at: date) else { return nil }
         // "Today" is the account's day, which turns at its day start (as the Repository's
         // Today list and the Watch's re-bucketing).
         let account = TodaySnapshot(generatedAt: date, items: [], dayStartMinutes: port.dayStartMinutes())
@@ -529,10 +576,17 @@ public actor PhoneWatchBridge {
             if case .rejected = entry.stage { return false }
             return true
         }
-        return TodaySnapshot(
-            generatedAt: date, buckets: buckets, completed: Array(completed),
-            appliedCommandIDs: applied.suffix(TodaySnapshot.maximumAppliedCommandCount).map(\.commandID),
-            dayStartMinutes: account.dayStartMinutes, accountKey: accountKey)
+        let appliedIDs = applied.suffix(TodaySnapshot.maximumAppliedCommandCount).map(\.commandID)
+        switch latest {
+        case let .ahead(ahead):
+            return TodaySnapshot(
+                at: date, ahead: ahead, calendar: calendar, completed: Array(completed), appliedCommandIDs: appliedIDs,
+                dayStartMinutes: account.dayStartMinutes, accountKey: accountKey)
+        case .buckets:
+            return TodaySnapshot(
+                generatedAt: date, buckets: buckets, completed: Array(completed), appliedCommandIDs: appliedIDs,
+                dayStartMinutes: account.dayStartMinutes, accountKey: accountKey)
+        }
     }
 
     /// The most recently completed record of the repeating task `seriesID` among the

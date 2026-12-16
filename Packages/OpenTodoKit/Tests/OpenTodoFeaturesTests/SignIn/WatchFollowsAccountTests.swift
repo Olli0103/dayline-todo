@@ -92,7 +92,7 @@ struct WatchFollowsAccountTests {
             link.open(
                 PhoneWatchAccountLink.Account(key: key, storage: FileWatchBridgeStorage(fileURL: ledger), port: port),
                 feeds: PhoneWatchAccountLink.Feeds(
-                    today: repository.today(), completedToday: repository.completedToday(),
+                    today: repository.todayAhead(days: TodayAhead.sharedDays), completedToday: repository.completedToday(),
                     statusChanges: AsyncStream { _ in }))
         }
 

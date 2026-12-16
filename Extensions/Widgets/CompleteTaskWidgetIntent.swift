@@ -46,3 +46,34 @@ struct CompleteTaskWidgetIntent: AppIntent {
         return .result()
     }
 }
+
+/// The checked circle of a Today widget row: takes back a completion made in the widget
+/// that the app has not taken in yet. Once it has, the row is gone from the widget and the
+/// task is reopened in the app. Like the completion, only for the account the row was drawn
+/// for (``WidgetCompletion/undo(taskID:drawnFor:state:queued:)``).
+struct ReopenTaskWidgetIntent: AppIntent {
+    static let title = LocalizedStringResource("Mark Task as Not Done", table: "Widgets")
+    static let isDiscoverable = false
+
+    @Parameter(title: LocalizedStringResource("Task", table: "Widgets"))
+    var taskID: String
+
+    /// The account the row was drawn for (``SharedAccount/id``).
+    @Parameter(title: LocalizedStringResource("Account", table: "Widgets"))
+    var accountID: String?
+
+    init() {}
+
+    init(taskID: TaskID, account: SharedAccount?) {
+        self.taskID = taskID.rawValue
+        accountID = account?.id
+    }
+
+    func perform() async throws -> some IntentResult {
+        guard let container = AppGroup.container else { return .result() }
+        let commands = WidgetCompletion.undo(
+            taskID: taskID, drawnFor: accountID, state: container.readState(), queued: container.queuedCommands())
+        for id in commands { container.removeCommand(id) }
+        return .result()
+    }
+}

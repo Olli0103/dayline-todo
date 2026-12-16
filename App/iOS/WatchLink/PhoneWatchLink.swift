@@ -55,7 +55,7 @@ final class PhoneWatchLink {
                 key: accountKey, storage: FileWatchBridgeStorage(fileURL: ledger), port: .repository(repository)),
             // Issue #334: without the tasks assigned to others while the lists leave them out.
             feeds: PhoneWatchAccountLink.Feeds(
-                today: OthersTasksFilter.today(of: repository),
+                today: OthersTasksFilter.todayAhead(of: repository),
                 completedToday: OthersTasksFilter.completedToday(of: repository),
                 statusChanges: Self.ticks(of: repository.status())))
         connectivity?.activate()
@@ -99,7 +99,10 @@ final class PhoneWatchLink {
         if let accounts { return accounts }
         guard WCSession.isSupported() else { return nil }
         let connectivity = PhoneWatchConnectivity()
-        let accounts = PhoneWatchAccountLink(transport: connectivity)
+        // In Caches: never restored from a backup, where the count would run behind.
+        let sequence = (try? FileWatchBridgeStorage.caches(named: "watch-snapshot-sequence.json"))
+            .map { WatchSnapshotSequence(storage: $0) }
+        let accounts = PhoneWatchAccountLink(transport: connectivity, sequence: sequence ?? WatchSnapshotSequence())
         connectivity.route(to: accounts) {
             Task { @MainActor in PhoneWatchLink.shared.refreshStatus() }
         }
@@ -262,9 +265,21 @@ final class PhoneWatchConnectivity: NSObject, WCSessionDelegate, WatchTransport,
         forward(WatchEnvelope(dictionary: message))
     }
 
+    /// WatchConnectivity wakes the app in the background for a message and lets it be
+    /// suspended once the delegate call returned. The commands are stored (and acked) only
+    /// after that, so an expiring activity, begun before the call returns, keeps the app
+    /// running until they are. (`UIApplication`'s background tasks need the main actor.)
     private func forward(_ envelope: WatchEnvelope?) {
         guard let envelope, let link = target.withLock({ $0.link }) else { return }
-        Task { @MainActor in await link.receive(envelope) }
+        let handled = DispatchSemaphore(value: 0)
+        ProcessInfo.processInfo.performExpiringActivity(withReason: "Watch message") { isExpired in
+            // Called again when the system takes the time back: lets the first call return.
+            if isExpired { handled.signal() } else { handled.wait() }
+        }
+        Task { @MainActor in
+            await link.receive(envelope)
+            handled.signal()
+        }
     }
 
     private func republish() {
