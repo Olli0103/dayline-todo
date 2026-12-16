@@ -652,9 +652,9 @@ struct MacTaskListColumn: View {
             }
             rows()
         }
-        // A completed row, kept for 0.35 s with its circle filled and its title struck through (TaskRow), animates out;
-        // with Reduce Motion it has faded out by itself and the list doesn't animate
-        // (owner decision of 2026-12-10).
+        // A completed row, its circle filled and its title struck through from the tap (TaskRow),
+        // animates out once the completion is stored (issue #36); with Reduce Motion the list
+        // doesn't animate.
         .animation(reduceMotion ? nil : .default, value: visibleRows.map(\.id))
         .focused(focus, equals: .list)
         .contextMenu(forSelectionType: TaskID.self) { ids in

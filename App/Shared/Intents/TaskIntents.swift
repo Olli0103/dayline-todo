@@ -108,7 +108,7 @@ struct CompleteTaskIntent: UndoableIntent {
         let repository = target.repository
         let outcome = await CompleteTaskAction.complete(taskID, in: repository)
         switch outcome {
-        case .completed:
+        case .completed, .partiallyCompleted:
             guard let receipt = CompletionReceipt(outcome, owner: target.owner) else {
                 throw TaskIntentError.notStored
             }
@@ -118,7 +118,13 @@ struct CompleteTaskIntent: UndoableIntent {
                 target.undo()
             }
             undoManager?.setActionName(String(localized: "Complete Task", table: "Intents"))
-            let text = TaskIntentText.completed(receipt.title)
+            // Subtasks that could not be stored stay open, and the result says so (issue #37).
+            let text =
+                if case .partiallyCompleted = outcome {
+                    TaskIntentText.partiallyCompleted(receipt.title)
+                } else {
+                    TaskIntentText.completed(receipt.title)
+                }
             return .result(
                 dialog: IntentDialog(text),
                 view: CompleteTaskSnippet(text: text, reopen: ReopenTaskIntent(receipt)))
@@ -143,6 +149,15 @@ enum TaskIntentText {
     static func completed(_ title: String?) -> LocalizedStringResource {
         if let title { return LocalizedStringResource("Completed “\(title)”.", table: "Intents") }
         return LocalizedStringResource("Task completed.", table: "Intents")
+    }
+
+    static func partiallyCompleted(_ title: String?) -> LocalizedStringResource {
+        if let title {
+            return LocalizedStringResource(
+                "Completed “\(title)”, but not every subtask could be saved. Those stay open.", table: "Intents")
+        }
+        return LocalizedStringResource(
+            "Task completed, but not every subtask could be saved. Those stay open.", table: "Intents")
     }
 
     static func alreadyCompleted(_ title: String?) -> LocalizedStringResource {

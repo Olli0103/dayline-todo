@@ -142,9 +142,9 @@ public final class SearchModel {
     }
 
     /// Completes the task (or reopens it) with undo toast. Search keeps completed
-    /// tasks, so the row stays and its checkmark plays the haptic.
+    /// tasks, so the row stays; the completion haptic plays once it is stored (issue #36).
     public func toggleCompletion(of task: TaskItem) async {
-        await undo.toggleCompletion(of: task, playsFeedback: false)
+        await undo.toggleCompletion(of: task, playsFeedback: true)
     }
 
     /// The project name a row shows.

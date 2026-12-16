@@ -871,7 +871,7 @@ struct MacShell: View {
         let rows = visibleTasks.map(\.id)
         Task {
             var removed: Set<TaskID> = [task.id]
-            let stored = await lists.undo.toggleCompletion(of: task, playsFeedback: false) { removed = $0 }
+            let stored = await lists.undo.toggleCompletion(of: task, playsFeedback: true) { removed = $0 }
             if stored, leavesList, selection == [task.id] {
                 handOverSelection(from: removed, in: rows)
             }

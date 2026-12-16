@@ -466,10 +466,10 @@ public final class UpcomingModel {
         return await undo.perform(command, action: .dueChanged)
     }
 
-    /// Completes the task (or reopens it) with undo toast. The row's checkmark plays
-    /// the haptic: the row stays, its circle filled, until it calls this (`TaskRow`).
+    /// Completes the task (or reopens it) with undo toast. The completion haptic plays
+    /// once the completion is stored (issue #36); the row's filled circle plays none.
     public func toggleCompletion(of task: TaskItem) async {
-        await undo.toggleCompletion(of: task, playsFeedback: false)
+        await undo.toggleCompletion(of: task, playsFeedback: true)
     }
 
     /// The project name a row shows.

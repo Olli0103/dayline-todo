@@ -33,6 +33,22 @@
         }
       }
     },
+    "Completed “%@”, but not every subtask could be saved. Those stay open." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist erledigt, aber nicht alle Unteraufgaben konnten gespeichert werden. Sie bleiben offen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Completed “%@”, but not every subtask could be saved. Those stay open."
+          }
+        }
+      }
+    },
     "Completed “%@”." : {
       "localizations" : {
         "de" : {
@@ -285,6 +301,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Task"
+          }
+        }
+      }
+    },
+    "Task completed, but not every subtask could be saved. Those stay open." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe erledigt, aber nicht alle Unteraufgaben konnten gespeichert werden. Sie bleiben offen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task completed, but not every subtask could be saved. Those stay open."
           }
         }
       }

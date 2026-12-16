@@ -206,6 +206,59 @@ struct CompleteTaskActionTests {
         #expect(outcome == .notStored)
         #expect(await repository.task(T.callPlumber.en)?.isCompleted == false)
     }
+
+    @Test("A subtask that cannot be stored is a partial completion; Reopen takes back what was stored, and a new run completes all (#37)")
+    func partialCompletion() async throws {
+        var data = Fixtures.sample(.english)
+        data.tasks += twoSubtasks(of: T.callPlumber.en, at: now)
+        let base = FixtureRepository(
+            projects: data.projects, tasks: data.tasks, calendar: Fixtures.referenceCalendar, now: { now })
+        let blocked = FailingTasks(["child-b"])
+        let repository = FailingWritesRepository(base: base) { blocked.contains($0.taskID) }
+
+        let outcome = await CompleteTaskAction.complete(T.callPlumber.en, in: repository, at: now)
+        guard case let .partiallyCompleted(_, commands, failedSubtasks) = outcome else {
+            Issue.record("Expected a partial completion, got \(outcome)")
+            return
+        }
+        #expect(failedSubtasks == 1)
+        #expect(commands.count == 2, "The task's and the first subtask's completion, for Undo")
+        #expect(await base.task("child-a")?.isCompleted == true)
+        #expect(await base.task("child-b")?.isCompleted == false)
+        let receipt = try #require(CompletionReceipt(outcome))
+        #expect(receipt.commands == commands, "Reopen is offered for what was stored")
+
+        #expect(await CompleteTaskAction.reopen(receipt.commands, in: repository) == .reopened)
+        #expect(await base.task(T.callPlumber.en)?.isCompleted == false)
+        #expect(await base.task("child-a")?.isCompleted == false)
+
+        blocked.clear()
+        let again = await CompleteTaskAction.complete(T.callPlumber.en, in: repository, at: now)
+        guard case let .completed(_, all) = again else {
+            Issue.record("Expected completed, got \(again)")
+            return
+        }
+        #expect(all.count == 3)
+        #expect(await base.task("child-b")?.isCompleted == true)
+    }
+
+    @Test("An account that keeps open subtasks is a full success, not a partial one (#37)")
+    func keptSubtasksAreNoFailure() async {
+        var data = Fixtures.sample(.english)
+        data.tasks += twoSubtasks(of: T.callPlumber.en, at: now)
+        let base = FixtureRepository(
+            projects: data.projects, tasks: data.tasks, calendar: Fixtures.referenceCalendar, now: { now })
+        await base.setKeepsOpenSubtasks(true)
+        let repository = FailingWritesRepository(base: base) { $0.taskID == "child-b" }
+
+        let outcome = await CompleteTaskAction.complete(T.callPlumber.en, in: repository, at: now)
+        guard case let .completed(_, commands) = outcome else {
+            Issue.record("Expected completed, got \(outcome)")
+            return
+        }
+        #expect(commands.count == 1)
+        #expect(await base.task("child-a")?.isCompleted == false)
+    }
 }
 
 /// Issue #420: Complete Task's result names the task and offers Reopen, which takes back

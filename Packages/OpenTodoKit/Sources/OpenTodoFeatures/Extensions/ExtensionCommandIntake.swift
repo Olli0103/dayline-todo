@@ -7,6 +7,9 @@ import OpenTodoRepository
 public struct ExtensionIntakeReport: Hashable, Sendable {
     /// Commands stored in the account's database now (to be sent with the next sync).
     public var stored: [CommandID] = []
+    /// Completions whose task was stored but not every open subtask (issue #37): the
+    /// command stays queued, and a later intake completes only the subtasks still open.
+    public var partiallyStored: [CommandID] = []
     /// Commands taken in before (a repeated intake after a crash): removed, nothing written.
     public var alreadyTakenIn: [CommandID] = []
     /// Commands that can never be applied (another account's, an unknown or repeating task,
@@ -19,7 +22,7 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
     public init() {}
 
     /// Something was written: the app should sync.
-    public var hasChanges: Bool { !stored.isEmpty }
+    public var hasChanges: Bool { !stored.isEmpty || !partiallyStored.isEmpty }
 }
 
 /// The app's side of the extensions' queue (WP-51; docs/architecture.md, "Widgets and
@@ -36,7 +39,10 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
 ///   repeated command ID while its ops are queued, a created task by its task ID (generated
 ///   in the extension), and a completion by the task being completed already;
 /// - a command that could not be stored stays queued, and so do the ones after it, so the
-///   commands are applied in the order they were made.
+///   commands are applied in the order they were made;
+/// - a completion whose task was stored but not every subtask stays queued and is marked
+///   in the ledger (``ExtensionCommandLedger/unfinished``): the next intake, also after a
+///   restart, completes only the subtasks still open, and none once the task was reopened.
 ///
 /// **Only the open account.** A command queued for another account is dropped (the account
 /// signed out meanwhile, or another one signed in): nothing is kept for a later account,
@@ -118,8 +124,18 @@ public actor ExtensionCommandIntake {
                 container.removeCommand(command.id)
                 report.alreadyTakenIn.append(command.id)
             case .refused:
+                if ledger.isUnfinished(command.id) {
+                    ledger.forgetUnfinished(command.id)
+                    persistLedger()
+                }
                 container.removeCommand(command.id)
                 report.dropped.append(command.id)
+            case .partiallyStored:
+                // The task's own completion is stored, in order with the commands after it;
+                // the file stays for the subtasks still to store.
+                ledger.markUnfinished(command.id)
+                persistLedger()
+                report.partiallyStored.append(command.id)
             case .notStored:
                 report.stoppedEarly = true
                 return
@@ -129,6 +145,9 @@ public actor ExtensionCommandIntake {
 
     private enum Outcome {
         case stored
+        /// The task's completion was stored, but a subtask's could not be; try that again
+        /// later.
+        case partiallyStored
         /// The change is there already (an earlier intake that stopped before the ledger
         /// was written).
         case nothingToDo
@@ -164,30 +183,54 @@ public actor ExtensionCommandIntake {
 
     /// Completes the task as a list does (with its open subtasks unless the account keeps
     /// them, ``SubtreeCompletion``); the task's own command carries `commandID`.
+    ///
+    /// A command marked unfinished (an earlier intake stored the task but not every
+    /// subtask) completes only the subtasks still open, as the account's setting says now;
+    /// once the task was reopened meanwhile (Undo), nothing more.
     private func complete(_ taskID: TaskID, commandID: CommandID, at date: Date) async -> Outcome {
         let stored: TaskItem?
         // A task that cannot be read now is not gone: the command stays queued.
         do { stored = try await repository.currentTask(taskID) } catch { return .notStored }
         guard let task = stored, !task.isDeleted else { return .refused }
-        if task.isCompleted { return .nothingToDo }
+        let resumes = ledger.isUnfinished(commandID)
+        if resumes != task.isCompleted { return .nothingToDo }
         // The widget queues task completions. A series needs an occurrence action.
         guard !task.isRecurring, task.canChangeCompletion else { return .refused }
-        guard var commands = try? await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
-            !commands.isEmpty
-        else { return .notStored }
-        commands[0] = .complete(task, at: date, id: commandID)
-        do {
-            try await repository.perform(commands[0])
-        } catch is CommandError {
-            return .refused
-        } catch {
-            return .notStored
+        let subtasks: [Command]
+        if resumes {
+            let keeps = await repository.currentKeepsOpenSubtasks()
+            guard let subtree = try? await repository.subtree(of: task.id) else { return .notStored }
+            subtasks = Array(
+                SubtreeCompletion.commands(completing: task, at: date, subtree: subtree, keepsOpenSubtasks: keeps)
+                    .dropFirst())
+        } else {
+            guard
+                let commands = try? await SubtreeCompletion.commands(
+                    completing: task, at: date, repository: repository),
+                !commands.isEmpty
+            else { return .notStored }
+            do {
+                try await repository.perform(.complete(task, at: date, id: commandID))
+            } catch is CommandError {
+                return .refused
+            } catch {
+                return .notStored
+            }
+            subtasks = Array(commands.dropFirst())
         }
-        // A subtask that cannot be stored stays open, as in the lists.
-        for command in commands.dropFirst() {
-            _ = try? await repository.perform(command)
+        // A subtask this client refuses (read-only, a series) stays open, as in the lists;
+        // one that could not be stored now is tried again by a later intake.
+        var retries = false
+        for command in subtasks {
+            do {
+                try await repository.perform(command)
+            } catch is CommandError {
+                continue
+            } catch {
+                retries = true
+            }
         }
-        return .stored
+        return retries ? .partiallyStored : .stored
     }
 
     private func persistLedger() {
@@ -207,12 +250,31 @@ struct ExtensionCommandLedger: Hashable, Sendable, Codable {
     }
 
     private(set) var entries: [Entry] = []
+    /// Completions whose task was stored but not every subtask (issue #37), until their
+    /// subtasks are stored too (``record(_:at:)``). Optional so that a ledger written
+    /// before it existed still loads.
+    private(set) var unfinished: [CommandID]?
 
     func contains(_ id: CommandID) -> Bool {
         entries.contains { $0.id == id }
     }
 
+    func isUnfinished(_ id: CommandID) -> Bool {
+        unfinished?.contains(id) ?? false
+    }
+
+    mutating func markUnfinished(_ id: CommandID) {
+        guard !isUnfinished(id) else { return }
+        unfinished = (unfinished ?? []) + [id]
+    }
+
+    mutating func forgetUnfinished(_ id: CommandID) {
+        unfinished?.removeAll { $0 == id }
+        if unfinished?.isEmpty == true { unfinished = nil }
+    }
+
     mutating func record(_ id: CommandID, at date: Date) {
+        forgetUnfinished(id)
         guard !contains(id) else { return }
         entries.append(Entry(id: id, takenInAt: date))
     }

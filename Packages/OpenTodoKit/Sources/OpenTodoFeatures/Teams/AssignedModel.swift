@@ -59,10 +59,10 @@ public final class AssignedModel {
         }
     }
 
-    /// Completes the task (or reopens it) and offers Undo. The row's checkmark has played
-    /// the haptic when its circle filled, as in every other list (issue #410).
+    /// Completes the task (or reopens it) and offers Undo. The completion haptic plays
+    /// once the completion is stored, as in every other list (issues #36, #410).
     public func toggleCompletion(of task: TaskItem) async {
-        await undo.toggleCompletion(of: task, playsFeedback: false)
+        await undo.toggleCompletion(of: task, playsFeedback: true)
     }
 
     /// The project name a row shows.

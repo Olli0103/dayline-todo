@@ -40,7 +40,7 @@ struct ListModelTests {
         #expect(await eventually { today.sections.map(\.group) == [.overdue, .today] })
     }
 
-    @Test("Completing from a list's checkmark removes the row and offers undo; the checkmark plays the haptic")
+    @Test("Completing from a list's checkmark removes the row and offers undo; the haptic plays once it is stored")
     func completeAndUndo() async {
         let repository = makeRepository()
         let (lists, run) = makeLists(repository)
@@ -51,8 +51,8 @@ struct ListModelTests {
         await lists.today.toggleCompletion(of: plumber)
         #expect(lists.undo.toast?.action == .completed(title: plumber.title))
         #expect(
-            lists.undo.completionFeedbackCount == 0,
-            "The row's checkmark played the haptic when it filled, 0.35 s before (TaskRow)")
+            lists.undo.completionFeedbackCount == 1,
+            "The list plays the haptic once the completion is stored; the row's circle plays none (#36)")
         #expect(await eventually { !lists.today.tasks.contains { $0.id == plumber.id } })
         #expect(await repository.task(plumber.id)?.isCompleted == true)
 
@@ -60,6 +60,32 @@ struct ListModelTests {
         #expect(lists.undo.toast == nil)
         #expect(await eventually { lists.today.tasks.contains { $0.id == plumber.id } })
         #expect(await repository.task(plumber.id)?.isCompleted == false)
+        #expect(lists.undo.completionFeedbackCount == 1, "Undo plays no completion haptic")
+    }
+
+    @Test(
+        "A completion that cannot be stored plays no success haptic, keeps the task open and explains why (#36)",
+        arguments: [FixtureRepository.Failure.throwing(.offline), .storageFailingOnce])
+    func failedCompletionPlaysNoHaptic(failure: FixtureRepository.Failure) async throws {
+        let repository = makeRepository()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        #expect(await eventually { lists.today.phase == .content })
+        let plumber = try #require(lists.today.buckets.today.first { $0.id == T.callPlumber.en })
+        await repository.setFailure(failure)
+
+        await lists.today.toggleCompletion(of: plumber)
+        #expect(lists.undo.completionFeedbackCount == 0)
+        #expect(lists.undo.toast == nil)
+        #expect(lists.undo.failure != nil, "The banner explains the failure, with Retry")
+        #expect(await repository.task(plumber.id)?.isCompleted == false)
+        #expect(lists.today.tasks.contains { $0.id == plumber.id }, "The task stays in the list, actionable")
+
+        // A second try once the database can be written again is a full success.
+        await repository.setFailure(nil)
+        await lists.today.toggleCompletion(of: plumber)
+        #expect(lists.undo.completionFeedbackCount == 1)
+        #expect(await repository.task(plumber.id)?.isCompleted == true)
     }
 
     @Test("Empty lists are empty, not loading, once the fixture copy is synced")
