@@ -148,6 +148,8 @@ private struct ShareForm: View {
             }
         }
         .formStyle(.grouped)
+        // Saved: an edit made while the sheet closes would be lost.
+        .disabled(model.isSaved)
         .onAppear { titleFocused = true }
     }
 }
