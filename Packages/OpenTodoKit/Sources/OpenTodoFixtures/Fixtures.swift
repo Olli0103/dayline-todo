@@ -33,7 +33,7 @@ public struct FixtureDataset: Hashable, Sendable {
     }
 }
 
-/// Invented sample data in English and German. No real tasks, names or hosts.
+/// Invented sample data in English and German. Only the in-app demo includes public blog links.
 ///
 /// Everything is deterministic: the same `now` and `calendar` always give the same
 /// data. Due dates are relative to `now`, so Today and Overdue are populated whenever

@@ -10,6 +10,8 @@ import OpenTodoRepository
 enum FixtureScenario: String, CaseIterable {
     /// The sample dataset, dated around now.
     case sample
+    /// The in-app demo with public blog links. Keep automated sample runs host-free.
+    case demo
     /// No projects and no tasks: the empty states.
     case empty
     /// Offline with the sample data cached: content stays, with last sync and
@@ -65,6 +67,7 @@ enum FixtureScenario: String, CaseIterable {
         var workspaces: [Workspace] = []
         var team = Team.none
         switch self {
+        case .demo: data = Fixtures.demo(language, now: Date(), calendar: .current)
         case .empty: data = FixtureDataset(projects: [], tasks: [])
         case .large:
             data = Fixtures.largeTaskList(
@@ -91,7 +94,8 @@ enum FixtureScenario: String, CaseIterable {
             reminders: data.reminders,
             // A thread on the expense report (issue #159), by the sample account and an
             // invented teammate.
-            comments: self == .empty ? [] : Fixtures.sampleComments(language, now: Date(), calendar: .current),
+            comments: self == .empty || self == .demo ? []
+                : Fixtures.sampleComments(language, now: Date(), calendar: .current),
             latency: self == .slow ? .milliseconds(500) : .zero,
             workspaces: workspaces,
             team: team
@@ -101,7 +105,7 @@ enum FixtureScenario: String, CaseIterable {
         let catalog = Fixtures.placeSearchCatalog(language)
         Task { await repository.setPlaceSearchCatalog(catalog) }
         switch self {
-        case .sample, .empty, .slow, .large, .workspaces, .team:
+        case .sample, .demo, .empty, .slow, .large, .workspaces, .team:
             break
         case .repeating:
             if let series {
