@@ -82,6 +82,17 @@ struct WatchTodayContentTests {
         #expect(WatchDueSummary(item: dictated, now: now, calendar: calendar) == .noDueDate)
     }
 
+    @Test("A due time today is the same instant in a Buddhist calendar")
+    func dueInstantInAnotherCalendar() {
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = calendar.timeZone
+        let due = Due.floating(CalendarDay(now, in: calendar), hour: 18)
+        let item = TodaySnapshot.Item(id: "t", title: "Task", due: due, isOverdue: false)
+        #expect(
+            WatchDueSummary(item: item, now: now, calendar: buddhist)
+                == WatchDueSummary(item: item, now: now, calendar: calendar))
+    }
+
     @Test("The Watch's own changes are overlaid, and dictated tasks listed under Added to Inbox")
     func overlaysChangesAndDictation() throws {
         var queue = WatchCommandQueue()

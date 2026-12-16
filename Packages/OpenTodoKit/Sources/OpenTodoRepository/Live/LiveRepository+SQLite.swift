@@ -12,20 +12,22 @@ extension LiveRepository {
     ///     profile>/store.sqlite`, one database per server profile and account. Keep it in
     ///     Application Support (not Caches: the outbox must never be purged by the system).
     ///   - client: the API client for that server profile.
+    ///   - calendar, calendars: see ``init(store:client:clock:calendar:calendars:options:dayChanges:userID:avatarFolder:)``.
     ///   - userID: the signed-in account's ID on the server (issue #159), `nil` when unknown.
     public static func open(
         databaseAt fileURL: URL,
         client: OpenTodoClient,
         clock: LiveRepositoryClock = .system,
-        calendar: Calendar = .current,
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system,
         options: Options = Options(),
         dayChanges: DayChangeSignal? = nil,
         userID: UserID? = nil
     ) throws -> LiveRepository {
         let store = try openStore(at: fileURL)
         return LiveRepository(
-            store: store, client: client, clock: clock, calendar: calendar, options: options, dayChanges: dayChanges,
-            userID: userID, avatarFolder: avatarFolder(forDatabaseAt: fileURL))
+            store: store, client: client, clock: clock, calendar: calendar, calendars: calendars, options: options,
+            dayChanges: dayChanges, userID: userID, avatarFolder: avatarFolder(forDatabaseAt: fileURL))
     }
 
     /// Where the profile pictures of the account whose database is at `fileURL` are cached

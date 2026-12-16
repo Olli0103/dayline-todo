@@ -56,24 +56,28 @@ public final class TodayModel {
     /// The account's team, for the tasks assigned to others; `nil` shows every task.
     public let team: TeamModel?
     @ObservationIgnored private let repository: any Repository
-    @ObservationIgnored private let calendar: Calendar
+    @ObservationIgnored private let calendars: CalendarProvider
+    private var calendar: Calendar { calendars.current }
     /// The repository's latest buckets, before the order by part of the day.
     @ObservationIgnored private var latest = TodayBuckets()
     /// The day order's places in the rows as shown, built on first use (``dayOrderIndex``).
     @ObservationIgnored private var storedDayOrderIndex: DayOrderIndex?
 
-    /// - Parameter calendar: The user's calendar: a due time is placed in a part of the day
-    ///   in its zone.
+    /// - Parameters:
+    ///   - calendar: Pins one calendar (tests, previews); `nil` follows `calendars`.
+    ///   - calendars: The user's calendar: a due time is placed in a part of the day in its
+    ///     zone, again when that changes.
     public init(
         repository: any Repository, undo: UndoCoordinator, status: StatusModel, projects: ProjectsModel,
-        team: TeamModel? = nil, calendar: Calendar = .current
+        team: TeamModel? = nil, calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system
     ) {
         self.repository = repository
         self.undo = undo
         self.status = status
         self.projects = projects
         self.team = team
-        self.calendar = calendar
+        self.calendars = calendar.map { .fixed($0) } ?? calendars
     }
 
     /// Today's badge (the sidebar's and the tab's Today count): the open tasks Today lists,
@@ -150,7 +154,14 @@ public final class TodayModel {
             group.addTask { await self.observeDayParts() }
             group.addTask { await self.observeDayOrder() }
             group.addTask { await self.observeToday() }
+            group.addTask { await self.observeCalendar() }
         }
+    }
+
+    /// Another time zone can change the order without changing the buckets, which the
+    /// repository then does not send again.
+    private func observeCalendar() async {
+        for await _ in calendars.changes() { show() }
     }
 
     private func observeDayOrder() async {

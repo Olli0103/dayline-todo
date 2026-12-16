@@ -40,8 +40,7 @@ public struct LocalDuePhrase: Hashable, Sendable {
     ///     Gregorian).
     ///   - dayStart: The account's day start.
     public init?(in line: String, now: Date, calendar: Calendar, dayStart: DayStart = .midnight) {
-        var gregorian = Calendar(identifier: .gregorian)
-        gregorian.timeZone = calendar.timeZone
+        let gregorian = calendar.storage
         let today = dayStart.day(of: now, in: gregorian)
         let phrases = LocalQuickAddGrammar(line: line, today: today, now: now, calendar: gregorian).phrases()
         guard !phrases.hasDueConflict, !phrases.hasRepeatWords else { return nil }

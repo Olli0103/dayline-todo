@@ -161,7 +161,10 @@ public actor LiveRepository: Repository {
 
     let store: any LocalStore
     let clock: LiveRepositoryClock
-    let calendar: Calendar
+    /// The user's calendar and time zone, read again for every calculation and stream.
+    let calendars: CalendarProvider
+    /// The calendar now. A write takes one copy, so its ops never mix two time zones.
+    nonisolated var calendar: Calendar { calendars.current }
     private let options: Options
     private let dayChanges: DayChangeSignal
 
@@ -224,8 +227,11 @@ public actor LiveRepository: Repository {
     ///   - store: the local working copy and outbox (``SQLiteLocalStore`` in the app).
     ///   - client: the API client for the signed-in server.
     ///   - clock: time and sleeping.
-    ///   - calendar: the user's calendar and time zone, for Today, Upcoming and the counts.
-    ///     "Today" starts at the account's synced day start (``dayStartMinutes``).
+    ///   - calendar: pins one calendar and time zone (tests); `nil` follows `calendars`.
+    ///   - calendars: the user's calendar and time zone, for Today, Upcoming, the counts and
+    ///     the reminder times a due change writes. "Today" starts at the account's synced day
+    ///     start (``dayStartMinutes``). When it changes (travel), the lists and counts are
+    ///     re-evaluated and the wait for the next day starts over.
     ///   - options: see ``Options``.
     ///   - dayChanges: when Today, Upcoming and the counts must be re-evaluated; by
     ///     default at every start of day of `calendar` (midnight plus the day start).
@@ -240,15 +246,16 @@ public actor LiveRepository: Repository {
         store: any LocalStore,
         client: OpenTodoClient,
         clock: LiveRepositoryClock = .system,
-        calendar: Calendar = .current,
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system,
         options: Options = Options(),
         dayChanges: DayChangeSignal? = nil,
         userID: UserID? = nil,
         avatarFolder: URL? = nil
     ) {
         self.init(
-            store: store, transport: client, clock: clock, calendar: calendar, options: options,
-            dayChanges: dayChanges, occurrences: client, placeSearch: client, quickAddParse: client, identity: client,
+            store: store, transport: client, clock: clock, calendar: calendar, calendars: calendars,
+            options: options, dayChanges: dayChanges, occurrences: client, placeSearch: client, quickAddParse: client, identity: client,
             userID: userID, avatars: client, avatarFolder: avatarFolder)
     }
 
@@ -258,7 +265,8 @@ public actor LiveRepository: Repository {
         store: any LocalStore,
         transport: any SyncTransport,
         clock: LiveRepositoryClock,
-        calendar: Calendar,
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system,
         options: Options,
         dayChanges: DayChangeSignal?,
         occurrences: (any OccurrenceTransport)? = nil,
@@ -277,23 +285,24 @@ public actor LiveRepository: Repository {
         self.identity = AccountIdentity(userID)
         self.store = store
         self.clock = clock
-        self.calendar = calendar
+        let calendars = calendar.map { .fixed($0) } ?? calendars
+        self.calendars = calendars
         self.options = options
-        let timeZone = calendar.timeZone
         let afterPull = AfterPullForwarder()
         let syncEngine = SyncEngine(
             store: store, transport: transport, clock: SyncEngineClock(now: clock.now, sleep: clock.sleep),
             configuration: SyncEngineConfiguration(
                 opsPerRequest: options.batchSize, automaticSync: options.autoSync, retry: options.flushRetry,
-                jitter: options.jitter, timeZone: { timeZone }),
+                jitter: options.jitter, timeZone: { calendars.current.timeZone }),
             afterPull: { _ in await afterPull.run() })
         self.syncEngine = syncEngine
         let dayStart = AccountDayStart()
         self.dayStart = dayStart
-        self.dayChanges = (dayChanges ?? .dayStarts(calendar: calendar, clock: clock) { dayStart.current })
+        self.dayChanges = (dayChanges ?? .dayStarts(calendars: calendars, clock: clock) { dayStart.current })
+            .merging(DayChangeSignal(changes: calendars.changes))
             .merging(
                 dayStart.changes(
-                    store: store, calendar: calendar, now: clock.now, activity: { syncEngine.activity() }))
+                    store: store, calendars: calendars, now: clock.now, activity: { syncEngine.activity() }))
         // Issue #223: after every pull, a series that stands on a recorded date moves on.
         afterPull.forward { [weak self] in await self?.repairSeriesAfterPull() }
     }
@@ -306,52 +315,52 @@ public actor LiveRepository: Repository {
 
     // MARK: - Reads
 
+    /// Starts `query` with the calendar and the account's "now" of the moment, and again on
+    /// every day or time zone change. Holds no reference to the repository.
+    private nonisolated func observing<Element: Sendable>(
+        _ query: @escaping @Sendable (any LocalStore, Calendar, @escaping @Sendable () -> Date) -> AsyncStream<Element>
+    ) -> @Sendable () -> AsyncStream<Element> {
+        let (store, calendars, now, dayStart, dayChanges) = (store, calendars, clock.now, dayStart, dayChanges)
+        return {
+            dayChanges.restarting {
+                let calendar = calendars.current
+                return query(store, calendar, dayStart.logicalNow(now, calendar: calendar))
+            }
+        }
+    }
+
     package nonisolated func spotlightTasks() -> AsyncStream<[TaskSummary]> {
-        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        return dayChanges.restarting { store.observeSpotlightTasks(calendar: calendar, now: now) }
-            .mapDistinct { $0 }
+        observing { $0.observeSpotlightTasks(calendar: $1, now: $2) }().mapDistinct { $0 }
     }
 
     /// Today, re-evaluated after every change and on every day change (the store's query
     /// does not tick at midnight on its own, so the stream re-subscribes). The day starts
     /// at the account's day start (``dayStartMinutes``).
     public nonisolated func today() -> AsyncStream<TodayBuckets> {
-        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        return dayChanges.restarting { store.observeToday(calendar: calendar, now: now) }
+        observing { $0.observeToday(calendar: $1, now: $2) }()
     }
 
     /// Upcoming, re-evaluated after every change and on every day change, like ``today()``.
     public nonisolated func upcoming() -> AsyncStream<[UpcomingDay]> {
-        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        return dayChanges.restarting { store.observeUpcoming(calendar: calendar, now: now) }
+        observing { $0.observeUpcoming(calendar: $1, now: $2) }()
     }
 
     /// The counts, re-evaluated after every change and on every day change (the Today
     /// count depends on the date), like ``today()``.
     public nonisolated func openTaskCounts() -> AsyncStream<OpenTaskCounts> {
-        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        return dayChanges.restarting { store.observeOpenTaskCounts(calendar: calendar, now: now) }
+        observing { $0.observeOpenTaskCounts(calendar: $1, now: $2) }()
     }
 
     public nonisolated func todayRows() -> AsyncStream<TodayBuckets> {
-        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
-        return todayRowsFeed.stream(.current) {
-            dayChanges.restarting { store.observeTodayRows(calendar: calendar, now: now) }
-        }
+        todayRowsFeed.stream(.current, observe: observing { $0.observeTodayRows(calendar: $1, now: $2) })
     }
 
     public nonisolated func upcomingRows() -> AsyncStream<[UpcomingDay]> {
-        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
-        return upcomingRowsFeed.stream(.current) {
-            dayChanges.restarting { store.observeUpcomingRows(calendar: calendar, now: now) }
-        }
+        upcomingRowsFeed.stream(.current, observe: observing { $0.observeUpcomingRows(calendar: $1, now: $2) })
     }
 
     public nonisolated func sidebarCounts() -> AsyncStream<OpenTaskCounts> {
-        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
-        return countsFeed.stream(.current) {
-            dayChanges.restarting { store.observeOpenTaskCounts(calendar: calendar, now: now) }
-        }
+        countsFeed.stream(.current, observe: observing { $0.observeOpenTaskCounts(calendar: $1, now: $2) })
     }
 
     public nonisolated func inboxRows() -> AsyncStream<[TaskItem]> {
@@ -681,9 +690,9 @@ public actor LiveRepository: Repository {
     /// issue #139): with 04:30, a task completed yesterday evening is still listed at
     /// 02:00. A changed day start restarts the stream with the new value.
     public nonisolated func completedToday() -> AsyncStream<[TaskItem]> {
-        let (store, calendar, now, dayStart) = (store, calendar, clock.now, dayStart)
+        let (store, calendars, now, dayStart) = (store, calendars, clock.now, dayStart)
         return dayChanges.restarting {
-            store.observeCompletedToday(calendar: calendar, dayStartMinutes: dayStart.currentMinutes, now: now)
+            store.observeCompletedToday(calendar: calendars.current, dayStartMinutes: dayStart.currentMinutes, now: now)
         }
     }
 

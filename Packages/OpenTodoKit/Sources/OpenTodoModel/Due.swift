@@ -71,10 +71,11 @@ public struct Due: Hashable, Sendable, Codable {
 
     /// The date and time as seen by a viewer using `calendar` (the user's calendar and
     /// zone). Floating values are used as they are; a zoned value is converted to the
-    /// viewer's zone first (server-contract.md, "Today bucketing").
+    /// viewer's zone first (server-contract.md, "Today bucketing"). The date is Gregorian
+    /// whatever `calendar` is (``Foundation/Calendar/storage``).
     public func local(in calendar: Calendar) -> (date: CalendarDay, time: WallTime?) {
         guard let instant = zonedInstant else { return (date, time) }
-        let c = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: instant)
+        let c = calendar.storage.dateComponents([.year, .month, .day, .hour, .minute], from: instant)
         return (
             CalendarDay(year: c.year ?? date.year, month: c.month ?? date.month, day: c.day ?? date.day),
             WallTime(hour: c.hour ?? 0, minute: c.minute ?? 0)
@@ -115,9 +116,11 @@ public struct CalendarDay: Hashable, Sendable, Codable, Comparable, CustomString
         self.day = day
     }
 
-    /// The day that contains `date` in `calendar`'s time zone.
+    /// The day that contains `date` in `calendar`'s time zone. Always Gregorian, the
+    /// server's date format: of `calendar` only the time zone counts
+    /// (``Foundation/Calendar/storage``).
     public init(_ date: Date, in calendar: Calendar) {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let c = calendar.storage.dateComponents([.year, .month, .day], from: date)
         self.init(year: c.year ?? 0, month: c.month ?? 0, day: c.day ?? 0)
     }
 
@@ -166,6 +169,14 @@ public struct CalendarDay: Hashable, Sendable, Codable, Comparable, CustomString
     /// Midnight at the start of this day in `calendar`'s time zone.
     public func start(in calendar: Calendar) -> Date? {
         calendar.resolve(self, WallTime(hour: 0, minute: 0))
+    }
+
+    /// The instant of this day at `time` in `calendar`'s time zone; noon unless given, which
+    /// names the same day whatever the zone's rules do at midnight. Use it, never
+    /// `DateComponents` with the user's calendar, to hand a stored day to a formatter or a
+    /// date picker: a Buddhist calendar reads the year 2026 as 1483.
+    public func instant(at time: WallTime = WallTime(hour: 12), in calendar: Calendar) -> Date? {
+        calendar.resolve(self, time)
     }
 
     /// The day `days` days after this one (negative for earlier days).
@@ -262,14 +273,16 @@ extension Calendar {
 
     /// The instant of `day` at `time` in this calendar's zone, with the server's DST
     /// rules: a time in a spring-forward gap becomes the first valid instant after the
-    /// gap; an autumn overlap resolves to its first occurrence.
+    /// gap; an autumn overlap resolves to its first occurrence. `day` is Gregorian, so the
+    /// fields are read with ``storage``.
     func resolve(_ day: CalendarDay, _ time: WallTime) -> Date? {
+        let calendar = storage
         let wanted = DateComponents(year: day.year, month: day.month, day: day.day,
                                     hour: time.hour, minute: time.minute)
-        guard var instant = date(from: wanted) else { return nil }
+        guard var instant = calendar.date(from: wanted) else { return nil }
         let fields: Set<Calendar.Component> = [.year, .month, .day, .hour, .minute]
         func matches(_ date: Date) -> Bool {
-            let c = dateComponents(fields, from: date)
+            let c = calendar.dateComponents(fields, from: date)
             return c.year == day.year && c.month == day.month && c.day == day.day
                 && c.hour == time.hour && c.minute == time.minute
         }

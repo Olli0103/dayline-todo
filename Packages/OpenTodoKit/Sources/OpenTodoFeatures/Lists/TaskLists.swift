@@ -47,18 +47,22 @@ public final class TaskLists {
     ///   - owner: Whose data `repository` holds; the fixtures for previews and tests.
     ///   - toastDuration: How long the undo toast stays.
     ///   - now: The clock for completion times and for the days Upcoming lists.
-    ///   - calendar: The user's calendar, for the days Upcoming lists and the part of the
-    ///     day a due time falls in.
+    ///   - calendar: Pins one calendar and time zone (tests, previews); `nil` follows
+    ///     `calendars`.
+    ///   - calendars: The user's calendar and time zone, for the days Upcoming lists and the
+    ///     part of the day a due time falls in. The lists follow a change while they run.
     public init(
         repository: any Repository,
         owner: RouteOwner = .fixtures,
         toastDuration: Duration = TransientUIDuration.undo,
         now: @escaping @Sendable () -> Date = { Date() },
-        calendar: Calendar = .current
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system
     ) {
         self.repository = repository
         self.owner = owner
         self.now = now
+        let calendars = calendar.map { .fixed($0) } ?? calendars
         noteDrafts = NoteDraftShelf(repository: repository)
         status = StatusModel(repository: repository)
         let undo = UndoCoordinator(repository: repository, toastDuration: toastDuration, now: now)
@@ -76,13 +80,13 @@ public final class TaskLists {
         status.structure = structure
         self.team = team
         assigned = AssignedModel(
-            repository: repository, undo: undo, status: status, projects: projects, calendar: calendar)
+            repository: repository, undo: undo, status: status, projects: projects, calendars: calendars)
         today = TodayModel(
-            repository: repository, undo: undo, status: status, projects: projects, team: team, calendar: calendar)
+            repository: repository, undo: undo, status: status, projects: projects, team: team, calendars: calendars)
         inbox = InboxModel(repository: repository, undo: undo, status: status)
         upcoming = UpcomingModel(
             repository: repository, undo: undo, status: status, projects: projects, team: team, now: now,
-            calendar: calendar)
+            calendars: calendars)
         undo.feedback.today = today
         undo.feedback.inbox = inbox
         undo.feedback.upcoming = upcoming

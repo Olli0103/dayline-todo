@@ -194,7 +194,7 @@ public actor FixtureRepository: Repository {
         reminders: [Reminder] = [],
         comments: [TaskComment] = [],
         latency: Duration = .zero,
-        calendar: Calendar = .current,
+        calendar: Calendar = .autoupdatingCurrent,
         now: @escaping @Sendable () -> Date = { Date() },
         weekStart: WeekStart = .system,
         dayStartMinutes: Int = 0,

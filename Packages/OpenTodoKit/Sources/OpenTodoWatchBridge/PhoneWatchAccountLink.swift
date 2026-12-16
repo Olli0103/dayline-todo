@@ -75,7 +75,7 @@ public final class PhoneWatchAccountLink {
 
     public init(
         transport: any WatchTransport,
-        calendar: Calendar = .current,
+        calendar: Calendar = .autoupdatingCurrent,
         timing: PhoneWatchBridge.Timing = PhoneWatchBridge.Timing(),
         now: @escaping @Sendable () -> Date = { Date() }
     ) {

@@ -129,7 +129,7 @@ struct TaskDetailDeadlineSheet: View {
 
     /// Noon of `day`, so the calendar shows the same day in every zone change.
     private func date(for day: CalendarDay) -> Date {
-        calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: 12)) ?? now
+        day.instant(in: calendar) ?? now
     }
 }
 

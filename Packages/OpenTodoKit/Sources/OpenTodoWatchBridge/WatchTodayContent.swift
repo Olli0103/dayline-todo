@@ -31,11 +31,7 @@ public enum WatchDueSummary: Hashable, Sendable {
             self = .todayAllDay
             return
         }
-        let components = DateComponents(
-            year: local.date.year, month: local.date.month, day: local.date.day,
-            hour: time.hour, minute: time.minute
-        )
-        if let date = calendar.date(from: components) {
+        if let date = local.date.instant(at: time, in: calendar) {
             self = .today(at: date)
         } else {
             self = .todayAllDay

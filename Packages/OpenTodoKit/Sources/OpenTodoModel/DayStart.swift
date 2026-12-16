@@ -11,7 +11,8 @@ import Foundation
 /// of the next day: `D` at the day start on the wall clock of `calendar`'s zone. An
 /// instant before the day start belongs to the previous day. The lists, the due labels,
 /// the When picker, completed today and the Completed list's day headings all ask this
-/// type, so they never disagree about which day it is.
+/// type, so they never disagree about which day it is. Of `calendar` only the time zone
+/// counts: days are Gregorian (``Foundation/Calendar/storage``).
 ///
 /// **Daylight saving.** Everything is worked out on the wall clock with `Calendar`, never
 /// by subtracting seconds, so a 23- or 25-hour day still starts at the day start: on the
@@ -45,7 +46,7 @@ public struct DayStart: Hashable, Sendable {
 
     /// The account's day `instant` belongs to in `calendar`'s zone.
     public func day(of instant: Date, in calendar: Calendar) -> CalendarDay {
-        let parts = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: instant)
+        let parts = calendar.storage.dateComponents([.year, .month, .day, .hour, .minute], from: instant)
         let date = CalendarDay(year: parts.year ?? 0, month: parts.month ?? 0, day: parts.day ?? 0)
         let wall = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         // At or after the day start on the wall clock, the day has begun.

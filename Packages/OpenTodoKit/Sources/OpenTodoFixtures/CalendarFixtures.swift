@@ -79,9 +79,7 @@ extension Fixtures {
 
         func at(_ day: CalendarDay, _ hour: Int, _ minute: Int = 0, in zone: Calendar? = nil) -> Date {
             let zone = zone ?? calendar
-            return zone.date(
-                from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute))
-                ?? now
+            return day.instant(at: WallTime(hour: hour, minute: minute), in: zone) ?? now
         }
 
         func event(

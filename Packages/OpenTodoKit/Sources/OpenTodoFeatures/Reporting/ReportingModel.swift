@@ -119,7 +119,7 @@ public final class ReportingModel {
     public init(
         repository: any Repository, source: (any ActivityReporting)? = nil, workspaces: WorkspaceSwitcherModel,
         projects: ProjectsModel, team: TeamModel, status: StatusModel,
-        now: @escaping @Sendable () -> Date = { Date() }, calendar: Calendar = .current
+        now: @escaping @Sendable () -> Date = { Date() }, calendar: Calendar = .autoupdatingCurrent
     ) {
         self.source = source ?? (repository as? any ActivityReporting)
         self.repository = repository
@@ -394,7 +394,7 @@ public final class ReportingModel {
 
 extension TaskLists {
     /// The model of the Reporting screen for this window.
-    public func reportingModel(calendar: Calendar = .current) -> ReportingModel {
+    public func reportingModel(calendar: Calendar = .autoupdatingCurrent) -> ReportingModel {
         ReportingModel(
             repository: repository, workspaces: workspaces, projects: projects, team: team, status: status, now: now,
             calendar: calendar)

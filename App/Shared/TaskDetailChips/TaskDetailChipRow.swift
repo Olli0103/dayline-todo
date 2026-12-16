@@ -823,7 +823,7 @@ private struct DeadlinePopover: View {
 
     /// Noon of `day`, so the calendar shows the same day in every zone change.
     private func noon(of day: CalendarDay) -> Date {
-        calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: 12)) ?? Date()
+        day.instant(in: calendar) ?? Date()
     }
 }
 #endif

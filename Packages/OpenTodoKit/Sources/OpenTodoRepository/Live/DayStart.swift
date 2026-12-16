@@ -35,6 +35,11 @@ final class AccountDayStart: Sendable {
         { self.current.accountTime(now(), in: calendar) }
     }
 
+    /// The account's day now, in the zone `calendars` has now.
+    private func today(_ now: @Sendable () -> Date, calendars: CalendarProvider) -> CalendarDay {
+        current.day(of: now(), in: calendars.current)
+    }
+
     /// Reads the synced value from `store`; keeps the current one when the read fails.
     func reload(from store: any LocalStore) async {
         guard let value = try? await UserPreferences.dayStartMinutes(in: store) else { return }
@@ -42,23 +47,22 @@ final class AccountDayStart: Sendable {
     }
 
     /// Signals when "today" may have moved although no task changed: after a sync run, the
-    /// synced day start or the logical day (``logicalNow(_:calendar:)``) differs from
+    /// synced day start or the account's day, in the current time zone, differs from
     /// what this subscriber last saw. Each subscriber keeps its own view, so Today, Upcoming
     /// and the counts all restart. Checking after every run also catches a day change the
     /// midnight timer missed while the app was suspended: the app syncs when it comes to
     /// the foreground and every 30 s while there.
     func changes(
-        store: any LocalStore, calendar: Calendar, now: @escaping @Sendable () -> Date,
+        store: any LocalStore, calendars: CalendarProvider, now: @escaping @Sendable () -> Date,
         activity: @escaping @Sendable () -> AsyncStream<SyncActivity>
     ) -> DayChangeSignal {
-        let logicalNow = logicalNow(now, calendar: calendar)
-        return DayChangeSignal {
+        DayChangeSignal {
             AsyncStream { continuation in
                 let task = Task {
-                    var seen = (minutes: self.currentMinutes, day: CalendarDay(logicalNow(), in: calendar))
+                    var seen = (minutes: self.currentMinutes, day: self.today(now, calendars: calendars))
                     for await state in activity() where !state.isSyncing {
                         await self.reload(from: store)
-                        let current = (minutes: self.currentMinutes, day: CalendarDay(logicalNow(), in: calendar))
+                        let current = (minutes: self.currentMinutes, day: self.today(now, calendars: calendars))
                         guard current != seen, !Task.isCancelled else { continue }
                         seen = current
                         continuation.yield()

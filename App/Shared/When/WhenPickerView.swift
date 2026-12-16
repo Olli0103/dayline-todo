@@ -157,8 +157,7 @@ struct WhenPickerView: View {
     }
 
     private func date(for day: CalendarDay, at time: WallTime) -> Date {
-        calendar.date(from: DateComponents(
-            year: day.year, month: day.month, day: day.day, hour: time.hour, minute: time.minute)) ?? now
+        day.instant(at: time, in: calendar) ?? now
     }
 
     // MARK: - Body
