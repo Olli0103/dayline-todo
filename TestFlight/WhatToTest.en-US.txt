@@ -1,15 +1,21 @@
-Dayline build 20261214.638 (iPhone, Mac, Apple Watch)
+Dayline build 20261216.1053 (iPhone, iPad, Mac, Apple Watch)
 
 NEW IN THIS BUILD
-- Navigate tasks with a sidebar on wide iPhone screens and tabs on smaller screens.
-- Quick Add keeps your choices while recognizing dates and other details.
-- Report problems and suggest features directly from Dayline.
-- Fixed: Sign-in can recover after a failed server check.
+- Dayline now runs natively on iPad. Resize the window to switch between the sidebar and tabs.
+- Expand subtasks, add tasks inside project sections and see progress across projects.
+- Archive and restore projects. Find labels, activity reports, missed notifications and searchable help.
+- Choose sidebar icons, task text size and completion sounds in Appearance.
+- Compare conflicting task notes and recover from interrupted offline sync.
 
 PLEASE TEST
-1. Switch between lists, open a task, return to its list and check the sidebar in landscape.
-2. Enter a date in Quick Add, change the project while typing and save the task.
-3. Try signing in again after correcting an unavailable server.
+1. On iPad or a wide iPhone, switch lists and resize or rotate the screen. Check that you can reach Labels, Archived and Trash.
+2. In a test project, collapse one section and add a task inside another. Archive and restore the project. Check that the task is still in the right section.
+3. On Mac, use Quick Entry to save a long title. Check that the full title appears in the intended project.
+4. Expand subtasks, change the text size and sidebar icons, then reopen Dayline. Check that your choices persist.
+5. Create and complete a task offline. Reconnect and verify its title and completion on a second device.
+6. Edit the same test note on two devices. Check that you can compare both versions before saving.
+7. If you have unread notifications, mark all as read and check that the bell clears.
+8. With a paired Apple Watch, check that Dayline installs and that a task completed in Today updates on iPhone.
 
 KNOWN LIMITS
 - No push: reminders and team notifications come from synced data and are refreshed in the background.
