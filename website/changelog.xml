@@ -5,9 +5,16 @@
   <link rel="alternate" type="text/html" href="https://dayline-todo.app/changelog"/>
   <link rel="self" type="application/atom+xml" href="https://dayline-todo.app/changelog.xml"/>
   <id>https://dayline-todo.app/changelog</id>
-  <updated>2026-12-14T00:00:00Z</updated>
+  <updated>2026-12-16T00:00:00Z</updated>
   <author><name>Dayline</name></author>
   <icon>https://dayline-todo.app/img/icon-256.png</icon>
+  <entry>
+    <title>Version 0.1.0 (20261216.1053)</title>
+    <link rel="alternate" type="text/html" href="https://dayline-todo.app/changelog#v0-1-0-b20261216-1053"/>
+    <id>https://dayline-todo.app/changelog#v0-1-0-b20261216-1053</id>
+    <updated>2026-12-16T00:00:00Z</updated>
+    <content type="html">&lt;h3&gt;New&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Use Dayline natively on iPad with a grouped sidebar and quick access to Trash.&lt;/li&gt;&lt;li&gt;Archive projects and restore them from the project overview on Mac, iPhone and iPad.&lt;/li&gt;&lt;li&gt;Choose from three sidebar icon styles in Appearance.&lt;/li&gt;&lt;li&gt;In Settings, tap Version five times under About to try browsing two servers together in Labs.&lt;/li&gt;&lt;li&gt;Adjust task text size in Appearance on iPhone and Mac. Smaller sizes also bring rows closer together.&lt;/li&gt;&lt;li&gt;Expand subtasks and see their progress in Today, Inbox, Upcoming and project lists.&lt;/li&gt;&lt;li&gt;Add tasks directly inside collapsible project sections and see progress across your projects.&lt;/li&gt;&lt;li&gt;Explore filters, labels, activity reports, missed notifications and searchable help on Mac, iPhone and iPad.&lt;/li&gt;&lt;li&gt;Choose a sound for checking off tasks and see a little sun when you finish the last task in Today.&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Improved&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;On wide iPhones, tasks line up consistently beside the sidebar when you switch lists.&lt;/li&gt;&lt;li&gt;The Dayline website now shows how to try sample tasks, connect your OpenTodo server and search release notes.&lt;/li&gt;&lt;li&gt;If a task note changes while you’re editing it, you can compare both versions and keep your draft.&lt;/li&gt;&lt;li&gt;If the server refuses a project, section or label edit, you can review your changes.&lt;/li&gt;&lt;/ul&gt;&lt;h3&gt;Fixed&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;Task completion circles and headings have more space beside the sidebar on large iPhones in landscape.&lt;/li&gt;&lt;li&gt;Tasks created offline now sync in order after a temporary block, so marking a task complete won’t leave it without a title.&lt;/li&gt;&lt;li&gt;If Dayline can’t open your local tasks, it explains what happened and lets you retry instead of showing an empty account.&lt;/li&gt;&lt;/ul&gt;</content>
+  </entry>
   <entry>
     <title>Version 0.1.0 (20261214.638)</title>
     <link rel="alternate" type="text/html" href="https://dayline-todo.app/changelog#v0-1-0-b20261214-638"/>

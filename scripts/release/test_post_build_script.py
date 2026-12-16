@@ -116,7 +116,7 @@ class PostBuildTests(unittest.TestCase):
         self.assert_prints_only_build_and_paths(result.stdout)
         out = self.repo / "build/changelog" / BUILD
         notes = (out / "WhatToTest.en-US.txt").read_text(encoding="utf-8")
-        self.assertTrue(notes.startswith(f"Dayline build {BUILD} (iPhone, Mac, Apple Watch)\n"))
+        self.assertTrue(notes.startswith(f"Dayline build {BUILD} (iPhone, iPad, Mac, Apple Watch)\n"))
         self.assertIn("- Snooze a task until tonight.", notes)
         self.assertIn("PLEASE TEST\n1. Snooze a task.", notes)
         self.assertIn("KNOWN LIMITS\n- No widgets yet.", notes)
