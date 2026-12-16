@@ -46,9 +46,22 @@ final class PhoneShellUITests: XCTestCase {
         let title = element("quick-add-title", in: app)
         XCTAssertTrue(title.waitForExistence(timeout: 10), "Command-N opens Quick Add")
 
-        // Nothing typed: Cancel closes without asking.
-        app.buttons["quick-add-cancel"].tap()
-        waitUntil("Quick Add closes", in: app) { !element("quick-add-title", in: app).exists }
+        // The title exists before the keyboard has finished moving the sheet.
+        // Tap once, after Cancel has reached its final position.
+        let cancel = app.buttons["quick-add-cancel"].firstMatch
+        let keyboard = app.keyboards.firstMatch
+        var previous = CGRect.null
+        waitUntil("Cancel settles above the keyboard", in: app) {
+            guard keyboard.exists, keyboard.frame.height > 100, cancel.isHittable else {
+                previous = .null
+                return false
+            }
+            let frame = cancel.frame
+            defer { previous = frame }
+            return frame == previous && frame.maxY <= keyboard.frame.minY + 0.5
+        }
+        cancel.tap()
+        waitUntil("Quick Add closes", in: app) { !title.exists }
         draftCleanup.draftWasDiscarded()
     }
 

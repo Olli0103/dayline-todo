@@ -263,7 +263,7 @@ final class QuickAddTests: XCTestCase {
             scroll(in: app, barTop: barTop, towardsEnd: false) {
                 let top = sheet.title.frame.minY
                 defer { lastTop = top }
-                return top == lastTop
+                return abs(top - lastTop) <= 0.5 && sheet.date.frame.minY >= barTop - 0.5
             }, "The title stops at its start (\(sheet.title.frame))")
         XCTAssertGreaterThanOrEqual(sheet.title.frame.minY, window.minY, "The first line is on screen")
         XCTAssertGreaterThanOrEqual(
@@ -404,23 +404,31 @@ final class QuickAddTests: XCTestCase {
         return sheet
     }
 
-    /// The sheet moves with the keyboard and settles on its content height: waits until Add
-    /// stands still above the keyboard, and the keyboard reaches at least up to
-    /// `keyboardTop` where one is given.
+    /// XCUITest can expose a keyboard accessory strip while the software keyboard is
+    /// hidden. Require the full keyboard and the fixed controls to settle together.
     @MainActor
     private func waitUntilSettled(
         _ sheet: Sheet, keyboardTop: CGFloat? = nil, _ what: String, in app: XCUIApplication,
         file: StaticString = #filePath, line: UInt = #line
     ) {
-        var add = CGRect.null
-        var keyboard = CGRect.null
-        waitUntil("\(what) (Add at \(add), keyboard at \(keyboard))", in: app, file: file, line: line) {
-            guard sheet.keyboard.exists else { return false }
-            let last = add
-            add = sheet.add.frame
-            keyboard = sheet.keyboard.frame
-            if let keyboardTop, keyboard.minY > keyboardTop + 0.5 { return false }
-            return add == last && add.maxY <= keyboard.minY + 0.5
+        var previous: [CGRect] = []
+        waitUntil("\(what) (keyboard, Add, target: \(previous))", in: app, file: file, line: line) {
+            guard sheet.keyboard.exists else {
+                previous = []
+                return false
+            }
+            let keyboard = sheet.keyboard.frame
+            let add = sheet.add.frame
+            let target = sheet.target.frame
+            guard keyboard.height > 100, keyboard.minY <= (keyboardTop ?? .infinity) + 0.5,
+                add.maxY <= keyboard.minY + 0.5, target.maxY <= keyboard.minY + 0.5
+            else {
+                previous = []
+                return false
+            }
+            let current = [keyboard, add, target]
+            defer { previous = current }
+            return previous == current
         }
     }
 
