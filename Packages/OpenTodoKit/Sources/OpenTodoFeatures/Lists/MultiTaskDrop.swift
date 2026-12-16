@@ -40,7 +40,7 @@ extension TaskLists {
         if tasks.count == 1 { return await drop(tasks[0], onDay: day) }
         let movable = tasks.filter(canMove)
         guard !movable.isEmpty else { return false }
-        let units = movable.compactMap { Self.planning($0, on: day).map { [$0] } }
+        let units = movable.compactMap { planning($0, on: day).map { [$0] } }
         return await undo.perform(units: units, action: .scheduled(.date(day)))
     }
 
@@ -163,7 +163,7 @@ extension TaskLists {
         for task in placed {
             if listed.contains(task.id) {
                 plan.place(task.id.rawValue, among: upcoming.dayOrderGroup(of: task)?.map(\.id.rawValue) ?? [])
-            } else if let command = Self.planning(task, on: day) {
+            } else if let command = planning(task, on: day) {
                 planned.append(command)
                 plan.join(task.id.rawValue)
             }
@@ -173,9 +173,9 @@ extension TaskLists {
     }
 
     /// The command that moves `task` to `day` with its time kept; `nil` when it is there.
-    private static func planning(_ task: TaskItem, on day: CalendarDay) -> Command? {
+    private func planning(_ task: TaskItem, on day: CalendarDay) -> Command? {
         var edited = task
-        edited.due = DueEditing.due(task.due, on: day)
+        edited.due = DueEditing.due(task.due, on: day, calendar: upcoming.calendar)
         return Command.update(task, to: edited)
     }
 }

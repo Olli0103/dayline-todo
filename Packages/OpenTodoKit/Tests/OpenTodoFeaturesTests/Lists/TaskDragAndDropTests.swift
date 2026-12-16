@@ -264,6 +264,18 @@ struct TaskDragAndDropTests {
         #expect(await repository.task("a")?.due == expected)
         await lists.undo.undo()
 
+        // A multi-row drag uses the same viewer calendar on both drop targets.
+        let other = try #require(await repository.task("b"))
+        #expect(await lists.drop([stored, other], onDay: day))
+        #expect(await repository.task("a")?.due == expected)
+        #expect(await repository.task("b")?.due == .allDay(day))
+        await lists.undo.undo()
+        #expect(await repository.task("a")?.due == stored.due)
+        #expect(await lists.dropInUpcoming([stored, other], at: 0, in: [], day: day))
+        #expect(await repository.task("a")?.due == expected)
+        #expect(await repository.task("b")?.due == .allDay(day))
+        await lists.undo.undo()
+
         // Schedule in a menu. Tomorrow is the 12th, where Berlin already sees the task.
         #expect(await lists.schedule(stored, .tomorrow, calendar: calendar))
         #expect(await repository.task("a")?.due == stored.due)
