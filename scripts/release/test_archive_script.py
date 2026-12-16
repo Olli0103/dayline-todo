@@ -67,7 +67,7 @@ if "archive" in args:
         build_failure()
     archived_id = os.environ.get("FAKE_ARCHIVE_BUNDLE_ID") or bundle_id
     build = next(a.split("=", 1)[1] for a in args if a.startswith("CURRENT_PROJECT_VERSION="))
-    app = Path(option("-archivePath")) / "Products" / "Applications" / "OpenTodo.app"
+    app = Path(option("-archivePath")) / "Products" / "Applications" / "Dayline.app"
     privacy = {"NSPrivacyTracking": False, "NSPrivacyAccessedAPITypes": [{
         "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
         "NSPrivacyAccessedAPITypeReasons": ["CA92.1"],
@@ -77,7 +77,10 @@ if "archive" in args:
     info = plistlib.loads(Path("Config/OpenTodo-Info.plist").read_bytes())
     info.update({
         "OpenTodoDefaultServerURL": "", "OpenTodoKeychainAccessGroup": "",
-        "CFBundleDisplayName": "Dayline", "CFBundleIdentifier": archived_id, "CFBundleShortVersionString": "0.1.0",
+        "CFBundleName": "Dayline",
+        "CFBundleDisplayName": "Dayline",
+        "CFBundleExecutable": "Dayline",
+        "CFBundleIdentifier": archived_id, "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": build, "ITSAppUsesNonExemptEncryption": False, "OpenTodoAppGroup": group,
     })
     extensions = {

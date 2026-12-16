@@ -49,6 +49,7 @@ packages:
 
 targets:
   OpenTodo:
+    productName: Dayline
     type: application
     supportedDestinations: [iOS, macOS]
     sources:
@@ -64,7 +65,8 @@ targets:
         type: syncedFolder
     settings:
       base:
-        PRODUCT_NAME: OpenTodo
+        PRODUCT_NAME: Dayline
+        PRODUCT_MODULE_NAME: OpenTodo
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_APP)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodo-Info.plist
@@ -302,8 +304,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).tests
         # The app bundle has a different layout on macOS.
-        TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo
-        "TEST_HOST[sdk=macosx*]": $(BUILT_PRODUCTS_DIR)/OpenTodo.app/Contents/MacOS/OpenTodo
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Dayline.app/Dayline
+        "TEST_HOST[sdk=macosx*]": $(BUILT_PRODUCTS_DIR)/Dayline.app/Contents/MacOS/Dayline
         BUNDLE_LOADER: $(TEST_HOST)
     dependencies:
       - target: OpenTodo
@@ -343,7 +345,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).snapshottests
         TARGETED_DEVICE_FAMILY: "1,2"
-        TEST_HOST: $(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Dayline.app/Dayline
         BUNDLE_LOADER: $(TEST_HOST)
     dependencies:
       - target: OpenTodo
@@ -420,7 +422,7 @@ schemes:
       config: Debug
       captureScreenshotsAutomatically: false
       # OpenTodoTests is here only to be built and signed with the app: its bundle sits inside
-      # OpenTodo.app (the app hosts it), and an unsigned one left there by the unit test build
+      # Dayline.app (the app hosts it), and an unsigned one left there by the unit test build
       # makes signing the app fail. mac-ui-tests.sh runs the UI test classes only.
       targets:
         - OpenTodoTests

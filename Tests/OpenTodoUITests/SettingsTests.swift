@@ -455,6 +455,7 @@ final class MacSettingsTests: XCTestCase {
         for name in ["color", "compact"] {
             let option = app.buttons["settings-sidebar-\(name)"].firstMatch
             XCTAssertTrue(option.waitForExistence(timeout: 5))
+            if app.state != .runningForeground { app.activate() }
             option.click()
             XCTAssertTrue(wait(forSelected: option))
             XCTAssertFalse(original.isSelected)
@@ -470,6 +471,7 @@ final class MacSettingsTests: XCTestCase {
     func testWeekendDayPersistsAcrossRelaunch() {
         let app = launch(resettingSettings: true)
         openSettings(in: app)
+        if app.state != .runningForeground { app.activate() }
         app.toolbars.buttons["Today & Upcoming"].click()
 
         let picker = app.popUpButtons["settings-weekend"].firstMatch

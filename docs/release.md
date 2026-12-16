@@ -16,9 +16,9 @@ On iPad, check with a hardware keyboard and a trackpad:
 - Move through a list with the arrow keys and rest the pointer on rows, chips and sidebar items.
 - Open two windows side by side and one task in a window of its own. A tapped reminder opens in the window used last.
 
-Dispatch **Release CI** on `main`. It runs Full CI, checks the changelog feed and validates unsigned iOS and macOS archives, including extensions and Watch. It has no signing credentials or upload step.
+Dispatch **Release CI** on `main`. For a squash merge of an internal owner PR, the workflow can reuse the latest successful PR run when the merge and PR have identical Git trees and the same base. It requires the complete private Apple matrix and all six groups plus the public package and aggregate jobs. Missing evidence, a different tree or a focused run selects Full CI. Select `force_full` to repeat all tests. Either route checks the changelog feed and validates unsigned iOS and macOS archives, including extensions and Watch. It has no signing credentials or upload step.
 
-The local upload script and Xcode Cloud archive hook require a clean checkout and a successful latest Release CI run for that commit on `main`. If GitHub cannot confirm the run, retry after access returns. Local `--no-upload` remains available offline. For `--upload-only`, use the original clean revision. Rebuild archives with missing, dirty or mismatched revision records. Keep the existing signing, entitlement and device checks.
+The default local upload path and Xcode Cloud archive hook require a clean checkout and a successful latest Release CI run for that commit on `main`. If GitHub cannot confirm the run, retry after access returns. Local `--no-upload` remains available offline. For `--upload-only`, use the original clean revision. Rebuild archives with missing, dirty or mismatched revision records. Keep the existing signing, entitlement and device checks.
 
 The archive check also confirms that Labs is absent, that every bundle is named Dayline and that the privacy manifests are complete. See [App Review notes](app-review.md) for the reviewer text and the open points before a submission.
 

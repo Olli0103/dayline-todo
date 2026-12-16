@@ -2,7 +2,7 @@
   "sourceLanguage" : "en",
   "strings" : {
     "CFBundleDisplayName" : {
-      "comment" : "The app's name on the home screen, in the Dock and in Siri (issue #170). Targets, modules and the product stay OpenTodo.",
+      "comment" : "The app's name on the home screen, in the Dock and in Siri (issue #170). The app target and Swift module stay OpenTodo.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -20,7 +20,7 @@
       }
     },
     "CFBundleName" : {
-      "comment" : "The app's name in the Mac's app menu (About, Hide, Quit) and About window (issue #170). The generated Info.plist keeps PRODUCT_NAME (OpenTodo); this localized value is what the system shows.",
+      "comment" : "The app's name in the Mac's app menu (About, Hide, Quit) and About window (issue #170). Keep this in sync with PRODUCT_NAME for Finder and the Dock.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {

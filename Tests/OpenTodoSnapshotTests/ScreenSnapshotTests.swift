@@ -1341,6 +1341,41 @@ struct ScreenSnapshotTests {
             filePath: filePath, testName: testName, line: line, column: column)
     }
 
+    /// On iOS 27.0 at AX5, UIKit renders the two Projects bar symbols at either
+    /// of two scales, even after repeated layout. Accept only the two observed bars.
+    /// The title and list below the bar always use the case's own reference.
+    private static func screenStrategy(
+        named name: String, testName: String, directory: URL
+    ) -> Snapshotting<UIImage, UIImage> {
+        var strategy = Snapshotting<UIImage, UIImage>.image(
+            precision: precision, perceptualPrecision: perceptualPrecision, scale: 2)
+        let barURL = directory.appendingPathComponent("projects-toolbar-alt.\(name).png")
+        guard ["ax5-de", "ax5-en"].contains(name),
+            ["projects(_:)", "projectsInWorkspace(_:)", "projectsShared(_:)"].contains(testName),
+            let bar = UIImage(contentsOfFile: barURL.path),
+            let toolbar = bar.cgImage, toolbar.width == 804, toolbar.height == 224
+        else { return strategy }
+
+        let compare = strategy.diffing.diffV2
+        strategy.diffing.diffV2 = { reference, actual in
+            guard let failure = compare(reference, actual) else { return nil }
+            guard let old = reference.cgImage, let new = actual.cgImage,
+                old.width == toolbar.width, old.height > toolbar.height,
+                new.width == old.width, new.height == old.height
+            else { return failure }
+
+            let top = CGRect(x: 0, y: 0, width: toolbar.width, height: toolbar.height)
+            let body = CGRect(x: 0, y: toolbar.height, width: old.width, height: old.height - toolbar.height)
+            guard let actualBar = new.cropping(to: top),
+                let oldBody = old.cropping(to: body), let newBody = new.cropping(to: body),
+                compare(UIImage(cgImage: toolbar), UIImage(cgImage: actualBar)) == nil,
+                compare(UIImage(cgImage: oldBody), UIImage(cgImage: newBody)) == nil
+            else { return failure }
+            return nil
+        }
+        return strategy
+    }
+
     /// Compares `image` with its reference, or records it as the image of a known issue.
     /// Synchronous, so `withKnownIssue` and `withSnapshotTesting` are their synchronous
     /// forms.
@@ -1358,10 +1393,12 @@ struct ScreenSnapshotTests {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .appendingPathComponent("__Snapshots__", isDirectory: true)
+        let directory = snapshots.appendingPathComponent("ScreenSnapshotTests", isDirectory: true)
+        let strategy = Self.screenStrategy(named: name, testName: testName, directory: directory)
         let compare = { (folder: String) in
             let failure = verifySnapshot(
                 of: image,
-                as: .image(precision: Self.precision, perceptualPrecision: Self.perceptualPrecision, scale: 2),
+                as: strategy,
                 named: name,
                 snapshotDirectory: snapshots.appendingPathComponent(folder, isDirectory: true).path,
                 fileID: fileID,

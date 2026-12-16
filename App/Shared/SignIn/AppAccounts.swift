@@ -115,13 +115,13 @@ final class AppAccounts {
         return "fixtures"
     }
 
-    /// The demo data: the sample fixtures in the UI language, in memory only. Nothing
+    /// The demo data: blog and everyday tasks in the UI language, in memory only. Nothing
     /// outside the windows follows it (``accountRepository`` stays `nil`): no reminders,
     /// no Watch, and App Intents say to open the app, so nothing captured there goes into
     /// data that is gone when the app quits.
     private var demoRepository: FixtureRepository {
         if let demoStore { return demoStore }
-        let repository = FixtureScenario.sample.makeRepository()
+        let repository = FixtureScenario.demo.makeRepository()
         demoStore = repository
         return repository
     }

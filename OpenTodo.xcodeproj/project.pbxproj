@@ -148,11 +148,11 @@
 		2F50EA7CC8549E6BF622EBD0 /* OpenTodoTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = OpenTodoTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		44D29540F1D0EBECCCEF705E /* OpenTodoWatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenTodoWatchTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5A198E44D767DFE56086742C /* OpenTodoWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = OpenTodoWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		675E9AEF3E66BDCD760F50D8 /* Dayline.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Dayline.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D58C5588CD05D765202A22F /* OpenTodoShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = OpenTodoShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		839E8C719F0068DACF63F900 /* OpenTodoWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = OpenTodoWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A53C801C748AB4DE1F2ADEE8 /* OpenTodoWatchComplication.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OpenTodoWatchComplication.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A7E73A5A7D87BC1A7F2F09B0 /* OpenTodoWatchSnapshotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = OpenTodoWatchSnapshotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		B6BE98DF31BC6BB01D13DDE2 /* OpenTodo.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = OpenTodo.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F9DE200FDAD0C289CD96AE85 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -387,7 +387,7 @@
 		233BB44BBE9AD4EFF1E16A55 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				B6BE98DF31BC6BB01D13DDE2 /* OpenTodo.app */,
+				675E9AEF3E66BDCD760F50D8 /* Dayline.app */,
 				2DCD79CF17981F730A1DE7E9 /* OpenTodoDesignLab.app */,
 				6D58C5588CD05D765202A22F /* OpenTodoShare.appex */,
 				0F7F103770AF1672BD3BCAEE /* OpenTodoSnapshotTests.xctest */,
@@ -531,7 +531,7 @@
 				FEF5641E83B0040BED6E7E19 /* OpenTodoExtensionBridge */,
 			);
 			productName = OpenTodo;
-			productReference = B6BE98DF31BC6BB01D13DDE2 /* OpenTodo.app */;
+			productReference = 675E9AEF3E66BDCD760F50D8 /* Dayline.app */;
 			productType = "com.apple.product-type.application";
 		};
 		444C005D8B98F8A1BC5EC21B /* OpenTodoShare */ = {
@@ -1050,7 +1050,8 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)";
-				PRODUCT_NAME = OpenTodo;
+				PRODUCT_MODULE_NAME = OpenTodo;
+				PRODUCT_NAME = Dayline;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SUPPORTS_MACCATALYST = NO;
@@ -1086,7 +1087,8 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)";
-				PRODUCT_NAME = OpenTodo;
+				PRODUCT_MODULE_NAME = OpenTodo;
+				PRODUCT_NAME = Dayline;
 				SDKROOT = auto;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator macosx";
 				SUPPORTS_MACCATALYST = NO;
@@ -1181,8 +1183,8 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo";
-				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/Contents/MacOS/OpenTodo";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dayline.app/Dayline";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/Dayline.app/Contents/MacOS/Dayline";
 			};
 			name = Release;
 		};
@@ -1271,8 +1273,8 @@
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo";
-				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/Contents/MacOS/OpenTodo";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dayline.app/Dayline";
+				"TEST_HOST[sdk=macosx*]" = "$(BUILT_PRODUCTS_DIR)/Dayline.app/Contents/MacOS/Dayline";
 			};
 			name = Debug;
 		};
@@ -1327,7 +1329,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).snapshottests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dayline.app/Dayline";
 			};
 			name = Debug;
 		};
@@ -1360,7 +1362,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = "$(BUNDLE_ID_PREFIX).snapshottests";
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = "1,2";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/OpenTodo.app/OpenTodo";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dayline.app/Dayline";
 			};
 			name = Release;
 		};

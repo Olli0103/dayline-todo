@@ -66,7 +66,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-APP_NAME = "OpenTodo.app"
+APP_NAME = "Dayline.app"
 WATCH_APP_NAME = "OpenTodoWatch.app"
 WIDGETS_NAME = "OpenTodoWidgets.appex"
 SHARE_NAME = "OpenTodoShare.appex"
@@ -447,9 +447,11 @@ def verify(
     if not report.check(info is not None, f"{platform}: app Info.plist readable"):
         return report.failures
 
+    for key in ("CFBundleName", "CFBundleDisplayName", "CFBundleExecutable"):
+        report.check(info.get(key) == "Dayline", f"{platform}: {key} is Dayline")
+
     if platform == "ios":
         check_universal_ios(report, info, "app")
-    check_display_name(report, info, f"{platform}: app")
     check_no_labs(report, app, platform)
     check_local_networking(report, info, platform)
 
