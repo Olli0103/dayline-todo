@@ -101,7 +101,7 @@ extension TaskLists {
                 do { subtrees[task.id] = try await repository.subtree(of: task.id) } catch { failed = true }
             }
             let targets = moving.filter { subtrees[$0.id] != nil }
-            let team = await SubtreeMove.currentTeam(of: repository)
+            let team = await repository.currentTeam()
             units += BulkPlan.units(
                 for: targets, skipping: BulkPlan.covered(targets, subtrees: subtrees)
             ) { task in
