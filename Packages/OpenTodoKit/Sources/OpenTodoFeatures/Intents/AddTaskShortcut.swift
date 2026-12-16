@@ -18,13 +18,40 @@ public enum ShortcutDue {
     ///
     /// The day is always a Gregorian one, whatever calendar the device shows: that is what
     /// ``CalendarDay`` stores and the server reads.
-    public static func due(for date: Date, in timeZone: TimeZone = .autoupdatingCurrent) -> Due {
+    ///
+    /// - Parameter includesTime: The shortcut's explicit choice (issue #43): `true` keeps
+    ///   the time, also exactly midnight; `false` makes the day all-day whatever time came
+    ///   with it. `nil`, as in shortcuts made before the choice existed, reads the time as
+    ///   above, so they keep working as they did.
+    public static func due(
+        for date: Date, includesTime: Bool? = nil, in timeZone: TimeZone = .autoupdatingCurrent
+    ) -> Due {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         let day = CalendarDay(date, in: calendar)
-        guard date != calendar.startOfDay(for: date) else { return .allDay(day) }
+        switch includesTime {
+        case false?: return .allDay(day)
+        case nil: guard date != calendar.startOfDay(for: date) else { return .allDay(day) }
+        case true?: break
+        }
         let time = calendar.dateComponents([.hour, .minute], from: date)
         return .floating(day, hour: time.hour ?? 0, minute: time.minute ?? 0)
+    }
+
+    /// The due as Add Task's answer says it, on the device's clock: "Friday, 18 December
+    /// at 09:00", or the day alone for an all-day due.
+    public static func text(
+        for due: Due, calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent
+    ) -> String? {
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let local = due.local(in: gregorian)
+        guard let instant = local.date.instant(at: local.time ?? WallTime(hour: 12), in: gregorian) else { return nil }
+        var style = Date.FormatStyle(date: .complete, time: local.time == nil ? .omitted : .shortened)
+        style.calendar = calendar
+        style.timeZone = calendar.timeZone
+        style.locale = locale
+        return instant.formatted(style)
     }
 }
 

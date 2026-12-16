@@ -1104,6 +1104,54 @@
           }
         }
       }
+    },
+    "Include Time" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uhrzeit übernehmen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include Time"
+          }
+        }
+      }
+    },
+    "Keep the due date's time, also midnight. Off adds the task for the whole day." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übernimmt die Uhrzeit des Fälligkeitsdatums, auch Mitternacht. Aus fügt die Aufgabe für den ganzen Tag hinzu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the due date's time, also midnight. Off adds the task for the whole day."
+          }
+        }
+      }
+    },
+    "Added “%@” for %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ wurde für %2$@ hinzugefügt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added “%1$@” for %2$@."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

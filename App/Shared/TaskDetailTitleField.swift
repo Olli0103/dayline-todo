@@ -1,4 +1,33 @@
+import Foundation
 import SwiftUI
+
+/// Where the selection of the title field goes when its text is replaced from outside
+/// the field, while it is being edited (issue #23). Text before the change keeps its
+/// offset, text after it keeps its distance from the end, and a selection inside the
+/// change ends up after the new text. Offsets are UTF-16, as in `NSRange`.
+enum TitleSelection {
+    static func range(_ selection: NSRange, from old: String, to new: String) -> NSRange {
+        let old = Array(old.utf16)
+        let new = Array(new.utf16)
+        var prefix = 0
+        while prefix < old.count, prefix < new.count, old[prefix] == new[prefix] { prefix += 1 }
+        var suffix = 0
+        while suffix < old.count - prefix, suffix < new.count - prefix,
+            old[old.count - 1 - suffix] == new[new.count - 1 - suffix]
+        {
+            suffix += 1
+        }
+        func moved(_ offset: Int) -> Int {
+            if offset <= prefix { return offset }
+            if offset >= old.count - suffix { return min(max(offset + new.count - old.count, 0), new.count) }
+            return new.count - suffix
+        }
+        guard selection.location != NSNotFound else { return NSRange(location: new.count, length: 0) }
+        let start = moved(selection.location)
+        let end = max(moved(selection.location + selection.length), start)
+        return NSRange(location: start, length: end - start)
+    }
+}
 
 #if os(iOS)
 import UIKit
@@ -56,14 +85,26 @@ private struct TitleTextView: UIViewRepresentable {
         let environment = context.environment
         let font = (environment.font ?? .body).resolve(in: environment.fontResolutionContext).ctFont as UIFont
         let color: UIColor = environment.isEnabled ? .label : .secondaryLabel
-        view.isEditable = environment.isEnabled
-        view.isSelectable = environment.isEnabled
+        // Every keystroke updates the view (issue #23): only what changed is set, so
+        // nothing here moves the insertion point while the title is typed.
+        if view.isEditable != environment.isEnabled { view.isEditable = environment.isEnabled }
+        if view.isSelectable != environment.isEnabled { view.isSelectable = environment.isEnabled }
         if view.font != font { view.font = font }
         if view.textColor != color { view.textColor = color }
-        if view.text != text {
-            view.attributedText = NSAttributedString(string: text, attributes: [
-                .font: font, .foregroundColor: color, .paragraphStyle: Self.paragraph,
-            ])
+        // While a word is composed (marked text), the view's text is ahead of the binding.
+        if view.text != text, view.markedTextRange == nil {
+            // New text puts the insertion point at the end; a title changed from
+            // elsewhere (Undo, a sync) keeps it where it was, relative to the change.
+            let old = view.text ?? ""
+            let selection = view.selectedRange
+            view.attributedText = NSAttributedString(
+                string: text,
+                attributes: [
+                    .font: font, .foregroundColor: color, .paragraphStyle: Self.paragraph,
+                ])
+            if view.isFirstResponder {
+                view.selectedRange = TitleSelection.range(selection, from: old, to: text)
+            }
         }
         if view.typingAttributes[.paragraphStyle] as? NSParagraphStyle != Self.paragraph {
             view.typingAttributes[.paragraphStyle] = Self.paragraph
