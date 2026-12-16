@@ -138,7 +138,9 @@ struct WhenPickerHost: ViewModifier {
     private func whenCommand(_ tasks: [TaskItem]) -> WhenCommand? {
         let planned = tasks.count == 1 ? tasks : tasks.filter { !$0.isCompleted && !$0.isDeleted }
         guard let first = planned.first else { return nil }
-        return WhenCommand { presenter.present(planned, anchor: .task(first.id)) }
+        return WhenCommand {
+            MacSelectionKeys.perform { presenter.present(planned, anchor: .task(first.id)) }
+        }
     }
     #endif
 

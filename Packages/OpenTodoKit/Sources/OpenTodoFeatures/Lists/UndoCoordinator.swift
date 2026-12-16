@@ -936,6 +936,53 @@ public final class UndoCoordinator {
         return true
     }
 
+    /// Performs task commands and then the places of several tasks in the day order as
+    /// **one** undo step: several selected tasks dropped at a line of Today or Upcoming
+    /// (``perform(_:then:action:)`` for one). `commands` is empty when they only change
+    /// places.
+    ///
+    /// Commands that fail are one failure with one Retry, which stores them alone. A place
+    /// that already agrees or is refused is left out. The place of a task whose command
+    /// was not stored is not written either.
+    /// - Returns: `true` when every command was stored and, without commands, no place
+    ///   failed for another reason than that it already agrees.
+    @discardableResult
+    func perform(_ commands: [Command], placing places: [StructureCommand], action: UndoAction) async -> Bool {
+        let before = feedback.snapshot(commands)
+        var successful: [Command] = []
+        var stored: [CommandID] = []
+        var failures: [Failed] = []
+        for (index, command) in commands.enumerated() {
+            do {
+                stored.append(try await store(command))
+                successful.append(command)
+                clearFailure(ifPerformed: command)
+            } catch is CancellationError {
+                break
+            } catch {
+                failures.append(
+                    Failed(unit: index, commands: [command], reason: Self.reason(for: error), isWholeUnit: true))
+            }
+        }
+        if let failed = Self.failure(for: failures, retryAs: .units, action: { _ in action }) { failure = failed }
+        let unplanned = Set(commands.map(\.taskID)).subtracting(successful.map(\.taskID))
+        var placesFailed = false
+        for place in places {
+            if case let .placeInDayOrder(id, _, _, _, _) = place.intent, unplanned.contains(id) { continue }
+            do {
+                stored.append(try await repository.perform(place))
+            } catch {
+                if (error as? StructureError) != .cannotMove { placesFailed = true }
+            }
+        }
+        if let first = stored.first {
+            if stored.count > 1 { groups[first] = stored }
+            if !successful.isEmpty { feedback.stored(action, successful, before: before) }
+            await offer(first, action)
+        }
+        return commands.isEmpty ? !placesFailed : successful.count == commands.count
+    }
+
     /// Offers Undo for a stored step: the toast, and ``onPerform``. A completion of a
     /// repeating task gets its dates first, and a completion that follows another closely
     /// joins it (see the type's notes).

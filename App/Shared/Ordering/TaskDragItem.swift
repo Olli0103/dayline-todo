@@ -4,9 +4,10 @@ import OpenTodoModel
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A task being dragged (issue #336): only its ID and its owner. The drop reads the task as
-/// it is stored then (``TaskLists/droppedTask(_:)``), so a drag that outlives a sync acts
-/// on the current task.
+/// A task being dragged (issue #336), or on the Mac all selected ones: only their IDs and
+/// their owner. The drop reads the tasks as they are stored then
+/// (``TaskLists/droppedTask(_:)``, ``TaskLists/droppedTasks(_:)``), so a drag that outlives
+/// a sync acts on the current tasks.
 ///
 /// The owner (issue #54) is whose data the task is in. A drop into a window of another
 /// owner, or of tasks of several owners, does nothing: the ID is never looked up in data
@@ -18,14 +19,19 @@ import UniformTypeIdentifiers
 /// identifiable items is newer than the app's systems.
 struct TaskDragItem: Codable, Hashable, Sendable, Transferable {
     let owner: RouteOwner
-    let taskID: String
+    /// In the order the list shows them.
+    let taskIDs: [String]
 
     init(_ task: TaskItem, owner: RouteOwner) {
-        self.owner = owner
-        taskID = task.id.rawValue
+        self.init([task], owner: owner)
     }
 
-    var ref: TaskRef { TaskRef(TaskID(taskID), owner: owner) }
+    init(_ tasks: [TaskItem], owner: RouteOwner) {
+        self.owner = owner
+        taskIDs = tasks.map(\.id.rawValue)
+    }
+
+    var refs: [TaskRef] { taskIDs.map { TaskRef(TaskID($0), owner: owner) } }
 
     static var transferRepresentation: some TransferRepresentation {
         CodableRepresentation(contentType: .openTodoTask)
@@ -46,10 +52,23 @@ extension TaskLists {
     /// #54), does nothing. Nonisolated: SwiftUI's drop actions are not
     /// main-actor closures, so the work hops to the main actor here.
     nonisolated func performDrop(_ items: [TaskDragItem], _ drop: @escaping @MainActor (TaskItem) async -> Void) {
-        let refs = items.map(\.ref)
+        let refs = items.flatMap(\.refs)
         Task { @MainActor in
             guard let task = await self.droppedTask(refs) else { return }
             await drop(task)
+        }
+    }
+
+    /// ``performDrop(_:_:)`` for every dragged task that is still stored, open and movable:
+    /// the Mac's selection.
+    nonisolated func performDropOfAll(
+        _ items: [TaskDragItem], _ drop: @escaping @MainActor ([TaskItem]) async -> Void
+    ) {
+        let refs = items.flatMap(\.refs)
+        Task { @MainActor in
+            let tasks = await self.droppedTasks(refs)
+            guard !tasks.isEmpty else { return }
+            await drop(tasks)
         }
     }
 }
@@ -77,3 +96,28 @@ extension DynamicViewContent {
         }
     }
 }
+
+#if os(macOS)
+extension View {
+    /// ``taskDropDestination(lists:isEnabled:_:)`` for every dragged task: the Mac drags the
+    /// whole selection. `drop` gets the tasks as stored now, in list order.
+    func tasksDropDestination(
+        lists: TaskLists, isEnabled: Bool = true, _ drop: @escaping @MainActor ([TaskItem]) async -> Void
+    ) -> some View {
+        dropDestination(for: TaskDragItem.self, isEnabled: isEnabled) { (items: [TaskDragItem], _: DropSession) in
+            lists.performDropOfAll(items, drop)
+        }
+    }
+}
+
+extension DynamicViewContent {
+    /// ``taskInsertDestination(lists:_:)`` for every dragged task.
+    func tasksInsertDestination(
+        lists: TaskLists, _ drop: @escaping @MainActor ([TaskItem], Int) async -> Void
+    ) -> some DynamicViewContent {
+        dropDestination(for: TaskDragItem.self) { (items: [TaskDragItem], index: Int) in
+            lists.performDropOfAll(items) { tasks in await drop(tasks, index) }
+        }
+    }
+}
+#endif

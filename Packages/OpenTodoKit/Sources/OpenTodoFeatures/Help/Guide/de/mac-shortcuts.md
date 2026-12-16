@@ -38,7 +38,9 @@ Jeder Befehl steht in der Menüleiste, und fast alles geht ohne Maus. Diese Tast
 | **In Projekt verschieben …** | `⇧⌘M` |
 | **Priorität** 1, 2 oder 3 | `⌥⌘1` bis `⌥⌘3` |
 | **Keine Priorität** | `⌥⌘4` |
+| Aufgabe nach oben oder unten bewegen | `⌥⌘↑` oder `⌥⌘↓` |
 | **Titel bearbeiten** | `↩` |
+| Titel in die Zwischenablage (**Kopieren**) | `⌘C` |
 | **Löschen** | `⌘⌫` |
 | Nächste oder vorige Aufgabe auswählen | `↓` oder `↑` |
 

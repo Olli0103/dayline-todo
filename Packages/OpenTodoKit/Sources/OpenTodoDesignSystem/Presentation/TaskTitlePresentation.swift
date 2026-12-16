@@ -33,6 +33,11 @@ public struct TaskTitlePresentation: Hashable, Sendable {
     public static func text(_ title: String, locale: Locale = .current) -> String {
         TaskTitlePresentation(title: title, locale: locale).text
     }
+
+    /// The ``text`` of each task on a line of its own: what the Mac copies as plain text.
+    public static func lines(_ tasks: [TaskItem], locale: Locale = .current) -> String {
+        tasks.map { text($0.title, locale: locale) }.joined(separator: "\n")
+    }
 }
 
 #if canImport(SwiftUI)

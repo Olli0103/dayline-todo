@@ -64,6 +64,53 @@ final class MacShellUITests: XCTestCase {
         XCTAssertTrue(milk.waitForExistence(timeout: 5))
     }
 
+    /// Quick Add is in front of a selected task: ⌘↩ adds the new task and ⌥⌘1 does nothing.
+    /// Neither reaches the task behind it, which nobody looks at then.
+    @MainActor
+    func testShortcutsInQuickAddLeaveTheSelectionAlone() {
+        let app = launch()
+        let milk = element("task-row-fixture-en-buy-milk", in: app)
+        app.pressKey("1", modifierFlags: .command)
+        XCTAssertTrue(milk.waitForExistence(timeout: 10))
+        app.pressKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Buy milk"))
+        let label = milk.label
+
+        app.pressKey("n", modifierFlags: .command)
+        XCTAssertTrue(element("quick-add-title", in: app).waitForExistence(timeout: 5))
+        app.typeText("Water the herbs")
+        app.typeKey("1", modifierFlags: [.command, .option])
+        app.typeKey(.return, modifierFlags: .command)
+        XCTAssertTrue(element("quick-add-title", in: app).waitForNonExistence(timeout: 5), "⌘↩ saves and closes")
+        let added = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier BEGINSWITH 'task-row-' AND label CONTAINS 'Water the herbs'")).firstMatch
+        XCTAssertTrue(added.waitForExistence(timeout: 5), "The new task is in the list")
+        XCTAssertTrue(milk.exists, "The selected task is still open")
+        XCTAssertEqual(milk.label, label, "Nor did its priority change")
+    }
+
+    /// The same under a sheet: File › Labels… with a task selected.
+    @MainActor
+    func testShortcutsUnderASheetLeaveTheSelectionAlone() {
+        let app = launch()
+        let milk = element("task-row-fixture-en-buy-milk", in: app)
+        app.pressKey("1", modifierFlags: .command)
+        XCTAssertTrue(milk.waitForExistence(timeout: 10))
+        app.pressKey(.downArrow, modifierFlags: [])
+        XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Buy milk"))
+
+        app.menuBars.menuBarItems["File"].click()
+        app.menuItems["Labels…"].click()
+        XCTAssertTrue(element("labels-new", in: app).waitForExistence(timeout: 5))
+        app.typeKey(.return, modifierFlags: .command)
+        app.typeKey("m", modifierFlags: [.command, .shift])
+        app.menuBars.menuBarItems["Task"].click()
+        XCTAssertFalse(app.menuItems["Move to Project…"].isEnabled, "The Task menu is dimmed under a sheet")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertFalse(milk.waitForNonExistence(timeout: 2), "⌘↩ completes nothing")
+        XCTAssertFalse(element("move-filter", in: app).exists, "⇧⌘M opens nothing")
+    }
+
     @MainActor
     func testSearchWithCommandF() {
         let app = launch()

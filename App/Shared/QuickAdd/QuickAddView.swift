@@ -510,6 +510,9 @@ struct QuickAddView: View {
         .keyboardShortcut(.defaultAction)
         .disabled(!model.canSave)
         .accessibilityIdentifier("quick-add-save")
+        #if os(macOS)
+        .background { commandReturn }
+        #endif
         switch style {
         case .sheet:
             button
@@ -524,6 +527,22 @@ struct QuickAddView: View {
                 .buttonStyle(.borderedProminent)
         }
     }
+
+    #if os(macOS)
+    /// ⌘↩ adds the task too, as it sends or saves a form in other Mac apps; it never reaches
+    /// Task › Complete from here. A button has one shortcut and Add has Return, so this one
+    /// has no picture and no accessibility element. With a blank title it puts the insertion
+    /// point there. Between the rows of a project (``Style/inline``) only while its title has
+    /// the keyboard: the list is in view then and can have it instead.
+    private var commandReturn: some View {
+        Button(action: submit) { Color.clear }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(model.isSaving || (style == .inline && !isTitleFocused))
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+    }
+    #endif
 
     /// Where the task goes: the Inbox or a project.
     /// `wraps`: the name may take as many lines as it needs, for the sheet's row of its

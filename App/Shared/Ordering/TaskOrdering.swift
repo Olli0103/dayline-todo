@@ -118,14 +118,20 @@ extension View {
     /// A row of the Mac's task list: ``dayOrdering(_:lists:)`` in Today's day order, else
     /// ``taskOrdering(_:lists:list:targets:dayOrder:)`` (with the day order in a day of
     /// Upcoming).
+    /// - Parameter dragged: What a drag of the row takes along: the whole selection when the
+    ///   row is part of it (``TaskLists/dragged(with:selection:in:)``). Read when a drag
+    ///   starts.
     @ViewBuilder
     func macOrdering(
-        _ task: TaskItem, lists: TaskLists, dayOrder: DayOrderPage?, list: [TaskItem]?, targets: [TaskMoveTarget]
+        _ task: TaskItem, lists: TaskLists, dayOrder: DayOrderPage?, list: [TaskItem]?, targets: [TaskMoveTarget],
+        dragged: @escaping () -> [TaskItem]
     ) -> some View {
         if dayOrder == .today {
-            dayOrdering(task, lists: lists)
+            modifier(DayOrdering(task: task, lists: lists, dragged: dragged))
         } else {
-            taskOrdering(task, lists: lists, list: list, targets: targets, dayOrder: dayOrder)
+            modifier(
+                TaskOrdering(
+                    task: task, lists: lists, list: list, targets: targets, dayOrder: dayOrder, dragged: dragged))
         }
     }
 }
@@ -163,6 +169,8 @@ extension DynamicViewContent {
 private struct DayOrdering: ViewModifier {
     let task: TaskItem
     let lists: TaskLists
+    /// What a drag takes along; `nil` for the row's task.
+    var dragged: (() -> [TaskItem])?
 
     #if os(iOS)
     @Environment(\.phoneTaskSelection) private var selection
@@ -180,7 +188,7 @@ private struct DayOrdering: ViewModifier {
         if allowsOrdering {
             let actions = TaskReorderActions.day(task, lists: lists)
             content
-                .draggable(TaskDragItem(task, owner: lists.owner))
+                .draggable(TaskDragItem(dragged?() ?? [task], owner: lists.owner))
                 .accessibilityActions {
                     if let actions {
                         TaskReorderMenuItems(actions: actions)
@@ -201,6 +209,8 @@ private struct TaskOrdering: ViewModifier {
     let targets: [TaskMoveTarget]
     /// The page whose day order moves the row (Upcoming), or `nil`.
     var dayOrder: DayOrderPage?
+    /// What a drag takes along; `nil` for the row's task.
+    var dragged: (() -> [TaskItem])?
 
     @State private var choosesTarget = false
     #if os(iOS)
@@ -235,7 +245,7 @@ private struct TaskOrdering: ViewModifier {
         if allowsOrdering {
             let actions = reorderActions
             content
-                .draggable(TaskDragItem(task, owner: lists.owner))
+                .draggable(TaskDragItem(dragged?() ?? [task], owner: lists.owner))
                 // The list's own reorder (``taskMove(_:isEnabled:_:)``) only in manual
                 // order and in the day order.
                 .moveDisabled(list == nil && dayOrder == nil)

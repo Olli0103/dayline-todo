@@ -96,9 +96,16 @@ final class MacUndoRegistrar {
 ///
 /// The titles are read again whenever an undo group closes, an undo or redo ran, text
 /// editing began or ended, text changed, or another window became key.
+///
+/// A window without tasks (the sign-in form, Help, Settings) publishes no commands. There
+/// the Edit menu shows ``responder``, which only has the text field's stack (``MacUndoMenuItems``).
 @MainActor
 @Observable
 final class MacUndoMenu {
+    /// Undo and Redo of the typing in whatever text field has the keyboard, for windows that
+    /// keep no task changes.
+    static let responder = MacUndoMenu()
+
     private(set) var state = MacUndoMenuState.unavailable
 
     @ObservationIgnored weak var undoManager: UndoManager? {
@@ -111,8 +118,18 @@ final class MacUndoMenu {
     @ObservationIgnored private var latestRegistered: [ObjectIdentifier: Int] = [:]
     /// When a manager last undid something.
     @ObservationIgnored private var latestUndone: [ObjectIdentifier: Int] = [:]
+    @ObservationIgnored private let firstResponder: @MainActor () -> NSResponder?
+    @ObservationIgnored private let send: @MainActor (Selector) -> Void
 
-    init() {
+    /// - Parameters:
+    ///   - firstResponder: What has the keyboard.
+    ///   - send: Sends an action along the responder chain.
+    init(
+        firstResponder: @escaping @MainActor () -> NSResponder? = { NSApp.keyWindow?.firstResponder },
+        send: @escaping @MainActor (Selector) -> Void = { NSApp.sendAction($0, to: nil, from: nil) }
+    ) {
+        self.firstResponder = firstResponder
+        self.send = send
         // Not `.NSUndoManagerCheckpoint`: reading `canRedo` posts it.
         let names: [Notification.Name] = [
             .NSUndoManagerDidCloseUndoGroup,
@@ -123,6 +140,7 @@ final class MacUndoMenu {
             NSText.didChangeNotification,
             NSControl.textDidEndEditingNotification,
             NSWindow.didBecomeKeyNotification,
+            NSWindow.didResignKeyNotification,
         ]
         observers = names.map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) {
@@ -145,7 +163,7 @@ final class MacUndoMenu {
     /// The manager of the key window's first responder, when it is not the window's own:
     /// a text field's, with its typing.
     private var responderManager: UndoManager? {
-        guard let manager = NSApp.keyWindow?.firstResponder?.undoManager, manager !== undoManager else { return nil }
+        guard let manager = firstResponder()?.undoManager, manager !== undoManager else { return nil }
         return manager
     }
 
@@ -166,17 +184,11 @@ final class MacUndoMenu {
         case .window:
             if action == .undo { undoManager?.undo() } else { undoManager?.redo() }
         case .responder:
-            Self.send(action)
+            // As the system's menu items do.
+            send(action == .undo ? Selector(("undo:")) : Selector(("redo:")))
         case nil:
             break
         }
-    }
-
-    /// Sends `undo:` or `redo:` along the key window's responder chain, as the system's
-    /// menu items do.
-    private static func send(_ action: MacUndoMenuState.Action) {
-        let selector = action == .undo ? Selector(("undo:")) : Selector(("redo:"))
-        NSApp.sendAction(selector, to: nil, from: nil)
     }
 
     private func stack(_ manager: UndoManager) -> MacUndoMenuState.Stack {

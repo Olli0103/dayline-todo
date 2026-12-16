@@ -26,6 +26,8 @@ struct MacWindowCommands {
     var performUndo: (MacUndoMenuState.Action) -> Void
     /// Actions on the selected task; `nil` without one.
     var selection: MacSelectionCommands?
+    /// Actions on the project selected in the sidebar; `nil` without one, and under a sheet.
+    var project: MacProjectCommands?
     /// Retries changes that failed to sync; `nil` when there are none.
     var retrySync: (() -> Void)?
     /// File › New Project… (issue #320).
@@ -57,6 +59,10 @@ struct MacSelectionCommands {
     var skip: (() -> Void)?
     /// `nil` for several tasks.
     var editTitle: (() -> Void)?
+    /// Task › Move Up and Move Down (⌥⌘↑ and ⌥⌘↓), where the list is ordered by hand (issue
+    /// #390). Set for the Task menu's one task only: working it out reads the whole list,
+    /// which is too much for every row (``TaskReorderActions/mac(_:in:projectRows:lists:)``).
+    var reorder: TaskReorderActions?
     /// One task's Schedule items (Today, Tomorrow, Next Week, No Date); `nil` for several,
     /// which get ``applyWhen``.
     var schedule: ((ScheduleOption) -> Void)?
@@ -85,6 +91,20 @@ struct MacSelectionCommands {
     }
 }
 
+/// The Project menu's actions on the project selected in the sidebar: those of its context
+/// menu there (``StructureProjectMenu``). One that the user's role or the project's state does
+/// not allow is `nil`, and its item is dimmed.
+struct MacProjectCommands {
+    var edit: (() -> Void)?
+    var newSubproject: (() -> Void)?
+    var sections: (() -> Void)?
+    var move: ((ManualOrder.Step) -> Void)?
+    var archive: (() -> Void)?
+    /// An archived project's only action.
+    var restore: (() -> Void)?
+    var delete: (() -> Void)?
+}
+
 extension FocusedValues {
     /// The key window's commands.
     @Entry var macWindow: MacWindowCommands?
@@ -93,7 +113,7 @@ extension FocusedValues {
 /// The Mac menu bar (docs/design.md, "Platform layouts › Mac": every command is in the
 /// menu bar with its shortcut).
 ///
-/// - File: New Task ⌘N (disabled until Quick Add exists), New Task with Ramble… ⌥⌘N
+/// - File: New Task ⌘N (Quick Entry when no task window is in front), New Task with Ramble… ⌥⌘N
 ///   (only while Ramble is available), New Window ⇧⌘N, Quick Entry (the floating
 ///   panel, ``QuickEntryController``) and Show Quick Entry in Menu Bar (off by default).
 ///   New Project… and Labels… (issue #320) add a project and open the labels sheet.
@@ -101,18 +121,23 @@ extension FocusedValues {
 ///   registered with the window's `UndoManager` (``MacUndoRegistrar``), and the two
 ///   items take their titles from ``MacUndoMenu`` and act on the undo stack they name:
 ///   the window's task changes, or the typing of the text field with the keyboard,
-///   whichever is newer (issue #403). Find… ⌘F focuses the toolbar's
-///   search field.
+///   whichever is newer (issue #403). In a window without tasks, such as the sign-in form
+///   or Help, they undo typing (``MacUndoMenuItems``). Find… ⌘F focuses the toolbar's
+///   search field. The system's Copy ⌘C and Delete act on the selected tasks while the list
+///   has the keyboard.
 /// - View: Inbox ⌘1, Today ⌘2, Upcoming ⌘3, Completed ⌘4, Show Completed ⇧⌘H (the
 ///   selected project's completed tasks, #168; dimmed without a project), Show/Hide
 ///   Inspector ⌥⌘I, and the system's sidebar toggle.
 /// - Task: Complete ⌘↩ (or Mark as Not Done), Skip (a repeating task's current
 ///   occurrence, issue #221; also in the context menu), When… ⌘S (the When popover, WP-37b),
 ///   Schedule, Move to Project… ⇧⌘M (a sheet that works with the keyboard only),
-///   Priority › Priority 1–3 and No Priority ⌥⌘1–⌥⌘4 (owner decision Q7, #116), Edit
-///   Title, Delete ⌘⌫ (with its subtree, issue #148; wherever the keyboard focus is in
-///   the window, except in a text field, issue #422), Retry Sync. The context menu keeps Move to Project as a submenu;
+///   Priority › Priority 1–3 and No Priority ⌥⌘1–⌥⌘4 (owner decision Q7, #116), Move Up
+///   ⌥⌘↑ and Move Down ⌥⌘↓, Edit Title, Delete ⌘⌫ (with its subtree, issue #148; wherever
+///   the keyboard focus is in the window, except in a text field, issue #422), Retry Sync.
+///   None of them reaches the selection while Quick Add, a sheet or a popover is in front of
+///   the list. The context menu keeps Move to Project as a submenu;
 ///   docs/help/mac-commands.md lists every command.
+/// - Project: the selected project's context menu (``MacProjectCommands``). No shortcuts.
 ///
 /// Several tasks (issue #194): Shift-click and Command-click select several rows, ⌘A
 /// selects every row and Esc clears the selection. Complete, When…, Schedule, Move to
@@ -135,12 +160,17 @@ struct MacCommands: Commands {
 
         CommandGroup(replacing: .newItem) {
             Button {
-                window?.newTask?()
+                // Without a task window in front (all are closed, or Help is), the task is
+                // captured in Quick Entry.
+                if let newTask = window?.newTask {
+                    newTask()
+                } else {
+                    quickEntry.show(from: .menu)
+                }
             } label: {
                 Text("New Task", tableName: "Mac")
             }
             .keyboardShortcut("n")
-            .disabled(window?.newTask == nil)
 
             if let newTaskWithRamble = window?.newTaskWithRamble {
                 Button(action: newTaskWithRamble) {
@@ -190,19 +220,7 @@ struct MacCommands: Commands {
         }
 
         CommandGroup(replacing: .undoRedo) {
-            let undo = window?.undo ?? .unavailable
-
-            Button(undo.undoTitle) {
-                window?.performUndo(.undo)
-            }
-            .keyboardShortcut("z")
-            .disabled(!undo.canUndo)
-
-            Button(undo.redoTitle) {
-                window?.performUndo(.redo)
-            }
-            .keyboardShortcut("z", modifiers: [.command, .shift])
-            .disabled(!undo.canRedo)
+            MacUndoMenuItems()
         }
 
         CommandGroup(before: .textEditing) {
@@ -336,6 +354,24 @@ struct MacCommands: Commands {
             Divider()
 
             Button {
+                selection?.reorder?.move(.up)
+            } label: {
+                Text("Move Up", tableName: "Ordering")
+            }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            .disabled(selection?.reorder?.canMoveUp != true)
+
+            Button {
+                selection?.reorder?.move(.down)
+            } label: {
+                Text("Move Down", tableName: "Ordering")
+            }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .disabled(selection?.reorder?.canMoveDown != true)
+
+            Divider()
+
+            Button {
                 selection?.editTitle?()
             } label: {
                 Text("Edit Title", tableName: "Mac")
@@ -359,6 +395,70 @@ struct MacCommands: Commands {
             }
             .disabled(window?.retrySync == nil)
         }
+
+        CommandMenu(Text("Project", tableName: "Mac")) {
+            MacProjectMenuItems(project: window?.project)
+        }
+    }
+}
+
+/// Edit › Undo and Redo: the key window's own (``MacWindowCommands/undo``), else the text
+/// field's that has the keyboard, in a window without tasks. Without that fallback ⌘Z did
+/// nothing in the sign-in form or in Help's search field. A view, so that it follows
+/// ``MacUndoMenu/responder``.
+struct MacUndoMenuItems: View {
+    @FocusedValue(\.macWindow) private var window
+    private let responder = MacUndoMenu.responder
+
+    var body: some View {
+        let undo = window?.undo ?? responder.state
+
+        Button(undo.undoTitle) { perform(.undo) }
+            .keyboardShortcut("z")
+            .disabled(!undo.canUndo)
+
+        Button(undo.redoTitle) { perform(.redo) }
+            .keyboardShortcut("z", modifiers: [.command, .shift])
+            .disabled(!undo.canRedo)
+    }
+
+    private func perform(_ action: MacUndoMenuState.Action) {
+        if let window {
+            window.performUndo(action)
+        } else {
+            responder.perform(action)
+        }
+    }
+}
+
+/// The Project menu: the commands of the selected project's context menu in the sidebar,
+/// dimmed where they don't apply. Restore takes Archive's place for an archived project.
+private struct MacProjectMenuItems: View {
+    let project: MacProjectCommands?
+
+    var body: some View {
+        item(Text("Edit…", tableName: "Structure"), project?.edit)
+        item(Text("New Sub-project…", tableName: "Structure"), project?.newSubproject)
+        item(Text("Sections…", tableName: "Structure"), project?.sections)
+        Divider()
+        item(Text("Move Up", tableName: "Structure"), project?.move.map { move in { move(.up) } })
+        item(Text("Move Down", tableName: "Structure"), project?.move.map { move in { move(.down) } })
+        Divider()
+        if let restore = project?.restore {
+            item(Text("Restore", tableName: "Structure"), restore)
+        } else {
+            item(Text("Archive…", tableName: "Structure"), project?.archive)
+        }
+        item(Text("Delete…", tableName: "Structure"), project?.delete)
+    }
+
+    private func item(_ title: Text, _ action: (() -> Void)?) -> some View {
+        Button {
+            action?()
+        } label: {
+            title
+        }
+        .disabled(action == nil)
     }
 }
 
