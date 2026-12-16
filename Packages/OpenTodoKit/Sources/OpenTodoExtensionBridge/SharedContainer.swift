@@ -11,7 +11,8 @@ import OpenTodoModel
 ///   writing: every write is a new file put in place atomically.
 /// - `open-request.json`: the latest ``SharedOpenRequest``.
 ///
-/// None of it is part of the device's backups (``keepOutOfBackups(_:)``).
+/// None of it is part of the device's backups (``keepOutOfBackups(_:)``), and all of it is
+/// encrypted until the device is unlocked once after a restart (``protectExistingFiles(_:)``).
 ///
 /// Every write is atomic (written next to the target, then moved over it), so a reader in
 /// another process sees the old file or the new one, never half of one. A file that does
@@ -51,6 +52,40 @@ public struct SharedContainer: Hashable, Sendable {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         try? exclude(url)
+    }
+
+    // MARK: - File protection
+
+    /// How every file is written. On iPhone, iPad and Watch with
+    /// `completeUntilFirstUserAuthentication`, like the account's database: task titles are
+    /// encrypted until the first unlock after a restart. The stricter `.complete` would
+    /// leave the widgets without data whenever the device is locked, and a background sync
+    /// could not update them. The Mac relies on FileVault.
+    static let writingOptions: Data.WritingOptions = {
+        #if os(iOS) || os(watchOS)
+        [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+        #else
+        .atomic
+        #endif
+    }()
+
+    /// Gives the folder and what an earlier build left in it the protection new files are
+    /// written with (``writingOptions``). The app calls it at every launch; an item that
+    /// fails is tried again at the next one and changes nothing for the others.
+    /// - Parameter protect: sets the protection of one file or folder.
+    public func protectExistingFiles(_ protect: (URL) throws -> Void = SharedContainer.protectOnDisk) {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try? protect(url)
+        let contents = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil)
+        while let item = contents?.nextObject() as? URL { try? protect(item) }
+    }
+
+    /// `completeUntilFirstUserAuthentication` for one file or folder; nothing on the Mac.
+    public static func protectOnDisk(_ item: URL) throws {
+        #if os(iOS) || os(watchOS)
+        try FileManager.default.setAttributes(
+            [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: item.path)
+        #endif
     }
 
     var stateFile: URL { url.appendingPathComponent("today.json", isDirectory: false) }
@@ -159,7 +194,7 @@ public struct SharedContainer: Hashable, Sendable {
     private func write(_ data: Data, to file: URL) throws {
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: file, options: .atomic)
+        try data.write(to: file, options: Self.writingOptions)
     }
 
     /// The `version` of a shared file, without decoding the rest; `nil` when unreadable.

@@ -60,6 +60,7 @@ final class AppExtensionLink {
             // The shared folder holds the account's Today list: out of backups, like the
             // account's data (security review S07).
             container?.keepOutOfBackups(AccountManager.excludeFromBackupOnDisk)
+            container?.protectExistingFiles()
             observeQueue()
         }
         publishing?.cancel()

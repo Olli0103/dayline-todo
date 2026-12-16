@@ -94,6 +94,7 @@ extension WidgetTodayContent {
 struct TodayWidgetView: View {
     let entry: TodayEntry
 
+    @Environment(\.redactionReasons) private var redactionReasons
     @Environment(\.widgetFamily) private var family
     @Environment(\.locale) private var locale
 
@@ -112,16 +113,21 @@ struct TodayWidgetView: View {
                         circle
                     }
                     .buttonStyle(.plain)
-                    // Never the stored value of an encrypted title (``TaskTitlePresentation``).
-                    .accessibilityLabel(
-                        Text(
-                            "Complete “\(TaskTitlePresentation.text(row.title, locale: locale))”",
-                            tableName: "Widgets"))
+                    .accessibilityLabel(completeLabel(row))
                 }
             }
         }
         .widgetURL(ExtensionLink.today.url)
         .containerBackground(.background, for: .widget)
+    }
+
+    /// What VoiceOver says for a row's circle: without the title while the system hides
+    /// private content, and never the stored value of an encrypted one
+    /// (``TaskTitlePresentation``).
+    private func completeLabel(_ row: WidgetTodayContent.Row) -> Text {
+        if redactionReasons.contains(.privacy) { return Text("Complete Task", tableName: "Widgets") }
+        return Text(
+            "Complete “\(TaskTitlePresentation.text(row.title, locale: locale))”", tableName: "Widgets")
     }
 
     /// The Home Screen, desktop and Notification Center sizes.
@@ -157,6 +163,8 @@ private struct TodayAccessoryView: View {
                 if let first = content.rows.first(where: { !$0.isCompleted }) {
                     Text(taskTitle: first.title, locale: locale)
                         .lineLimit(2)
+                        // Hidden where the system hides private content (a locked device).
+                        .privacySensitive()
                 } else {
                     Text(verbatim: EmptyStatePresentation(.today).title)
                         .lineLimit(2)
