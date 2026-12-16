@@ -157,8 +157,6 @@ enum AuditList: String {
         }
     }
 
-    /// The identifier of the list's tab in the regular-width layout (`WideSidebarLayout`),
-    /// in its sidebar or, with the sidebar hidden, its tab bar.
     var sidebarRow: String { "wide-sidebar-\(rawValue)" }
 
     /// What shows once the list is on screen.
