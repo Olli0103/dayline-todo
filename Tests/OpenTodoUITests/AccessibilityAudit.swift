@@ -164,7 +164,7 @@ enum AuditList: String {
         switch self {
         case .inbox: language.row("buy-milk")
         case .upcoming: "upcoming-week-strip"
-        case .projects: "projects-completed-row"
+        case .projects: "projects-filters"  // Always visible at the top, even when later rows are offscreen.
         }
     }
 }

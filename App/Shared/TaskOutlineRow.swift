@@ -27,10 +27,9 @@ struct TaskOutlineRow<Content: View>: View {
 
     /// What VoiceOver reads for the subtasks' toggle: "1/3, Expanded".
     static func disclosureValue(done: Int, total: Int, isExpanded: Bool, locale: Locale) -> String {
-        let state =
-            isExpanded
-            ? String(localized: "Expanded", table: "QuickAdd", locale: locale)
-            : String(localized: "Collapsed", table: "QuickAdd", locale: locale)
+        let state = Bundle.main.localizedString(
+            forKey: isExpanded ? "Expanded" : "Collapsed", value: nil, table: "QuickAdd",
+            localizations: [locale.language])
         return "\(done)/\(total), \(state)"
     }
 
