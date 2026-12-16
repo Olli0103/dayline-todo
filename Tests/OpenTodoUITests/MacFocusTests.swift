@@ -13,6 +13,26 @@ import XCTest
 /// The macOS CI job runs these on the Mac's screen (`scripts/ci/mac-ui-tests.sh`,
 /// docs/workflow.md, "macOS UI tests").
 final class MacFocusTests: XCTestCase {
+    @MainActor
+    func testCancelNoteComparisonPreservesBothVersions() {
+        let app = XCUIApplication.launchMac(flags: ["--fixture-note-conflict"])
+        let row = element("task-row-fixture-en-call-plumber", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        row.click()
+        let compare = app.buttons["note-draft-compare"].firstMatch
+        for action in ["note-draft-cancel", "note-draft-keep-stored"] {
+            XCTAssertTrue(compare.waitForExistence(timeout: 10))
+            compare.click()
+            let button = app.buttons[action].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Water before breakfast"].firstMatch.exists)
+            XCTAssertTrue(app.staticTexts["Water after sunset"].firstMatch.exists)
+            button.click()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 10))
+        }
+        XCTAssertTrue(compare.waitForNonExistence(timeout: 10))
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }
