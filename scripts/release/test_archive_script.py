@@ -67,13 +67,16 @@ if "archive" in args:
         build_failure()
     archived_id = os.environ.get("FAKE_ARCHIVE_BUNDLE_ID") or bundle_id
     build = next(a.split("=", 1)[1] for a in args if a.startswith("CURRENT_PROJECT_VERSION="))
-    app = Path(option("-archivePath")) / "Products" / "Applications" / "OpenTodo.app"
+    app = Path(option("-archivePath")) / "Products" / "Applications" / "Dayline.app"
     privacy = {"NSPrivacyTracking": False}
     mac = option("-destination").endswith("macOS")
     group = ("TEAM000000." if mac else "group.") + archived_id
     info = plistlib.loads(Path("Config/OpenTodo-Info.plist").read_bytes())
     info.update({
         "OpenTodoDefaultServerURL": "", "OpenTodoKeychainAccessGroup": "",
+        "CFBundleName": "Dayline",
+        "CFBundleDisplayName": "Dayline",
+        "CFBundleExecutable": "Dayline",
         "CFBundleIdentifier": archived_id, "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": build, "ITSAppUsesNonExemptEncryption": False, "OpenTodoAppGroup": group,
     })
