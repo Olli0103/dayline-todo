@@ -182,12 +182,12 @@ struct DatabaseUnavailableStoreTests {
     @Test("A database of a newer version is refused before any migration, without a count, and kept")
     func newerSchema() async throws {
         let url = try await Self.makeDatabase { db in
-            try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v19')")
+            try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v9999')")
             try db.execute(sql: "CREATE TABLE synthetic_future_table (id TEXT PRIMARY KEY NOT NULL)")
             try db.execute(sql: "INSERT INTO synthetic_future_table (id) VALUES ('kept')")
         }
         let before = try await Self.contents(at: url)
-        #expect(before.migrations == Set(SQLiteLocalStore.knownMigrations + ["v19"]))
+        #expect(before.migrations == Set(SQLiteLocalStore.knownMigrations + ["v9999"]))
 
         #expect(Self.unavailable(at: url) == DatabaseUnavailable(.newerSchema))
         #expect(Self.unavailable(at: url) == DatabaseUnavailable(.newerSchema), "A second try changes nothing")

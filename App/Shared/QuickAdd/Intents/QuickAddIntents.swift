@@ -150,11 +150,9 @@ struct ProjectEntityQuery: EntityQuery {
     @MainActor
     private static func allProjects() async -> [ProjectEntity] {
         guard let target = QuickAddIntentBridge.shared.intentTarget else { return [] }
-        for await projects in target.repository.projects() {
-            return ProjectDestinations.projects(in: projects.sortedForList())
-                .map { ProjectEntity($0, owner: target.owner) }
-        }
-        return []
+        let projects = (try? await target.repository.currentProjects()) ?? []
+        return ProjectDestinations.projects(in: projects.sortedForList())
+            .map { ProjectEntity($0, owner: target.owner) }
     }
 }
 

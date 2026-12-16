@@ -374,7 +374,14 @@ enum ExchangeApplier {
             switch entity.kind {
             case .task:
                 let id = TaskID(entity.id)
-                let current = try tx.task(id)
+                let current: TaskItem?
+                do {
+                    current = try tx.task(id)
+                } catch LocalStoreError.corruptValue where winners[TaskField.title.rawValue] != nil {
+                    // The row is damaged, the registers it is derived from are not: derive it
+                    // anew. Otherwise this one row would fail every exchange that touches it.
+                    current = nil
+                }
                 let (row, skipped) = RowMaterializer.task(id, current: current, winners: winners)
                 diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
                 guard let row else { continue }

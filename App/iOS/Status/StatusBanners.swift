@@ -52,10 +52,11 @@ struct ListStatusBanners: View {
 
     static func isVisible(status: StatusModel, undo: UndoCoordinator?) -> Bool {
         status.banner != nil || undo?.failure != nil || status.purgeNotice != nil
-            || !status.refusedStructureChanges.isEmpty
+            || !status.refusedStructureChanges.isEmpty || status.localDataNotice != nil
     }
 
-    /// The failed write first (the user just did it), then the purge notice, the refused
+    /// The failed write first (the user just did it), then what the lists can't show of the
+    /// local copy, the purge notice, the refused
     /// changes to projects, sections and labels (issue #26), then the sync status.
     struct Stack: View {
         let status: StatusModel
@@ -65,6 +66,9 @@ struct ListStatusBanners: View {
             VStack(spacing: 8) {
                 if let undo, let failure = undo.failure {
                     WriteFailureBanner(failure: failure, undo: undo)
+                }
+                if let notice = status.localDataNotice {
+                    LocalDataNoticeBanner(notice: notice) { status.act(on: notice) }
                 }
                 if let notice = status.purgeNotice {
                     PurgeNoticeBanner(notice: notice) { await status.dismissPurgeNotice() }
@@ -240,7 +244,46 @@ struct WriteFailureBanner: View {
                 tableName: "Status")
         case .readOnly:
             Text("Your role in this shared project doesn't allow this change.", tableName: "Status")
+        case .storage:
+            Text(verbatim: StorageFailurePresentation.detail(locale: locale))
         }
+    }
+}
+
+/// The lists don't show everything the local copy holds: it can't be read (with Retry), or
+/// some tasks in it are damaged (with Dismiss).
+struct LocalDataNoticeBanner: View {
+    let notice: LocalDataNotice
+    let act: @MainActor () -> Void
+
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let presentation = LocalDataNoticePresentation(notice, locale: locale)
+        StatusBannerSurface {
+            Label {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: presentation.title)
+                        .font(.headline)
+                    Text(verbatim: presentation.detail)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondaryText)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle")
+                    .foregroundStyle(StatusTint(.attention))
+                    .font(.headline)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
+        } actions: {
+            Button(presentation.actionTitle, action: act)
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("local-data-notice-action")
+        }
+        .typesettingLanguage(locale.language)
+        .accessibilityIdentifier("local-data-notice-banner")
     }
 }
 

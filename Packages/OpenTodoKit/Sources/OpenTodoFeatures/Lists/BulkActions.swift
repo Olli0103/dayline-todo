@@ -213,30 +213,13 @@ extension TaskLists {
         _ tasks: [TaskItem], onCompleted: ((Set<TaskID>) -> Void)? = nil
     ) async -> BulkOutcome {
         let date = now()
-        var cascades: [TaskID: [Command]] = [:]
-        var targets: [TaskItem] = []
-        var outcome = BulkOutcome()
-        for task in BulkSelection(Set(tasks.map(\.id)), in: tasks).tasks {
-            guard !task.isCompleted, !task.isDeleted else {
-                outcome.unchanged += 1
-                continue
-            }
-            guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
-            else {
-                outcome.failed += 1
-                continue
-            }
-            cascades[task.id] = commands
-            targets.append(task)
-        }
-        // A task that another's cascade completes comes after it, so it counts with it.
-        let cascaded = Set(targets.flatMap { (cascades[$0.id] ?? []).dropFirst().map(\.taskID) })
-        let ordered = targets.filter { !cascaded.contains($0.id) } + targets.filter { cascaded.contains($0.id) }
-        let units = BulkPlan.units(for: ordered) { cascades[$0.id] ?? [] }
-        let result = await perform(units, of: targets.count, outcome: outcome) { tasks in
+        let selection = BulkSelection(Set(tasks.map(\.id)), in: tasks).tasks
+        let open = selection.filter { !$0.isCompleted && !$0.isDeleted }
+        let plan = await SubtreePlan.read(open.map { .complete($0, at: date) }, from: repository)
+        let result = await perform(plan, outcome: BulkOutcome(unchanged: selection.count - open.count)) { tasks in
             tasks.count == 1 ? .completed(title: tasks[0].title) : .completedTasks(count: tasks.count)
         }
-        if result.succeeded { onCompleted?(Set(units.flatMap { $0.commands.map(\.taskID) })) }
+        if result.succeeded { onCompleted?(Set(plan.units.flatMap { $0.commands.map(\.taskID) })) }
         return result
     }
 
@@ -261,25 +244,10 @@ extension TaskLists {
     /// with its parent and keeps its place under it (``BulkPlan/covered(_:subtrees:)``).
     @discardableResult
     public func moveAll(_ tasks: [TaskItem], toProject projectID: ProjectID?) async -> BulkOutcome {
-        var outcome = BulkOutcome()
         let selection = BulkSelection(Set(tasks.map(\.id)), in: tasks).tasks
-        var subtrees: [TaskID: [TaskItem]] = [:]
-        var targets: [TaskItem] = []
-        for task in selection {
-            do {
-                subtrees[task.id] = try await repository.subtree(of: task.id)
-                targets.append(task)
-            } catch {
-                outcome.failed += 1
-            }
-        }
-        let covered = BulkPlan.covered(targets, subtrees: subtrees)
-        let team = await SubtreeMove.currentTeam(of: repository)
-        let units = BulkPlan.units(for: targets, skipping: covered) { task in
-            SubtreeMove.commands(moving: task, toProject: projectID, subtree: subtrees[task.id] ?? [], team: team)
-        }
+        let plan = await SubtreePlan.read(selection.map { .move($0, toProject: projectID) }, from: repository)
         let action = UndoAction.moved(projectName: projects.name(for: projectID))
-        return await perform(units, of: targets.count, outcome: outcome) { _ in action }
+        return await perform(plan) { _ in action }
     }
 
     /// Deletes a multi-selection, each task with its subtree (``SubtreeDelete``), every
@@ -291,23 +259,9 @@ extension TaskLists {
     @discardableResult
     public func deleteAll(_ tasks: [TaskItem]) async -> BulkOutcome {
         let date = now()
-        var outcome = BulkOutcome()
         let selection = BulkSelection(Set(tasks.map(\.id)), in: tasks).tasks
-        var subtrees: [TaskID: [TaskItem]] = [:]
-        var targets: [TaskItem] = []
-        for task in selection {
-            do {
-                subtrees[task.id] = try await repository.subtree(of: task.id)
-                targets.append(task)
-            } catch {
-                outcome.failed += 1
-            }
-        }
-        let covered = BulkPlan.covered(targets, subtrees: subtrees)
-        let units = BulkPlan.units(for: targets, skipping: covered) { task in
-            SubtreeDelete.commands(deleting: task, subtree: subtrees[task.id] ?? [], at: date)
-        }
-        return await perform(units, of: targets.count, outcome: outcome) { tasks in
+        let plan = await SubtreePlan.read(selection.map { .delete($0, at: date) }, from: repository)
+        return await perform(plan) { tasks in
             tasks.count == 1 ? .deleted(title: tasks[0].title) : .deletedTasks(count: tasks.count)
         }
     }
@@ -337,12 +291,20 @@ extension TaskLists {
         outcome: BulkOutcome,
         action: ([TaskItem]) -> UndoAction
     ) async -> BulkOutcome {
+        await perform(SubtreePlan(units: units, readCount: targets), outcome: outcome, action: action)
+    }
+
+    /// ``perform(_:of:outcome:action:)`` for tasks with their subtrees. The tasks whose
+    /// subtree could not be read are left as they are and kept for Retry with the rest.
+    private func perform(
+        _ plan: SubtreePlan, outcome: BulkOutcome = BulkOutcome(), action: ([TaskItem]) -> UndoAction
+    ) async -> BulkOutcome {
         var outcome = outcome
-        outcome.unchanged += targets - units.count
-        guard !units.isEmpty else { return outcome }
-        let performed = await undo.performUnits(units.map(\.commands)) { indexes in
-            action(indexes.map { units[$0].task })
-        }
+        outcome.unchanged += plan.readCount - plan.units.count
+        outcome.failed += plan.cancelled
+        let tasks = plan.units.map(\.task) + plan.unread.map(\.task)
+        guard !tasks.isEmpty else { return outcome }
+        let performed = await undo.performUnits(plan) { indexes in action(indexes.map { tasks[$0] }) }
         outcome.changed += performed.stored
         outcome.failed += performed.failed + performed.notTried
         return outcome

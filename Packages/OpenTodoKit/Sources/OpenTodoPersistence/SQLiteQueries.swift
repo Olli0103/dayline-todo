@@ -2,9 +2,19 @@ import Foundation
 import GRDB
 import OpenTodoModel
 
+/// The tasks a query left out because their stored values cannot be decoded, by ID. Used
+/// within one read.
+final class UnreadableTasks {
+    var ids: Set<String> = []
+}
+
 /// Reads of ``SQLiteLocalStore``, shared by snapshot reads, observations and
 /// transactions. Final ordering and bucketing use ``QueryLogic`` and the model's own
 /// sort helpers, so results match ``InMemoryLocalStore`` exactly.
+///
+/// A query that takes an ``UnreadableTasks`` leaves out a task whose stored values cannot
+/// be decoded and records it there. Without one (`nil`) it throws: every read that decides
+/// a write does, so that nothing is written from an incomplete answer.
 enum SQLiteQueries {
     /// Hides tasks of a deleted project (`t` is the tasks alias).
     private static let projectVisible = """
@@ -30,21 +40,24 @@ enum SQLiteQueries {
         t.completed_at IS NULL AND t.deleted_at IS NULL AND \(projectVisible)
         """
 
-    private static let completedTask =
-        "t.completed_at IS NOT NULL AND t.deleted_at IS NULL AND t.skipped = 0 AND \(projectVisible)"
+    /// The rows of the `v19` indexes.
+    private static let completedRow = "t.completed_at IS NOT NULL AND t.deleted_at IS NULL AND t.skipped = 0"
+    private static let completedTask = "\(completedRow) AND \(projectVisible)"
 
     /// Starts with the sparse reminder table. Only referenced rows are fetched, through
     /// their primary keys. Outbox state and list filters are irrelevant to delivery.
-    static func reminderSnapshot(_ db: Database) throws -> ReminderSnapshot {
+    /// The reminders of an unreadable task are left out; the others still fire.
+    static func reminderSnapshot(_ db: Database, unreadable: UnreadableTasks? = nil) throws -> ReminderSnapshot {
         let reminders = try Row.fetchAll(db, sql: "SELECT * FROM reminders WHERE deleted_at IS NULL")
             .map(decodeReminder)
         return try ReminderSnapshot.collect(
             reminders,
             task: { id in
-                try Row.fetchOne(
+                guard let row = try Row.fetchOne(
                     db.cachedStatement(sql: "SELECT \(taskColumns()) FROM tasks t WHERE t.id = ?"),
-                    arguments: [id.rawValue]
-                ).map(decodeTask)
+                    arguments: [id.rawValue])
+                else { return nil }
+                return try readable(id.rawValue, unreadable) { try decodeTask(row) }
             },
             project: { id in
                 try Row.fetchOne(
@@ -61,6 +74,20 @@ enum SQLiteQueries {
     }
 
     // MARK: Tasks
+
+    /// What `decode` returns; `nil` for a task that cannot be decoded, when `unreadable`
+    /// takes it. Any other failure is the query's.
+    private static func readable<Value>(
+        _ taskID: @autoclosure () -> String, _ unreadable: UnreadableTasks?, _ decode: () throws -> Value
+    ) throws -> Value? {
+        do {
+            return try decode()
+        } catch let LocalStoreError.corruptValue(value) {
+            guard let unreadable else { throw LocalStoreError.corruptValue(value) }
+            unreadable.ids.insert(taskID())
+            return nil
+        }
+    }
 
     static func task(_ db: Database, id: TaskID) throws -> TaskItem? {
         try task(db, id: id, condition: "t.id = ?")
@@ -93,7 +120,9 @@ enum SQLiteQueries {
     /// One account-wide projection of the Inbox, Today, Upcoming and visible projects.
     /// A task of an unknown project qualifies only through Today or Upcoming, exactly
     /// as when the catalog followed the list of known projects.
-    static func spotlightTasks(_ db: Database, now: Date, calendar: Calendar) throws -> [TaskSummary] {
+    static func spotlightTasks(
+        _ db: Database, now: Date, calendar: Calendar, unreadable: UnreadableTasks? = nil
+    ) throws -> [TaskSummary] {
         let rows = try Row.fetchCursor(db, sql: """
             SELECT t.id, t.title, p.name, t.project_id, t.due_date, t.due_time, t.due_tz, t.deadline, t.start,
                 p.id IS NOT NULL OR (\(inboxPlacement)) AS listed, t.assignee_id
@@ -108,11 +137,14 @@ enum SQLiteQueries {
             let id: String = row[0]
             if !(row[9] as Bool) {
                 let project: String? = row[3]
-                let plan = TaskItem(
-                    id: TaskID(id), title: "",
-                    due: try decodeDue(date: row[4], time: row[5], timeZone: row[6], taskID: id),
-                    deadline: try decodeDeadline(row[7], taskID: id), start: try decodeStart(row[8], taskID: id),
-                    projectID: project.map { ProjectID($0) }, createdAt: now)
+                let decoded = try readable(id, unreadable) {
+                    TaskItem(
+                        id: TaskID(id), title: "",
+                        due: try decodeDue(date: row[4], time: row[5], timeZone: row[6], taskID: id),
+                        deadline: try decodeDeadline(row[7], taskID: id), start: try decodeStart(row[8], taskID: id),
+                        projectID: project.map { ProjectID($0) }, createdAt: now)
+                }
+                guard let plan = decoded else { continue }
                 guard TodayBucketing.bucket(for: plan, now: now, calendar: calendar) != nil else { continue }
             }
             let assignee: String? = row[10]
@@ -126,13 +158,14 @@ enum SQLiteQueries {
     }
 
     static func today(
-        _ db: Database, now: Date, calendar: Calendar, includeDetails: Bool = true
+        _ db: Database, now: Date, calendar: Calendar, includeDetails: Bool = true,
+        unreadable: UnreadableTasks? = nil
     ) throws -> TodayBuckets {
         let latest = QueryLogic.latestTodayCandidate(now: now, calendar: calendar)
         let candidates = try tasks(db, where: """
             t.completed_at IS NULL AND t.deleted_at IS NULL AND \(todayCandidate) AND \(projectVisible)
                 AND \(projectNotArchived)
-            """, arguments: [latest.description], includeDetails: includeDetails)
+            """, arguments: [latest.description], includeDetails: includeDetails, unreadable: unreadable)
         return TodayBucketing.buckets(for: candidates, now: now, calendar: calendar)
     }
 
@@ -140,21 +173,25 @@ enum SQLiteQueries {
     /// deadline or start date (deadline-only tasks are listed on their deadline day, some
     /// deferred tasks on their start day). ``UpcomingGrouping`` then decides exactly.
     static func upcoming(
-        _ db: Database, now: Date, calendar: Calendar, includeDetails: Bool = true
+        _ db: Database, now: Date, calendar: Calendar, includeDetails: Bool = true,
+        unreadable: UnreadableTasks? = nil
     ) throws -> [UpcomingDay] {
         let earliest = QueryLogic.earliestUpcomingCandidate(now: now, calendar: calendar)
         let candidates = try tasks(db, where: """
             t.completed_at IS NULL AND t.deleted_at IS NULL
                 AND (t.due_date >= ? OR t.deadline IS NOT NULL OR t.start IS NOT NULL) AND \(projectVisible)
                 AND \(projectNotArchived)
-            """, arguments: [earliest.description], includeDetails: includeDetails)
+            """, arguments: [earliest.description], includeDetails: includeDetails, unreadable: unreadable)
         return UpcomingGrouping.days(for: candidates, now: now, calendar: calendar)
     }
 
     /// Counts with the list queries' conditions: Inbox and projects in SQL, Today and
     /// Overdue by bucketing only the planning values of the Today candidates (no full
-    /// rows, no sync states).
-    static func openTaskCounts(_ db: Database, now: Date, calendar: Calendar) throws -> OpenTaskCounts {
+    /// rows, no sync states). ``OpenTaskCounts/completedProjects`` stays `nil`: the history
+    /// is counted by ``completedTaskCounts(_:)``.
+    static func openTaskCounts(
+        _ db: Database, now: Date, calendar: Calendar, unreadable: UnreadableTasks? = nil
+    ) throws -> OpenTaskCounts {
         var counts = OpenTaskCounts()
         counts.inbox = try Int.fetchOne(db, sql: """
             SELECT COUNT(*) FROM tasks t
@@ -172,17 +209,6 @@ enum SQLiteQueries {
             counts.projects[ProjectID(row[0] as String)] = row[1]
         }
 
-        let completed = try Row.fetchCursor(db, sql: """
-            SELECT t.project_id, COUNT(*) FROM tasks t
-            WHERE t.project_id IS NOT NULL AND \(completedTask)
-            GROUP BY t.project_id
-            """)
-        var completedProjects: [ProjectID: Int] = [:]
-        while let row = try completed.next() {
-            completedProjects[ProjectID(row[0] as String)] = row[1]
-        }
-        counts.completedProjects = completedProjects
-
         let latest = QueryLogic.latestTodayCandidate(now: now, calendar: calendar)
         let plans = try Row.fetchCursor(db, sql: """
             SELECT t.id, t.due_date, t.due_time, t.due_tz, t.deadline, t.start, t.evening, t.project_id FROM tasks t
@@ -192,12 +218,15 @@ enum SQLiteQueries {
         while let row = try plans.next() {
             let id: String = row[0]
             let projectID: String? = row[7]
-            let plan = TaskItem(
-                id: TaskID(id), title: "",
-                due: try decodeDue(date: row[1], time: row[2], timeZone: row[3], taskID: id),
-                deadline: try decodeDeadline(row[4], taskID: id), start: try decodeStart(row[5], taskID: id),
-                evening: row[6], projectID: projectID.map { ProjectID($0) }, createdAt: Date(timeIntervalSince1970: 0),
-                position: 0)
+            let decoded = try readable(id, unreadable) {
+                TaskItem(
+                    id: TaskID(id), title: "",
+                    due: try decodeDue(date: row[1], time: row[2], timeZone: row[3], taskID: id),
+                    deadline: try decodeDeadline(row[4], taskID: id), start: try decodeStart(row[5], taskID: id),
+                    evening: row[6], projectID: projectID.map { ProjectID($0) },
+                    createdAt: Date(timeIntervalSince1970: 0), position: 0)
+            }
+            guard let plan = decoded else { continue }
             switch TodayBucketing.todayGroup(for: plan, now: now, calendar: calendar) {
             case .overdue:
                 counts.overdue += 1
@@ -211,6 +240,23 @@ enum SQLiteQueries {
         return counts
     }
 
+    /// The completed tasks of each visible project, with the Completed list's conditions.
+    /// Grouped before the project is looked up, so the covering index answers it and each
+    /// project is looked up once.
+    static func completedTaskCounts(_ db: Database) throws -> [ProjectID: Int] {
+        let rows = try Row.fetchCursor(db, sql: """
+            SELECT t.project_id, COUNT(*) FROM tasks t
+            WHERE t.project_id IS NOT NULL AND \(completedRow)
+            GROUP BY t.project_id
+            HAVING \(projectVisible)
+            """)
+        var counts: [ProjectID: Int] = [:]
+        while let row = try rows.next() {
+            counts[ProjectID(row[0] as String)] = row[1]
+        }
+        return counts
+    }
+
     private static let inboxPlacement = """
         t.project_id IS NULL AND t.due_date IS NULL AND t.start IS NULL AND t.sector IS NULL
         """
@@ -218,67 +264,67 @@ enum SQLiteQueries {
     /// ``TaskItem/isInInbox``: no project and no plan (a due date, a start date or Someday,
     /// or a time sector, WP-27c).
     static func inbox(
-        _ db: Database, includeDetails: Bool = true
+        _ db: Database, includeDetails: Bool = true, unreadable: UnreadableTasks? = nil
     ) throws -> [TaskItem] {
         try tasks(db, where: """
             t.completed_at IS NULL AND t.deleted_at IS NULL
                 AND \(inboxPlacement)
-            """, includeDetails: includeDetails).sortedForList()
+            """, includeDetails: includeDetails, unreadable: unreadable).sortedForList()
     }
 
     /// ``SectorPlan/isPlanned(_:)``: open, a time sector and no due date, with or without a
     /// project (issue #188). The sector column holds `NULL` for "no sector" (an empty wire
     /// value is stored as `NULL`, ``SyncedRows/sector(_:)``).
-    static func planned(_ db: Database) throws -> [TaskItem] {
+    static func planned(_ db: Database, unreadable: UnreadableTasks? = nil) throws -> [TaskItem] {
         try tasks(db, where: """
             t.sector IS NOT NULL AND t.due_date IS NULL AND \(openProjectTask) AND \(projectNotArchived)
-            """).sortedForList()
+            """, unreadable: unreadable).sortedForList()
     }
 
     /// Open tasks assigned to `user` (issue #159): every open task a project's screen or the
     /// Inbox would list, deferred and Someday ones included, with or without a project.
-    static func assigned(_ db: Database, to user: UserID) throws -> [TaskItem] {
+    static func assigned(_ db: Database, to user: UserID, unreadable: UnreadableTasks? = nil) throws -> [TaskItem] {
         try tasks(db, where: """
             t.assignee_id = ? AND \(openProjectTask) AND \(projectNotArchived)
-            """, arguments: [user.rawValue]).sortedForList()
+            """, arguments: [user.rawValue], unreadable: unreadable).sortedForList()
     }
 
     static func projectTasks(
-        _ db: Database, id: ProjectID, includeDetails: Bool = true
+        _ db: Database, id: ProjectID, includeDetails: Bool = true, unreadable: UnreadableTasks? = nil
     ) throws -> [TaskItem] {
         try tasks(db, where: """
             t.project_id = ? AND \(openProjectTask)
-            """, arguments: [id.rawValue], includeDetails: includeDetails).sortedForList()
+            """, arguments: [id.rawValue], includeDetails: includeDetails, unreadable: unreadable).sortedForList()
     }
 
     /// Direct children in the parent's project, open and completed, not deleted
     /// (``LocalStore/subtasksSnapshot(of:)``). `IS` compares two NULL projects as equal.
-    static func subtaskRows(_ db: Database) throws -> [TaskItem] {
+    static func subtaskRows(_ db: Database, unreadable: UnreadableTasks? = nil) throws -> [TaskItem] {
         try tasks(db, where: """
             t.parent_id IS NOT NULL AND t.id <> t.parent_id AND t.deleted_at IS NULL AND \(projectVisible)
                 AND EXISTS (
                     SELECT 1 FROM tasks parent
                     WHERE parent.id = t.parent_id AND parent.deleted_at IS NULL AND parent.project_id IS t.project_id)
-            """, includeDetails: false).sortedForList()
+            """, includeDetails: false, unreadable: unreadable).sortedForList()
     }
 
-    static func subtasks(_ db: Database, parentID: TaskID) throws -> [TaskItem] {
+    static func subtasks(_ db: Database, parentID: TaskID, unreadable: UnreadableTasks? = nil) throws -> [TaskItem] {
         try tasks(db, where: """
             t.parent_id = ?1 AND t.id <> ?1 AND t.deleted_at IS NULL AND \(projectVisible)
                 AND EXISTS (
                     SELECT 1 FROM tasks parent
                     WHERE parent.id = ?1 AND parent.deleted_at IS NULL AND parent.project_id IS t.project_id)
-            """, arguments: [parentID.rawValue]).sortedForList()
+            """, arguments: [parentID.rawValue], unreadable: unreadable).sortedForList()
     }
 
     static func search(
-        _ db: Database, text: String, includeDetails: Bool = true
+        _ db: Database, text: String, includeDetails: Bool = true, unreadable: UnreadableTasks? = nil
     ) throws -> [TaskItem] {
         guard let query = QueryLogic.ftsQuery(text) else { return [] }
         let matches = try tasks(db, where: """
             t.local_id IN (SELECT rowid FROM tasks_fts WHERE tasks_fts MATCH ?)
                 AND t.deleted_at IS NULL AND \(projectVisible)
-            """, arguments: [query], includeDetails: includeDetails)
+            """, arguments: [query], includeDetails: includeDetails, unreadable: unreadable)
         return QueryLogic.searchOrder(matches)
     }
 
@@ -286,13 +332,13 @@ enum SQLiteQueries {
     /// `dayStartMinutes` after midnight), not deleted, not skipped occurrence records
     /// (issue #83) and not in a deleted project, most recently completed first (issue #75).
     static func completedToday(
-        _ db: Database, now: Date, calendar: Calendar, dayStartMinutes: Int
+        _ db: Database, now: Date, calendar: Calendar, dayStartMinutes: Int, unreadable: UnreadableTasks? = nil
     ) throws -> [TaskItem] {
         let day = CompletedToday.interval(now: now, calendar: calendar, dayStartMinutes: dayStartMinutes)
         let candidates = try tasks(db, where: """
             t.completed_at >= ? AND t.completed_at < ? AND t.deleted_at IS NULL AND t.skipped = 0
             AND \(projectVisible) AND \(projectNotArchived)
-            """, arguments: [day.lowerBound.unixMilliseconds, day.upperBound.unixMilliseconds])
+            """, arguments: [day.lowerBound.unixMilliseconds, day.upperBound.unixMilliseconds], unreadable: unreadable)
         return CompletedToday.tasks(candidates, now: now, calendar: calendar, dayStartMinutes: dayStartMinutes)
     }
 
@@ -303,7 +349,9 @@ enum SQLiteQueries {
     /// `ORDER BY` is the list order (``CompletedToday/isOrderedBefore(_:_:)``: completion
     /// time descending, then ID; IDs compare by their UTF-8 bytes in SQLite and by their
     /// scalars in Swift, which agree), and the page is sorted by the model rule again.
-    static func completed(_ db: Database, scope: CompletedScope, limit: Int) throws -> CompletedPage {
+    static func completed(
+        _ db: Database, scope: CompletedScope, limit: Int, unreadable: UnreadableTasks? = nil
+    ) throws -> CompletedPage {
         var condition = completedTask
         var arguments: StatementArguments = []
         switch scope {
@@ -317,7 +365,7 @@ enum SQLiteQueries {
         let total = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tasks t WHERE \(condition)", arguments: arguments)
         let rows = try tasks(
             db, where: condition, arguments: arguments + [Int64(max(limit, 0))],
-            suffix: "ORDER BY t.completed_at DESC, t.id LIMIT ?")
+            suffix: "ORDER BY t.completed_at DESC, t.id LIMIT ?", unreadable: unreadable)
         return CompletedPage(tasks: CompletedList.tasks(rows, in: scope), totalCount: total ?? rows.count)
     }
 
@@ -338,7 +386,8 @@ enum SQLiteQueries {
         where condition: String,
         arguments: StatementArguments = [],
         suffix: String = "",
-        includeDetails: Bool = true
+        includeDetails: Bool = true,
+        unreadable: UnreadableTasks? = nil
     ) throws -> [TaskItem] {
         let statement = try db.cachedStatement(
             sql: "SELECT \(taskColumns(includeDetails: includeDetails)) FROM \(source) WHERE \(condition)"
@@ -346,7 +395,7 @@ enum SQLiteQueries {
         let rows = try Row.fetchCursor(statement, arguments: arguments)
         var result: [TaskItem] = []
         while let row = try rows.next() {
-            result.append(try decodeTask(row))
+            if let task = try readable(row[0], unreadable, { try decodeTask(row) }) { result.append(task) }
         }
         guard !result.isEmpty, try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM pending_ops)") == true
         else { return result }
@@ -533,10 +582,11 @@ enum SQLiteQueries {
 
     /// The project's tasks under its section headings (``SectionGrouping``).
     static func groupedProject(
-        _ db: Database, projectID: ProjectID, includeDetails: Bool = true
+        _ db: Database, projectID: ProjectID, includeDetails: Bool = true, unreadable: UnreadableTasks? = nil
     ) throws -> [SectionGroup] {
         SectionGrouping.groups(
-            of: projectID, tasks: try projectTasks(db, id: projectID, includeDetails: includeDetails),
+            of: projectID,
+            tasks: try projectTasks(db, id: projectID, includeDetails: includeDetails, unreadable: unreadable),
             sections: try sections(db, projectID: projectID))
     }
 
@@ -549,12 +599,12 @@ enum SQLiteQueries {
     private static let labelTaskSource = "task_label_membership m CROSS JOIN tasks t ON t.id = m.task_id"
 
     /// Open tasks carrying a visible label.
-    static func labelTasks(_ db: Database, labelID: LabelID) throws -> [TaskItem] {
+    static func labelTasks(_ db: Database, labelID: LabelID, unreadable: UnreadableTasks? = nil) throws -> [TaskItem] {
         try tasks(db, from: labelTaskSource, where: """
             m.label_id = ? AND t.completed_at IS NULL AND t.deleted_at IS NULL AND \(projectVisible)
                 AND \(projectNotArchived)
                 AND EXISTS (SELECT 1 FROM labels l WHERE l.id = m.label_id AND l.deleted_at IS NULL)
-            """, arguments: [labelID.rawValue]).sortedForList()
+            """, arguments: [labelID.rawValue], unreadable: unreadable).sortedForList()
     }
 
     /// The tasks that are not deleted in a section, open and completed (issue #320).
@@ -744,15 +794,15 @@ enum SQLiteQueries {
         }
     }
 
+    /// A failed op whose error cannot be read is still a failed op: Retry must find it, and
+    /// its task must stay in the lists.
     static func decodeStatus(_ status: String, detail: String?) throws -> PendingOpStatus {
         switch status {
         case "pending":
             return .pending
         case "failed":
-            guard let detail,
-                  let error = try? JSONDecoder().decode(AppError.self, from: Data(detail.utf8))
-            else { throw LocalStoreError.corruptValue("pending_ops.status_detail") }
-            return .failed(error)
+            let error = detail.flatMap { try? JSONDecoder().decode(AppError.self, from: Data($0.utf8)) }
+            return .failed(error ?? .contract())
         case "rejected":
             return .rejected(reason: detail ?? "")
         default:

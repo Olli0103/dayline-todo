@@ -38,9 +38,10 @@ public struct RepositoryReminderSource: ReminderSource {
     }
 
     public func isTaskOpenForSnooze(_ id: TaskID) async -> Bool? {
-        for await task in repository.task(id) {
-            return task.map { !$0.isCompleted && !$0.isDeleted } ?? false
+        do {
+            return try await repository.currentTask(id).map { !$0.isCompleted && !$0.isDeleted } ?? false
+        } catch {
+            return nil
         }
-        return nil
     }
 }

@@ -62,10 +62,10 @@ public final class ParentCompletionOffer {
     /// that was the parent's last open subtask; otherwise leaves the current offer.
     public func subtaskCompleted(_ subtask: TaskItem) async {
         guard let parentID = subtask.parentID,
-            let parent = await Self.first(repository.task(parentID)) ?? nil,
+            let parent = try? await repository.currentTask(parentID),
             !parent.isCompleted,
             parent.unsupportedWrite(for: .complete(parent, at: now())) == nil,
-            let subtasks = await Self.first(repository.subtasks(of: parentID)),
+            let subtasks = try? await repository.currentSubtasks(of: parentID),
             subtasks.contains(where: { $0.id == subtask.id }),
             subtasks.allSatisfy({ $0.isCompleted || ($0.id == subtask.id && !$0.isRecurring) })
         else { return }
@@ -130,12 +130,6 @@ public final class ParentCompletionOffer {
         offer = nil
         follower?.cancel()
         follower = nil
-    }
-
-    /// The first value of `stream`; `nil` when it ends first.
-    private static func first<Element: Sendable>(_ stream: AsyncStream<Element>) async -> Element? {
-        for await value in stream { return value }
-        return nil
     }
 }
 

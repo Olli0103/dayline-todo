@@ -96,6 +96,59 @@ struct MacStatusBanner: View {
     }
 }
 
+/// The lists don't show everything the local copy holds: it can't be read (with Retry), or
+/// some tasks in it are damaged (with Dismiss). Nothing while all is well.
+struct MacLocalDataBanner: View {
+    let status: StatusModel
+
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        if let notice = status.localDataNotice {
+            let presentation = LocalDataNoticePresentation(notice, locale: locale)
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: presentation.title).font(.headline)
+                        Text(verbatim: presentation.detail).foregroundStyle(.secondaryText)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(StatusTint(.attention))
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Button(presentation.actionTitle) { status.act(on: notice) }
+                    .accessibilityIdentifier("local-data-notice-action")
+            }
+            .statusBannerSurface()
+            .typesettingLanguage(locale.language)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("local-data-notice-banner")
+        }
+    }
+}
+
+/// ``MacLoadingList``, under the notice while the local copy can't be read: nothing arrives
+/// until then.
+struct MacLocalLoadingList: View {
+    let status: StatusModel
+
+    var body: some View {
+        if status.localDataNotice != nil {
+            VStack(spacing: 0) {
+                MacLocalDataBanner(status: status).padding()
+                MacLoadingList()
+            }
+        } else {
+            MacLoadingList()
+        }
+    }
+}
+
 /// Tasks with changes that weren't sent yet were deleted on the server: it purged them,
 /// or their shared project left the account (issue #299). Their changes are gone, so
 /// there is nothing to retry; the notice shows once, until Dismiss.
@@ -266,6 +319,8 @@ struct MacWriteFailureBanner: View {
             }
         case .readOnly:
             Text("Your role in this shared project doesn't allow this change.", tableName: "Mac")
+        case .storage:
+            Text(verbatim: StorageFailurePresentation.detail(locale: locale))
         }
     }
 

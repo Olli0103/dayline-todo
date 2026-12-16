@@ -3263,6 +3263,108 @@
         }
       }
     },
+    "Couldn't read your tasks": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Aufgaben konnten nicht gelesen werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read your tasks"
+          }
+        }
+      }
+    },
+    "The copy on this device can't be read right now. The lists may be out of date.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopie auf diesem Gerät kann gerade nicht gelesen werden. Die Listen sind möglicherweise nicht aktuell."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The copy on this device can't be read right now. The lists may be out of date."
+          }
+        }
+      }
+    },
+    "A task can't be shown": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Aufgabe kann nicht angezeigt werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A task can't be shown"
+          }
+        }
+      }
+    },
+    "%lld tasks can't be shown": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Aufgaben können nicht angezeigt werden"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tasks can't be shown"
+          }
+        }
+      }
+    },
+    "The data stored for this on this device is damaged. Everything else is shown.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die dafür auf diesem Gerät gespeicherten Daten sind beschädigt. Alles andere wird angezeigt."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The data stored for this on this device is damaged. Everything else is shown."
+          }
+        }
+      }
+    },
+    "The storage on this device couldn't be read or written. Check the free space, then try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Speicher dieses Geräts konnte nicht gelesen oder beschrieben werden. Prüfe den freien Speicherplatz und versuch es noch einmal."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The storage on this device couldn't be read or written. Check the free space, then try again."
+          }
+        }
+      }
+    },
     "%lld tasks with changes that weren't sent yet were deleted on the server.": {
       "extractionState": "manual",
       "localizations": {

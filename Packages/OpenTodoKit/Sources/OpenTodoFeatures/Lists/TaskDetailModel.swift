@@ -667,7 +667,7 @@ public final class TaskDetailModel {
         await serially { [self] in
             guard let before = task, let command = Command.move(before, toProject: projectID) else { return }
             let stored = await SubtreeMove.perform(
-                before, toProject: projectID, repository: repository, undo: undo,
+                before, toProject: projectID, undo: undo,
                 action: .moved(projectName: projects.name(for: projectID)))
             if stored { showIfUnreported(command, before: before) }
         }
@@ -739,7 +739,7 @@ public final class TaskDetailModel {
     public func delete() async -> Bool {
         await editQueue?.value
         guard let task else { return false }
-        return await SubtreeDelete.perform(task, at: now(), repository: repository, undo: undo)
+        return await SubtreeDelete.perform(task, at: now(), undo: undo)
     }
 
     /// Retries changes that failed to sync.
@@ -1056,8 +1056,7 @@ public final class TaskDetailModel {
     /// The task that took `id`'s place, while it is live.
     private func liveReplacement(of id: TaskID) async -> TaskID? {
         guard let copy = await repository.replacement(of: id) else { return nil }
-        for await found in repository.task(copy) { return found == nil ? nil : copy }
-        return nil
+        return try? await repository.currentTask(copy)?.id
     }
 
     private func observeLabels() async {

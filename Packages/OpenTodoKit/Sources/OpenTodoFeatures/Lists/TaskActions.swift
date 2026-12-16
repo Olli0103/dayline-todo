@@ -73,7 +73,7 @@ extension TaskLists {
     @discardableResult
     public func move(_ task: TaskItem, toProject projectID: ProjectID?) async -> Bool {
         await SubtreeMove.perform(
-            task, toProject: projectID, repository: repository, undo: undo,
+            task, toProject: projectID, undo: undo,
             action: .moved(projectName: projects.name(for: projectID)))
     }
 
@@ -84,7 +84,7 @@ extension TaskLists {
     /// - Returns: `true` when every deletion was stored.
     @discardableResult
     public func delete(_ task: TaskItem) async -> Bool {
-        await SubtreeDelete.perform(task, at: now(), repository: repository, undo: undo)
+        await SubtreeDelete.perform(task, at: now(), undo: undo)
     }
 
     /// Sets the priority of one or several tasks (the Mac's selection, Task › Priority
@@ -178,37 +178,17 @@ enum SubtreeMove {
             }
     }
 
-    /// Reads the subtree as stored now and performs ``commands(moving:toProject:subtree:)``
-    /// as one undo step.
+    /// Moves `task` with its subtree as stored now, as one undo step
+    /// (``UndoCoordinator/perform(_:action:playsCompletionFeedback:onStored:)``).
     /// - Returns: `true` when every change was stored (or there was nothing to change).
     @MainActor
     static func perform(
         _ task: TaskItem,
         toProject projectID: ProjectID?,
-        repository: any Repository,
         undo: UndoCoordinator,
         action: UndoAction
     ) async -> Bool {
-        let subtree: [TaskItem]
-        if task.projectID != projectID {
-            do {
-                subtree = try await repository.subtree(of: task.id)
-            } catch {
-                return false
-            }
-        } else {
-            subtree = []
-        }
-        let team = await currentTeam(of: repository)
-        let commands = commands(moving: task, toProject: projectID, subtree: subtree, team: team)
-        return await undo.perform(commands, action: action, dependsOnFirst: true)
-    }
-
-    /// The user's shared projects as stored now (the first value of
-    /// ``Repository/team()``).
-    static func currentTeam(of repository: any Repository) async -> Team {
-        for await team in repository.team() { return team }
-        return .none
+        await undo.perform(.move(task, toProject: projectID), action: action)
     }
 }
 
@@ -250,18 +230,17 @@ enum SubtreeCompletion {
     }
 
     /// Reads the setting and, when needed, the subtree as stored now, and returns
-    /// ``commands(completing:at:subtree:keepsOpenSubtasks:)``; `nil` when the calling
-    /// task was cancelled while reading.
-    static func commands(completing task: TaskItem, at date: Date, repository: any Repository) async -> [Command]? {
+    /// ``commands(completing:at:subtree:keepsOpenSubtasks:)``.
+    /// - Throws: When the subtree cannot be read, or the calling task was cancelled:
+    ///   nothing may be written then.
+    static func commands(
+        completing task: TaskItem, at date: Date, repository: any Repository
+    ) async throws -> [Command] {
         guard task.unsupportedWrite(for: .complete(task, at: date)) == nil else { return [.complete(task, at: date)] }
         let keeps = await repository.currentKeepsOpenSubtasks()
         guard !keeps else { return [.complete(task, at: date)] }
-        do {
-            let subtree = try await repository.subtree(of: task.id)
-            return commands(completing: task, at: date, subtree: subtree, keepsOpenSubtasks: false)
-        } catch {
-            return nil
-        }
+        let subtree = try await repository.subtree(of: task.id)
+        return commands(completing: task, at: date, subtree: subtree, keepsOpenSubtasks: false)
     }
 }
 
@@ -334,21 +313,11 @@ enum SubtreeDelete {
             }
     }
 
-    /// Reads the subtree as stored now and performs ``commands(deleting:subtree:at:)`` as
-    /// one undo step.
+    /// Deletes `task` with its subtree as stored now, as one undo step
+    /// (``UndoCoordinator/perform(_:action:playsCompletionFeedback:onStored:)``).
     /// - Returns: `true` when every change was stored.
     @MainActor
-    static func perform(
-        _ task: TaskItem, at date: Date, repository: any Repository, undo: UndoCoordinator
-    ) async -> Bool {
-        let subtree: [TaskItem]
-        do {
-            subtree = try await repository.subtree(of: task.id)
-        } catch {
-            return false
-        }
-        return await undo.perform(
-            commands(deleting: task, subtree: subtree, at: date), action: .deleted(title: task.title),
-            dependsOnFirst: true)
+    static func perform(_ task: TaskItem, at date: Date, undo: UndoCoordinator) async -> Bool {
+        await undo.perform(.delete(task, at: date), action: .deleted(title: task.title))
     }
 }

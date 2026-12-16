@@ -15,6 +15,9 @@ import OpenTodoModel
 /// - **Reads** never wait on the network. Snapshot reads return the current state;
 ///   `observe…` streams yield the current snapshot right away and a new one after
 ///   every committed change that may affect it. Cancel the iterating task to stop.
+///   A stream does not end when its query fails, and a list leaves out a task that cannot
+///   be read (``observeDataHealth()`` reports both). Snapshot reads throw instead: use
+///   them for a single answer and for everything a write depends on.
 /// - **Lists** follow the Repository contract: open, non-deleted tasks in list order
 ///   `(position, id)`; tasks of a deleted project are hidden everywhere. Sections and
 ///   labels: deleted ones are hidden, and so are the sections of a deleted project.
@@ -141,11 +144,16 @@ public protocol LocalStore: Sendable {
     /// ``upcomingSnapshot(now:calendar:)``, re-evaluated with `now()` after every
     /// change. It does not tick at midnight on its own.
     func observeUpcoming(calendar: Calendar, now: @escaping @Sendable () -> Date) -> AsyncStream<[UpcomingDay]>
-    /// ``openTaskCountsSnapshot(now:calendar:)``, re-evaluated with `now()` after every
-    /// change. It does not tick at midnight on its own.
+    /// The open counts of ``openTaskCountsSnapshot(now:calendar:)``, re-evaluated with
+    /// `now()` after every change; ``OpenTaskCounts/completedProjects`` is `nil` here
+    /// (``observeCompletedTaskCounts()``). It does not tick at midnight on its own.
     func observeOpenTaskCounts(
         calendar: Calendar, now: @escaping @Sendable () -> Date
     ) -> AsyncStream<OpenTaskCounts>
+    /// The completed tasks per project (``OpenTaskCounts/completedProjects``) after every
+    /// change. Counted apart from the open tasks, whose badges must not wait for a long
+    /// history.
+    func observeCompletedTaskCounts() -> AsyncStream<[ProjectID: Int]>
     /// ``inboxSnapshot()`` after every change.
     func observeInbox() -> AsyncStream<[TaskItem]>
     /// ``plannedSnapshot()`` after every change.
@@ -189,6 +197,23 @@ public protocol LocalStore: Sendable {
     func observeCompleted(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage>
     /// ``commandRecord(_:)`` after every change that may affect it.
     func observeCommandRecord(_ id: CommandID) -> AsyncStream<CommandRecord>
+
+    /// What the observed queries cannot read, now and after every change of it.
+    func observeDataHealth() -> AsyncStream<LocalDataHealth>
+    /// Runs the failing observed queries again now, instead of at their next retry.
+    func retryFailedReads()
+}
+
+extension LocalStore {
+    /// A store that can always be read.
+    public func observeDataHealth() -> AsyncStream<LocalDataHealth> {
+        AsyncStream { continuation in
+            continuation.yield(.healthy)
+            continuation.finish()
+        }
+    }
+
+    public func retryFailedReads() {}
 }
 
 /// The operations available inside one ``LocalStore/write(_:)`` transaction.

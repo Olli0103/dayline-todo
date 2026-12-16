@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import OpenTodoModel
 
 // MARK: - Entities and ops
@@ -549,6 +550,13 @@ public enum LocalStoreError: Error, Hashable, Sendable {
     case generationChanged(stored: String, received: String)
     /// A stored value could not be decoded.
     case corruptValue(String)
+
+    /// `true` when `error` means that the database itself could not be read or written (a
+    /// full disk, an I/O error, a damaged value), not that a change no longer fits.
+    public static func isStorageFailure(_ error: any Error) -> Bool {
+        if case LocalStoreError.corruptValue = error { return true }
+        return error is DatabaseError
+    }
 }
 
 /// Named points inside the composite write operations. A test can make the store

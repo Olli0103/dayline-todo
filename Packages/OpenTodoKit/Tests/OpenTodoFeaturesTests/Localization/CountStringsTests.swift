@@ -25,7 +25,7 @@ struct CountStringsTests {
     /// Strings the code uses only for 2 or more; 1 has a string of its own ("Every week",
     /// "Tomorrow", "Completed: Buy milk", "…, 1 time").
     static let atLeastTwo: Set<String> = [
-        "%lld tasks with changes that weren't sent yet were deleted on the server.",
+        "%lld tasks with changes that weren't sent yet were deleted on the server.", "%lld tasks can't be shown",
         "Couldn't save %lld changes", "%@, %lld times", "%lld Tasks Selected", "%lld days ago",
         "%lld days overdue", "Completed %lld tasks", "Deadline in %lld days", "Deadline passed %lld days ago",
         "Deleted %lld tasks", "Every %lld days", "Every %lld months", "Every %lld weeks on %@",

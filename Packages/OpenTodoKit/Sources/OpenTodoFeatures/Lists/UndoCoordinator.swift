@@ -183,12 +183,15 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
         /// occurrence (docs/server-contract.md, "401 and 403" and "Repeating tasks";
         /// issue #223). Retrying would fail the same way.
         case readOnly
+        /// This device's storage could not be read or written: a full disk, an I/O error, a
+        /// damaged value (``StorageFailure``). Nothing was changed; Retry may succeed.
+        case storage
 
         /// How a failed write is reported: an ``AppError`` as it is, or as
         /// ``needsConnection(_:)`` when the server could not be reached;
         /// ``CommandError/unsupported(_:_:)`` as ``unsupported(_:)``; an
-        /// `OpenTodoRefusal` with `forbidden` as ``readOnly``; anything else (a task that is
-        /// gone, a series that moved on elsewhere) as ``conflict``.
+        /// `OpenTodoRefusal` with `forbidden` as ``readOnly``; a failure of the local store as
+        /// ``storage``; anything else (a task that is gone, a series that moved on elsewhere) as ``conflict``.
         public init(_ error: any Error) {
             switch error {
             case let error as AppError:
@@ -200,8 +203,18 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
                 self = .unsupported(write)
             case let refusal as OpenTodoRefusal where refusal.code == .forbidden:
                 self = .readOnly
+            case let error where StorageFailure.isCause(of: error):
+                self = .storage
             default:
                 self = .conflict
+            }
+        }
+
+        /// `true` when trying the same change again may succeed.
+        public var isRetryable: Bool {
+            switch self {
+            case .error, .needsConnection, .storage: true
+            case .conflict, .unsupported, .readOnly: false
             }
         }
     }
@@ -222,6 +235,11 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
         /// undo step, ``UndoCoordinator/perform(_:action:playsCompletionFeedback:dependsOnFirst:)``
         /// with `dependsOnFirst`.
         case performAll([Command], UndoAction, dependsOnFirst: Bool)
+        /// Changes of tasks whose subtrees could not be read, so nothing of them was
+        /// written, and the units of the same step that were read but not stored (as in
+        /// ``performBatch(_:_:)``). Retry reads the subtrees again and performs everything as
+        /// one undo step.
+        case subtrees([SubtreeChange], units: [[Command]], UndoAction)
         case undo(CommandID, UndoAction)
         /// Redo of an undone command: reverting the inverse command that the undo
         /// stored (the Mac's Edit › Redo).
@@ -245,12 +263,15 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
         self.changeCount = changeCount
     }
 
-    /// The commands Retry sends again; empty for an occurrence action, an undo or a redo.
+    /// The commands Retry sends again, as far as they are known: not those of
+    /// ``Operation/subtrees(_:units:_:)`` whose subtree is still to be read. Empty for an
+    /// occurrence action, an undo or a redo.
     public var commands: [Command] {
         switch operation {
         case let .perform(command, _): [command]
         case let .performBatch(units, _): units.flatMap { $0 }
         case let .performAll(commands, _, _): commands
+        case let .subtrees(_, units, _): units.flatMap { $0 }
         case .occurrence, .undo, .redo: []
         }
     }
@@ -280,12 +301,7 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
     }
 
     /// `true` when Retry is offered.
-    public var canRetry: Bool {
-        switch reason {
-        case .error, .needsConnection: true
-        case .conflict, .unsupported, .readOnly: false
-        }
-    }
+    public var canRetry: Bool { reason.isRetryable }
 }
 
 /// Performs every user command, offers undo for the most recent one, and keeps
@@ -532,9 +548,34 @@ public final class UndoCoordinator {
         retryAs: RetryShape = .units,
         action: ([Int]) -> UndoAction
     ) async -> UnitsOutcome {
-        var outcome = UnitsOutcome()
+        await performUnits(units, unread: [], reason: nil, playsCompletionFeedback, retryAs, action)
+    }
+
+    /// ``performUnits(_:playsCompletionFeedback:retryAs:action:)`` for the units of `plan`.
+    /// The changes whose subtree could not be read count as failed units, with the indexes
+    /// after the others, and are kept for Retry together with what else failed.
+    func performUnits(
+        _ plan: SubtreePlan,
+        playsCompletionFeedback: Bool = false,
+        retryAs: RetryShape = .units,
+        action: ([Int]) -> UndoAction
+    ) async -> UnitsOutcome {
+        await performUnits(
+            plan.units.map(\.commands), unread: plan.unread, reason: plan.unreadReason, playsCompletionFeedback,
+            retryAs, action)
+    }
+
+    private func performUnits(
+        _ units: [[Command]],
+        unread: [SubtreeChange],
+        reason unreadReason: WriteFailure.Reason?,
+        _ playsCompletionFeedback: Bool,
+        _ retryAs: RetryShape,
+        _ action: ([Int]) -> UndoAction
+    ) async -> UnitsOutcome {
+        var outcome = UnitsOutcome(failed: unread.count)
         let all = units.enumerated().filter { !$0.element.isEmpty }
-        if all.count == 1, all[0].element.count == 1 {
+        if unread.isEmpty, all.count == 1, all[0].element.count == 1 {
             let stored = await perform(
                 all[0].element[0], action: action([all[0].offset]), playsCompletionFeedback: playsCompletionFeedback)
             if stored { outcome.stored = 1 } else { outcome.failed = 1 }
@@ -568,7 +609,16 @@ public final class UndoCoordinator {
             }
             if unitFailed { outcome.failed += 1 } else { outcome.stored += 1 }
         }
-        if let failed = Self.failure(for: failures, retryAs: retryAs, action: action) { failure = failed }
+        if unread.isEmpty {
+            if let failed = Self.failure(for: failures, retryAs: retryAs, action: action) { failure = failed }
+        } else {
+            let retryable = failures.filter(\.reason.isRetryable)
+            let kept = retryable.map(\.unit) + unread.indices.map { units.count + $0 }
+            failure = WriteFailure(
+                reason: unreadReason ?? .storage,
+                operation: .subtrees(unread, units: retryable.map(\.commands), action(kept)),
+                changeCount: failures.reduce(unread.count) { $0 + $1.commands.count })
+        }
         guard let first = stored.first else { return outcome }
         if stored.count > 1 { groups[first] = stored }
         if playsCompletionFeedback { completionFeedbackCount += 1 }
@@ -585,13 +635,6 @@ public final class UndoCoordinator {
         var reason: WriteFailure.Reason
         /// The unit's first command failed, so none of it was tried.
         var isWholeUnit: Bool
-
-        var isRetryable: Bool {
-            switch reason {
-            case .error, .needsConnection: return true
-            case .conflict, .unsupported, .readOnly: return false
-            }
-        }
     }
 
     /// One failure for everything of one step that was not stored: a single command as
@@ -601,7 +644,7 @@ public final class UndoCoordinator {
         for failures: [Failed], retryAs: RetryShape, action: ([Int]) -> UndoAction
     ) -> WriteFailure? {
         guard !failures.isEmpty else { return nil }
-        let retryable = failures.filter(\.isRetryable)
+        let retryable = failures.filter(\.reason.isRetryable)
         let kept = retryable.isEmpty ? failures : retryable
         var units: [Int] = []
         for failed in kept where !units.contains(failed.unit) { units.append(failed.unit) }
@@ -651,16 +694,45 @@ public final class UndoCoordinator {
     public func complete(
         _ task: TaskItem, at date: Date, playsFeedback: Bool = false, onCompleted: ((Set<TaskID>) -> Void)? = nil
     ) async -> Bool {
-        guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
-        else { return false }
-        if let occurrence = task.currentOccurrence, let first = commands.first {
+        await perform(
+            .complete(task, at: date), action: .completed(title: task.title), playsCompletionFeedback: playsFeedback
+        ) { commands in onCompleted?(Set(commands.map(\.taskID))) }
+    }
+
+    /// Performs a change of a task and, with it, of its subtree as stored now, as one undo
+    /// step that depends on the task's own change
+    /// (``perform(_:action:playsCompletionFeedback:dependsOnFirst:)``).
+    ///
+    /// When the subtree cannot be read, nothing is written, and the change is kept for
+    /// Retry, which reads it again (``WriteFailure/Operation/subtrees(_:units:_:)``).
+    /// - Parameter onStored: Called with the commands when every one was stored.
+    /// - Returns: `true` when every command was stored (or there was none).
+    @discardableResult
+    func perform(
+        _ change: SubtreeChange,
+        action: UndoAction,
+        playsCompletionFeedback: Bool = false,
+        onStored: (([Command]) -> Void)? = nil
+    ) async -> Bool {
+        let plan = await SubtreePlan.read([change], from: repository)
+        guard plan.cancelled == 0 else { return false }
+        let commands = plan.units.flatMap(\.commands)
+        if case let .complete(task, _) = change, let occurrence = task.currentOccurrence, let first = commands.first {
             occurrences[first.id] = CompletedOccurrence(seriesID: task.id, date: occurrence)
         }
-        let stored = await perform(
-            commands, action: .completed(title: task.title), playsCompletionFeedback: playsFeedback,
-            dependsOnFirst: true)
-        if stored { onCompleted?(Set(commands.map(\.taskID))) }
-        return stored
+        let outcome = await performUnits(
+            plan, playsCompletionFeedback: playsCompletionFeedback, retryAs: .commands(dependsOnFirst: true)
+        ) { _ in action }
+        if outcome.storedAll {
+            // Made after all: Retry would make the same change twice.
+            if case let .subtrees(failed, units, _) = failure?.operation, units.isEmpty,
+                failed.map(\.task.id) == [change.task.id]
+            {
+                failure = nil
+            }
+            onStored?(commands)
+        }
+        return outcome.storedAll
     }
 
     /// Skips the current occurrence of a repeating task through the server (issue #221,
@@ -730,11 +802,24 @@ public final class UndoCoordinator {
             await act(occurrence, action: action)
         case let .performAll(commands, action, dependsOnFirst):
             await perform(commands, action: action, dependsOnFirst: dependsOnFirst)
+        case let .subtrees(changes, units, action):
+            if units.isEmpty, changes.count == 1 {
+                await perform(changes[0], action: action)
+            } else {
+                await retry(changes, units: units, action: action)
+            }
         case let .undo(commandID, action):
             await undo(commandID, action: action, isRedo: false)
         case let .redo(commandID, action):
             await undo(commandID, action: action, isRedo: true)
         }
+    }
+
+    private func retry(_ changes: [SubtreeChange], units: [[Command]], action: UndoAction) async {
+        let plan = await SubtreePlan.read(changes, from: repository)
+        _ = await performUnits(
+            units + plan.units.map(\.commands), unread: plan.unread, reason: plan.unreadReason, false, .units
+        ) { _ in action }
     }
 
     /// Like ``retry()``, but returns at once: the failure is cleared before this
@@ -792,7 +877,7 @@ public final class UndoCoordinator {
             if failed.last?.id == command.id { failure = nil }
         case let .performBatch(units, _):
             if units.last?.last?.id == command.id { failure = nil }
-        case .occurrence, .undo, .redo, nil:
+        case .subtrees, .occurrence, .undo, .redo, nil:
             break
         }
     }
@@ -823,7 +908,7 @@ public final class UndoCoordinator {
             switch failure?.operation {
             case let .undo(failed, _), let .redo(failed, _):
                 if failed == commandID { failure = nil }
-        case .perform, .performBatch, .performAll, .occurrence, nil:
+            case .perform, .performBatch, .performAll, .subtrees, .occurrence, nil:
                 break
             }
             if latestUndo?.id == commandID { dismissLatestUndo() }
@@ -882,7 +967,7 @@ public final class UndoCoordinator {
         switch failure?.operation {
         case let .undo(failed, _), let .redo(failed, _):
             if failed == groupID { failure = nil }
-        case .perform, .performBatch, .performAll, .occurrence, nil:
+        case .perform, .performBatch, .performAll, .subtrees, .occurrence, nil:
             break
         }
         inverses.reverse()
@@ -955,12 +1040,7 @@ public final class UndoCoordinator {
     private func namingOccurrence(_ action: UndoAction, of id: CommandID) async -> UndoAction {
         guard case let .completed(title) = action, let occurrence = occurrences.removeValue(forKey: id)
         else { return action }
-        var series: TaskItem?
-        for await task in repository.task(occurrence.seriesID) {
-            series = task
-            break
-        }
-        guard let series else { return action }
+        guard let series = try? await repository.currentTask(occurrence.seriesID) else { return action }
         if series.isCompleted {
             return .completedOccurrence(RepeatCompletion(title: title, date: occurrence.date, next: nil))
         }

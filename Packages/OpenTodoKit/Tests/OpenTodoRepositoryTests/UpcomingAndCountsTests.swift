@@ -45,8 +45,10 @@ struct UpcomingAndCountsTests {
                 == OpenTaskCounts(
                     // Home: 6 open tasks, the deferred shed included (issue #152).
                     inbox: 3, today: 12, overdue: 4,
-                    projects: [Fixtures.SampleProject.home.id(.english): 6, work: 10],
-                    completedProjects: OpenTaskCounts.completedByProject(Fixtures.sample(.english).tasks)))
+                    projects: [Fixtures.SampleProject.home.id(.english): 6, work: 10]))
+        #expect(
+            await firstValue(from: repository.completedTaskCounts())
+                == OpenTaskCounts.completedByProject(Fixtures.sample(.english).tasks))
         let projects = await firstValue(from: repository.projects())
         #expect(projects?.first { $0.id == work }?.color == "#1c7ed6")
     }
@@ -91,7 +93,8 @@ struct UpcomingAndCountsTests {
         #expect(
             await firstValue(from: repository.openTaskCounts())
                 == OpenTaskCounts.counting(
-                    data.tasks, now: now, calendar: calendar))
+                    data.tasks, now: now, calendar: calendar
+                ).withoutCompleted)
     }
 
     @Test("LiveRepository gives the same Upcoming and counts as FixtureRepository", arguments: StoreKind.allCases)
@@ -102,7 +105,7 @@ struct UpcomingAndCountsTests {
             let fixture = fixtureRepository(data)
 
             let expectedDays = await fixture.upcomingSnapshot()
-            let expectedCounts = await fixture.openTaskCountsSnapshot()
+            let expectedCounts = await fixture.openTaskCountsSnapshot().withoutCompleted
             #expect(await firstValue(from: h.repository.upcoming()) == expectedDays)
             #expect(await firstValue(from: h.repository.openTaskCounts()) == expectedCounts)
             #expect(await firstValue(from: h.repository.projects()) == data.projects.sortedForList())
@@ -120,7 +123,11 @@ struct UpcomingAndCountsTests {
             #expect(liveDays.map(outline) == outline(fixtureDays))
             let liveCounts = await firstValue(from: h.repository.openTaskCounts()) { $0 != expectedCounts }
             let fixtureCounts = await fixture.openTaskCountsSnapshot()
-            #expect(liveCounts == fixtureCounts)
+            #expect(liveCounts == fixtureCounts.withoutCompleted)
+            let liveCompleted = await firstValue(from: h.repository.completedTaskCounts()) {
+                $0 == fixtureCounts.completedProjects
+            }
+            #expect(liveCompleted != nil)
             #expect(fixtureCounts.count(for: Fixtures.SampleProject.work.id(language)) == 9)
         }
     }

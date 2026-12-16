@@ -428,7 +428,7 @@ struct LivePlanningTests {
         sourceLocation: SourceLocation = #_sourceLocation
     ) async throws {
         let expectedToday = await fixture.todaySnapshot()
-        let expectedCounts = await fixture.openTaskCountsSnapshot()
+        let expectedCounts = await fixture.openTaskCountsSnapshot().withoutCompleted
         let ids: @Sendable (TodayBuckets) -> [[TaskID]] = { buckets in
             [buckets.overdue, buckets.today, buckets.evening].map { $0.map(\.id) }
         }

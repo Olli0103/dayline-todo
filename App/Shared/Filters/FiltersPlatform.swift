@@ -47,7 +47,7 @@ struct FiltersScaffold<Rows: View>: View {
     var body: some View {
         switch phase {
         case .loading:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case let .unavailable(error):
             MacUnavailableView(error: error) { await lists.status.retryFailedChanges() }
         case .waitingForSignIn:
@@ -99,11 +99,14 @@ struct FiltersScaffold<Rows: View>: View {
 
     @ViewBuilder
     private var banners: some View {
-        if lists.undo.failure != nil || lists.status.purgeNotice != nil || lists.status.banner != nil {
+        if lists.undo.failure != nil || lists.status.purgeNotice != nil || lists.status.banner != nil
+            || lists.status.localDataNotice != nil
+        {
             VStack(spacing: 8) {
                 if let failure = lists.undo.failure {
                     MacWriteFailureBanner(failure: failure, undo: lists.undo)
                 }
+                MacLocalDataBanner(status: lists.status)
                 if let notice = lists.status.purgeNotice {
                     MacPurgeNoticeBanner(notice: notice) { await lists.status.dismissPurgeNotice() }
                 }

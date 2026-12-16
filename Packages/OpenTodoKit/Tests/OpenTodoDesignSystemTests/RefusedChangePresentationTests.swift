@@ -122,6 +122,23 @@ struct RefusedChangePresentationTests {
         #expect(many.detail != one.detail)
     }
 
+    @Test("The local data notices name the problem and the action, in English and German")
+    func localDataNotice() {
+        let failed = LocalDataNoticePresentation.readFailed(locale: Self.english)
+        #expect(failed.title == "Couldn't read your tasks")
+        #expect(failed.actionTitle == ErrorAction.retry.title(locale: Self.english))
+        let one = LocalDataNoticePresentation.unreadable(taskCount: 1, locale: Self.english)
+        #expect(one.title == "A task can't be shown")
+        #expect(one.actionTitle == "Dismiss")
+        #expect(LocalDataNoticePresentation.unreadable(taskCount: 3, locale: Self.english).title == "3 tasks can't be shown")
+        #expect(
+            LocalDataNoticePresentation.unreadable(taskCount: 3, locale: Self.german).title
+                == "3 Aufgaben können nicht angezeigt werden")
+        #expect(LocalDataNoticePresentation.readFailed(locale: Self.german).detail != failed.detail)
+        #expect(
+            StorageFailurePresentation.detail(locale: Self.german) != StorageFailurePresentation.detail(locale: Self.english))
+    }
+
     // MARK: Refused changes to projects, sections and labels (issue #26)
 
     private func refused(

@@ -169,6 +169,7 @@ public actor LiveRepository: Repository {
     private nonisolated let todayRowsFeed = SharedObservation<AccountList, TodayBuckets>()
     private nonisolated let upcomingRowsFeed = SharedObservation<AccountList, [UpcomingDay]>()
     private nonisolated let countsFeed = SharedObservation<AccountList, OpenTaskCounts>()
+    private nonisolated let completedCountsFeed = SharedObservation<AccountList, [ProjectID: Int]>()
     private nonisolated let inboxRowsFeed = SharedObservation<AccountList, [TaskItem]>()
     private nonisolated let projectRowsFeed = SharedObservation<ProjectID, [TaskItem]>()
     private nonisolated let groupedRowsFeed = SharedObservation<ProjectID, [SectionGroup]>()
@@ -354,6 +355,11 @@ public actor LiveRepository: Repository {
         }
     }
 
+    public nonisolated func completedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
+        let store = store
+        return completedCountsFeed.stream(.current) { store.observeCompletedTaskCounts() }
+    }
+
     public nonisolated func inboxRows() -> AsyncStream<[TaskItem]> {
         let store = store
         return inboxRowsFeed.stream(.current) { store.observeInboxRows() }
@@ -435,6 +441,26 @@ public actor LiveRepository: Repository {
     public nonisolated func task(_ id: TaskID) -> AsyncStream<TaskItem?> {
         store.observeVisibleTask(id)
     }
+
+    public nonisolated func currentTask(_ id: TaskID) async throws -> TaskItem? {
+        try await store.visibleTaskSnapshot(id)
+    }
+
+    public nonisolated func currentSubtasks(of taskID: TaskID) async throws -> [TaskItem] {
+        try await store.subtasksSnapshot(of: taskID)
+    }
+
+    public nonisolated func currentProjects() async throws -> [Project] {
+        try await store.projectsSnapshot()
+    }
+
+    public nonisolated func currentSections(_ projectID: ProjectID) async throws -> [ProjectSection] {
+        try await store.sectionsSnapshot(projectID)
+    }
+
+    public nonisolated func localDataHealth() -> AsyncStream<LocalDataHealth> { store.observeDataHealth() }
+
+    public nonisolated func retryLocalReads() { store.retryFailedReads() }
 
     /// Read (``CompleteSubtasksPreference``) now, after every change of the outbox and
     /// after every change of the sync engine's activity (``writablePreferenceSwitch(_:)``).

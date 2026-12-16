@@ -146,10 +146,10 @@ public actor ExtensionCommandIntake {
             let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             let draft = TaskDraft(title: title, notes: trimmedNotes?.isEmpty == false ? trimmedNotes : nil)
             guard draft.canSave, taskID.isWellFormed else { return .refused }
-            // Created by an earlier intake (the ID was generated in the extension).
-            if await currentValue(of: repository.task(taskID)) ?? nil != nil { return .nothingToDo }
             let task = TaskItem(draft: draft, id: taskID, createdAt: command.issuedAt)
             do {
+                // Created by an earlier intake (the ID was generated in the extension).
+                if try await repository.currentTask(taskID) != nil { return .nothingToDo }
                 try await repository.perform(.create(id: command.id, task: task))
                 return .stored
             } catch CommandError.taskAlreadyExists(_) {
@@ -165,13 +165,14 @@ public actor ExtensionCommandIntake {
     /// Completes the task as a list does (with its open subtasks unless the account keeps
     /// them, ``SubtreeCompletion``); the task's own command carries `commandID`.
     private func complete(_ taskID: TaskID, commandID: CommandID, at date: Date) async -> Outcome {
-        guard let task = await currentValue(of: repository.task(taskID)) ?? nil, !task.isDeleted else {
-            return .refused
-        }
+        let stored: TaskItem?
+        // A task that cannot be read now is not gone: the command stays queued.
+        do { stored = try await repository.currentTask(taskID) } catch { return .notStored }
+        guard let task = stored, !task.isDeleted else { return .refused }
         if task.isCompleted { return .nothingToDo }
         // The widget queues task completions. A series needs an occurrence action.
         guard !task.isRecurring, task.canChangeCompletion else { return .refused }
-        guard var commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
+        guard var commands = try? await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
             !commands.isEmpty
         else { return .notStored }
         commands[0] = .complete(task, at: date, id: commandID)
