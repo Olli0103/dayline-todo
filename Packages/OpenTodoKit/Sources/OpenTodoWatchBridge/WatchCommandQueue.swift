@@ -388,11 +388,30 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
 
     // MARK: Recovery
 
-    /// Takes over the changes of a queue stored earlier that could not be read until now:
-    /// before this one's, which came later. A command this queue has already stays as it is.
+    /// Takes over the changes of a queue stored earlier that could not be read until now. They
+    /// go where their time puts them (``WatchCommand/issuedAt``), not simply in front: a copy
+    /// read late may hold changes newer than some made meanwhile, and the order decides which
+    /// change of a task wins and in which order the iPhone applies them (audit G-10). Each
+    /// queue keeps its own order; at the same moment the earlier queue's change goes first. A
+    /// command this queue has already stays as it is.
     mutating func merge(earlier: WatchCommandQueue) {
         let known = Set(changes.map(\.id))
-        changes = earlier.changes.filter { !known.contains($0.id) } + changes
+        let restored = earlier.changes.filter { !known.contains($0.id) }
+        var merged: [Change] = []
+        merged.reserveCapacity(restored.count + changes.count)
+        var next = (restored: restored.startIndex, current: changes.startIndex)
+        while next.restored < restored.endIndex, next.current < changes.endIndex {
+            if changes[next.current].command.issuedAt < restored[next.restored].command.issuedAt {
+                merged.append(changes[next.current])
+                next.current += 1
+            } else {
+                merged.append(restored[next.restored])
+                next.restored += 1
+            }
+        }
+        merged += restored[next.restored...]
+        merged += changes[next.current...]
+        changes = merged
         if let other = earlier.discarded {
             discarded = WatchDiscardedChanges(
                 count: other.count + (discarded?.count ?? 0),
