@@ -115,3 +115,21 @@ public struct OnboardingPagePresentation: Hashable, Sendable {
         }
     }
 }
+
+/// What the sign-in flow offers besides a server when it shows because no account is signed
+/// in, as after a sign-out (audit I-6): the first run's Try the Demo Data with its footnote
+/// (the Connect page) and its link to the privacy policy (the welcome page), in the same
+/// words.
+public struct SignInAlternativesPresentation: Hashable, Sendable {
+    public var tryDemoTitle: String
+    /// What the demo data is, under the button.
+    public var tryDemoFootnote: String
+    public var privacyPolicyTitle: String
+
+    public init(locale: Locale = .current) {
+        let text = Localizer(locale: locale)
+        tryDemoTitle = text(.onboardingTryDemo)
+        tryDemoFootnote = text(.onboardingDemoFootnote)
+        privacyPolicyTitle = text(.onboardingPrivacyPolicy)
+    }
+}

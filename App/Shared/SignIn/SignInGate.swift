@@ -95,7 +95,7 @@ struct SignInGate: ViewModifier {
     func body(content: Content) -> some View {
         Group {
             if model.account == nil, let signIn = model.signIn, !onboarding.showsContentWithoutAccount {
-                SignInFlowView(model: signIn, onCancel: cancelBackToOnboarding)
+                SignInFlowView(model: signIn, onCancel: cancelBackToOnboarding, alternatives: alternatives)
                     // For the storage notice at the top of the form (``StorageNoticeSection``).
                     .environment(model)
                     .transition(.opacity)
@@ -158,6 +158,14 @@ struct SignInGate: ViewModifier {
         accessLogin?.finish(.cancelled)
         browserLogin?.cancel()
         model.cancelSignInAgain()
+    }
+
+    /// The demo data and the privacy policy, as the first run offers them, when the flow
+    /// shows because no account is signed in, as after a sign-out (audit I-6).
+    private var alternatives: SignInAlternatives? {
+        guard onboarding.offersDemoInSignIn else { return nil }
+        let onboarding = onboarding
+        return SignInAlternatives(privacyPolicy: PrivacyPolicy.url, tryDemo: { onboarding.showDemoFromSignIn() })
     }
 
     /// Cancel for the first sign-in when it was opened from the onboarding or the demo

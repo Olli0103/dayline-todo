@@ -99,6 +99,42 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(todayRow(in: app).waitForExistence(timeout: 10), "Done goes back to the lists")
     }
 
+    /// After a sign-out the sign-in flow links the privacy policy and offers the demo data, as
+    /// the first run does (audit I-6): Try the Demo Data shows the demo data's page, and Get
+    /// Started opens Today.
+    @MainActor
+    func testSignInAfterSignOutOffersThePrivacyPolicyAndTheDemoData() {
+        let app = launch(firstRun: false, asksForOnboarding: false)
+        let account = app.buttons["account-button"].firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "Today has the account button")
+        account.tap()
+        let accountPage = app.buttons["settings-page-account"].firstMatch
+        XCTAssertTrue(accountPage.waitForExistence(timeout: 5))
+        accountPage.tap()
+        let signOut = app.buttons["settings-sign-out"].firstMatch
+        XCTAssertTrue(signOut.waitForExistence(timeout: 5))
+        signOut.tap()
+        let confirm = app.buttons["signOut.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Signing out asks first")
+        confirm.tap()
+
+        XCTAssertTrue(app.textFields["signIn.server"].waitForExistence(timeout: 10), "The sign-in flow follows")
+        XCTAssertFalse(app.buttons["signIn.cancel"].exists, "Nothing to go back to")
+        let privacy = app.descendants(matching: .any)["signIn.privacyPolicy"].firstMatch
+        XCTAssertTrue(privacy.waitForExistence(timeout: 5), "The sign-in flow links the privacy policy")
+        XCTAssertTrue(app.staticTexts["Sample tasks on this device only. Nothing is sent anywhere."].exists)
+        let demo = app.buttons["signIn.tryDemo"]
+        XCTAssertTrue(demo.exists, "The sign-in flow offers the demo data")
+        if !demo.isHittable { app.swipeUp() }
+        demo.tap()
+
+        let start = app.buttons["onboarding.startDemo"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5), "The demo data's page")
+        XCTAssertTrue(app.staticTexts["The Demo Data Is Ready"].exists)
+        start.tap()
+        XCTAssertTrue(todayRow(in: app).waitForExistence(timeout: 10), "Get Started opens Today")
+    }
+
     @MainActor
     func testGermanDemoExplainsTemporaryChangesBeforeCapture() {
         let app = XCUIApplication.launchWithFixtures(

@@ -15,6 +15,9 @@ struct SignInFlowView: View {
     @Bindable var model: SignInModel
     /// Shows a Cancel button (the flow that renews the token of a signed-in account).
     var onCancel: (() -> Void)?
+    /// The demo data and the privacy policy under the first step, when the flow shows
+    /// because no account is signed in (audit I-6).
+    var alternatives: SignInAlternatives?
 
     @FocusState private var focus: SignInModel.Field?
     @Environment(\.locale) private var locale
@@ -32,6 +35,9 @@ struct SignInFlowView: View {
                 case .serviceToken: SignInServiceTokenStep(model: model, focus: $focus)
                 case .apiToken: SignInAPITokenStep(model: model, focus: $focus)
                 case .done: SignInDoneStep(model: model)
+                }
+                if let alternatives, model.step == .server {
+                    SignInAlternativesSections(alternatives: alternatives)
                 }
             }
             .formStyle(.grouped)
@@ -87,6 +93,51 @@ struct SignInFlowView: View {
         case .accessChoice, .accessLogin, .serviceToken: Text("Cloudflare Access", tableName: "SignIn")
         case .apiToken: Text("API Token", tableName: "SignIn")
         case .done: Text("Signed In", tableName: "SignIn")
+        }
+    }
+}
+
+/// What the sign-in flow offers besides signing in when it shows because no account is
+/// signed in, as after a sign-out (audit I-6): the demo data, through the first run's page
+/// for it, and the privacy policy. Not in a flow opened from the onboarding or the demo,
+/// whose Cancel goes back there, nor in the one that renews a sign-in.
+struct SignInAlternatives {
+    var privacyPolicy: URL?
+    /// Shows the demo data's page (``OnboardingModel/showDemoFromSignIn()``).
+    var tryDemo: @MainActor () -> Void
+}
+
+/// Try the Demo Data and the privacy policy, in the first run's words
+/// (``SignInAlternativesPresentation``).
+private struct SignInAlternativesSections: View {
+    let alternatives: SignInAlternatives
+
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let presentation = SignInAlternativesPresentation(locale: locale)
+        Section {
+            Button {
+                alternatives.tryDemo()
+            } label: {
+                Text(verbatim: presentation.tryDemoTitle)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .accessibilityIdentifier("signIn.tryDemo")
+        } footer: {
+            Text(verbatim: presentation.tryDemoFootnote)
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+        if let privacyPolicy = alternatives.privacyPolicy {
+            Section {
+                Link(destination: privacyPolicy) {
+                    Text(verbatim: presentation.privacyPolicyTitle)
+                }
+                .accessibilityIdentifier("signIn.privacyPolicy")
+            }
         }
     }
 }

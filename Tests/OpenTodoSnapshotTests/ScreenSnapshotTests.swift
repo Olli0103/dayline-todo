@@ -97,6 +97,17 @@ struct ScreenSnapshotTests {
             ScreenFixture(), variant)
     }
 
+    /// After a sign-out the sign-in flow offers what the first run's welcome did: the demo
+    /// data and the privacy policy, below the server (audit I-6).
+    @Test("Sign-in after a sign-out, with the demo data and the privacy policy", arguments: ScreenVariant.allCases)
+    func signInAfterSignOut(_ variant: ScreenVariant) async throws {
+        let model = SignInModel(service: FakeSignInService(scenario: .offline))
+        let alternatives = SignInAlternatives(privacyPolicy: PrivacyPolicy.url, tryDemo: {})
+        try await snapshot(
+            SignInFlowView(model: model, alternatives: alternatives).environment(\.signInFocusesFields, false),
+            ScreenFixture(), variant)
+    }
+
     /// The hint of a browser sign-in that has waited 20 seconds (issue #419), as the
     /// first sign-in shows it: how to reload the browser page, and the one-time code in
     /// the app as the other way.
