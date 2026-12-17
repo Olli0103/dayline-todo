@@ -10,7 +10,8 @@ import OpenTodoModel
 ///   restarted Watch shows the last Today at once (before WatchConnectivity has
 ///   activated, and also while the iPhone is unreachable or its app not running).
 ///   Older snapshots are ignored, by the iPhone's running number, not by its clock; one of
-///   another series only when it is older by the clock (``TodaySnapshot/supersedes(_:now:)``). ``TodaySnapshot/none`` until the first one arrives
+///   another series is taken only when it is newer by the iPhone's clock
+///   (``TodaySnapshot/supersedes(_:now:)``). ``TodaySnapshot/none`` until the first one arrives
 ///   ("Waiting for iPhone"). It covers the next days too; when it is of an earlier day, or
 ///   old, the Watch asks for a new one (``takeSnapshotRequest(isPhoneReachable:)``).
 /// - **Changes.** The Watch's own commands in a ``WatchCommandOutbox`` (on disk),
@@ -297,8 +298,12 @@ public final class WatchTodayStore {
     /// The request to send to the iPhone now (an immediate message), or `nil`: it is not
     /// reachable, asked a moment ago, or the snapshot is new enough. Returning one counts as
     /// asking. Call it whenever something may be sent, and on every wake-up.
+    ///
+    /// Never while the iPhone app is signed out: there is no Today to ask for, and the iPhone
+    /// sends one by itself (application context) as soon as an account is open. Asking would
+    /// only wake it every few minutes (audit G-7).
     public func takeSnapshotRequest(isPhoneReachable: Bool) -> WatchSnapshotRequest? {
-        guard isPhoneReachable, updateNotice == nil else { return nil }
+        guard isPhoneReachable, updateNotice == nil, !snapshot.isSignedOut else { return nil }
         let date = now()
         // A clock moved back must not stop the asking for long.
         if let last = lastSnapshotRequestAt, abs(date.timeIntervalSince(last)) < Self.snapshotRequestInterval {

@@ -361,6 +361,22 @@ struct WatchRefreshTests {
         #expect(moved.takeSnapshotRequest(isPhoneReachable: true) != nil)
     }
 
+    @Test("Signed out on the iPhone, the Watch does not keep asking: an opened account sends its Today (audit G-7)")
+    func signedOutDoesNotAsk() {
+        let store = makeStore(.signedOut(at: clock.now))
+        #expect(store.takeSnapshotRequest(isPhoneReachable: true) == nil)
+        for _ in 0..<12 {
+            clock.advance(by: 31 * 60)
+            #expect(store.takeSnapshotRequest(isPhoneReachable: true) == nil)
+        }
+        clock.advance(by: days(1))
+        #expect(store.takeSnapshotRequest(isPhoneReachable: true) == nil)
+        // Signed in again: an old snapshot of the account is asked for as before.
+        store.receive(.snapshot(snapshot(at: clock.now)))
+        clock.advance(by: 31 * 60)
+        #expect(store.takeSnapshotRequest(isPhoneReachable: true) != nil)
+    }
+
     @Test("Out of reach, an overdue status query does not wake the app every second")
     func wakeLoop() throws {
         let store = makeStore(snapshot())
