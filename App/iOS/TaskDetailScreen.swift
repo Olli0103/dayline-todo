@@ -63,8 +63,6 @@ struct TaskDetailScreen: View {
     @FocusState private var focusedField: Field?
     /// The formatted notes were tapped: the field replaces them and takes the focus.
     @State private var opensNotes = false
-    /// Both versions of a note that another device changed during editing (issue #27).
-    @State private var isComparingNoteVersions = false
 
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
@@ -161,12 +159,13 @@ struct TaskDetailScreen: View {
         .sheet(item: $ownSheet) { sheet in
             TaskDetailSheetContent(sheet: sheet, model: model, lists: lists) { ownSheet = nil }
         }
-        .refusedChangeSheet(model)
-        .noteDraftConflictSheet(model, isPresented: $isComparingNoteVersions)
-        // The menu bar's commands are dimmed under these (audit E-1).
-        .coversWindow(
-            while: ownSheet != nil || model.refusedChange != nil
-                || (isComparingNoteVersions && model.noteConflict != nil))
+        // As the window does with its sheets (``TaskDetailContinuity/present(_:)``).
+        .onChange(of: ownSheet) { closed, _ in closed?.closed(in: model) }
+        .onChange(of: ownSheet?.isSettled(in: model) == true) { _, isSettled in
+            if isSettled { ownSheet = nil }
+        }
+        // The menu bar's commands are dimmed under it (audit E-1).
+        .coversWindow(while: ownSheet != nil)
     }
 
     /// Opens `sheet` (``TaskDetailSheetContent``), or closes the open one with `nil`.
@@ -270,7 +269,7 @@ struct TaskDetailScreen: View {
                 // A draft that could not simply be saved (issue #27): another device changed
                 // the note, or it became read-only. The user decides what happens to it.
                 if model.noteConflict != nil || model.unsavedNoteDraft != nil {
-                    NoteDraftNotice(model: model) { isComparingNoteVersions = true }
+                    NoteDraftNotice(model: model) { show(.noteConflict) }
                         .padding(.leading, isTitleStacked ? 0 : CompletionButton.titleInset)
                 }
 
@@ -284,7 +283,12 @@ struct TaskDetailScreen: View {
                         state: task.syncState,
                         onRetry: { Task { await model.retrySync() } },
                         // Offered for "Change refused" only (issue #299).
-                        onKeepServerVersion: { Task { await model.showRefusedChange(calendar: calendar) } })
+                        onKeepServerVersion: {
+                            Task {
+                                await model.showRefusedChange(calendar: calendar)
+                                if model.refusedChange != nil { show(.refusedChange) }
+                            }
+                        })
                 }
 
                 if let chips = model.chips(calendar: calendar) {

@@ -1,4 +1,5 @@
 #if os(iOS)
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
@@ -29,6 +30,10 @@ private struct TaskDetailSheets: ViewModifier {
                     }
                 }
             }
+            // Kept, put away, or no longer in conflict: nothing is left to show.
+            .onChange(of: continuity.isSheetSettled) { _, isSettled in
+                if isSettled { continuity.present(nil) }
+            }
             // The menu bar's commands are dimmed under it (audit E-1).
             .coversWindow(while: continuity.sheet != nil)
     }
@@ -52,6 +57,7 @@ struct TaskDetailSheetContent: View {
     let close: () -> Void
 
     @Environment(\.calendar) private var calendar
+    @Environment(\.locale) private var locale
     /// Weekend's day (``WhenPreferences``), as the When picker reads it.
     @AppStorage(WhenPreferences.weekendDayKey) private var weekend = WhenWeekendDay.default
 
@@ -94,6 +100,27 @@ struct TaskDetailSheetContent: View {
             }
         case .addToNote:
             TaskDetailAddToNote(lists: lists, taskID: model.taskID)
+        case .refusedChange:
+            // Keep Server's Version… (issue #299). Cancel keeps the user's values
+            // (``TaskDetailSheet/closed(in:)``); keeping the server's version settles it.
+            if let change = model.refusedChange {
+                RefusedChangeSheet(
+                    presentation: RefusedChangePresentation(
+                        items: change.items, reason: change.reason, now: .now, calendar: calendar, locale: locale),
+                    isFailed: model.keepServerVersionFailed,
+                    onKeep: { _ = await model.keepServerVersion() },
+                    onCancel: close)
+            }
+        case .noteConflict:
+            // Compare Versions… (issue #27). The choice is for the versions shown: after
+            // another change the model keeps both and the sheet shows the new ones.
+            if let conflict = model.noteConflict {
+                NoteDraftConflictSheet(
+                    presentation: NoteDraftConflictPresentation(
+                        draft: conflict.draft, storedNotes: conflict.storedNotes, locale: locale),
+                    onKeep: { version in await model.resolveNoteConflict(conflict, keeping: version) },
+                    onCancel: close)
+            }
         }
     }
 }

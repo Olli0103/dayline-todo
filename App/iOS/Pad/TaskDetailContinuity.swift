@@ -12,8 +12,31 @@ enum TaskDetailSheet: Hashable, Identifiable {
     case customRepeat
     /// Add to Note… under a note document (issue #321).
     case addToNote
+    /// Keep Server's Version… under "Change refused": what the server refused (issue #299).
+    case refusedChange
+    /// Compare Versions… under a note that another device changed during editing (issue #27).
+    case noteConflict
 
     var id: Self { self }
+
+    /// What the sheet shows of `model` is settled: the server's version was kept or the
+    /// refused change put away, or a version of the note was kept or the two agree again. The
+    /// other sheets close only when the user closes them.
+    @MainActor
+    func isSettled(in model: TaskDetailModel) -> Bool {
+        switch self {
+        case .refusedChange: model.refusedChange == nil
+        case .noteConflict: model.noteConflict == nil
+        case .when, .deadline, .customRepeat, .addToNote: false
+        }
+    }
+
+    /// The sheet closed over `model`'s detail. The refused change is put away with the
+    /// user's values kept, so the next Keep Server's Version… reads it afresh.
+    @MainActor
+    func closed(in model: TaskDetailModel) {
+        if self == .refusedChange { model.hideRefusedChange() }
+    }
 }
 
 /// Keeps the open task's detail in one piece while the layout around it changes.
@@ -96,10 +119,19 @@ final class TaskDetailContinuity {
         keyboardReturns += 1
     }
 
-    /// Opens `sheet` over the detail, or closes the open one with `nil`.
+    /// Opens `sheet` over the detail, or closes the open one with `nil`
+    /// (``TaskDetailSheet/closed(in:)``).
     func present(_ sheet: TaskDetailSheet?) {
         guard self.sheet != sheet else { return }
+        if let model, let closed = self.sheet { closed.closed(in: model) }
         self.sheet = sheet
+    }
+
+    /// What the open sheet shows is settled (``TaskDetailSheet/isSettled(in:)``): the sheet
+    /// closes, and a later change of the task doesn't open it again on its own.
+    var isSheetSettled: Bool {
+        guard let sheet, let model else { return false }
+        return sheet.isSettled(in: model)
     }
 }
 

@@ -244,8 +244,9 @@ struct NoteDraftConflictSheet: View {
 
 extension View {
     /// Presents ``NoteDraftConflictSheet`` for `model`'s ``TaskDetailModel/noteConflict``
-    /// while `isPresented`: the iPhone task detail and the Mac inspector, opened by
-    /// "Compare Versions…".
+    /// while `isPresented`: the Mac inspector, opened by "Compare Versions…". On iPhone and
+    /// iPad the window presents it with the detail's other sheets, so it outlasts a change
+    /// of layout.
     func noteDraftConflictSheet(_ model: TaskDetailModel, isPresented: Binding<Bool>) -> some View {
         modifier(NoteDraftConflictSheetModifier(model: model, isPresented: isPresented))
     }

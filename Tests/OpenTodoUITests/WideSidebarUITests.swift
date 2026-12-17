@@ -392,6 +392,49 @@ final class WideSidebarUITests: XCTestCase {
         XCTAssertTrue(element("task-title-field", in: app).exists, "The detail stays")
     }
 
+    /// Compare Versions… (issue #27) is a sheet of the open task as well: like the When sheet
+    /// above, it stays open with both versions while the layout changes, and Cancel keeps
+    /// both. Skipped where turning doesn't change the layout.
+    @MainActor
+    func testNoteComparisonStaysOpenWhileTheLayoutChanges() throws {
+        let app = XCUIApplication.launchWithFixtures(flags: ["--fixture-note-conflict"])
+        let row = element("task-row-fixture-en-call-plumber", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "Today shows its tasks after the launch")
+        let sidebar = element("wide-sidebar-today", in: app)
+        if sidebar.waitForExistence(timeout: 3) {
+            throw XCTSkip("The window is wide either way")
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        guard sidebar.waitForExistence(timeout: 5) else {
+            throw XCTSkip("Turning keeps the compact width")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5), "Portrait is compact again")
+
+        row.tap()
+        let compare = app.buttons["note-draft-compare"].firstMatch
+        XCTAssertTrue(compare.waitForExistence(timeout: 10), "Another device changed the note during editing")
+        compare.tap()
+        let cancel = app.buttons["note-draft-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "Compare Versions… opens the sheet")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntil("The window turns", in: app) { app.frame.width > app.frame.height }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "The sheet stays open in the wide layout")
+        XCTAssertFalse(cancel.waitForNonExistence(timeout: 3), "The sheet doesn't close afterwards")
+
+        XCUIDevice.shared.orientation = .portrait
+        waitUntil("The window turns back", in: app) { app.frame.height > app.frame.width }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "The sheet stays open in the tab bar's layout")
+        XCTAssertFalse(cancel.waitForNonExistence(timeout: 3), "The sheet doesn't close afterwards")
+        XCTAssertTrue(app.staticTexts["Water before breakfast"].firstMatch.exists, "The draft is still shown")
+        XCTAssertTrue(app.staticTexts["Water after sunset"].firstMatch.exists, "The other version is still shown")
+
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "Cancel closes the sheet")
+        XCTAssertTrue(compare.waitForExistence(timeout: 5), "Both versions are kept")
+    }
+
     /// A label chosen in the sidebar is the stored list of the next launch. The sidebar's
     /// labels load after the first layout, so for a moment the chosen tab is one the tab
     /// view does not have yet: the app starts all the same and shows the label's list.
