@@ -29,9 +29,14 @@ enum MacWindow {
     static let id = "main"
 }
 
+#if DEBUG
 /// Launch argument for UI tests: start on Today with the inspector shown, whatever
-/// an earlier run left behind (`-OpenTodoResetNavigation YES`).
+/// an earlier run left behind (`-OpenTodoResetNavigation YES`). Debug builds only: a
+/// release build never reads it (audit I-14).
 private let resetsNavigation = UserDefaults.standard.bool(forKey: "OpenTodoResetNavigation")
+#else
+private let resetsNavigation = false
+#endif
 
 /// What has keyboard focus in a window. Tab moves sidebar → list → inspector.
 enum MacFocus: Hashable {
