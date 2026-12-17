@@ -106,6 +106,38 @@ struct LiveDayChangeTests {
         #expect(model.days.first.map { CompletedSchedule.title(for: $0.day, today: model.today) } == .yesterday)
     }
 
+    // MARK: - A-2
+
+    @Test("A-2: the widgets' and Watch's week ahead follows a time-zone change")
+    func todayAheadFollowsTimeZone() async throws {
+        let device = TravellingCalendar()
+        // 13:00 on 11 March in Berlin, 01:00 on 12 March in Auckland.
+        let now = Fixtures.referenceDate.addingTimeInterval(2 * 60 * 60)
+        let tasks = [
+            TaskItem(id: "11", title: "Synthetic 11", due: .allDay(Self.march11), createdAt: now),
+            TaskItem(id: "12", title: "Synthetic 12", due: .allDay(Self.march11.adding(days: 1)), createdAt: now),
+        ]
+        let h = try await Harness(.inMemory, tasks: tasks)
+        let repository = LiveRepository(
+            store: h.store, client: h.client, clock: LiveRepositoryClock(now: { now }, sleep: { _ in }),
+            calendars: device.provider, options: LiveRepository.Options(autoSync: false, jitter: { 0.5 }),
+            dayChanges: .never)
+        let ahead = repository.todayAhead(days: 0)
+        let first = await firstValue(from: ahead)
+        #expect(first?.through == Self.march11)
+        #expect(first?.tasks.map(\.id) == ["11"])
+
+        while device.subscriberCount < 1 { try await Task.sleep(for: .milliseconds(2)) }
+        device.travel(to: "Pacific/Auckland")
+
+        let moved = await firstValue(from: ahead) { $0.through == Self.march11.adding(days: 1) }
+        #expect(moved != nil, "todayAhead still counts Berlin's day after the trip (through \(String(describing: first?.through)))")
+        #expect(moved?.tasks.map(\.id).sorted() == ["11", "12"])
+        // Compare: today() does follow the trip.
+        let todayMoved = await firstValue(from: repository.today()) { $0.today.map(\.id) == ["12"] }
+        #expect(todayMoved != nil, "today() follows the zone")
+    }
+
     // MARK: - The signal
 
     @Test("dayChanges() yields at the day start, after a trip and after a sync run that brought a day start")
