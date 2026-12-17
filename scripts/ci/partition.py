@@ -35,11 +35,13 @@ LARGEST_TEXT = tuple("OpenTodoUITests/" + case for case in (
 WIDE = "OpenTodoUITests/WideSidebarUITests/"
 PAD_FLOWS = tuple(WIDE + method for method in (
     "testKeyboardReturnsToTheListAfterTheTitle", "testKeyboardOpensTheSidebarGroups",
-    "testCommandIsDimmedUnderTheWhenSheet",
+    "testCommandIsDimmedUnderTheWhenSheet", "testEscapeInTheListClosesTheOpenTask",
 ))
-# Not required on any device: it needs a window that turns from compact to regular width,
-# so an iPad and an iPhone Duo (the wide run's last choice) skip it.
-UNREQUIRED_WIDE = (WIDE + "testWhenSheetStaysOpenWhileTheLayoutChanges",)
+# Not required on any device: they need a window that turns from compact to regular width,
+# so an iPad and an iPhone Duo (the wide run's last choice) skip them.
+UNREQUIRED_WIDE = tuple(WIDE + method for method in (
+    "testWhenSheetStaysOpenWhileTheLayoutChanges", "testNoteComparisonStaysOpenWhileTheLayoutChanges",
+))
 # iPad flows the iPad mini leaves out, each with its reason; the iPad Pro still runs them.
 SMALL_IPAD_SKIPS = {
     WIDE + "testCommandIsDimmedUnderTheWhenSheet":
