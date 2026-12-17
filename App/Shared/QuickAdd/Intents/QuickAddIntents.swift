@@ -43,12 +43,16 @@ struct AddTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Signed out: no account to keep the task in.
-        guard let target = await QuickAddIntentBridge.shared.readyTarget() else {
+        // Signed out: no account to keep the task in. Signed in, but its data can't be
+        // opened right now: Siri says that instead (December 2026 audit, D-3).
+        let target: IntentTarget
+        do {
+            target = try await QuickAddIntentBridge.shared.requiredTarget()
+        } catch {
             guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw AddTaskIntentError.emptyTitle
             }
-            throw TaskIntentError.signedOut
+            throw error
         }
         // A project picked in another account (or stored without one by an earlier build)
         // is never looked up here, where another project can have its ID (issue #60).

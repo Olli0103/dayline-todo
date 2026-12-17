@@ -189,6 +189,9 @@ final class AppAccounts {
             // The account's database opens in the background: an App Intent or a
             // notification's button the system started the app for waits for it.
             QuickAddIntentBridge.shared.waitForAccount = { [weak session] in await session?.waitUntilOpened() }
+            QuickAddIntentBridge.shared.isAccountDataPending = { [weak session] in
+                session?.isAccountDataPending ?? false
+            }
         } else {
             // Fixture data and the fake sign-in: the gate is the only thing that changes.
             gate.onSignedIn = { [weak self] _ in

@@ -38,6 +38,11 @@ final class QuickAddIntentBridge {
     /// Waits while the signed-in account's database is still being opened; set by the app on
     /// live data.
     @ObservationIgnored var waitForAccount: (@MainActor () async -> Void)?
+    /// Whether an account is signed in whose data can't be reached right now
+    /// (`AccountSession.isAccountDataPending`: its database is opening or failed to open, or
+    /// the account list could not be read before the first unlock); set by the app on live
+    /// data. An intent then says so instead of "not signed in" (``requiredTarget()``).
+    @ObservationIgnored var isAccountDataPending: (@MainActor () -> Bool)?
 
     /// ``intentTarget`` once it is known whether there is one: the system starts the app for
     /// an intent, which then runs while the account's database is still opening. That is not
