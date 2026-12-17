@@ -113,6 +113,9 @@ public final class PhoneWatchAccountLink {
         let date = now()
         state = .signedOut(since: date)
         publishSignedOut(at: date)
+        // After the signed-out snapshot, which the Watch takes as the newest of the old
+        // series: the next snapshots start a series of their own.
+        sequence.restart()
     }
 
     /// A message from the Watch. While signed out, commands are not taken in (the Watch
