@@ -1,5 +1,6 @@
 import OpenTodoDesignSystem
 import OpenTodoFeatures
+import OpenTodoModel
 import SwiftUI
 
 /// A sibling of the navigation link so disclosure never opens the inspector or editor.
@@ -76,5 +77,41 @@ struct TaskOutlineRow<Content: View>: View {
             }
         }
         .padding(.leading, CGFloat(min(entry.depth, 6)) * 16)
+    }
+}
+
+/// What ← and → do on the selected row of a list's outline (audit F-6), as in Finder's list
+/// view: → shows a task's subtasks, ← hides them, and ← on a subtask (or on a task whose
+/// subtasks are hidden) goes up to the task above it. Mirrored right to left.
+enum OutlineKeyAction: Equatable {
+    /// Show the row's subtasks.
+    case expand
+    /// Hide the row's subtasks.
+    case collapse
+    /// Select the row's parent task.
+    case select(TaskID)
+
+    /// - Parameters:
+    ///   - forward: → left to right, ← right to left.
+    ///   - hasOpenSubtasks: The row has the subtasks toggle: some subtask is open.
+    ///   - isExpanded: Its subtasks are shown.
+    ///   - parent: The parent task, when the list shows its row.
+    /// `nil` when the key does nothing here, so the list keeps it.
+    init?(forward: Bool, hasOpenSubtasks: Bool, isExpanded: Bool, parent: TaskID?) {
+        if forward {
+            guard hasOpenSubtasks, !isExpanded else { return nil }
+            self = .expand
+        } else if hasOpenSubtasks, isExpanded {
+            self = .collapse
+        } else if let parent {
+            self = .select(parent)
+        } else {
+            return nil
+        }
+    }
+
+    /// Whether `key` is the forward arrow in `layoutDirection`.
+    static func isForward(_ key: KeyEquivalent, layoutDirection: LayoutDirection) -> Bool {
+        (key == .rightArrow) == (layoutDirection == .leftToRight)
     }
 }

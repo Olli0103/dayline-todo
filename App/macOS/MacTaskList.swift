@@ -24,7 +24,8 @@ struct MacListActions {
 /// ``SignInAgainBanner``).
 ///
 /// Keyboard: ↑/↓ move the selection, Space completes the selected task, Return (or a
-/// double-click) edits its title in the inspector.
+/// double-click) edits its title in the inspector, → and ← show and hide the selected task's
+/// subtasks, and ← on a subtask goes up to its task.
 ///
 /// Several tasks (issue #194): Shift-click selects a range, Command-click adds or removes
 /// a row, ⌘A selects every row (the list's own Select All) and Esc clears the selection.
@@ -62,6 +63,7 @@ struct MacTaskListColumn: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         VStack(spacing: 0) {
@@ -694,6 +696,11 @@ struct MacTaskListColumn: View {
             }
             return .handled
         }
+        // ← and → hide and show the selected task's subtasks (audit F-6).
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            guard press.modifiers.isEmpty else { return .ignored }
+            return outlineKey(press.key)
+        }
         .onCopyCommand(perform: copySelection)
         .onDeleteCommand(perform: deleteSelection)
         // Esc clears the selection (issue #194), as in Finder's and Mail's lists.
@@ -703,6 +710,54 @@ struct MacTaskListColumn: View {
             return .handled
         }
         .accessibilityIdentifier("task-list")
+    }
+
+    /// ← and → on the selected row (``OutlineKeyAction``): the subtasks toggle of its outline,
+    /// or up to its parent task. Ignored elsewhere, so the list keeps the key.
+    private func outlineKey(_ key: KeyEquivalent) -> KeyPress.Result {
+        guard selection.count == 1, let id = selection.first else { return .ignored }
+        let entries = outlineEntries
+        guard let entry = entries.first(where: { $0.id == id }) else { return .ignored }
+        let parent = entry.task.parentID.flatMap { parent in entries.contains { $0.id == parent } ? parent : nil }
+        guard
+            let action = OutlineKeyAction(
+                forward: OutlineKeyAction.isForward(key, layoutDirection: layoutDirection),
+                hasOpenSubtasks: entry.total > entry.done, isExpanded: entry.expanded, parent: parent)
+        else { return .ignored }
+        switch action {
+        case .expand, .collapse:
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { lists.tree.toggle(id) }
+        case let .select(parent):
+            selection = [parent]
+        }
+        return .handled
+    }
+
+    /// The outline rows the list shows, its sections' rows one after the other, as ``rows(_:context:drops:)``
+    /// builds them; none for a list without an outline.
+    private var outlineEntries: [TaskTree.Row] {
+        guard !isSearching else { return [] }
+        switch item {
+        case .today:
+            let ids = Set(lists.today.tasks.map(\.id))
+            return lists.today.sections.flatMap { lists.dayRows($0.tasks, among: ids) }
+        case .upcoming:
+            let model = lists.upcoming
+            let groups =
+                model.sections.map(\.tasks)
+                + model.planned.map { showsWaiting.contains($0.group) ? $0.waiting : $0.tasks }
+            return groups.flatMap { lists.dayRows($0, among: model.listedIDs) }
+        case .project:
+            guard let project else { return [] }
+            let reserved = Set(project.tasks.map(\.id))
+            return project.sections.filter { project.isExpanded($0) }.flatMap {
+                lists.tree.rows($0.tasks, reserving: reserved)
+            }
+        case .inbox:
+            return lists.tree.rows(lists.inbox.tasks)
+        default:
+            return []
+        }
     }
 
     /// Copy: the titles as text, a line each, as Edit › Copy (⌘C) does.
