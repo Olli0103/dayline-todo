@@ -407,6 +407,61 @@ struct TaskEditDraftTests {
         await again.closeScreen()
     }
 
+    @Test("A comment being written follows the copy that takes the task's place (audit C-5)")
+    func commentFollowsCopy() async throws {
+        let sample = Fixtures.teamSample(.english)
+        let repository = FixtureRepository(
+            projects: sample.data.projects, tasks: sample.data.tasks, sections: sample.data.sections,
+            labels: sample.data.labels, calendar: Fixtures.referenceCalendar, now: { Self.now }, team: sample.team)
+        let store = TaskEditDraftStore()
+        let lists = TaskLists(
+            repository: repository, editDrafts: store, toastDuration: .seconds(60), now: { Self.now },
+            calendar: Fixtures.referenceCalendar)
+        let listsRun = Task { await lists.run() }
+        defer { listsRun.cancel() }
+        let renovation = ProjectID("fixture-en-renovation")
+        let milk = Fixtures.SampleTask.buyMilk.id(.english)
+        let detail = lists.detailModel(milk)
+        let comments = lists.commentsModel(milk, accountID: "account-me")
+        let detailRun = Task { await detail.run() }
+        defer { detailRun.cancel() }
+        let commentsRun = Task { await comments.run() }
+        try #require(await eventually { detail.phase == .loaded && comments.canCompose && lists.team.team.sharesProjects })
+        comments.draft = "Who has the key"
+
+        // Into a shared project: a copy takes the task's place, the detail follows it, and
+        // the screen builds the copy's comments (`.id(task.id)`) while the old ones close.
+        await detail.moveToProject(renovation)
+        try #require(await eventually { detail.taskID != milk && detail.task?.id == detail.taskID })
+        let copy = lists.commentsModel(detail.taskID, accountID: "account-me")
+        let copyRun = Task { await copy.run() }
+        commentsRun.cancel()
+        await commentsRun.value
+        #expect(await eventually { copy.draft == "Who has the key" })
+        // Once, not twice: the old field holds nothing any more.
+        #expect(store.unsavedEditCount == 1)
+        copy.draft = ""
+        copyRun.cancel()
+        await copyRun.value
+        #expect(store.unsavedEditCount == 0)
+
+        // Without the detail, the comments see the task go themselves.
+        let plumber = try #require(await repository.task(Fixtures.SampleTask.callPlumber.id(.english)))
+        let alone = lists.commentsModel(plumber.id, accountID: "account-me")
+        let aloneRun = Task { await alone.run() }
+        try #require(await eventually { alone.canCompose })
+        alone.draft = "Ask about Tuesday"
+        try #require(await lists.move(plumber, toProject: renovation))
+        let plumberCopy = try #require(await repository.replacement(of: plumber.id))
+        #expect(await eventually { alone.task == nil })
+        aloneRun.cancel()
+        await aloneRun.value
+        let reopened = lists.commentsModel(plumberCopy, accountID: "account-me")
+        let reopenedRun = Task { await reopened.run() }
+        defer { reopenedRun.cancel() }
+        #expect(await eventually { reopened.draft == "Ask about Tuesday" })
+    }
+
     @Test("A closed account's editors write nothing, not even into a deleted folder")
     func closedStore() async throws {
         defer { cleanUp() }

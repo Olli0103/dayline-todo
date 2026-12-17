@@ -69,6 +69,14 @@ protocol TaskEditor: AnyObject {
     var unfinishedEdit: TaskEditDraft? { get }
     /// Waits for the writes in progress and saves what may be saved without asking.
     func finishEdits(addsSubtask: Bool) async
+    /// The editor goes on with the copy that takes its task's place (issue #334), as the
+    /// task detail does. One that stays with the task it opened, as the comment field does
+    /// (the screen builds the copy's own), hands its text over to the copy's editor.
+    var followsCopy: Bool { get }
+}
+
+extension TaskEditor {
+    var followsCopy: Bool { true }
 }
 
 /// The unsaved text of one account's task details: title, notes, "Add subtask" and the
@@ -106,6 +114,9 @@ public final class TaskEditDraftStore {
     private var editors: [UUID: WeakEditor] = [:]
     /// Tasks that were replaced by a copy (issue #334): drafts follow the copy.
     private var copies: [TaskID: TaskID] = [:]
+    /// Editors whose text went to the copy of their task (``move(_:to:)``): they hold and
+    /// write nothing any more.
+    private var handedOver: Set<UUID> = []
     private var isFileUnreadable = false
     /// ``drafts`` is not what the file holds, because the last write failed.
     private var isWriteNeeded = false
@@ -131,6 +142,7 @@ public final class TaskEditDraftStore {
         drafts = []
         editors = [:]
         copies = [:]
+        handedOver = []
     }
 
     // MARK: - Leaving the app
@@ -194,7 +206,7 @@ public final class TaskEditDraftStore {
 
     /// Writes the unsaved text of `editor`, or removes it once there is none.
     func record(_ editor: any TaskEditor) {
-        guard !isClosed else { return }
+        guard !isClosed, !handedOver.contains(editor.editorID) else { return }
         var updated = drafts
         Self.set(resolved(editor.unfinishedEdit), by: editor.editorID, in: &updated)
         store(updated)
@@ -223,11 +235,23 @@ public final class TaskEditDraftStore {
 
     // MARK: - Tasks
 
-    /// `copy` took the place of `taskID` (issue #334): its drafts are the copy's.
+    /// `copy` took the place of `taskID` (issue #334): its drafts are the copy's. The text
+    /// of an open editor that does not follow the copy (``TaskEditor/followsCopy``) becomes
+    /// a draft that no editor holds, so the copy's own editor takes it over (audit C-5).
     func move(_ taskID: TaskID, to copy: TaskID) {
         guard !isClosed, copy != taskID else { return }
         copies[taskID] = copy
-        store(drafts.map { resolved($0) ?? $0 })
+        var updated = drafts.map { resolved($0) ?? $0 }
+        for editor in activeEditors where !editor.followsCopy {
+            guard let draft = editor.unfinishedEdit, draft.taskID == taskID else { continue }
+            handedOver.insert(editor.editorID)
+            Self.set(nil, by: editor.editorID, in: &updated)
+            let free = TaskEditDraft(
+                id: UUID(), taskID: copy, title: draft.title, notes: draft.notes, unsavedNotes: draft.unsavedNotes,
+                subtasks: draft.subtasks, comment: draft.comment)
+            Self.set(free, by: free.id, in: &updated)
+        }
+        store(updated)
     }
 
     /// The task is gone or out of the user's reach, and its text with it.
@@ -255,7 +279,9 @@ public final class TaskEditDraftStore {
     // MARK: - Private
 
     private var activeEditors: [any TaskEditor] {
-        editors.values.compactMap(\.editor).filter { $0.isEditorOpen || $0.isSavingEdits }
+        editors.values.compactMap(\.editor).filter {
+            ($0.isEditorOpen || $0.isSavingEdits) && !handedOver.contains($0.editorID)
+        }
     }
 
     private func resolved(_ draft: TaskEditDraft?) -> TaskEditDraft? {

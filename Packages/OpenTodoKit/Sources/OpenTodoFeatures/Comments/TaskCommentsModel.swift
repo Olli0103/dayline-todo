@@ -202,9 +202,20 @@ public final class TaskCommentsModel {
 
     private func observeTask() async {
         for await task in repository.task(taskID) where task != self.task {
+            if task == nil, let copy = await liveReplacement() {
+                // A copy took the task's place (issue #334): to the user it is the same task,
+                // and the comment being written waits for the copy's comments (audit C-5).
+                editDrafts?.move(taskID, to: copy)
+            }
             self.task = task
             if task == nil { editDrafts?.record(self) } else { adoptRecordedDraft() }
         }
+    }
+
+    /// The task that took ``taskID``'s place, while it is live.
+    private func liveReplacement() async -> TaskID? {
+        guard let copy = await repository.replacement(of: taskID) else { return nil }
+        return try? await repository.currentTask(copy)?.id
     }
 
     /// Puts a comment that was typed earlier and not sent back into the empty field.
@@ -268,6 +279,8 @@ public final class TaskCommentsModel {
 extension TaskCommentsModel: TaskEditor {
     var isEditorOpen: Bool { isRunning }
     var isSavingEdits: Bool { isSending }
+    /// The screen builds a copy's own comments (`.id(task.id)`), which take the text over.
+    var followsCopy: Bool { false }
 
     /// The comment being written; nothing of a task that is gone.
     var unfinishedEdit: TaskEditDraft? {
