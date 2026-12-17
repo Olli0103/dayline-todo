@@ -7,6 +7,13 @@ enum FeedbackPreference {
     static let tone = "feedback.completionTone"
 }
 
+/// The sounds that answer completing, reopening and moving a task.
+///
+/// The audio work runs on a serial queue of its own, never on the main thread: loading a
+/// sound, setting the audio session's category and starting a player each wait for the
+/// system's audio server, and on a simulator whose audio was stuck that took 30 s, with the
+/// app frozen for as long (WP-16). The queue keeps the sounds and stops in the order they
+/// were asked for.
 @MainActor
 final class TaskSounds {
     static let shared = TaskSounds()
@@ -21,24 +28,60 @@ final class TaskSounds {
         case finished = "Feierabend"
     }
 
-    private var players: [Sound: AVAudioPlayer] = [:]
+    private let output: any TaskSoundOutput
+    private let defaults: UserDefaults
+    private let queue = DispatchQueue(label: "TaskSounds", qos: .userInitiated)
+
+    init(output: any TaskSoundOutput = SystemTaskSoundOutput(), defaults: UserDefaults = .standard) {
+        self.output = output
+        self.defaults = defaults
+    }
+
+    func stop() {
+        let output = output
+        queue.async { output.stop() }
+    }
+
+    func play(_ sound: Sound? = nil) {
+        guard
+            defaults.object(forKey: FeedbackPreference.sound) == nil || defaults.bool(forKey: FeedbackPreference.sound)
+        else { return }
+        let cue = sound ?? Sound(rawValue: defaults.string(forKey: FeedbackPreference.tone) ?? "") ?? .iris
+        let output = output
+        queue.async { output.play(cue) }
+    }
+
+    /// Returns once the sounds and stops asked for so far have reached the audio system.
+    func finishPending() async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            queue.async { done.resume() }
+        }
+    }
+}
+
+/// What makes the sounds: the system's audio, or a stand-in in tests. ``TaskSounds`` calls it
+/// only on its serial queue.
+protocol TaskSoundOutput: Sendable {
+    func play(_ sound: TaskSounds.Sound)
+    func stop()
+}
+
+/// The bundled sounds through AVFoundation. Its players are only touched on the serial queue
+/// of ``TaskSounds``, which is what makes it safe to send.
+final class SystemTaskSoundOutput: TaskSoundOutput, @unchecked Sendable {
+    private var players: [TaskSounds.Sound: AVAudioPlayer] = [:]
     private var current: AVAudioPlayer?
 
     func stop() {
         current?.stop()
     }
 
-    func play(_ sound: Sound? = nil) {
-        let defaults = UserDefaults.standard
-        guard
-            defaults.object(forKey: FeedbackPreference.sound) == nil || defaults.bool(forKey: FeedbackPreference.sound)
-        else { return }
-        let cue = sound ?? Sound(rawValue: defaults.string(forKey: FeedbackPreference.tone) ?? "") ?? .iris
-        if players[cue] == nil {
-            guard let url = Bundle.main.url(forResource: cue.rawValue, withExtension: "wav") else { return }
-            players[cue] = try? AVAudioPlayer(contentsOf: url)
+    func play(_ sound: TaskSounds.Sound) {
+        if players[sound] == nil {
+            guard let url = Bundle.main.url(forResource: sound.rawValue, withExtension: "wav") else { return }
+            players[sound] = try? AVAudioPlayer(contentsOf: url)
         }
-        guard let player = players[cue] else { return }
+        guard let player = players[sound] else { return }
         #if os(iOS)
         // Mix UI sounds with other apps, respecting the Ring/Silent switch.
         let session = AVAudioSession.sharedInstance()
