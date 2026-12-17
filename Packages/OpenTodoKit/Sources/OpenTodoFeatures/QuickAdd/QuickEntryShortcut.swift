@@ -199,6 +199,7 @@ public enum GlobalShortcutRules {
         Entry([.option, .command], "T"),  // View › Show Toolbar
         Entry([.option, .command], "M"),  // Window › Minimize All
         Entry([.option, .command], "W"),  // Window › Close All
+        Entry([.option, .shift, .command], "V"),  // Edit › Paste and Match Style
     ]
 }
 
