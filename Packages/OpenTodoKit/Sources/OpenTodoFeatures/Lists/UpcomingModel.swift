@@ -260,10 +260,10 @@ public final class UpcomingModel {
     /// days, then the planned part (each group's available tasks, then its waiting ones).
     public var tasks: [TaskItem] { derived.tasks }
 
-    /// Observes Upcoming, the planned tasks, the week start and the day parts setting
-    /// until the calling task is cancelled. While the account has day parts on, each day is
-    /// in the due order by part of the day (``UpcomingDay/orderedByDayPart(calendar:)``,
-    /// issue #166).
+    /// Observes Upcoming, the planned tasks, the week start, the day parts setting and the
+    /// day changes until the calling task is cancelled. While the account has day parts on,
+    /// each day is in the due order by part of the day
+    /// (``UpcomingDay/orderedByDayPart(calendar:)``, issue #166).
     public func run() async {
         await withDiscardingTaskGroup { group in
             group.addTask { await self.observeDayParts() }
@@ -272,6 +272,17 @@ public final class UpcomingModel {
             group.addTask { await self.observePlanned() }
             group.addTask { await self.observeUpcoming() }
             group.addTask { await self.observeCalendar() }
+            group.addTask { await self.observeDayChanges() }
+        }
+    }
+
+    /// The day start passes without any change to the rows (audit C-1): the repository's
+    /// lists then send nothing new, so ``today`` follows the repository's day-change signal.
+    /// With it move the week strip, the planned groups, the Due today filter, the Today
+    /// screen's calendar events and the sun of a finished day, which all read it.
+    private func observeDayChanges() async {
+        for await _ in repository.dayChanges() {
+            refreshToday()
         }
     }
 

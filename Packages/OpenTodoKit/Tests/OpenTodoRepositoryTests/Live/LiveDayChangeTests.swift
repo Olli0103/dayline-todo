@@ -29,6 +29,83 @@ struct LiveDayChangeTests {
         return predicate()
     }
 
+    // MARK: - C-1
+
+    @Test("C-1: Upcoming's today moves on at the day start although no listed row changed")
+    @MainActor
+    func upcomingTodayAtDayStart() async throws {
+        let changes = ManualDayChanges()
+        let calendar = Fixtures.referenceCalendar
+        let today = CalendarDay(Fixtures.referenceDate, in: calendar)
+        // Three days out: Upcoming lists the same rows before and after the day change.
+        let later = TaskItem(
+            id: "later", title: "Synthetic later task", due: .allDay(today.adding(days: 3)),
+            createdAt: Fixtures.referenceDate)
+        let h = try await Harness(.sqlite, tasks: [later], dayChanges: changes.signal)
+        let clock = h.clock
+        let lists = TaskLists(repository: h.repository, now: { clock.now }, calendar: calendar)
+        let model = lists.upcoming
+        let run = Task { await model.run() }
+        defer { run.cancel() }
+
+        #expect(await eventually { model.hasLoaded })
+        #expect(model.today == today)
+        // Upcoming's rows and the model's own day-change observer.
+        #expect(await eventually { changes.activeSubscriberCount >= 2 })
+
+        clock.advance(by: 86_400)
+        changes.fire()
+
+        let moved = await eventually { model.today == today.adding(days: 1) }
+        #expect(moved, "UpcomingModel.today after the day start: \(model.today), expected \(today.adding(days: 1))")
+        #expect(
+            model.stripDays.first?.day == today.adding(days: 2),
+            "week strip starts on \(String(describing: model.stripDays.first?.day))")
+
+        // Control: any write that changes Upcoming's rows lets today catch up.
+        try await h.create("Synthetic trigger", due: .allDay(today.adding(days: 5)))
+        let healed = await eventually { model.today == today.adding(days: 1) }
+        #expect(healed, "control: after a write that changes the rows, today is \(model.today)")
+    }
+
+    // MARK: - C-8
+
+    @Test("C-8: the Completed headings move on at the day start while the list is open")
+    @MainActor
+    func completedHeadingsAtDayStart() async throws {
+        let changes = ManualDayChanges()
+        let calendar = Fixtures.referenceCalendar
+        let today = CalendarDay(Fixtures.referenceDate, in: calendar)
+        var done = TaskItem(
+            id: "done", title: "Synthetic done task", due: .allDay(today), createdAt: Fixtures.referenceDate)
+        done.completedAt = Fixtures.referenceDate.addingTimeInterval(-60 * 60)
+        let h = try await Harness(.sqlite, tasks: [done], dayChanges: changes.signal)
+        let clock = h.clock
+        let lists = TaskLists(repository: h.repository, now: { clock.now }, calendar: calendar)
+        let model = lists.completedModel()
+        let run = Task { await model.run() }
+        defer { run.cancel() }
+
+        // The completed tasks are not restarted at a day change: the only subscriber is the
+        // model's day-change observer.
+        #expect(await eventually { model.hasLoaded && changes.activeSubscriberCount >= 1 })
+        #expect(model.days.map(\.day) == [today])
+        #expect(CompletedSchedule.title(for: today, today: model.today) == .today)
+
+        let told = ChangeFlag()
+        withObservationTracking {
+            _ = model.today
+        } onChange: {
+            told.set()
+        }
+        clock.advance(by: 86_400)
+        changes.fire()
+
+        #expect(await eventually { told.isSet }, "the Completed headings were not told that the day moved on")
+        #expect(model.today == today.adding(days: 1))
+        #expect(model.days.first.map { CompletedSchedule.title(for: $0.day, today: model.today) } == .yesterday)
+    }
+
     // MARK: - The signal
 
     @Test("dayChanges() yields at the day start, after a trip and after a sync run that brought a day start")
@@ -58,6 +135,15 @@ struct LiveDayChangeTests {
         await repository.refresh()
         #expect(await received.reaches(3), "after a sync run that brought a day start")
     }
+}
+
+/// Set once an observed property changes.
+private final class ChangeFlag: Sendable {
+    private let changed = Mutex(false)
+
+    var isSet: Bool { changed.withLock { $0 } }
+
+    func set() { changed.withLock { $0 = true } }
 }
 
 /// Counts the signals a stream delivered.
