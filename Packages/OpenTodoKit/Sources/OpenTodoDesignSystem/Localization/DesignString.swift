@@ -253,7 +253,7 @@ enum DesignString: String, CaseIterable, Sendable {
     // MARK: Onboarding (issue #193)
     case onboardingWelcomeTitle = "Welcome to Dayline"
     case onboardingWelcomeMessage =
-        "A native app for the tasks on your own OpenTodo server, on iPhone, Mac and Apple Watch."
+        "A native app for the tasks on your own OpenTodo server, on iPhone, iPad, Mac and Apple Watch."
     case onboardingPrivacyTitle = "Your server, your data"
     case onboardingPrivacyDetail = "Dayline talks only to your own OpenTodo server. No account with us, no tracking."
     case onboardingOfflineTitle = "Works offline"
