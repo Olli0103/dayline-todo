@@ -19,7 +19,10 @@ import OpenTodoWatchBridge
 /// The version of every file in the shared container. A reader ignores a file of another
 /// version (an app and an extension of different builds after an update): the widget then
 /// shows "Open OpenTodo", and a command of another version stays queued until the app that
-/// understands it runs. Additive optional fields keep the version; any other change bumps it.
+/// understands it runs. Additive optional fields keep the version, and so does a new command
+/// action (``ExtensionCommand/Action/reopen(_:)``): the app and its extensions ship in one
+/// bundle, and an app that does not know an action removes the command as one it can never
+/// apply (``SharedContainer/queuedCommands()``). Any other change bumps it.
 public enum ExtensionSchema {
     public static let version = 1
 }
@@ -91,6 +94,10 @@ public struct ExtensionCommand: Hashable, Sendable, Codable, Identifiable {
         /// Complete a task (with its open subtasks unless the account keeps them, as in
         /// the lists).
         case complete(TaskID)
+        /// Reopen a task completed in the widget, also when the app took that completion in
+        /// already (audit G-3): only the task, as unchecking it in a list does, and only
+        /// while it was completed no later than ``ExtensionCommand/issuedAt``.
+        case reopen(TaskID)
         /// Create a task in the Inbox. The task ID is generated in the extension, so a
         /// repeated intake finds the task it already created.
         case create(taskID: TaskID, title: String, notes: String?)
@@ -103,7 +110,7 @@ public struct ExtensionCommand: Hashable, Sendable, Codable, Identifiable {
     /// command of any other account.
     public var accountID: String
     public var action: Action
-    /// When the user acted: the completion or creation time.
+    /// When the user acted: the completion, reopening or creation time.
     public var issuedAt: Date
     public var source: Source
 
@@ -122,7 +129,7 @@ public struct ExtensionCommand: Hashable, Sendable, Codable, Identifiable {
     /// The task the command is about.
     public var taskID: TaskID {
         switch action {
-        case let .complete(id), let .create(id, _, _): id
+        case let .complete(id), let .reopen(id), let .create(id, _, _): id
         }
     }
 }

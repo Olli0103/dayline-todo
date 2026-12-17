@@ -26,9 +26,10 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
 }
 
 /// The app's side of the extensions' queue (WP-51; docs/architecture.md, "Widgets and
-/// extensions"): takes in the commands that the widget (and later the Share extension)
-/// queued in the App Group folder and performs them on the account's repository, so they
-/// are stored, synced and undone like any other change. An extension never sends anything.
+/// extensions"): takes in the commands that the widget (a completion, or the reopen of one,
+/// audit G-3) and the Share extension (a new task) queued in the App Group folder and
+/// performs them on the account's repository, so they are stored, synced and undone like
+/// any other change. An extension never sends anything.
 ///
 /// **Exactly once.** Each queued command becomes a ``Command`` with the queued command's ID
 /// (for a completion, the task's own command; its subtasks' commands get new IDs). The
@@ -37,7 +38,8 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
 /// - a command taken in before is recognised by the ledger and only its file is removed;
 /// - should the app stop between performing and recording, the repository recognises the
 ///   repeated command ID while its ops are queued, a created task by its task ID (generated
-///   in the extension), and a completion by the task being completed already;
+///   in the extension), a completion by the task being completed already, and a reopen
+///   (audit G-3) by the task being open already;
 /// - a command that could not be stored stays queued, and so do the ones after it, so the
 ///   commands are applied in the order they were made;
 /// - a completion whose task was stored but not every subtask stays queued and is marked
@@ -176,6 +178,8 @@ public actor ExtensionCommandIntake {
         switch command.action {
         case let .complete(taskID):
             return await complete(taskID, commandID: command.id, at: command.issuedAt)
+        case let .reopen(taskID):
+            return await reopen(taskID, commandID: command.id, tappedAt: command.issuedAt)
         case let .create(taskID, title, notes):
             let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             let draft = TaskDraft(title: title, notes: trimmedNotes?.isEmpty == false ? trimmedNotes : nil)
@@ -248,6 +252,33 @@ public actor ExtensionCommandIntake {
             }
         }
         return failed.isEmpty ? .stored : .partiallyStored(failed)
+    }
+
+    /// Reopens a task completed in the widget (audit G-3), also when an earlier intake took
+    /// that completion in: only the task, as unchecking it in a list does
+    /// (``SubtreeCompletion``). The command carries the queued command's ID.
+    ///
+    /// Nothing to do when the task is open (the completion was withdrawn before the app took
+    /// it in, or the task was reopened elsewhere), and when it was completed again after the
+    /// tap (`tappedAt`): that later completion is not the one the user took back. A repeated
+    /// delivery is recognised by the ledger, or else by the task being open already.
+    private func reopen(_ taskID: TaskID, commandID: CommandID, tappedAt: Date) async -> Outcome {
+        let stored: TaskItem?
+        do { stored = try await repository.currentTask(taskID) } catch { return .notStored }
+        guard let task = stored, !task.isDeleted else { return .refused }
+        // The widget completes no series, so it reopens none either.
+        guard !task.isRecurring else { return .refused }
+        guard let completedAt = task.completedAt, completedAt <= tappedAt,
+            let command = Command.uncomplete(task, id: commandID)
+        else { return .nothingToDo }
+        do {
+            try await repository.perform(command)
+            return .stored
+        } catch is CommandError {
+            return .refused
+        } catch {
+            return .notStored
+        }
     }
 
     private func persistLedger() {
