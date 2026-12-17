@@ -138,6 +138,8 @@ let package = Package(
                 "OpenTodoWatchBridge",
                 // WP-51: the intake of commands queued by extensions, the widgets' Today state.
                 "OpenTodoExtensionBridge",
+                // Audit B-7: an account database whose outbox can no longer be read.
+                .product(name: "GRDB", package: "GRDB.swift"),
             ]
         ),
         .testTarget(name: "OpenTodoCredentialsTests", dependencies: ["OpenTodoCredentials"]),

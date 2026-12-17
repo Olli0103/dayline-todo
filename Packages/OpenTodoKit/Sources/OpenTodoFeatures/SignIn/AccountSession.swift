@@ -301,6 +301,11 @@ public final class AccountSession {
             guard let repository = self.repository else { return self.databaseUnavailable?.unsentChangeCount ?? 0 }
             return await UnsentChanges.count(in: repository)
         }
+        // What the task details could not save goes with the account's data too (audit B-6).
+        gate.unsavedEditCount = { [weak self] in
+            guard let drafts = self?.taskEditDrafts else { return 0 }
+            return drafts.unsavedEditCount
+        }
         if let current {
             if let error = current.status.error { channels.pause(because: error) }
             open(current)

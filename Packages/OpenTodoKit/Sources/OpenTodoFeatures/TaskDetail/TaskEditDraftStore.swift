@@ -49,6 +49,12 @@ public struct TaskEditDraft: Hashable, Codable, Identifiable, Sendable {
     public var isEmpty: Bool {
         title == nil && notes == nil && unsavedNotes == nil && subtasks.isEmpty && comment == nil
     }
+
+    /// How many edits it holds: each field's text, and each subtask (the sign-out question
+    /// counts them, audit B-6).
+    var editCount: Int {
+        [title != nil, notes != nil, unsavedNotes != nil, comment != nil].count { $0 } + subtasks.count
+    }
 }
 
 /// A model with text fields whose unsaved text must survive the app ending.
@@ -132,6 +138,23 @@ public final class TaskEditDraftStore {
     /// Whether an editor has unsaved text or a write in progress.
     public var needsSaving: Bool {
         activeEditors.contains { $0.isSavingEdits || $0.unfinishedEdit != nil }
+    }
+
+    /// How many edits are not saved: what the open editors hold and what the file keeps
+    /// for later, as ``TaskEditDraft/editCount`` counts them. Sign-out deletes them with the
+    /// account's data, so its question counts them with the unsent changes (audit B-6).
+    /// `nil` when the file could not be read, so nobody knows (audit B-7).
+    public var unsavedEditCount: Int? {
+        guard !isClosed else { return 0 }
+        var counted = drafts
+        if isFileUnreadable, let file {
+            guard let earlier = try? read(file) else { return nil }
+            counted = earlier.filter { draft in !drafts.contains { $0.id == draft.id } } + drafts
+        }
+        for editor in activeEditors {
+            Self.set(resolved(editor.unfinishedEdit), by: editor.editorID, in: &counted)
+        }
+        return counted.reduce(0) { $0 + $1.editCount }
     }
 
     /// Writes the unsaved text of every open editor to the file, now.
