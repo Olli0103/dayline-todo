@@ -60,6 +60,38 @@ struct BackgroundRefreshSessionTests {
         #expect(requests.withLock { $0 } == 1)
     }
 
+    @Test("Started by iOS while the database still opens: the run waits for it, then syncs")
+    func whileOpening() async throws {
+        let fixture = AccountFixture()
+        _ = fixture.manager().store(signInResult())
+        let databases = OpeningInBackgroundTests.Databases()
+        let session = AccountSession.openingInBackground(
+            manager: fixture.manager(),
+            signInService: LiveSignInService(
+                transport: fixture.transport, presenter: fixture.presenter, environment: testEnvironment),
+            transport: PausableTransport(fixture.transport), defaultServer: liveHost,
+            sync: SyncScheduler(clock: sleeper.clock)
+        ) { _, _, database in try await databases.open(database) }
+        let log = TargetLog()
+        let (coordinator, _) = coordinator(FakeReminderSource(snapshot()))
+        await coordinator.waitUntilIdle()
+        let published = Mutex(0)
+        let run = BackgroundRefreshRun(
+            steps: .live(
+                session: session, reminders: coordinator, publish: { published.withLock { $0 += 1 } },
+                scheduleNext: {}))
+        let running = Task { await run.run() }
+        #expect(await eventually { databases.attempts.count == 1 })
+        #expect(await staysTrue { log.refreshes == 0 && published.withLock { $0 } == 0 })
+
+        try databases.finish(
+            0,
+            with: .success(OpenedRepository(repository: FixtureRepository(projects: [], tasks: []), sync: log.target)))
+        #expect(await running.value)
+        #expect(log.refreshes == 1)
+        #expect(published.withLock { $0 } == 1)
+    }
+
     @Test("Signed out: no sync; the reminders step still runs (it removes nothing more)")
     func signedOut() async {
         let fixture = AccountFixture()

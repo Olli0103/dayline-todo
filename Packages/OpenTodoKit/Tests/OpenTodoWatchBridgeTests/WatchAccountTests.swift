@@ -298,19 +298,22 @@ struct PhoneWatchAccountLinkTests {
         #expect(await link.todaySentAt() == nil)
         // A Today update of the closed account arriving late changes nothing.
         await bridgeA.todayChanged(TodayBucketing.buckets(for: [Tasks.today], now: Times.now, calendar: Times.calendar))
-        #expect(transport.snapshots.last == .signedOut(at: Times.now))
+        let first = try #require(transport.snapshots.last)
+        #expect(first.hasSameContent(as: .signedOut(at: Times.now)))
+        #expect(first.generatedAt == Times.now)
 
         // While signed out, Watch commands are not taken in, and the Watch is told again.
         transport.clear()
         await link.receive(commandsEnvelope(.complete(Tasks.today.id, id: "a1", accountKey: accountA)))
         #expect(portA.performedIDs.isEmpty)
-        #expect(transport.snapshots == [.signedOut(at: Times.now)])
+        #expect(transport.snapshots.map(\.phoneAccount) == [.signedOut])
+        #expect(transport.snapshots.last?.supersedes(first) == true, "Each has a number of its own")
         #expect(transport.acks().isEmpty)
 
         // Send Today Now while signed out: the signed-out state again.
         transport.clear()
         await link.republish()
-        #expect(transport.snapshots == [.signedOut(at: Times.now)])
+        #expect(transport.snapshots.map(\.phoneAccount) == [.signedOut])
     }
 
     @Test("Account switch: the next account's bridge publishes its key and refuses the old account's commands")

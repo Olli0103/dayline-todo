@@ -286,9 +286,11 @@ struct SharedTodayPublisherTests {
             createdAt: now)
         series.serverFacts.recurrence = "every day"
         let repository = makeIntakeRepository(extra: [series])
-        let buckets = try #require(await currentValue(of: repository.today()))
+        let ahead = try #require(await currentValue(of: repository.todayAhead(days: TodayAhead.sharedDays)))
+        let buckets = ahead.buckets(now: now, calendar: Fixtures.referenceCalendar)
         let state = SharedTodayPublisher.state(
-            account: SharedAccount(id: account), buckets: buckets, now: now, dayStartMinutes: 240)
+            account: SharedAccount(id: account), ahead: ahead, now: now, calendar: Fixtures.referenceCalendar,
+            dayStartMinutes: 240)
         #expect(state.account?.id == account)
         #expect(state.today.items.map(\.id) == Array(buckets.all.map(\.id).prefix(TodaySnapshot.maximumItemCount)))
         #expect(state.today.items.allSatisfy { !$0.isCompleted })
@@ -303,17 +305,18 @@ struct SharedTodayPublisherTests {
         let repository = makeIntakeRepository()
         let reloads = Counter()
         let publisher = SharedTodayPublisher(
-            container: folders.container, account: SharedAccount(id: account), timing: .immediate, now: { now },
+            container: folders.container, account: SharedAccount(id: account), calendar: Fixtures.referenceCalendar, timing: .immediate, now: { now },
             onChange: { reloads.increment() })
-        let buckets = try #require(await currentValue(of: repository.today()))
-        await publisher.todayChanged(buckets)
-        await publisher.todayChanged(buckets)
+        let ahead = try #require(await currentValue(of: repository.todayAhead(days: TodayAhead.sharedDays)))
+        let buckets = ahead.buckets(now: now, calendar: Fixtures.referenceCalendar)
+        await publisher.todayChanged(ahead)
+        await publisher.todayChanged(ahead)
         #expect(reloads.value == 1)
         #expect(folders.container.readState()?.today.items.map(\.id) == buckets.all.map(\.id))
 
         let task = try #require(buckets.all.first)
         try await repository.perform(.complete(task, at: now))
-        let after = try #require(await currentValue(of: repository.today()))
+        let after = try #require(await currentValue(of: repository.todayAhead(days: TodayAhead.sharedDays)))
         await publisher.todayChanged(after)
         #expect(reloads.value == 2)
         #expect(folders.container.readState()?.today.items.contains { $0.id == task.id } == false)
@@ -330,20 +333,21 @@ struct SharedTodayPublisherTests {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         })
         let publisher = SharedTodayPublisher(
-            container: folders.container, account: SharedAccount(id: account), timing: waiting, now: { now },
+            container: folders.container, account: SharedAccount(id: account), calendar: Fixtures.referenceCalendar, timing: waiting, now: { now },
             onChange: { reloads.increment() })
-        let buckets = try #require(await currentValue(of: repository.today()))
-        await publisher.todayChanged(buckets)
+        let ahead = try #require(await currentValue(of: repository.todayAhead(days: TodayAhead.sharedDays)))
+        let buckets = ahead.buckets(now: now, calendar: Fixtures.referenceCalendar)
+        await publisher.todayChanged(ahead)
         #expect(folders.container.readState()?.account == nil)
-        #expect(await publisher.publishNow(buckets))
+        #expect(await publisher.publishNow(ahead))
         #expect(reloads.value == 1)
         #expect(folders.container.readState()?.today.items.map(\.id) == buckets.all.map(\.id))
         // Unchanged (compared with the stored today state): nothing is written and the
         // widgets are not reloaded, which saves WidgetKit's reload budget.
-        #expect(await publisher.publishNow(buckets) == false)
+        #expect(await publisher.publishNow(ahead) == false)
         #expect(reloads.value == 1)
         await publisher.stop()
-        #expect(await publisher.publishNow(buckets) == false)
+        #expect(await publisher.publishNow(ahead) == false)
     }
 
     @Test("A stopped publisher writes nothing more, not even the list waiting for its turn")
@@ -357,12 +361,13 @@ struct SharedTodayPublisherTests {
             try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         })
         let publisher = SharedTodayPublisher(
-            container: folders.container, account: SharedAccount(id: account), timing: waiting, now: { now },
+            container: folders.container, account: SharedAccount(id: account), calendar: Fixtures.referenceCalendar, timing: waiting, now: { now },
             onChange: { reloads.increment() })
-        let buckets = try #require(await currentValue(of: repository.today()))
-        await publisher.todayChanged(buckets)
+        let ahead = try #require(await currentValue(of: repository.todayAhead(days: TodayAhead.sharedDays)))
+        let buckets = ahead.buckets(now: now, calendar: Fixtures.referenceCalendar)
+        await publisher.todayChanged(ahead)
         await publisher.stop()
-        await publisher.todayChanged(buckets)
+        await publisher.todayChanged(ahead)
         try folders.container.reset()
         #expect(reloads.value == 0)
         #expect(folders.container.readState()?.account == nil)

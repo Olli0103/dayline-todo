@@ -284,8 +284,7 @@ enum ExchangeApplier {
         inProjects projects: Set<String>, pulled: [SyncOp], in tx: any LocalStoreTransaction
     ) throws -> [EntityRef] {
         var tasks = Set<String>()
-        for register in try tx.fieldRegisters()
-        where register.entity.kind == .task && register.field == TaskField.projectID.rawValue {
+        for register in try tx.fieldRegisters(kind: .task, field: TaskField.projectID.rawValue) {
             if let project = (try? JSONDecoder().decode(String?.self, from: register.value)) ?? nil,
                 projects.contains(project)
             {
@@ -317,7 +316,7 @@ enum ExchangeApplier {
                 comments.insert(entity)
             }
         }
-        for register in try tx.fieldRegisters() where register.entity.kind == .comment && register.field == field {
+        for register in try tx.fieldRegisters(kind: .comment, field: field) {
             collect(register.entity, register.value)
         }
         for op in try tx.pendingOps(.all, limit: nil) where op.entity.kind == .comment && op.field == field {
@@ -374,7 +373,14 @@ enum ExchangeApplier {
             switch entity.kind {
             case .task:
                 let id = TaskID(entity.id)
-                let current = try tx.task(id)
+                let current: TaskItem?
+                do {
+                    current = try tx.task(id)
+                } catch LocalStoreError.corruptValue where winners[TaskField.title.rawValue] != nil {
+                    // The row is damaged, the registers it is derived from are not: derive it
+                    // anew. Otherwise this one row would fail every exchange that touches it.
+                    current = nil
+                }
                 let (row, skipped) = RowMaterializer.task(id, current: current, winners: winners)
                 diagnostics += skipped.map { .skippedValue(entity: entity, field: $0) }
                 guard let row else { continue }

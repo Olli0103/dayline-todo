@@ -24,7 +24,7 @@ extension LiveRepository: ActivityReporting {
         guard let transport = identityTransport as? any ActivityTransport else { throw ActivityReportError.noServer }
         var id = cursor?.workspaceID ?? workspace
         if id == nil {
-            id = try await store.write { tx in try WorkspaceDirectory.read(tx).first(where: \.isDefault)?.id }
+            id = try await store.read { tx in try WorkspaceDirectory.read(tx).first(where: \.isDefault)?.id }
         }
         guard let id else { throw ActivityReportError.unavailable }
         do {
@@ -50,7 +50,7 @@ extension LiveRepository: ActivityReporting {
     public func deviceActivity(_ query: ActivityQuery, in workspace: WorkspaceID?) async throws -> [ActivityEvent] {
         await identity.resolve(store: store, server: nil)
         let me = identity.current
-        return try await store.write { tx in
+        return try await store.read { tx in
             try DeviceActivityReader(tx: tx, me: me, workspace: workspace).events(query)
         }
     }

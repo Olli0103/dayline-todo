@@ -163,6 +163,12 @@ struct RowFocusTests {
         #expect(SelectionCommandRoute.delete(isEditingText: false, isCovered: true) == .none)
     }
 
+    @Test("Complete, Priority, When… and Move to Project… never reach a list behind a sheet")
+    func commandRoute() {
+        #expect(SelectionCommandRoute.command(isCovered: false) == .selection)
+        #expect(SelectionCommandRoute.command(isCovered: true) == .none)
+    }
+
     @Test("A moved task leaves the Inbox and its project, and stays in the other lists")
     func movedTaskLeaves() {
         #expect(SidebarItem.inbox.losesTask(movedTo: "p1"))

@@ -16,9 +16,10 @@ struct MacRootView: View {
     @Environment(\.repository) private var repository
     @Environment(\.routeOwner) private var owner
     @Environment(\.repositoryUndoScope) private var undoScope
+    @Environment(\.taskEditDrafts) private var editDrafts
 
     var body: some View {
-        MacShell(repository: repository, owner: owner, undoScope: undoScope)
+        MacShell(repository: repository, owner: owner, undoScope: undoScope, editDrafts: editDrafts)
     }
 }
 
@@ -92,16 +93,21 @@ struct MacShell: View {
     @Environment(\.fixedNow) private var fixedNow
     @Environment(\.locale) private var locale
 
-    init(repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil) {
+    init(
+        repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil,
+        editDrafts: TaskEditDraftStore? = nil
+    ) {
         let lists = TaskLists(
-            repository: repository, owner: owner, toastDuration: TransientUIDuration.undoForLaunch)
+            repository: repository, owner: owner, editDrafts: editDrafts,
+            toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _counts = State(initialValue: ProjectCountsModel(repository: repository))
         _undoRegistrar = State(initialValue: MacUndoRegistrar(coordinator: lists.undo, scope: undoScope ?? RepositoryUndoScope()))
         _quickAdd = State(initialValue: .forApp(lists: lists))
     }
 
-    private func openNotificationTask(_ id: TaskID) {
+    /// Filters & Labels and Reporting open a task beside the list they show.
+    private func showInInspector(_ id: TaskID) {
         selection = [id]
         showsInspector = true
     }
@@ -114,7 +120,7 @@ struct MacShell: View {
                 sectionsProject: $sectionsProject, failure: $structureFailure)
                 .toolbar {
                     ToolbarItem(placement: .navigation) {
-                        NotificationBell(lists: lists, onOpen: openNotificationTask)
+                        NotificationBell(lists: lists, onOpen: { handle(.task($0)) })
                     }
                 }
                 .focused($focus, equals: .sidebar)
@@ -123,7 +129,7 @@ struct MacShell: View {
             MacTaskListColumn(
                 lists: lists,
                 item: sidebarSelection,
-                onOpenTask: openNotificationTask,
+                onOpenTask: showInInspector,
                 project: project,
                 projectCompleted: shownProjectCompleted,
                 completed: completed,
@@ -133,6 +139,7 @@ struct MacShell: View {
                     onOpen: { select(.project($0)) }),
                 isSearching: isSearching,
                 selection: $selection,
+                menuTasks: menuSelection ?? [],
                 focus: $focus,
                 actions: listActions,
                 revealRequest: revealRequest
@@ -215,8 +222,9 @@ struct MacShell: View {
         .onChange(of: lists.projects.hasLoaded) { _, loaded in
             if loaded { restorePendingProject() }
         }
-        // A tapped reminder notification (issue #156): the task in the inspector.
-        .opensReminderTasks(openNotificationTask)
+        // A tapped reminder notification (issue #156): the task in its list with the
+        // inspector, also from the Trash and the project overview, which have none.
+        .opensReminderTasks { handle(.task($0)) }
         .onChange(of: undoManager, initial: true) { _, manager in
             undoRegistrar.undoManager = manager
         }
@@ -299,7 +307,7 @@ struct MacShell: View {
 
     /// The Trash and the project overview list no task to inspect; search results do.
     private var offersInspector: Bool {
-        isSearching || (sidebarSelection != .trash && sidebarSelection != .projects)
+        isSearching || sidebarSelection?.hasInspector != false
     }
 
     private var inspectorHelp: Text {
@@ -491,8 +499,10 @@ struct MacShell: View {
         await model.run()
     }
 
-    /// Shows what an App Intent or Spotlight asks for: Today or the Inbox, or a task in its
-    /// list (its project, the Inbox, Today or Upcoming) with the inspector open.
+    /// Shows what an App Intent, Spotlight, a reminder or the notification bell asks for:
+    /// Today or the Inbox, or a task in its list (its project, the Inbox, Today or Upcoming)
+    /// with the inspector open. A task this device doesn't have is shown as not available
+    /// (``SidebarItem/destination(opening:from:now:calendar:)``).
     private func handle(_ request: OpenRequest) {
         // A request taken as the window appears comes before the stored list is restored.
         restore()
@@ -506,9 +516,10 @@ struct MacShell: View {
             // read from this window's own repository.
             let (lists, calendar) = (lists, calendar)
             Task {
-                guard let task = await lists.storedTask(id) else { return }
-                select(.home(of: task, now: Date(), calendar: calendar))
-                reveal(id, focusing: .list)
+                let task = await lists.storedTask(id)
+                select(.destination(opening: task, from: sidebarSelection, now: Date(), calendar: calendar))
+                // The keyboard stays in Quick Add or a sheet that is open.
+                reveal(id, focusing: isCovered ? nil : .list)
             }
         }
     }
@@ -615,6 +626,10 @@ struct MacShell: View {
             performUndo: { [menu = undoRegistrar.menu] in menu.perform($0) },
             selection: menuSelection.map { tasks in
                 var commands = selectionCommands(for: tasks)
+                if tasks.count == 1, !isSearching {
+                    commands.reorder = .mac(
+                        tasks[0], in: sidebarSelection, projectRows: project?.tasks ?? [], lists: lists)
+                }
                 // Task › Delete (⌘⌫) acts on the selection wherever the keyboard focus is in
                 // the window (issue #422), except where ⌘⌫ deletes text: in a field with
                 // the insertion point, and under a sheet or Quick Add. What this view knows
@@ -626,12 +641,36 @@ struct MacShell: View {
                 } else if let deleteSelection = commands.delete {
                     commands.delete = { MacSelectionKeys.delete(deleteSelection) }
                 }
-                return commands
+                // The sheets and popovers this view doesn't know, such as the When popover,
+                // are asked about when a command runs.
+                return commands.ifListIsInFront
             },
+            project: isCovered ? nil : projectCommands,
             retrySync: failedChanges > 0 ? { Task { await lists.status.retryFailedChanges() } } : nil,
             newProject: { structureEditor = .newProject(parent: nil) },
             manageLabels: { showsLabels = true }
         )
+    }
+
+    /// The Project menu's actions on the project selected in the sidebar, as far as the
+    /// user's role allows: what its context menu there offers.
+    private var projectCommands: MacProjectCommands? {
+        guard let id = selectedProjectID, let project = lists.projects.project(id) else { return nil }
+        let structure = lists.structure
+        let rights = structure.rights(of: id)
+        var commands = MacProjectCommands()
+        if rights.canEditProject {
+            commands.edit = { structureEditor = .editProject(project) }
+            commands.newSubproject = { structureEditor = .newProject(parent: project) }
+            commands.move = { step in Task { structureFailure = await structure.moveProject(project, step) } }
+        }
+        if rights.canEditSections { commands.sections = { sectionsProject = project } }
+        if rights.canArchiveProject { commands.archive = { structureDeletion = .archive(project) } }
+        if structure.canRestore(id) {
+            commands.restore = { Task { structureFailure = await structure.restoreProject(project) } }
+        }
+        if rights.canDeleteProject { commands.delete = { structureDeletion = .project(project) } }
+        return commands
     }
 
     /// The title, the notes, the "Add subtask" field or the search field has the insertion
@@ -643,15 +682,14 @@ struct MacShell: View {
     /// Quick Add or one of the window's sheets is in front of the list.
     private var isCovered: Bool {
         quickAdd.isPresented || movingTasks != nil || structureEditor != nil || sectionsProject != nil
-            || showsLabels || structureDeletion != nil
+            || showsLabels || structureDeletion != nil || structureFailure != nil
     }
 
     /// The tasks the Task menu acts on: the selected one, or the selected ones the list
-    /// shows; `nil` without any.
+    /// shows; `nil` without any, with one in a project the user may only view (issue #159),
+    /// and while Quick Add or a sheet hides the list.
     private var menuSelection: [TaskItem]? {
-        let selected = BulkSelection(selection, in: visibleTasks)
-        // A task in a project the user may only view has no Task menu actions (issue #159).
-        return selected.isWritable(in: lists.team.team) ? selected.tasks : nil
+        BulkSelection(selection, in: visibleTasks).menuTasks(in: lists.team.team, isCovered: isCovered)
     }
 
     /// The Task menu's and the context menu's actions on one task, or on several (issue

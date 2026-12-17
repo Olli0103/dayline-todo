@@ -277,8 +277,14 @@ public struct WorkspaceScope: Sendable {
         result.today = today.count
         result.overdue = today.overdue.count
         result.projects = counts.projects.filter { includesProject($0.key) }
-        result.completedProjects = counts.completedProjects?.filter { includesProject($0.key) }
+        result.completedProjects = counts.completedProjects.map(completedCounts)
         return result
+    }
+
+    /// The completed tasks per project, of the current workspace's projects only.
+    public func completedCounts(_ counts: [ProjectID: Int]) -> [ProjectID: Int] {
+        guard isPartitioned else { return counts }
+        return counts.filter { includesProject($0.key) }
     }
 
     private func includesProject(_ id: ProjectID) -> Bool {

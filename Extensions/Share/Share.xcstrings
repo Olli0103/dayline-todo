@@ -87,13 +87,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zuerst OpenTodo öffnen"
+            "value" : "Zuerst Dayline öffnen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open OpenTodo First"
+            "value" : "Open Dayline First"
           }
         }
       }
@@ -103,13 +103,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffne OpenTodo und melde dich an, um Aufgaben aus anderen Apps zu sichern."
+            "value" : "Öffne Dayline und melde dich an, um Aufgaben aus anderen Apps zu sichern."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open OpenTodo and sign in to save tasks from other apps."
+            "value" : "Open Dayline and sign in to save tasks from other apps."
           }
         }
       }
@@ -119,13 +119,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenTodo legt sie in deinem Eingang ab und synchronisiert sie, sobald die App läuft."
+            "value" : "Dayline legt sie in deinem Eingang ab und synchronisiert sie, sobald die App läuft."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenTodo adds it to your Inbox and syncs it when it next runs."
+            "value" : "Dayline adds it to your Inbox and syncs it when it next runs."
           }
         }
       }
@@ -135,13 +135,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenTodo kann Text und Webseiten als Aufgaben sichern."
+            "value" : "Dayline kann Text und Webseiten als Aufgaben sichern."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenTodo can save text and web pages as tasks."
+            "value" : "Dayline can save text and web pages as tasks."
           }
         }
       }
@@ -151,13 +151,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenTodo wurde aktualisiert. Öffne die App einmal und teile dann erneut."
+            "value" : "Dayline wurde aktualisiert. Öffne die App einmal und teile dann erneut."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenTodo was updated. Open it once, then share again."
+            "value" : "Dayline was updated. Open it once, then share again."
           }
         }
       }

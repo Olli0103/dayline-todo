@@ -2,6 +2,7 @@ import CoreFoundation
 import Foundation
 import OpenTodoExtensionBridge
 import OpenTodoFeatures
+import OpenTodoModel
 import OpenTodoRepository
 import WidgetKit
 
@@ -60,6 +61,7 @@ final class AppExtensionLink {
             // The shared folder holds the account's Today list: out of backups, like the
             // account's data (security review S07).
             container?.keepOutOfBackups(AccountManager.excludeFromBackupOnDisk)
+            container?.protectExistingFiles()
             observeQueue()
         }
         publishing?.cancel()
@@ -91,7 +93,7 @@ final class AppExtensionLink {
             onChange: { Task { @MainActor in AppExtensionLink.reloadWidgets() } })
         publisher = next
         self.repository = repository
-        let today = repository.today()
+        let today = repository.todayAhead(days: TodayAhead.sharedDays)
         let started = Task {
             await before?.value
             await previous?.stop()
@@ -104,6 +106,8 @@ final class AppExtensionLink {
         intake = ExtensionCommandIntake(
             container: container, accountID: account, repository: repository, ledgerFile: ledger)
         Task { await takeIn() }
+        // The New Task control opened the app before the account's database was open.
+        takeOpenRequest()
     }
 
     /// The app's scene phase (`AppAccounts`). Becoming active takes in the queue and a
@@ -146,8 +150,8 @@ final class AppExtensionLink {
     func publishNow() async {
         guard let publisher, let repository else { return }
         // The stream's first value is the list as stored now.
-        for await buckets in repository.today() {
-            await publisher.publishNow(buckets)
+        for await ahead in repository.todayAhead(days: TodayAhead.sharedDays) {
+            await publisher.publishNow(ahead)
             break
         }
     }

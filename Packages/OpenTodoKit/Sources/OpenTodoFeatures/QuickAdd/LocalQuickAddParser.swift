@@ -17,7 +17,7 @@ public struct LocalQuickAddParser: QuickAddDeviceReading {
         self.init(
             calendar: calendar, now: now, dayStartMinutes: { repository.dayStartMinutes },
             // `#project` never names an archived project (issue #418).
-            projects: { await ProjectDestinations.projects(in: currentValue(of: repository.projects()) ?? []) })
+            projects: { ProjectDestinations.projects(in: (try? await repository.currentProjects()) ?? []) })
     }
 
     /// Supplies a clock and optional account context, for example on a device with no repository.
@@ -40,8 +40,7 @@ public struct LocalQuickAddParser: QuickAddDeviceReading {
     public func parse(_ line: String) async throws -> QuickAddParseResult? {
         try Task.checkCancellation()
         // Due dates use Gregorian components. Keep the device's zone even if it displays another calendar.
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = self.calendar.timeZone
+        let calendar = calendar.storage
         let now = now()
         let dayStart = DayStart(minutes: dayStartMinutes())
         let today = dayStart.day(of: now, in: calendar)

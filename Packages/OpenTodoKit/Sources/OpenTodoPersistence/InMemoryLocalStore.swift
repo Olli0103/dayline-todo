@@ -15,6 +15,7 @@ public actor InMemoryLocalStore: LocalStore {
         case today(Calendar, @Sendable () -> Date, AsyncStream<TodayBuckets>.Continuation)
         case upcoming(Calendar, @Sendable () -> Date, AsyncStream<[UpcomingDay]>.Continuation)
         case counts(Calendar, @Sendable () -> Date, AsyncStream<OpenTaskCounts>.Continuation)
+        case completedCounts(AsyncStream<[ProjectID: Int]>.Continuation)
         case inbox(AsyncStream<[TaskItem]>.Continuation)
         case planned(AsyncStream<[TaskItem]>.Continuation)
         case assigned(UserID, AsyncStream<[TaskItem]>.Continuation)
@@ -101,6 +102,11 @@ public actor InMemoryLocalStore: LocalStore {
         if reminderRowsChanged { reminderCache.invalidate() }
         notify()
         return result
+    }
+
+    public func read<R: Sendable>(_ body: @Sendable (any LocalStoreTransaction) throws -> R) async throws -> R {
+        // A transaction works on a copy of the state, which is dropped here.
+        try body(InMemoryTransaction(state: state, faultInjector: nil))
     }
 
     // MARK: - Snapshot reads
@@ -255,6 +261,10 @@ public actor InMemoryLocalStore: LocalStore {
         observe { .counts(calendar, now, $0) }
     }
 
+    public nonisolated func observeCompletedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
+        observe { .completedCounts($0) }
+    }
+
     public nonisolated func observeInbox() -> AsyncStream<[TaskItem]> {
         observe { .inbox($0) }
     }
@@ -376,7 +386,9 @@ public actor InMemoryLocalStore: LocalStore {
             isLive(c.yield(state.spotlightTasks(now: now(), calendar: calendar)))
         case let .today(calendar, now, c): isLive(c.yield(state.today(now: now(), calendar: calendar)))
         case let .upcoming(calendar, now, c): isLive(c.yield(state.upcoming(now: now(), calendar: calendar)))
-        case let .counts(calendar, now, c): isLive(c.yield(state.openTaskCounts(now: now(), calendar: calendar)))
+        case let .counts(calendar, now, c):
+            isLive(c.yield(state.openTaskCounts(now: now(), calendar: calendar).withoutCompleted))
+        case let .completedCounts(c): isLive(c.yield(state.completedTaskCounts()))
         case let .inbox(c): isLive(c.yield(state.inbox()))
         case let .planned(c): isLive(c.yield(state.planned()))
         case let .assigned(user, c): isLive(c.yield(state.assigned(to: user)))
@@ -538,8 +550,12 @@ struct InMemoryState: Sendable {
         var counts = OpenTaskCounts.counting(
             tasks.values.filter { isVisible($0) }, now: now, calendar: calendar,
             archivedProjects: Set(projects.values.lazy.filter(\.isArchived).map(\.id)))
-        counts.completedProjects = OpenTaskCounts.completedByProject(tasks.values.lazy.filter { self.isVisible($0) })
+        counts.completedProjects = completedTaskCounts()
         return counts
+    }
+
+    func completedTaskCounts() -> [ProjectID: Int] {
+        OpenTaskCounts.completedByProject(tasks.values.lazy.filter { self.isVisible($0) })
     }
 
     func inbox() -> [TaskItem] {

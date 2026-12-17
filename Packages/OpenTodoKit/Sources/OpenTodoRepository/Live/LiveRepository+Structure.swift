@@ -107,7 +107,8 @@ extension LiveRepository {
             }
             var last: [NoteAppend]?
             for await _ in changes {
-                let value = (try? await store.write { tx in try LocalStructure.noteAppends(of: taskID, in: tx) }) ?? []
+                let value = (try? await store.read { tx in try LocalStructure.noteAppends(of: taskID, in: tx) })
+                    ?? last ?? []
                 guard value != last else { continue }
                 last = value
                 continuation.yield(value)

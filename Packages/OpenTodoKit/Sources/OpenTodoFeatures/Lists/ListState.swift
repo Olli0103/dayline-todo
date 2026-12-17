@@ -67,7 +67,8 @@ public enum StatusBanner: Hashable, Sendable {
     /// Like ``offline(lastSyncedAt:pendingChanges:)``, but the server (or the tunnel in
     /// front of it) is down, so the user doesn't check their own network.
     case serverUnreachable(lastSyncedAt: Date?, pendingChanges: Int)
-    /// Sync is paused until the user acts, for example signs in again.
+    /// Sync does not work until somebody acts: the user signs in again, or the server's
+    /// certificate is fixed (``AppError/certificate``, which is also tried again by itself).
     case needsAttention(AppError)
 
     /// The banner for `status`; `nil` when everything is fine or still unknown.
@@ -84,7 +85,7 @@ public enum StatusBanner: Hashable, Sendable {
             default:
                 self = .offline(lastSyncedAt: status.lastSyncedAt, pendingChanges: status.pendingChangeCount)
             }
-        } else if let error = status.lastError, !error.isTransient {
+        } else if let error = status.lastError, !error.isTransient || error == .certificate {
             self = .needsAttention(error)
         } else {
             // Online, or a transient error that the next sync retries by itself.

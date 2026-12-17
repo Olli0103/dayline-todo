@@ -26,8 +26,6 @@ struct TaskListRow: View {
     let onRetrySync: @MainActor () async -> Void
 
     @Environment(\.scrollTracker) private var tracker
-    /// The snapshot tests' fixed time (issue #252); `nil` in the app.
-    @Environment(\.fixedNow) private var fixedNow
     /// The window's team (issue #159): the assignee, and whether the task is read-only.
     @Environment(\.teamModel) private var team
     @Environment(\.phoneTaskSelection) private var selection
@@ -49,10 +47,10 @@ struct TaskListRow: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .disabled(selection.isApplying)
             } else {
-                NavigationLink(value: ListRoute.task(task.id)) {
+                TaskRowLink(task: task.id) {
                     row()
                 }
-                .navigationLinkIndicatorVisibility(.hidden)
+                .pointerHighlight()
                 .taskRowActions(for: task, offersDoToday: offersDoToday, isEnabled: !isReadOnly)
             }
         }
@@ -61,6 +59,7 @@ struct TaskListRow: View {
         .modifier(RowFocusReceiver(row: task.id.rawValue))
         .accessibilityIdentifier("task-row-\(task.id.rawValue)")
         .id(task.id.rawValue)
+        .tag(task.id)
         .onAppear { tracker?.appeared(task.id.rawValue) }
         .onDisappear { tracker?.disappeared(task.id.rawValue) }
     }
@@ -71,7 +70,7 @@ struct TaskListRow: View {
         let avatar = team?.rowAvatar(of: task)
         return HStack(spacing: 8) {
             // Refreshes due texts, so "Today" becomes "Overdue since yesterday" at midnight.
-            TimelineView(.everyMinute) { timeline in
+            MinuteTimeline { now in
                 TaskRow(
                     task: task,
                     projectName: projectName,
@@ -80,7 +79,7 @@ struct TaskListRow: View {
                     assigneeName: TeamText.rowName(of: team?.rowAssignee(of: task)),
                     isAssignedToUser: avatar?.isUser ?? false,
                     context: context,
-                    now: fixedNow ?? timeline.date,
+                    now: now,
                     selectionMark: selectionMark,
                     isCompletionEnabled: !isReadOnly,
                     onToggleCompletion: { Task { await onToggleCompletion() } },
@@ -114,6 +113,8 @@ struct TaskListScaffold<Rows: View, Empty: View>: View {
     let status: StatusModel
     /// The row IDs in display order, for the scroll position.
     let rowIDs: [String]
+    /// The rows that are tasks, where `rowIDs` has others too; `nil` when all of them are.
+    var taskIDs: [TaskID]?
     @Binding var scrollAnchor: String?
     var kind = ListKind.tasks
     /// Set to a view ID to scroll it to the top (for example a day of the week strip);
@@ -129,6 +130,12 @@ struct TaskListScaffold<Rows: View, Empty: View>: View {
 
     var body: some View {
         switch phase {
+        case .loading where status.localDataNotice != nil:
+            // Nothing arrives until the local copy can be read: say so, with Retry.
+            VStack(spacing: 0) {
+                ListStatusBanners(status: status)
+                LoadingList(kind: kind)
+            }
         case .loading:
             LoadingList(kind: kind)
         case let .unavailable(error):
@@ -146,7 +153,9 @@ struct TaskListScaffold<Rows: View, Empty: View>: View {
             }
         case .content:
             ScrollViewReader { proxy in
-                List {
+                SelectableTaskList(
+                    tasks: taskIDs ?? rowIDs.map { TaskID(rawValue: $0) }, isSelectable: kind == .tasks
+                ) {
                     SignInAgainSection()
                     ListStatusSection(status: status)
                     rows()
@@ -271,7 +280,7 @@ private struct PlainTaskListStyle: ViewModifier {
             .contentMargins(.leading, hasLeadingInset ? margin : nil, for: .scrollContent)
             // The compact-height sidebar leaves just 8 pt of visible list inset.
             // Reserve the remaining space for the heading and completion circle together.
-            .safeAreaPadding(.leading, verticalSizeClass == .compact && margin != nil ? 12 : 0)
+            .safeAreaPadding(.leading, margin == nil ? 0 : (verticalSizeClass == .compact ? 12 : 8))
             .onGeometryChange(for: Bool.self) { proxy in
                 proxy.safeAreaInsets.leading > 0
             } action: {

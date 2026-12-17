@@ -404,7 +404,9 @@ public final class LocationReminderCoordinator {
     private func complete(
         _ taskID: TaskID, occurrence: CalendarDay?, in repository: any Repository
     ) async -> (LocationReminderActionOutcome, TaskItem?) {
-        guard let task = await Self.first(repository.task(taskID)) ?? nil, !task.isDeleted else {
+        let stored: TaskItem?
+        do { stored = try await repository.currentTask(taskID) } catch { return (.notStored, nil) }
+        guard let task = stored, !task.isDeleted else {
             return (.notFound, nil)
         }
         return (await complete(task, occurrence: occurrence, in: repository), task)
@@ -421,7 +423,7 @@ public final class LocationReminderCoordinator {
             guard let occurrence, occurrence == task.currentOccurrence else { return .occurrenceMoved }
         }
         let date = now()
-        guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
+        guard let commands = try? await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
         else { return .notStored }
         var stored = 0
         for command in commands {

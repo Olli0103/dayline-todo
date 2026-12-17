@@ -28,7 +28,10 @@ PRIVACY = {
     "NSPrivacyTracking": False,
     "NSPrivacyTrackingDomains": [],
     "NSPrivacyCollectedDataTypes": [],
-    "NSPrivacyAccessedAPITypes": [],
+    "NSPrivacyAccessedAPITypes": [{
+        "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+        "NSPrivacyAccessedAPITypeReasons": ["CA92.1"],
+    }],
 }
 
 
@@ -66,6 +69,7 @@ def widgets_info(app: dict, **overrides) -> dict:
     """The widget extension's Info.plist matching the app's."""
     info = {
         "UIDeviceFamily": [1, 2],
+        "CFBundleDisplayName": "Dayline",
         "CFBundleIdentifier": f"{app['CFBundleIdentifier']}.widgets",
         "CFBundleShortVersionString": app["CFBundleShortVersionString"],
         "CFBundleVersion": BUILD,
@@ -80,6 +84,7 @@ def share_info(app: dict, **overrides) -> dict:
     """The Share extension's Info.plist matching the app's."""
     info = {
         "UIDeviceFamily": [1, 2],
+        "CFBundleDisplayName": "Dayline",
         "CFBundleIdentifier": f"{app['CFBundleIdentifier']}.share",
         "CFBundleShortVersionString": app["CFBundleShortVersionString"],
         "CFBundleVersion": BUILD,
@@ -93,6 +98,7 @@ def share_info(app: dict, **overrides) -> dict:
 def complication_info(watch: dict, **overrides) -> dict:
     """The Watch complication's Info.plist matching the Watch app's (no App Group)."""
     info = {
+        "CFBundleDisplayName": "Dayline",
         "CFBundleIdentifier": f"{watch['CFBundleIdentifier']}.widgets",
         "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": BUILD,
@@ -104,6 +110,7 @@ def complication_info(watch: dict, **overrides) -> dict:
 
 def watch_info(**overrides) -> dict:
     info = {
+        "CFBundleDisplayName": "Dayline",
         "CFBundleIdentifier": f"{BUNDLE_ID}.watchkitapp",
         "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": BUILD,
@@ -310,6 +317,49 @@ class VerifyArchiveTests(unittest.TestCase):
         self.assertEqual(verify_archive.forbidden_needles("todo.sample.test/x"), [b"todo.sample.test"])
         self.assertEqual(verify_archive.forbidden_needles("  "), [])
         self.assertEqual(verify_archive.forbidden_needles("https://Todo.Sample.test:8443"), [b"todo.sample.test"])
+
+    # Labs, names, privacy manifests
+
+    def test_labs_code_strings_and_help_fail(self) -> None:
+        for name, data in (
+            ("OpenTodo", b"\x00LabsAccessGate\x00"), ("OpenTodo", b"labs-multi-server-toggle"),
+            ("de.lproj/MultiServer.strings", b""), ("en.lproj/Labs.strings", b""), ("Guide/en/labs.md", b""),
+        ):
+            with self.subTest(name=name, data=data):
+                self.make_ios()
+                path = self.app / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(data)
+                failures, output = self.run_verify("ios")
+                self.assertEqual(failures, 1, output)
+                self.assertIn("FAIL  ios: Labs is not in the app", output)
+                self.assertIn(name, output)
+                path.unlink()
+
+    def test_everything_installed_is_named_dayline(self) -> None:
+        app, watch = app_info(), watch_info()
+        old = {"CFBundleDisplayName": "OpenTodo"}
+        self.make_ios(
+            app_info(**old), watch_info(**old), widgets=widgets_info(app, **old), share=share_info(app, **old),
+            complication=complication_info(watch, **old))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 5, output)
+        self.assertIn("FAIL  ios: Watch complication is named Dayline", output)
+
+    def test_targets_that_link_the_design_system_declare_user_defaults(self) -> None:
+        self.make_ios()
+        empty = {**PRIVACY, "NSPrivacyAccessedAPITypes": []}
+        for folder in ("", "Watch/OpenTodoWatch.app", "PlugIns/OpenTodoWidgets.appex", "PlugIns/OpenTodoShare.appex"):
+            write_plist(self.app / folder / "PrivacyInfo.xcprivacy", empty)
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 3, output)
+        self.assertIn("FAIL  ios: widget extension privacy manifest declares UserDefaults (CA92.1)", output)
+
+    def test_privacy_manifests_in_the_repository_declare_user_defaults(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        for name in ("App/Shared", "Watch", "Extensions/Widgets"):
+            manifest = verify_archive.load_plist(root / name / "PrivacyInfo.xcprivacy")
+            self.assertEqual(manifest, PRIVACY, name)
 
     # Build number, bundle IDs, versions
 

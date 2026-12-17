@@ -429,33 +429,41 @@ struct QuickAddView: View {
     @ViewBuilder
     private var bottomBar: some View {
         switch style {
-        case .sheet, .inline:
-            // One row while the target's whole name fits in it; otherwise (accessibility
-            // text sizes, a long project name) the target gets a row of its own above
-            // Cancel and Add, so its name is never cut (issue #270). VoiceOver reads the
-            // rows top to bottom: target, Cancel, Add.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    cancelButton
-                    targetMenu(wraps: false)
-                    Spacer(minLength: 8)
-                    saveButton
-                }
-                VStack(alignment: .leading, spacing: 8) {
-                    targetMenu(wraps: true)
-                    HStack(spacing: 12) {
-                        cancelButton
-                        Spacer(minLength: 8)
-                        saveButton
-                    }
-                }
-            }
+        case .sheet:
+            // Cancel and Add are two pieces of glass on one row, so they share a container.
+            GlassEffectContainer(spacing: 12) { compactBottomBar }
+        case .inline:
+            compactBottomBar
         case .popover:
             HStack(spacing: 12) {
                 targetMenu(wraps: false)
                 Spacer(minLength: 8)
                 cancelButton
                 saveButton
+            }
+        }
+    }
+
+    /// Cancel, the target and Add, for the sheet and the inline form.
+    private var compactBottomBar: some View {
+        // One row while the target's whole name fits in it; otherwise (accessibility
+        // text sizes, a long project name) the target gets a row of its own above
+        // Cancel and Add, so its name is never cut (issue #270). VoiceOver reads the
+        // rows top to bottom: target, Cancel, Add.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                cancelButton
+                targetMenu(wraps: false)
+                Spacer(minLength: 8)
+                saveButton
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                targetMenu(wraps: true)
+                HStack(spacing: 12) {
+                    cancelButton
+                    Spacer(minLength: 8)
+                    saveButton
+                }
             }
         }
     }
@@ -510,6 +518,9 @@ struct QuickAddView: View {
         .keyboardShortcut(.defaultAction)
         .disabled(!model.canSave)
         .accessibilityIdentifier("quick-add-save")
+        #if os(macOS)
+        .background { commandReturn }
+        #endif
         switch style {
         case .sheet:
             button
@@ -524,6 +535,22 @@ struct QuickAddView: View {
                 .buttonStyle(.borderedProminent)
         }
     }
+
+    #if os(macOS)
+    /// ⌘↩ adds the task too, as it sends or saves a form in other Mac apps; it never reaches
+    /// Task › Complete from here. A button has one shortcut and Add has Return, so this one
+    /// has no picture and no accessibility element. With a blank title it puts the insertion
+    /// point there. Between the rows of a project (``Style/inline``) only while its title has
+    /// the keyboard: the list is in view then and can have it instead.
+    private var commandReturn: some View {
+        Button(action: submit) { Color.clear }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(model.isSaving || (style == .inline && !isTitleFocused))
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+    }
+    #endif
 
     /// Where the task goes: the Inbox or a project.
     /// `wraps`: the name may take as many lines as it needs, for the sheet's row of its
@@ -622,7 +649,7 @@ struct QuickAddView: View {
             .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "exclamationmark.triangle")
-                .foregroundStyle(.orange)
+                .foregroundStyle(StatusTint(.attention))
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("quick-add-error")
@@ -640,7 +667,7 @@ struct QuickAddView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(StatusTint(.attention))
             }
             .font(.footnote)
             .foregroundStyle(.secondaryText)
@@ -758,6 +785,8 @@ struct QuickAddView: View {
             String(localized: "This section is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
         case .projectUnavailable:
             String(localized: "This project is unavailable. Choose another project or Inbox.", table: "QuickAdd", locale: locale)
+        case .storage:
+            StorageFailurePresentation.detail(locale: locale)
         case .conflict:
             String(localized: "The task can't be saved as it is.", table: "QuickAdd", locale: locale)
         }

@@ -145,6 +145,35 @@ struct ListModelTests {
         #expect(await eventually { !lists.today.tasks.contains { $0.id == plumber.id } })
     }
 
+    @Test("A change the device can't store says so and offers Retry, and Retry stores it once")
+    func storageFailure() async {
+        let repository = makeRepository()
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        #expect(await eventually { lists.today.phase == .content })
+        await repository.setFailure(.storageFailingOnce)
+        let plumber = lists.today.tasks.first { $0.id == T.callPlumber.en }!
+
+        await lists.today.toggleCompletion(of: plumber)
+        #expect(lists.undo.failure?.reason == .storage)
+        #expect(lists.undo.failure?.canRetry == true)
+        #expect(lists.undo.toast == nil)
+
+        await lists.undo.retry()
+        #expect(lists.undo.failure == nil)
+        #expect(lists.undo.toast?.action == .completed(title: plumber.title))
+        #expect(await repository.task(plumber.id)?.isCompleted == true)
+
+        // Undo fails the same way and keeps its own Retry.
+        await repository.setFailure(.storageFailingOnce)
+        await lists.undo.undo()
+        #expect(lists.undo.failure?.reason == .storage)
+        #expect(lists.undo.failure?.isUndo == true)
+        await lists.undo.retry()
+        #expect(lists.undo.failure == nil)
+        #expect(await repository.task(plumber.id)?.isCompleted == false)
+    }
+
     @Test("Starting Retry from an alert clears the failure at once, then stores the change")
     func startRetry() async {
         let repository = makeRepository()

@@ -43,7 +43,7 @@ public final class FiltersAndLabelsModel {
     @ObservationIgnored private var observers: [ProjectID: Task<Void, Never>] = [:]
     @ObservationIgnored private let calendar: Calendar
 
-    public init(lists: TaskLists, calendar: Calendar = .current) {
+    public init(lists: TaskLists, calendar: Calendar = .autoupdatingCurrent) {
         self.lists = lists
         self.calendar = calendar
         overview = lists.projectsOverviewModel()
@@ -189,7 +189,7 @@ public final class FiltersAndLabelsModel {
 
 extension TaskLists {
     /// A model for the Filters & Labels destination.
-    public func filtersAndLabelsModel(calendar: Calendar = .current) -> FiltersAndLabelsModel {
+    public func filtersAndLabelsModel(calendar: Calendar = .autoupdatingCurrent) -> FiltersAndLabelsModel {
         FiltersAndLabelsModel(lists: self, calendar: calendar)
     }
 }

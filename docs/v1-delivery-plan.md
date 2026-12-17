@@ -19,7 +19,7 @@ Ship the capture work above together with project navigation, help and the list 
 - [ ] Add archive and restore on both platforms with role checks, offline replay and preserved tasks. Make archived projects discoverable.
 - [ ] Put Filters & Labels and Reporting near the top of each sidebar. Summarize personal and team events by day, without inferring an actor from the assignee.
 - [ ] Place a notification bell by the sidebar toggle. Include All, Unread, individual read state and Mark All as Read. Preserve entries and isolate each account. Keep Help at the bottom of the sidebar.
-- [ ] Ship searchable offline help on macOS and iOS, with the same English and German articles readable in Git. Link first steps, capture, projects, sync recovery, shortcuts and Labs. Check links and search as part of CI.
+- [ ] Ship searchable offline help on macOS and iOS, with the same English and German articles readable in Git. Link first steps, capture, projects, sync recovery and shortcuts. Labs guides stay in Git, because [Labs is in Debug builds only](labs-access.md). Check links and search as part of CI.
 - [ ] Verify all changes together with the same project IDs on different servers, English/German, keyboard, VoiceOver and large type.
 
 ### Integration order and acceptance tests
@@ -63,4 +63,4 @@ Each row names the owner of the change and the checks required before it can shi
 | Integration | #64, then #50, review and release evidence | Review each isolated commit, reconcile with main and run affected tests before publishing. |
 
 Keep parallel work in separate worktrees. Use the private iPhone pool for reviewed internal changes. Mac, Watch and snapshots stay on Clawmac. Public contributions stay on hosted runners.
-Keep public 1.0 single-server and additional accounts in Labs. Revisit combined views for 1.1. Defer iPad, Ramble, AI planning, time tracking, expanded Watch surfaces, command palette and advanced offline recurrence until after 1.0.
+Keep public 1.0 single-server and additional accounts in Labs, which ships in Debug builds only. Revisit combined views for 1.1. iPad ships with the universal app in 1.0. Defer Ramble, AI planning, time tracking, expanded Watch surfaces, command palette and advanced offline recurrence until after 1.0.

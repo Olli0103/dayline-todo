@@ -8,6 +8,11 @@ Called by scripts/release/archive.sh after each `xcodebuild archive`, and again 
 - the app's Info.plist holds a non-empty `OpenTodoDefaultServerURL` (Release builds must never
   embed a server address), or the text given in OPENTODO_RELEASE_FORBIDDEN_TEXT (the Debug
   server's host) appears in any file of the app;
+- the Labs experiments, which belong to Debug builds only (docs/labs-access.md), left a trace in
+  any file of the app: their code, their strings or their help;
+- the app, the Watch app or an extension is not named Dayline (`CFBundleDisplayName`);
+- a privacy manifest is missing, declares tracking, or, for the app, the Watch app and the widget
+  extension, does not declare UserDefaults with reason CA92.1 (they link OpenTodoDesignSystem);
 - the build number (`CFBundleVersion`) is not the one archive.sh asked for, or the Watch app's
   version, build number or bundle IDs do not match the iPhone app;
 - the widget extension (`PlugIns/OpenTodoWidgets.appex`, iPhone and Mac) is missing, is not a
@@ -75,6 +80,14 @@ PLACEHOLDER_PREFIX = "com.example"
 EXPORT_COMPLIANCE_HINT = (
     'the declared answer is "no non-exempt encryption", decided by the owner on the inventory in '
     'docs/release.md, "Export compliance"; change the key only together with that record')
+# The name people see for the app and everything it installs. OpenTodo names the server only.
+DISPLAY_NAME = "Dayline"
+# Labs (docs/labs-access.md) must not ship: type names and identifiers in the binaries, and the
+# files its String Catalogs and help articles become.
+LABS_MARKERS = (b"LabsAccess", b"MultiServerLab", b"LabSidebar", b"labs-multi-server")
+LABS_FILES = re.compile(r"(Labs|LabsAccess|MultiServer)\.(strings|stringsdict|loctable)|labs(-servers)?\.md")
+USER_DEFAULTS_API = "NSPrivacyAccessedAPICategoryUserDefaults"
+USER_DEFAULTS_REASON = "CA92.1"
 FORBIDDEN_TEXT_ENV = "OPENTODO_RELEASE_FORBIDDEN_TEXT"
 PUSH_ENTITLEMENTS = ("aps-environment", "com.apple.developer.aps-environment")
 # What gives a Mac app the data protection keychain: the application identifier of a
@@ -168,7 +181,20 @@ def check_local_networking(report: Report, info: dict, label: str) -> None:
     report.check(isinstance(purpose, str) and bool(purpose.strip()), f"{label}: local network purpose set")
 
 
-def check_privacy_manifest(report: Report, path: Path, label: str) -> None:
+def check_no_labs(report: Report, app: Path, platform: str) -> None:
+    hits = set(files_containing(app, list(LABS_MARKERS)))
+    hits.update(path.relative_to(app) for path in app.rglob("*") if LABS_FILES.fullmatch(path.name))
+    report.check(
+        not hits, f"{platform}: Labs is not in the app",
+        "found in " + ", ".join(str(path) for path in sorted(hits)) + " (docs/labs-access.md)")
+
+
+def check_display_name(report: Report, info: dict, label: str) -> None:
+    name = info.get("CFBundleDisplayName")
+    report.check(name == DISPLAY_NAME, f"{label} is named {DISPLAY_NAME}", f"CFBundleDisplayName is {name!r}")
+
+
+def check_privacy_manifest(report: Report, path: Path, label: str, *, uses_defaults: bool = False) -> None:
     manifest = load_plist(path)
     if not report.check(manifest is not None, f"{label} has a privacy manifest", "PrivacyInfo.xcprivacy missing"):
         return
@@ -176,6 +202,14 @@ def check_privacy_manifest(report: Report, path: Path, label: str) -> None:
         manifest.get("NSPrivacyTracking") is False,
         f"{label} privacy manifest declares no tracking",
         "NSPrivacyTracking must be false")
+    if uses_defaults:
+        reasons = [
+            reason for entry in manifest.get("NSPrivacyAccessedAPITypes") or []
+            if entry.get("NSPrivacyAccessedAPIType") == USER_DEFAULTS_API
+            for reason in entry.get("NSPrivacyAccessedAPITypeReasons") or []]
+        report.check(
+            USER_DEFAULTS_REASON in reasons,
+            f"{label} privacy manifest declares UserDefaults ({USER_DEFAULTS_REASON})")
 
 
 def check_entitlements(
@@ -326,6 +360,7 @@ def check_extension(
     if report.check(info is not None, f"{platform}: {label} Info.plist readable"):
         if platform == "ios" and container_label == "app":
             check_universal_ios(report, info, label)
+        check_display_name(report, info, f"{platform}: {label}")
         point = (info.get("NSExtension") or {}).get("NSExtensionPointIdentifier")
         report.check(
             point == extension_point,
@@ -345,7 +380,9 @@ def check_extension(
             report.check(
                 bool(app_group) and info.get("OpenTodoAppGroup") == app_group,
                 f"{platform}: {label} uses the app's App Group")
-    check_privacy_manifest(report, extension_resources / "PrivacyInfo.xcprivacy", f"{platform}: {label}")
+    check_privacy_manifest(
+        report, extension_resources / "PrivacyInfo.xcprivacy", f"{platform}: {label}",
+        uses_defaults=name == WIDGETS_NAME)
 
     if entitlements is None:
         return
@@ -415,6 +452,7 @@ def verify(
 
     if platform == "ios":
         check_universal_ios(report, info, "app")
+    check_no_labs(report, app, platform)
     check_local_networking(report, info, platform)
 
     server = info.get("OpenTodoDefaultServerURL", "")
@@ -450,7 +488,7 @@ def verify(
         info.get("ITSAppUsesNonExemptEncryption") is False,
         f"{platform}: ITSAppUsesNonExemptEncryption is NO",
         EXPORT_COMPLIANCE_HINT)
-    check_privacy_manifest(report, resources / "PrivacyInfo.xcprivacy", f"{platform}: app")
+    check_privacy_manifest(report, resources / "PrivacyInfo.xcprivacy", f"{platform}: app", uses_defaults=True)
 
     keychain_group = info.get("OpenTodoKeychainAccessGroup", "")
     keychain_group = keychain_group.strip() if isinstance(keychain_group, str) else ""
@@ -476,6 +514,7 @@ def verify(
         if report.check(watch.is_dir(), f"ios: {WATCH_APP_NAME} embedded in the app"):
             watch_info = load_plist(watch / "Info.plist")
             if report.check(watch_info is not None, "ios: Watch app Info.plist readable"):
+                check_display_name(report, watch_info, "ios: Watch app")
                 report.check("NSAppTransportSecurity" not in watch_info, "ios: Watch app uses default ATS")
                 report.check("NSLocalNetworkUsageDescription" not in watch_info, "ios: Watch app has no local network purpose")
                 watch_id = watch_info.get("CFBundleIdentifier", "")
@@ -504,7 +543,7 @@ def verify(
                     container_label="Watch app", bundle_id=f"{watch_id}.widgets", version=version,
                     build_number=build_number, app_group=None, entitlements=complication_entitlements,
                     keychain_group="")
-            check_privacy_manifest(report, watch / "PrivacyInfo.xcprivacy", "ios: Watch app")
+            check_privacy_manifest(report, watch / "PrivacyInfo.xcprivacy", "ios: Watch app", uses_defaults=True)
             check_entitlements(report, watch_entitlements, "ios: Watch app", is_mac=False, keychain_group="")
 
     return report.failures

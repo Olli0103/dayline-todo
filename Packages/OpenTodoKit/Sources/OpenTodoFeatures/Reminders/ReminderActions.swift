@@ -243,7 +243,8 @@ public final class ReminderResponseHandler {
     private let followUps: (any ReminderFollowUpPoster)?
     private let showsTitles: @MainActor () -> Bool
     private let now: @Sendable () -> Date
-    private let calendar: Calendar
+    private let calendars: CalendarProvider
+    private var calendar: Calendar { calendars.current }
     private var followUpRemoval: Task<Void, Never>?
 
     /// - Parameters:
@@ -254,7 +255,9 @@ public final class ReminderResponseHandler {
     ///     shows none.
     ///   - showsTitles: Whether follow-ups may show the task's title (Show task titles).
     ///   - now: The completion time, and the time a snooze counts from.
-    ///   - calendar: The calendar of Tomorrow Morning (issue #336).
+    ///   - calendar: Pins one calendar (tests); `nil` follows `calendars`.
+    ///   - calendars: The calendar of Tomorrow Morning (issue #336), read when a button is
+    ///     used: 09:00 where the device is then.
     public init(
         router: ReminderTaskRouter = ReminderTaskRouter(),
         center: any ReminderNotificationCenter,
@@ -262,7 +265,8 @@ public final class ReminderResponseHandler {
         followUps: (any ReminderFollowUpPoster)? = nil,
         showsTitles: @escaping @MainActor () -> Bool = { false },
         now: @escaping @Sendable () -> Date = { Date() },
-        calendar: Calendar = .current
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system
     ) {
         self.router = router
         self.center = center
@@ -270,7 +274,7 @@ public final class ReminderResponseHandler {
         self.followUps = followUps
         self.showsTitles = showsTitles
         self.now = now
-        self.calendar = calendar
+        self.calendars = calendar.map { .fixed($0) } ?? calendars
     }
 
     /// The open account and its repository (`nil` while signed out or on fixture data),
@@ -408,7 +412,7 @@ public final class ReminderResponseHandler {
         _ request: ReminderNotificationRequest, of account: AccountID, in repository: any Repository
     ) async -> (ReminderResponseOutcome, TaskItem?) {
         let taskID = request.taskID
-        guard let stored = await Self.first(repository.task(taskID)), let task = stored, !task.isDeleted else {
+        guard let task = try? await repository.currentTask(taskID), !task.isDeleted else {
             return (.ignored(.taskGone), nil)
         }
         return (await complete(task, request: request, of: account, in: repository), task)
@@ -433,7 +437,7 @@ public final class ReminderResponseHandler {
             guard stillFires else { return .ignored(.occurrenceMoved) }
         }
         let date = now()
-        guard let commands = await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
+        guard let commands = try? await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
             self.account == account
         else { return .ignored(.notStored) }
         // The task first; when it is not stored, none of its subtasks is completed (the
@@ -464,7 +468,7 @@ public final class ReminderResponseHandler {
         _ request: ReminderNotificationRequest, _ choice: ReminderSnoozeChoice, in repository: any Repository
     ) async -> ReminderResponseOutcome {
         let taskID = request.taskID
-        guard let stored = await Self.first(repository.task(taskID)), let task = stored, !task.isDeleted else {
+        guard let task = try? await repository.currentTask(taskID), !task.isDeleted else {
             return .ignored(.taskGone)
         }
         guard !task.isCompleted else { return .alreadyCompleted(taskID) }

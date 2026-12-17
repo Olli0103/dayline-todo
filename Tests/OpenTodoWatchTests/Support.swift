@@ -47,6 +47,7 @@ final class RecordingLink: WatchPhoneLink {
     var inboundHandler: (@MainActor (WatchInbound) -> Void)?
     var reachabilityHandler: (@MainActor (Bool) -> Void)?
     private(set) var deliveries: [WatchDelivery] = []
+    private(set) var snapshotRequests: [WatchSnapshotRequest] = []
 
     init(isPhoneReachable: Bool = true) {
         self.isPhoneReachable = isPhoneReachable
@@ -54,6 +55,10 @@ final class RecordingLink: WatchPhoneLink {
 
     func send(_ delivery: WatchDelivery) {
         deliveries.append(delivery)
+    }
+
+    func requestSnapshot(_ request: WatchSnapshotRequest) {
+        snapshotRequests.append(request)
     }
 
     /// The command IDs of each delivery, in order.

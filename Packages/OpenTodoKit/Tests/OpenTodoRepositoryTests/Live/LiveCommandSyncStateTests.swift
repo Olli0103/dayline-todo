@@ -276,7 +276,7 @@ struct LiveWatchBridgeTests {
         }
         let running = Task {
             await bridge.run(
-                today: repository.today(), completedToday: repository.completedToday(), statusChanges: ticks)
+                today: repository.todayAhead(days: TodayAhead.sharedDays), completedToday: repository.completedToday(), statusChanges: ticks)
         }
         defer { running.cancel() }
 

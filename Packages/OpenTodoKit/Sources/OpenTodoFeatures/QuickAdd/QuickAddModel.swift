@@ -56,6 +56,8 @@ public final class QuickAddModel {
         /// The change doesn't fit the local state (for example the task already
         /// exists or was already undone). Retrying won't help.
         case conflict
+        /// This device's storage could not be read or written; retrying may help.
+        case storage
         /// The draft's section was deleted, or its project takes no tasks any more. Another
         /// target is needed; nothing is redirected without the user.
         case sectionUnavailable
@@ -256,7 +258,7 @@ public final class QuickAddModel {
         parseDelay: Duration = .milliseconds(250),
         serverBudget: Duration = .milliseconds(800),
         serverInterval: Duration = .seconds(1),
-        calendar: Calendar = .current,
+        calendar: Calendar = .autoupdatingCurrent,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.repository = repository
@@ -833,7 +835,12 @@ public final class QuickAddModel {
         guard !invalidated, !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
         let saving = draft
         // A draft can outlive its section, its project or the right to write there.
-        let isAvailable = await isTargetAvailable(of: saving)
+        let isAvailable: Bool
+        do {
+            isAvailable = try await isTargetAvailable(of: saving)
+        } catch {
+            return endSave(error is CancellationError || invalidated ? nil : Self.failure(for: error))
+        }
         // Quick Entry may have ended its account session during the lookup.
         guard !invalidated, !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
         guard isAvailable else { return endSave(Self.unavailableTarget(of: saving)) }
@@ -876,19 +883,18 @@ public final class QuickAddModel {
     /// Whether `draft` can be saved where it points, from the data stored on the device,
     /// without a network request. The project is read last, and the window's own lists after
     /// it, so as little as possible can change before the write.
-    private func isTargetAvailable(of draft: QuickAddDraft) async -> Bool {
+    /// - Throws: When that data cannot be read, which says nothing about the target.
+    private func isTargetAvailable(of draft: QuickAddDraft) async throws -> Bool {
         guard let projectID = draft.projectID else { return true }
         if let section = draft.section {
-            var snapshots = repository.sections(projectID).makeAsyncIterator()
-            let current = await snapshots.next() ?? []
+            let current = try await repository.currentSections(projectID)
             guard
                 current.contains(where: {
                     $0.id == section.id && $0.projectID == projectID && $0.deletedAt == nil
                 })
             else { return false }
         }
-        var snapshots = repository.projects().makeAsyncIterator()
-        let current = await snapshots.next() ?? []
+        let current = try await repository.currentProjects()
         if let project = current.first(where: { $0.id == projectID }) {
             guard !project.isArchived else { return false }
         } else {
@@ -1026,6 +1032,7 @@ public final class QuickAddModel {
 
     private static func failure(for error: any Error) -> Failure {
         if let error = error as? AppError { return .error(error) }
+        if StorageFailure.isCause(of: error) { return .storage }
         return .conflict
     }
 }

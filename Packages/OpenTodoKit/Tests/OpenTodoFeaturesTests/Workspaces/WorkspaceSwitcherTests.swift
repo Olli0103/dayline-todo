@@ -202,6 +202,74 @@ struct WorkspaceSwitcherTests {
         #expect(await base.allTasks().first { $0.id == "new-home" }?.workspaceID == nil)
     }
 
+    @Test("With no window and no subscriber, the first write already goes into the chosen workspace (P1-6)")
+    func firstWriteWithoutSubscriber() async throws {
+        let now = Fixtures.referenceDate
+        // Every write gets a repository nothing has read from yet, as an App Intent does
+        // when the system launches the app in the background for it.
+        func launch(_ base: FixtureRepository, chosen: WorkspaceID? = "ws-work") -> WorkspaceScopedRepository {
+            let store = InMemoryWorkspaceChoiceStore(chosen.map { ["a": $0] } ?? [:])
+            return WorkspaceScopedRepository(base: base, selection: WorkspaceSelection(account: "a", store: store))
+        }
+        let base = makeData()
+        try await launch(base).create(TaskDraft(title: "From Siri"), taskID: "siri", at: now)
+        #expect(await base.taskSnapshot("siri")?.workspaceID == "ws-work")
+
+        try await launch(base).perform(
+            StructureCommand(.createLabel("siri-label", name: "siri", color: nil, workspaceID: nil)))
+        #expect(await base.labelsSnapshot().first { $0.id == "siri-label" }?.workspaceID == "ws-work")
+
+        let shipIt = try #require(await base.taskSnapshot("launch-today"))
+        try await launch(base).perform(try #require(Command.move(shipIt, toProject: nil)))
+        #expect(await base.taskSnapshot("launch-today")?.workspaceID == "ws-work")
+
+        // The default workspace, one that is gone and a single one write nothing.
+        try await launch(base, chosen: nil).create(TaskDraft(title: "Home"), taskID: "home", at: now)
+        #expect(await base.taskSnapshot("home")?.workspaceID == nil)
+        try await launch(base, chosen: "ws-gone").create(TaskDraft(title: "Gone"), taskID: "gone", at: now)
+        #expect(await base.taskSnapshot("gone")?.workspaceID == nil)
+        let single = makeData(workspaces: [personal])
+        try await launch(single).create(TaskDraft(title: "Single"), taskID: "single", at: now)
+        let added = try #require(await single.taskSnapshot("single"))
+        #expect(added.workspaceID == nil)
+    }
+
+    @Test("A write right after a switch goes into the new workspace, before the lists follow")
+    func writeRightAfterSwitch() async throws {
+        let base = makeData()
+        let scoped = WorkspaceScopedRepository(
+            base: base, selection: WorkspaceSelection(account: "a", store: InMemoryWorkspaceChoiceStore()))
+        #expect(await first(scoped.scopes()) { $0.current == "ws-personal" } != nil)
+        for round in 0..<20 {
+            let target: WorkspaceID = round.isMultiple(of: 2) ? "ws-work" : "ws-personal"
+            scoped.selection.choose(target)
+            #expect(try await scoped.currentScope().current == target)
+            let id = TaskID("round-\(round)")
+            try await scoped.create(TaskDraft(title: "New"), taskID: id, at: Fixtures.referenceDate)
+            #expect(await base.taskSnapshot(id)?.workspaceID == (target == "ws-work" ? "ws-work" : nil))
+        }
+    }
+
+    @Test("A write cancelled before its workspace is known never lands in the default workspace")
+    func cancelledBeforeKnown() async throws {
+        let base = makeData()
+        let scoped = WorkspaceScopedRepository(
+            base: base, selection: WorkspaceSelection(account: "a", store: InMemoryWorkspaceChoiceStore(["a": "ws-work"])))
+        let write = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            try await scoped.create(TaskDraft(title: "Never"), taskID: "never", at: Fixtures.referenceDate)
+        }
+        // The workspaces can still arrive before the cancellation is seen: then it is stored
+        // where it belongs. It is never stored without knowing.
+        switch await write.result {
+        case .success:
+            #expect(await base.taskSnapshot("never")?.workspaceID == "ws-work")
+        case let .failure(error):
+            #expect(error is CancellationError)
+            #expect(await base.taskSnapshot("never") == nil)
+        }
+    }
+
     @Test("A task leaving its project for the Inbox stays in its workspace; undo gives the old value back")
     func moveToInbox() async throws {
         let base = makeData()
@@ -226,14 +294,14 @@ struct WorkspaceSwitcherTests {
         // A task of the default workspace writes nothing: null is the default already.
         let water = try #require(await task("garden-today"))
         let plain = try #require(Command.move(water, toProject: nil))
-        #expect(await scoped.placed(plain) == plain)
+        #expect(try await scoped.placed(plain) == plain)
         // Neither does a move into a project, or any move with one workspace.
         let intoProject = try #require(Command.move(shipIt, toProject: "garden"))
-        #expect(await scoped.placed(intoProject) == intoProject)
+        #expect(try await scoped.placed(intoProject) == intoProject)
         let single = WorkspaceScopedRepository(
             base: makeData(workspaces: [personal]),
             selection: WorkspaceSelection(account: "a", store: InMemoryWorkspaceChoiceStore()))
-        #expect(await single.placed(move) == move)
+        #expect(try await single.placed(move) == move)
     }
 
     @Test("The choice is kept in UserDefaults under one key per account")

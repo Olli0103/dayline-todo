@@ -1,0 +1,157 @@
+import XCTest
+
+#if os(iOS)
+/// The checks of the system's accessibility audit that look at how a screen is drawn:
+/// contrast, the size of hit regions, and text that ignores Dynamic Type or is cut off.
+/// On the same iPhone screens as ``AccessibilityAuditTests``, in the system's appearance.
+/// German runs only the two text checks, because its words are longer and its colours and
+/// touch targets are the same.
+///
+/// The issues are reported and don't fail the tests yet (``AuditOutcome/reported``).
+final class AccessibilityVisualAuditTests: XCTestCase {
+    private static var all: XCUIAccessibilityAuditType { [.contrast, .hitRegion, .dynamicType, .textClipped] }
+    private static var text: XCUIAccessibilityAuditType { [.dynamicType, .textClipped] }
+
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    @MainActor
+    func testTodayAndInbox() throws {
+        try auditTodayAndInbox(in: .english, for: Self.all)
+    }
+
+    @MainActor
+    func testTodayAndInboxInGerman() throws {
+        try auditTodayAndInbox(in: .german, for: Self.text)
+    }
+
+    @MainActor
+    func testUpcomingAndProjects() throws {
+        try auditUpcomingAndProjects(in: .english, for: Self.all)
+    }
+
+    @MainActor
+    func testUpcomingAndProjectsInGerman() throws {
+        try auditUpcomingAndProjects(in: .german, for: Self.text)
+    }
+
+    @MainActor
+    func testTaskDetail() throws {
+        try auditTaskDetail(in: .english, for: Self.all)
+    }
+
+    @MainActor
+    func testTaskDetailInGerman() throws {
+        try auditTaskDetail(in: .german, for: Self.text)
+    }
+
+    @MainActor
+    func testQuickAdd() throws {
+        try auditQuickAdd(in: .english, for: Self.all)
+    }
+
+    @MainActor
+    func testQuickAddInGerman() throws {
+        try auditQuickAdd(in: .german, for: Self.text)
+    }
+
+    @MainActor
+    func testSettings() throws {
+        try auditSettings(in: .english, for: Self.all)
+    }
+
+    @MainActor
+    func testSettingsInGerman() throws {
+        try auditSettings(in: .german, for: Self.text)
+    }
+
+    // MARK: - Screens
+
+    @MainActor
+    private func auditTodayAndInbox(in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws {
+        guard let app = launchForAudit(in: language) else { return }
+        try audit(app, "Today", for: types, outcome: .reported)
+        guard openForAudit(.inbox, in: app, language: language) else { return }
+        try audit(app, "Inbox", for: types, outcome: .reported)
+    }
+
+    @MainActor
+    private func auditUpcomingAndProjects(in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws {
+        guard let app = launchForAudit(in: language) else { return }
+        guard openForAudit(.upcoming, in: app, language: language) else { return }
+        try audit(app, "Upcoming", for: types, outcome: .reported)
+        guard openForAudit(.projects, in: app, language: language) else { return }
+        try audit(app, "Projects", for: types, outcome: .reported)
+    }
+
+    @MainActor
+    private func auditTaskDetail(in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws {
+        guard let app = launchForAudit(in: language), openTaskDetailForAudit(in: app, language: language)
+        else { return }
+        try audit(app, "Task detail", for: types, outcome: .reported)
+    }
+
+    @MainActor
+    private func auditQuickAdd(in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws {
+        let draftCleanup = addQuickAddDraftCleanup()
+        guard let app = launchForAudit(in: language) else { return }
+        let title = tapAddTask(in: app)
+        try audit(app, "Quick Add", for: types, outcome: .reported)
+
+        app.buttons["quick-add-cancel"].firstMatch.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5), "An unedited draft closes at once")
+        draftCleanup.draftWasDiscarded()
+    }
+
+    @MainActor
+    private func auditSettings(in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws {
+        guard let app = launchForAudit(in: language), openSettingsForAudit(in: app) else { return }
+        try audit(app, "Settings", for: types, outcome: .reported)
+    }
+}
+
+/// The accessibility audit of the regular-width layout (`WideSidebarLayout`): the sidebar
+/// beside a list and beside a task's detail. CI runs it with `WideSidebarUITests` on a
+/// large iPhone in landscape and on an iPad (`scripts/ci/run-apple-tests.sh`); it is
+/// skipped where the layout isn't on screen. Issues are reported (``AuditOutcome/reported``).
+final class WideAccessibilityAuditTests: XCTestCase {
+    private static var types: XCUIAccessibilityAuditType {
+        [.sufficientElementDescription, .contrast, .hitRegion, .dynamicType, .textClipped]
+    }
+
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    @MainActor
+    override func tearDown() async throws {
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    @MainActor
+    func testSidebarWithListAndDetail() throws {
+        try auditSidebar(in: .english)
+    }
+
+    @MainActor
+    func testSidebarWithListAndDetailInGerman() throws {
+        try auditSidebar(in: .german)
+    }
+
+    @MainActor
+    private func auditSidebar(in language: AuditLanguage) throws {
+        guard let app = launchForAudit(in: language) else { return }
+        let sidebarRow = auditElement("wide-sidebar-today", in: app)
+        if !sidebarRow.waitForExistence(timeout: 3) {
+            XCUIDevice.shared.orientation = .landscapeLeft
+        }
+        guard sidebarRow.waitForExistence(timeout: 5) else {
+            throw XCTSkip("The regular-width layout is not on screen (compact width)")
+        }
+        try audit(app, "Sidebar and Today", for: Self.types, outcome: .reported)
+        guard openTaskDetailForAudit(in: app, language: language) else { return }
+        try audit(app, "Sidebar and task detail", for: Self.types, outcome: .reported)
+    }
+}
+#endif

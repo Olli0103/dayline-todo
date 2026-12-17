@@ -38,7 +38,7 @@ struct AddToNoteSheet: View {
                             Text(verbatim: StructureText.failure(failure))
                         } icon: {
                             Image(systemName: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(StatusTint(.attention))
                         }
                     }
                 }

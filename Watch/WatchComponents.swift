@@ -6,6 +6,8 @@ import SwiftUI
 /// The due line of a task. Overdue is always said in words; the colour only repeats it.
 struct WatchDueText: View {
     let due: WatchDueSummary
+    /// The account's day, for a deadline's "today" and "yesterday".
+    let today: CalendarDay
 
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
@@ -31,6 +33,20 @@ struct WatchDueText: View {
         case let .today(at: date):
             let time = WatchFormatting.shortTime(date, locale: locale, calendar: calendar, timeZone: timeZone)
             WatchText("Today at \(time)")
+        case let .deadline(day):
+            // The wording and the colours of the iPhone's deadline line.
+            let deadline = DeadlinePresentation(deadline: day, today: today, calendar: calendar, locale: locale)
+            Label {
+                Text(verbatim: deadline.text)
+                    .watchKeepsWordsWhole(deadline.text)
+            } icon: {
+                Image(systemName: deadline.symbolName)
+            }
+            .foregroundStyle(deadline.isPassed ? AnyShapeStyle(StatusTint(.overdue)) : AnyShapeStyle(.orange))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: deadline.accessibilityLabel))
+        case .started:
+            WatchText("Started")
         case .noDueDate:
             Text("Inbox")
         }
@@ -75,11 +91,13 @@ struct WatchCompletedLabel: View {
 /// circle is not a control of its own here.
 struct WatchTaskRow: View {
     let row: WatchTodayContent.Row
+    /// The account's day (``WatchTodayModel/day``).
+    let today: CalendarDay
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             WatchCompletionCircle(isCompleted: row.isCompleted, priority: row.priority)
-            WatchTaskSummary(row: row)
+            WatchTaskSummary(row: row, today: today)
         }
     }
 }
@@ -122,6 +140,8 @@ struct WatchCompletionCircle: View {
 /// reads them (as the iPhone row).
 struct WatchTaskSummary: View {
     let row: WatchTodayContent.Row
+    /// The account's day (``WatchTodayModel/day``).
+    let today: CalendarDay
     var titleFont: Font = .body
 
     @Environment(\.locale) private var locale
@@ -141,7 +161,7 @@ struct WatchTaskSummary: View {
                 .strikethrough(row.isCompleted)
                 .font(titleFont)
             Group {
-                WatchDueText(due: row.due)
+                WatchDueText(due: row.due, today: today)
                     .accessibilityLabel { label in
                         label
                         if shownPriority == nil, let priority {
@@ -155,7 +175,10 @@ struct WatchTaskSummary: View {
                 if row.isCompleted {
                     WatchCompletedLabel()
                 }
-                if let change = row.change {
+                if row.unassignedCommandID != nil {
+                    WatchLabel("Not assigned yet", systemImage: "person.crop.circle.badge.questionmark")
+                        .foregroundStyle(.secondary)
+                } else if let change = row.change {
                     WatchSyncStatusLabel(state: change)
                         .foregroundStyle(.secondary)
                 }
@@ -213,6 +236,66 @@ struct WatchDiscardedNoticeView: View {
             WatchText("For an account that's no longer signed in on your iPhone.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// What "Not assigned yet" means, above the tasks: they wait for an account, or for the
+/// user's word that they go into the one open on the iPhone.
+struct WatchUnassignedNoticeView: View {
+    /// Whether the iPhone app has an account open to add them to.
+    let canAssign: Bool
+
+    var body: some View {
+        Group {
+            if canAssign {
+                WatchText("Saved before this Watch knew your account. Add them to the account that's open on your iPhone?")
+            } else {
+                WatchText("Saved on this Watch only. You can add them once an account is open on your iPhone.")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+}
+
+/// Changes kept on the Watch could not be read. Their file is kept, and they come back if it
+/// can be read later (``WatchCommandOutbox``).
+struct WatchUnreadableNoticeView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            WatchLabel("Saved changes can't be read", systemImage: "exclamationmark.triangle")
+                .font(.headline)
+            WatchText("Some changes on this Watch may not be sent. They're kept and tried again.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The snapshot is of an earlier day: it still covers today ("As of …"), or it is too old to
+/// know today's tasks.
+struct WatchStaleNoticeView: View {
+    let updatedAt: Date
+    let isOutdated: Bool
+
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.watchReferenceTime) private var referenceTime
+
+    var body: some View {
+        let time = WatchFormatting.updatedTime(
+            updatedAt, now: referenceTime ?? Date(), locale: locale, calendar: calendar)
+        VStack(alignment: .leading, spacing: 4) {
+            WatchLabel("As of \(time)", systemImage: "clock.arrow.circlepath")
+                .font(isOutdated ? .headline : .footnote)
+            if isOutdated {
+                WatchText("Tasks for today may be missing. Open Dayline on your iPhone to update.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .accessibilityElement(children: .combine)
     }

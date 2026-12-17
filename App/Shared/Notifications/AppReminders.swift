@@ -303,6 +303,8 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
             if let action = LocationNotificationRequest.Action(rawValue: response.actionIdentifier),
                 let target = LocationNotificationRequest.target(fromUserInfo: userInfo)
             {
+                // The button started the app: its account's database may still be opening.
+                await QuickAddIntentBridge.shared.waitForAccount?()
                 // Written locally first and synced later, so it works offline; a repeating
                 // task's occurrence needs the server (issue #235).
                 let (reminderID, taskID) = target
@@ -339,8 +341,9 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
 }
 
 extension View {
-    /// Calls `open` with the task of a tapped reminder notification (once per tap, in the
-    /// first window that is on screen).
+    /// Calls `open` with the task of a tapped reminder notification, once per tap: on iPad
+    /// in the window in use (``SwiftUI/View/tracksRequestWindow()``), on the Mac in the first
+    /// window that is on screen.
     func opensReminderTasks(_ open: @escaping @MainActor (TaskID) -> Void) -> some View {
         modifier(OpensReminderTasks(router: AppReminders.shared.router, open: open))
     }
@@ -349,11 +352,16 @@ extension View {
 private struct OpensReminderTasks: ViewModifier {
     let router: ReminderTaskRouter
     let open: @MainActor (TaskID) -> Void
+    @Environment(\.takesRequests) private var takesRequests
 
     func body(content: Content) -> some View {
-        content.onChange(of: router.pendingTaskID, initial: true) { _, pending in
-            guard pending != nil, let taskID = router.take() else { return }
-            open(taskID)
-        }
+        content
+            .onChange(of: router.pendingTaskID, initial: true) { _, _ in take() }
+            .onChange(of: takesRequests) { _, _ in take() }
+    }
+
+    private func take() {
+        guard takesRequests, router.pendingTaskID != nil, let taskID = router.take() else { return }
+        open(taskID)
     }
 }

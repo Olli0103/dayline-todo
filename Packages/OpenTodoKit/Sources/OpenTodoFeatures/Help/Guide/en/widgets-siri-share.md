@@ -6,7 +6,7 @@ See **Today** without opening Dayline, and add tasks from wherever you are.
 
 ## Today widget
 
-Add the **Today** widget to your Home Screen, or to the desktop or Notification Center on the Mac. Select a circle to complete a task. The change is sent the next time Dayline runs. Repeating tasks show a repeat symbol and are completed in the app.
+Add the **Today** widget to your Home Screen, or to the desktop or Notification Center on the Mac. Select a circle to complete a task, and select it again to undo that while the task is still listed. The change is sent the next time Dayline runs. Repeating tasks show a repeat symbol and are completed in the app.
 
 ## Control Center and Action button
 

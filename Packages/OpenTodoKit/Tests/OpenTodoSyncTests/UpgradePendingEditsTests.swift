@@ -14,14 +14,14 @@ import Testing
 ///
 /// - `TestFlight/WhatToTest.en-US.txt` holds the tester notes of build 20261213.904 and
 ///   lists archived projects under "New in this build". Their column is migration `v18`,
-///   the newest one, so `v18` is the schema of the newest build on record.
+///   the newest one then, so `v18` is the schema of the newest build on record.
 /// - `docs/roadmap.md` names an earlier build, 20261211.2019, without saying which
 ///   migrations it had. No release tag and no stored database of a distributed build exist
 ///   in the repository, so its schema cannot be read from here. It cannot be newer than
 ///   `v17`, the migration before the one the later build introduced.
 ///
-/// Both are tested: `v17` (the newest schema an earlier build can have; the upgrade runs
-/// migration `v18`) and `v18` (the schema of the newest build; the upgrade runs nothing). A
+/// Both are tested: `v17` (the newest schema an earlier build can have) and `v18` (the schema
+/// of the newest build). The upgrade runs the migrations after it, up to the newest one. A
 /// fixture is built with the migrations themselves, which are never edited once shipped
 /// (``SQLiteSchema``), and filled with invented rows in plain SQL, as a database of that
 /// version holds them.
@@ -166,6 +166,26 @@ struct UpgradePendingEditsTests {
             #expect(try await store.task("task-seeds")?.title == "Order tomato seeds")
             #expect(try await store.task("task-hose")?.notes == "Behind the shed")
         }
+    }
+
+    @Test("A damaged row is derived anew from the registers and the queue, and does not stop the sync")
+    func damagedRowIsRebuilt() async throws {
+        let url = try await Self.makeFixture(schema: "v18")
+        let queue = try DatabaseQueue(path: url.path)
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE tasks SET label_ids = '[{}]', deadline = 'never' WHERE id = 'task-seeds'")
+        }
+        try queue.close()
+        let server = Self.makeServer()
+
+        let (store, report) = try await Self.launch(url, server)
+        #expect(report.outcome == .completed)
+        #expect(server.applied == Self.queued.count, "The queued edits were sent")
+        let task = try #require(try await store.task("task-seeds"))
+        #expect(task.title == "Order tomato seeds", "The newer, queued title")
+        #expect(task.labelIDs.isEmpty && task.deadline == nil)
+        #expect(try await store.task("task-fence")?.title == "Paint the fence", "The rest of the exchange too")
+        #expect(try await store.fieldRegisters().contains { $0.entity == .task("task-seeds") && $0.field == "title" })
     }
 
     @Test(

@@ -12,6 +12,11 @@ import Foundation
 public enum AppError: Error, Hashable, Sendable, Codable {
     /// No network: URLError not-connected, or the network path is unsatisfied.
     case offline
+    /// No secure connection: the server's certificate is expired, untrusted or for another
+    /// host, or the TLS handshake failed. Somebody who hosts their own server can fix the
+    /// certificate; behind a captive portal or an intercepting proxy it goes away by itself,
+    /// so it is transient like ``offline``.
+    case certificate
     /// The tunnel or the origin behind it is down: HTTP 530 / Cloudflare error 1033,
     /// or 502/503/504 with a Cloudflare error page.
     case tunnelUnavailable(cfRay: String? = nil)
@@ -70,7 +75,7 @@ public enum AppError: Error, Hashable, Sendable, Codable {
     /// `true` when retrying later, without user action, may succeed.
     public var isTransient: Bool {
         switch self {
-        case .offline, .tunnelUnavailable, .timeout, .rateLimited, .server: true
+        case .offline, .certificate, .tunnelUnavailable, .timeout, .rateLimited, .server: true
         default: false
         }
     }

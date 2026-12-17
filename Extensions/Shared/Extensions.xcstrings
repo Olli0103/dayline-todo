@@ -22,13 +22,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffnet OpenTodo mit einer neuen Aufgabe zum Eintippen."
+            "value" : "Öffnet Dayline mit einer neuen Aufgabe zum Eintippen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opens OpenTodo with a new task ready to type."
+            "value" : "Opens Dayline with a new task ready to type."
           }
         }
       }

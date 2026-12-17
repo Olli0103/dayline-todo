@@ -687,7 +687,7 @@ struct SignInInputProblemRow: View {
                 Image(systemName: "exclamationmark.circle")
             }
             .font(.callout)
-            .foregroundStyle(.red)
+            .foregroundStyle(StatusTint(.error))
             .accessibilityIdentifier("signIn.inputProblem")
         }
     }

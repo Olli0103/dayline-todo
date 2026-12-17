@@ -129,10 +129,12 @@ public struct WhenPlanner: Sendable {
                 return Due(date: day, time: wallTime, timeZoneIdentifier: existing.timeZoneIdentifier)
             }
             let localDay = existing.local(in: calendar).date
-            guard let moved = calendar.date(byAdding: .day, value: localDay.days(until: day), to: instant) else {
+            // Gregorian days: `day` and the result are stored dates.
+            let gregorian = calendar.storage
+            guard let moved = gregorian.date(byAdding: .day, value: localDay.days(until: day), to: instant) else {
                 return Due(date: day, time: wallTime, timeZoneIdentifier: existing.timeZoneIdentifier)
             }
-            var zoned = calendar
+            var zoned = gregorian
             zoned.timeZone = zone
             let c = zoned.dateComponents([.year, .month, .day, .hour, .minute], from: moved)
             return Due(
@@ -269,8 +271,7 @@ public struct WhenPlanner: Sendable {
         var calendar = calendar
         calendar.locale = locale
         // Noon: the same day in every zone the formatter might fall back to.
-        guard let date = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: 12))
-        else { return day.description }
+        guard let date = day.instant(in: calendar) else { return day.description }
         var style = fields(Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar,
                                             timeZone: calendar.timeZone))
         if addsYear, day.year != today.year { style = style.year() }

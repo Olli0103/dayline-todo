@@ -12,7 +12,7 @@ Source of truth for the menus: `App/macOS/MacCommands.swift`; strings: `App/macO
 
 | Command (EN) | Befehl (DE) | Shortcut | What it does |
 |---|---|---|---|
-| New Task | Neue Aufgabe | ⌘N | Quick Add in the current list: the selected project, due today on Today, on the selected task's day in Upcoming (tomorrow without a selection), otherwise the Inbox. |
+| New Task | Neue Aufgabe | ⌘N | Quick Add in the current list: the selected project, due today on Today, on the selected task's day in Upcoming (tomorrow without a selection), otherwise the Inbox. With no task window in front (all are closed, or Help is), it opens Quick Entry. |
 | New Task with Ramble… | Neue Aufgabe mit Ramble … | ⌥⌘N | Quick Add starting with Ramble. Only shown while Ramble is available for your server. |
 | New Window | Neues Fenster | ⇧⌘N | Another window with its own list, selection, search and undo history. |
 | New Project… | Neues Projekt … | – | A new top-level project: its name and colour. Undo deletes it again. |
@@ -22,8 +22,10 @@ Source of truth for the menus: `App/macOS/MacCommands.swift`; strings: `App/macO
 
 | Command (EN) | Befehl (DE) | Shortcut | What it does |
 |---|---|---|---|
-| Undo *action* | *Aktion* widerrufen | ⌘Z | Undoes the last change and names it, for example "Undo Complete", "Undo Move" or "Undo Priority". While a text field has the keyboard, it undoes whichever is newer, the typing there ("Undo Typing") or the last task change, and always the one it names. Tasks completed one right after the other are undone together. After completing, the window also shows "Completed: …" with an Undo button at the bottom for a few seconds; it undoes the same step. A deletion that was restored from the Trash is no longer offered. |
+| Undo *action* | *Aktion* widerrufen | ⌘Z | Undoes the last change and names it, for example "Undo Complete", "Undo Move" or "Undo Priority". While a text field has the keyboard, it undoes whichever is newer, the typing there ("Undo Typing") or the last task change, and always the one it names. In a window without tasks, such as the sign-in form or Help, it undoes typing. Tasks completed one right after the other are undone together. After completing, the window also shows "Completed: …" with an Undo button at the bottom for a few seconds; it undoes the same step. A deletion that was restored from the Trash is no longer offered. |
 | Redo *action* | *Aktion* wiederholen | ⇧⌘Z | Does the undone change again. |
+| Copy | Kopieren | ⌘C | With the keyboard in the task list: copies the titles of the selected tasks as text, a line each. Also in the context menu. |
+| Delete | Löschen | ⌫ | With the keyboard in the task list: as Task › Delete. |
 | Find… | Suchen … | ⌘F | Puts the cursor in the toolbar's search field. |
 
 ## View (Darstellung)
@@ -52,13 +54,18 @@ Source of truth for the menus: `App/macOS/MacCommands.swift`; strings: `App/macO
 | Priority › Priority 2 | Priorität › Priorität 2 | ⌥⌘2 | Sets priority 2 (orange circle). |
 | Priority › Priority 3 | Priorität › Priorität 3 | ⌥⌘3 | Sets priority 3. |
 | Priority › No Priority | Priorität › Keine Priorität | ⌥⌘4 | Removes the priority (priority 4 on the server). |
+| Move Up / Move Down | Nach oben / Nach unten | ⌥⌘↑ / ⌥⌘↓ | Moves the selected task one row in a list you order by hand: the Inbox, a project's heading, Today or a day of Upcoming. Dimmed elsewhere, at the edge and for several tasks. |
 | Edit Title | Titel bearbeiten | – | Puts the cursor in the title in the inspector. |
 | Delete | Löschen | ⌘⌫ | Deletes the selected task with all its subtasks, without asking; ⌘Z ("Undo Delete") brings them back. Works wherever the keyboard focus is in the window; in a text field with the insertion point ⌘⌫ deletes text as usual, and under a sheet it does nothing. Dimmed for a repeating task's occurrence record. |
 | Retry Sync | Synchronisierung wiederholen | – | Sends changes that failed to sync again. Dimmed when there are none. |
 
 With several tasks selected, Complete, When…, Schedule, Move to Project…, Priority and
-Delete act on all of them; Skip and Edit Title are dimmed. Schedule then offers the When
+Delete act on all of them; Skip, Move Up, Move Down and Edit Title are dimmed. Schedule then offers the When
 choices (Today, This Evening, Tomorrow, Weekend, Next Week, Someday, No Date).
+
+While Quick Add, a sheet or a popover is in front of the list, the Task menu's commands are
+dimmed or do nothing, so a shortcut never changes a task you can't see. In Quick Add, ⌘↩
+adds the task, as Return does.
 
 Every change in the Task menu can be undone with ⌘Z. A priority change is undone as
 one step ("Undo Priority", "Prioritätsänderung widerrufen"), however many tasks it
@@ -67,6 +74,21 @@ changed.
 On Today, the Overdue heading has a Reschedule menu (Neu planen): Move All to Today (Alle
 auf heute legen) and Reschedule All… (Alle neu planen …), which opens the When popover
 for every overdue task. Each task can be undone on its own with ⌘Z.
+
+## Project (Projekt)
+
+For the project selected in the sidebar; dimmed without one. The same commands as in the
+project's context menu, see "In the sidebar". What your role in a shared project doesn't allow
+is dimmed.
+
+| Command (EN) | Befehl (DE) | What it does |
+|---|---|---|
+| Edit… | Bearbeiten … | The project's name and colour. |
+| New Sub-project… | Neues Unterprojekt … | A new project in this one. |
+| Sections… | Abschnitte … | Adds, renames, deletes and orders its sections. |
+| Move Up / Move Down | Nach oben / Nach unten | Moves it among the projects beside it. |
+| Archive… / Restore | Archivieren … / Wiederherstellen | Archives the project, or brings an archived one back. |
+| Delete… | Löschen … | Moves the project to the Trash, after asking. |
 
 ## Help (Hilfe)
 
@@ -93,7 +115,9 @@ field.
 
 The context menu of a task (Control-click) has Complete (Erledigen), Skip (Überspringen, only
 for a repeating task), Schedule (Planen), Move to Project (In Projekt verschieben, a submenu
-of all projects), Edit Title (Titel bearbeiten) and Delete (Löschen).
+of all projects), Priority (Priorität), Move Up and Move Down (Nach oben, Nach unten, where
+the list is ordered by hand), Edit Title (Titel bearbeiten), Copy (Kopieren) and Delete
+(Löschen).
 
 ## In the sidebar
 
@@ -119,6 +143,9 @@ Aufgaben ausgewählt“). The Task menu, Space and the context menu act on all o
 | Priority | Priorität | Sets the same priority on all of them. |
 | Delete | Löschen | Deletes them with their subtasks, without asking. A repeating task's occurrence record is not deleted. |
 
+Dragging one of the selected tasks takes all of them along: between the rows of a list, onto
+a section, a day of Upcoming, the Inbox or a project in the sidebar. They keep their order.
+
 Each is one step for ⌘Z ("Undo Complete" undoes every task of it), and a selected subtask
 whose parent is selected too is changed once, with its parent. Completing a repeating
 task needs a connection to your server: offline, the other tasks are completed, and the
@@ -129,3 +156,8 @@ After you complete the last open subtask of a task, a bar below the list asks
 "Complete “…” too?" („…“ auch erledigen?) with Keep Open (Offen lassen) and Complete
 (Erledigen). The task is never completed without you; the bar goes away when the task is
 completed elsewhere or a subtask is reopened.
+
+## In the Dock
+
+The menu of Dayline's Dock icon (Control-click) has New Task (Neue Aufgabe), which opens Quick
+Entry over the app in front, and Today (Heute) and Inbox (Eingang), which show that list.

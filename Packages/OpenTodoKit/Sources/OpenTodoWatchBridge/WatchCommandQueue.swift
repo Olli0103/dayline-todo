@@ -122,6 +122,13 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
             self.settledAt = settledAt
         }
 
+        /// A task dictated before the Watch knew which account it is for ("Not assigned
+        /// yet"): it stays on the Watch until the user adds it to an account
+        /// (``WatchTodayStore/assign(_:)``) or deletes it.
+        public var isUnassigned: Bool {
+            command.accountKey == nil && command.kind == .createFromDictation && state == .savedOnWatch
+        }
+
         /// Synced or rejected: nothing more will happen.
         public var isFinal: Bool {
             switch state {
@@ -137,6 +144,10 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
     /// account signed in (``discardChanges(notFor:now:)``), until the user dismisses the
     /// notice. Optional on disk: queues saved before issue #149 have none.
     public private(set) var discarded: WatchDiscardedChanges?
+
+    /// When the stored queue could not be read and was set aside (``WatchCommandOutbox``),
+    /// until its changes were recovered or the user dismisses the notice. Optional on disk.
+    public internal(set) var unreadableSince: Date?
 
     public init(changes: [Change] = []) {
         self.changes = changes
@@ -337,6 +348,47 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
         return true
     }
 
+    // MARK: Unassigned captures
+
+    /// The dictated tasks that are for no account yet, oldest first.
+    public var unassigned: [Change] { changes.filter(\.isUnassigned) }
+
+    /// Makes the unassigned changes among `ids` changes of the account `key`, due to be sent
+    /// at once; the user said so. Command and task IDs stay. Returns `true` when there were any.
+    @discardableResult
+    mutating func assign(_ ids: Set<CommandID>, toAccount key: String, now: Date) -> Bool {
+        var assigned = false
+        for index in changes.indices where changes[index].isUnassigned && ids.contains(changes[index].id) {
+            changes[index] = Change(
+                command: changes[index].command.assigned(toAccount: key), state: .savedOnWatch, nextAttemptAt: now)
+            assigned = true
+        }
+        return assigned
+    }
+
+    /// Deletes an unassigned change. Others stay: they may have reached the iPhone.
+    @discardableResult
+    mutating func removeUnassigned(_ id: CommandID) -> Bool {
+        let before = changes.count
+        changes.removeAll { $0.isUnassigned && $0.id == id }
+        return changes.count != before
+    }
+
+    // MARK: Recovery
+
+    /// Takes over the changes of a queue stored earlier that could not be read until now:
+    /// before this one's, which came later. A command this queue has already stays as it is.
+    mutating func merge(earlier: WatchCommandQueue) {
+        let known = Set(changes.map(\.id))
+        changes = earlier.changes.filter { !known.contains($0.id) } + changes
+        if let other = earlier.discarded {
+            discarded = WatchDiscardedChanges(
+                count: other.count + (discarded?.count ?? 0),
+                discardedAt: max(other.discardedAt, discarded?.discardedAt ?? other.discardedAt))
+        }
+        unreadableSince = unreadableSince ?? earlier.unreadableSince
+    }
+
     // MARK: Reading
 
     /// Changes the iPhone has not confirmed yet, oldest first.
@@ -368,10 +420,11 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
         return completed
     }
 
-    /// Tasks created by dictation on this Watch, oldest first, with the title each gets
-    /// (``WatchCommand/dictatedTitle``: without the words of a recognised date).
+    /// Tasks created by dictation on this Watch for an account, oldest first, with the title
+    /// each gets (``WatchCommand/dictatedTitle``: without the words of a recognised date).
+    /// Those for no account yet: ``unassigned``.
     public var dictated: [(taskID: TaskID, title: String)] {
-        changes.compactMap { change in
+        changes.filter { !$0.isUnassigned }.compactMap { change in
             guard case let .dictation(taskID, title) = change.command.payload else { return nil }
             return (taskID, change.command.dictatedTitle ?? title)
         }

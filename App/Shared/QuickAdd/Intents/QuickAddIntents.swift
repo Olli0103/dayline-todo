@@ -10,12 +10,15 @@ import OpenTodoRepository
 // "Start Ramble" is not here: it belongs to Ramble (WP-52).
 
 /// Adds a task without opening the app: a title, optionally a project and a due
-/// date. Answers "Added “Buy milk” to the Inbox."
+/// date with or without a time (``ShortcutDue``). Answers "Added “Buy milk” to the Inbox."
 struct AddTaskIntent: AppIntent {
     static let title = LocalizedStringResource("Add Task", table: "QuickAdd")
     static let description = IntentDescription(
         LocalizedStringResource("Adds a task to Dayline without opening the app.", table: "QuickAdd"))
     static let openAppWhenRun = false
+    /// Also while the device is locked, like capture with Siri anywhere: it only adds, and
+    /// its answer repeats what was said and the project the shortcut already names.
+    static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
     @Parameter(
         title: LocalizedStringResource("Title", table: "QuickAdd"),
@@ -31,7 +34,7 @@ struct AddTaskIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // Signed out: no account to keep the task in.
-        guard let target = QuickAddIntentBridge.shared.intentTarget else {
+        guard let target = await QuickAddIntentBridge.shared.readyTarget() else {
             guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw AddTaskIntentError.emptyTitle
             }
@@ -47,7 +50,7 @@ struct AddTaskIntent: AppIntent {
             projectID = id
         }
         let repository = target.repository
-        let due = dueDate.map { Due.allDay(CalendarDay($0, in: .current)) }
+        let due = dueDate.map { ShortcutDue.due(for: $0) }
         let draft = TaskDraft(title: taskTitle, due: due, projectID: projectID)
         guard draft.canSave else { throw AddTaskIntentError.emptyTitle }
         do {
@@ -137,24 +140,24 @@ struct ProjectEntity: AppEntity {
 }
 
 struct ProjectEntityQuery: EntityQuery {
+    /// Only projects picked in the account that is open now, in any of its workspaces
+    /// (``ProjectShortcutQuery``).
     func entities(for identifiers: [ProjectEntity.ID]) async throws -> [ProjectEntity] {
-        await Self.allProjects().filter { identifiers.contains($0.id) }
+        guard let target = await Self.target() else { return [] }
+        let ids = IntentRouting.projects(identifiers, for: target.owner)
+        return await ProjectShortcutQuery.projects(for: ids, in: target.repository)
+            .map { ProjectEntity($0, owner: target.owner) }
     }
 
     func suggestedEntities() async throws -> [ProjectEntity] {
-        await Self.allProjects()
+        guard let target = await Self.target() else { return [] }
+        return await ProjectShortcutQuery.suggestedProjects(in: target.repository)
+            .map { ProjectEntity($0, owner: target.owner) }
     }
 
-    /// The projects a task can be added to, as the repository has them now, in list
-    /// order: never an archived one (issue #418, ``ProjectDestinations``).
     @MainActor
-    private static func allProjects() async -> [ProjectEntity] {
-        guard let target = QuickAddIntentBridge.shared.intentTarget else { return [] }
-        for await projects in target.repository.projects() {
-            return ProjectDestinations.projects(in: projects.sortedForList())
-                .map { ProjectEntity($0, owner: target.owner) }
-        }
-        return []
+    private static func target() async -> IntentTarget? {
+        await QuickAddIntentBridge.shared.readyTarget()
     }
 }
 

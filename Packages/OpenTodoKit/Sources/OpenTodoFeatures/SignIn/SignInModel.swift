@@ -161,7 +161,7 @@ public final class SignInModel {
     /// The recoveries for `error`, matching the design system's `ErrorPresentation`.
     public static func recoveries(for error: AppError) -> [Recovery] {
         switch error {
-        case .offline, .tunnelUnavailable, .timeout, .challenge, .rateLimited, .server: [.retry]
+        case .offline, .certificate, .tunnelUnavailable, .timeout, .challenge, .rateLimited, .server: [.retry]
         case .accessGate: [.signIn, .useServiceToken]
         case .accessExpired, .expired: [.signIn]
         case .accessDenied: [.signInWithAnotherAccount]

@@ -28,7 +28,9 @@ struct MacListActions {
 ///
 /// Several tasks (issue #194): Shift-click selects a range, Command-click adds or removes
 /// a row, ⌘A selects every row (the list's own Select All) and Esc clears the selection.
-/// Space and the context menu then act on all selected tasks, one undo step each.
+/// Space and the context menu then act on all selected tasks, one undo step each, and a
+/// drag takes all of them along (``TaskLists/dragged(with:selection:in:)``). ⌘C copies their
+/// titles.
 struct MacTaskListColumn: View {
     let lists: TaskLists
     let item: SidebarItem?
@@ -43,6 +45,9 @@ struct MacTaskListColumn: View {
     let projectOverview: ProjectOverviewScreen
     let isSearching: Bool
     @Binding var selection: Set<TaskID>
+    /// The selected tasks the menu bar's commands act on; none while Quick Add or a sheet is
+    /// in front of the list (``BulkSelection/menuTasks(in:isCovered:)``).
+    let menuTasks: [TaskItem]
     var focus: FocusState<MacFocus?>.Binding
     let actions: MacListActions
     /// Counts up when the selected row should be scrolled into view: the inspector closed
@@ -56,6 +61,7 @@ struct MacTaskListColumn: View {
     @Environment(\.calendarEvents) private var calendarEvents
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calendar) private var calendar
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,7 +76,7 @@ struct MacTaskListColumn: View {
         .parentCompletionOffer(lists.parentOffer)
         // When popover (WP-37b): ⌘S for the selection, Overdue › Reschedule All….
         // With several tasks selected, ⌘S plans their open ones (issue #194).
-        .whenPickerHost(lists: lists, selectedTasks: selectedTasks)
+        .whenPickerHost(lists: lists, selectedTasks: menuTasks)
     }
 
     /// The list, search results or the hint to choose a list.
@@ -217,8 +223,8 @@ struct MacTaskListColumn: View {
                                 .font(.subheadline)
                                 .foregroundStyle(.secondaryText)
                                 .selectionDisabled()
-                                .taskDropDestination(lists: lists) { task in
-                                    _ = await lists.drop(task, onDay: section.day)
+                                .tasksDropDestination(lists: lists) { tasks in
+                                    _ = await lists.drop(tasks, onDay: section.day)
                                 }
                         }
                     } else {
@@ -227,7 +233,7 @@ struct MacTaskListColumn: View {
                 } header: {
                     MacDayHeading(day: section.day, today: model.today)
                         // A task dropped on a day moves there, its time kept (issue #336).
-                        .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onDay: section.day) }
+                        .tasksDropDestination(lists: lists) { tasks in _ = await lists.drop(tasks, onDay: section.day) }
                 }
             }
             if !model.planned.isEmpty {
@@ -385,8 +391,8 @@ struct MacTaskListColumn: View {
                                 ProjectSectionHeader(model: project, item: group)
                                     .selectionDisabled()
                                     .listRowSeparator(.hidden)
-                                    .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: project.projectID)) { task in
-                                        _ = await lists.drop(task, onHeading: .section(project.projectID, group.section?.id),
+                                    .tasksDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: project.projectID)) { tasks in
+                                        _ = await lists.drop(tasks, onHeading: .section(project.projectID, group.section?.id),
                                                              list: group.tasks)
                                     }
                             }
@@ -405,7 +411,7 @@ struct MacTaskListColumn: View {
                 }
             }
         } else {
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         }
     }
 
@@ -494,7 +500,7 @@ struct MacTaskListColumn: View {
                 }
             }
         } else {
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         }
     }
 
@@ -535,9 +541,9 @@ struct MacTaskListColumn: View {
         let model = lists.search
         switch model.phase {
         case .idle:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case .searching where model.results.isEmpty:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case .noResults:
             ContentUnavailableView.search(text: model.trimmedQuery)
         case .searching, .results:
@@ -571,7 +577,7 @@ struct MacTaskListColumn: View {
     ) -> some View {
         switch phase {
         case .loading:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case let .unavailable(error):
             MacUnavailableView(error: error) { await lists.status.retryFailedChanges() }
         case .waitingForSignIn:
@@ -596,6 +602,7 @@ struct MacTaskListColumn: View {
                 if let failure = lists.undo.failure {
                     MacWriteFailureBanner(failure: failure, undo: lists.undo, tasks: visibleRows)
                 }
+                MacLocalDataBanner(status: lists.status)
                 if let notice = lists.status.purgeNotice {
                     MacPurgeNoticeBanner(notice: notice) { await lists.status.dismissPurgeNotice() }
                 }
@@ -611,7 +618,7 @@ struct MacTaskListColumn: View {
 
     private var hasBanners: Bool {
         lists.status.banner != nil || lists.undo.failure != nil || lists.status.purgeNotice != nil
-            || !lists.status.refusedStructureChanges.isEmpty
+            || !lists.status.refusedStructureChanges.isEmpty || lists.status.localDataNotice != nil
     }
 
     private func taskList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
@@ -656,7 +663,7 @@ struct MacTaskListColumn: View {
             let tasks = BulkSelection(ids, in: visibleRows).tasks
             if tasks.contains(where: { isReadOnly($0) }) {
                 // A project the user may only view (issue #159, Q6): no edit actions.
-                EmptyView()
+                copyItem(tasks)
             } else if tasks.count == 1, let task = tasks.first {
                 singleTaskMenu(task)
             } else if tasks.count > 1 {
@@ -679,6 +686,8 @@ struct MacTaskListColumn: View {
             }
             return .handled
         }
+        .onCopyCommand(perform: copySelection)
+        .onDeleteCommand(perform: deleteSelection)
         // Esc clears the selection (issue #194), as in Finder's and Mail's lists.
         .onKeyPress(.escape) {
             guard !selection.isEmpty else { return .ignored }
@@ -686,6 +695,32 @@ struct MacTaskListColumn: View {
             return .handled
         }
         .accessibilityIdentifier("task-list")
+    }
+
+    /// Copy: the titles as text, a line each, as Edit › Copy (⌘C) does.
+    private func copyItem(_ tasks: [TaskItem]) -> some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(TaskTitlePresentation.lines(tasks, locale: locale), forType: .string)
+        } label: {
+            Text("Copy", tableName: "Mac")
+        }
+    }
+
+    /// Edit › Copy (⌘C) for the selected tasks; `nil` (dimmed) without any.
+    private var copySelection: (() -> [NSItemProvider])? {
+        let tasks = selectedTasks
+        guard !tasks.isEmpty else { return nil }
+        let text = TaskTitlePresentation.lines(tasks, locale: locale)
+        return { [NSItemProvider(object: text as NSString)] }
+    }
+
+    /// Edit › Delete and ⌫ for the selected tasks: Task › Delete (⌘⌫), so also one undo
+    /// step. `nil` (dimmed) when none can be deleted.
+    private var deleteSelection: (() -> Void)? {
+        let tasks = selectedTasks
+        guard !tasks.isEmpty, !tasks.contains(where: { isReadOnly($0) }) else { return nil }
+        return actions.selectionCommands(tasks).delete
     }
 
     /// The context menu of one task.
@@ -730,8 +765,15 @@ struct MacTaskListColumn: View {
         } label: {
             Text("Move to Project", tableName: "Mac")
         }
+        Menu {
+            MacPriorityMenuItems(selection: commands)
+        } label: {
+            Text("Priority", tableName: "Mac")
+        }
         // Move Up and Move Down where the list is ordered by hand (issue #390).
-        if let reorder = reorderActions(for: task) {
+        if !isSearching,
+            let reorder = TaskReorderActions.mac(task, in: item, projectRows: project?.tasks ?? [], lists: lists)
+        {
             TaskReorderMenuItems(actions: reorder)
         }
         Divider()
@@ -740,6 +782,7 @@ struct MacTaskListColumn: View {
         } label: {
             Text("Edit Title", tableName: "Mac")
         }
+        copyItem([task])
         if let delete = commands.delete {
             Divider()
             Button(role: .destructive, action: delete) {
@@ -781,6 +824,8 @@ struct MacTaskListColumn: View {
         } label: {
             Text("Priority", tableName: "Mac")
         }
+        Divider()
+        copyItem(tasks)
         if let delete = commands.delete {
             Divider()
             Button(role: .destructive, action: delete) {
@@ -799,8 +844,8 @@ struct MacTaskListColumn: View {
             taskRows(outline, tasks: tasks, context: context, drops: drops)
         } else {
             taskRows(outline, tasks: tasks, context: context, drops: drops)
-                .taskInsertDestination(lists: lists) { task, index in
-                    await drop(task, at: outline.insertionIndex(index, in: tasks), in: tasks, drops)
+                .tasksInsertDestination(lists: lists) { dropped, index in
+                    await drop(dropped, at: outline.insertionIndex(index, in: tasks), in: tasks, drops)
                 }
         }
     }
@@ -841,27 +886,8 @@ struct MacTaskListColumn: View {
             }
             .tag(task.id)
             .macOrdering(task, lists: lists, dayOrder: drops.dayOrder,
-                list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops))
-        }
-    }
-
-    /// Move Up and Move Down of `task` for its context menu: in the Inbox, in its heading
-    /// of a project, and in the day order of Today and of Upcoming's days; none in a
-    /// search and in the other lists.
-    private func reorderActions(for task: TaskItem) -> TaskReorderActions? {
-        guard !isSearching, !task.isCompleted else { return nil }
-        switch item {
-        case .today:
-            return .day(task, lists: lists)
-        case .inbox:
-            return .list(task, in: lists.inbox.tasks, lists: lists)
-        case .project:
-            guard let rows = project?.tasks else { return nil }
-            return .list(task, in: TaskLists.headingRows(of: task, in: rows), lists: lists)
-        case .upcoming:
-            return .day(task, lists: lists, page: .upcoming)
-        case .assigned, .filters, .reporting, .projects, .completed, .trash, nil:
-            return nil
+                list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops),
+                dragged: { lists.dragged(with: task, selection: selection, in: visibleRows) })
         }
     }
 
@@ -891,13 +917,13 @@ struct MacTaskListColumn: View {
         }
     }
 
-    private func drop(_ task: TaskItem, at index: Int, in tasks: [TaskItem], _ drops: MacRowDrops) async {
+    private func drop(_ dropped: [TaskItem], at index: Int, in tasks: [TaskItem], _ drops: MacRowDrops) async {
         switch drops {
         case .keepsOrder: break
-        case .inbox: _ = await lists.drop(task, at: index, in: tasks, heading: .inbox)
-        case let .project(id, section): _ = await lists.drop(task, at: index, in: tasks, heading: .section(id, section))
-        case let .day(day): _ = await lists.dropInUpcoming(task, at: index, in: tasks, day: day)
-        case .dayOrder: _ = await lists.dropInDay(task, at: index, in: tasks)
+        case .inbox: _ = await lists.drop(dropped, at: index, in: tasks, heading: .inbox)
+        case let .project(id, section): _ = await lists.drop(dropped, at: index, in: tasks, heading: .section(id, section))
+        case let .day(day): _ = await lists.dropInUpcoming(dropped, at: index, in: tasks, day: day)
+        case .dayOrder: _ = await lists.dropInDay(dropped, at: index, in: tasks)
         }
     }
 
@@ -944,6 +970,31 @@ struct MacTaskListColumn: View {
     /// The selected tasks among the rows, in display order (``BulkSelection``).
     private var selectedTasks: [TaskItem] {
         BulkSelection(selection, in: visibleRows).tasks
+    }
+}
+
+extension TaskReorderActions {
+    /// Move Up and Move Down of `task` for the Task menu and the context menu: in the Inbox,
+    /// in its heading of a project, and in the day order of Today and of Upcoming's days;
+    /// none in the other lists. A search has none either.
+    /// - Parameter projectRows: The open project's tasks, while one is selected.
+    @MainActor
+    static func mac(
+        _ task: TaskItem, in item: SidebarItem?, projectRows: [TaskItem], lists: TaskLists
+    ) -> TaskReorderActions? {
+        guard !task.isCompleted else { return nil }
+        switch item {
+        case .today:
+            return .day(task, lists: lists)
+        case .inbox:
+            return .list(task, in: lists.inbox.tasks, lists: lists)
+        case .project:
+            return .list(task, in: TaskLists.headingRows(of: task, in: projectRows), lists: lists)
+        case .upcoming:
+            return .day(task, lists: lists, page: .upcoming)
+        case .assigned, .filters, .reporting, .projects, .completed, .trash, nil:
+            return nil
+        }
     }
 }
 

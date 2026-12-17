@@ -2,10 +2,14 @@ import XCTest
 
 #if os(iOS)
 /// The shell's regular-width layout (`WideSidebarLayout`, issue #314) on a device that
-/// shows it: an open iPhone Duo. On the English fixture data: the sidebar keeps its rows
-/// while it scrolls, a hidden sidebar leaves the five tabs of the iPhone in the tab bar,
-/// a list's rows and a task's detail stand beside the sidebar, and the circle completes a
-/// task there.
+/// shows it: an iPad or an open iPhone Duo. On the English fixture data: the sidebar keeps
+/// its rows while it scrolls, the system's button hides it and brings it back, a list's rows
+/// stand beside it, a task's detail stands beside its list, and the circle completes a task
+/// there.
+///
+/// Where the window is too narrow for the sidebar, the list and a task (an iPad in portrait,
+/// the open Duo), the sidebar goes away while the task is open; showing it again closes the
+/// task.
 ///
 /// XCUITest cannot open a folded iPhone Duo, so a test that finds the tab bar turns the
 /// device to landscape, where the largest iPhones have regular width too, and is skipped
@@ -45,9 +49,8 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("Trash opens", in: app) { trash.isSelected }
     }
 
-    /// With the sidebar hidden, its rows are gone and the list stays; where the system
-    /// then shows a tab bar, it has the five tabs of the iPhone, not one per project and
-    /// label. Showing the sidebar again brings every row back.
+    /// With the sidebar hidden, its rows are gone and the list stays, without a tab bar.
+    /// Showing the sidebar again brings every row back.
     @MainActor
     func testHidingTheSidebarKeepsTheListAndBringsTheRowsBack() throws {
         let app = try launchWide()
@@ -56,20 +59,12 @@ final class WideSidebarUITests: XCTestCase {
         let row = element("task-row-fixture-en-electricity-bill", in: app)
 
         try sidebarToggle(in: app).tap()
-        waitUntil("The sidebar goes away", in: app) { !home.exists }
+        waitUntil("The sidebar goes away", in: app) { !self.isOnScreen(home, in: app) }
         XCTAssertTrue(row.exists, "Today stays in the list column")
-        let tabBar = app.tabBars.firstMatch
-        if tabBar.waitForExistence(timeout: 2) {
-            let tabs = tabBar.buttons.allElementsBoundByIndex.map(\.label)
-            attach(tabs.joined(separator: " | "), named: "Tabs with the sidebar hidden")
-            for name in ["Inbox", "Today", "Upcoming", "Projects", "Search"] {
-                XCTAssertTrue(tabs.contains { $0.hasPrefix(name) }, "\(name) is a tab; the tab bar has \(tabs)")
-            }
-            XCTAssertEqual(tabs.count, 5, "Only the iPhone's five tabs; the tab bar has \(tabs)")
-        }
+        XCTAssertFalse(app.tabBars.firstMatch.exists, "The layout keeps the system's sidebar, not the iPhone's tabs")
 
         try sidebarToggle(in: app).tap()
-        waitUntil("The sidebar comes back with its projects", in: app) { home.exists }
+        waitUntil("The sidebar comes back with its projects", in: app) { self.isOnScreen(home, in: app) }
         let inbox = element("wide-sidebar-inbox", in: app)
         XCTAssertTrue(inbox.waitForExistence(timeout: 5), "The Inbox is back in the sidebar")
         // The sidebar creates rows lazily. Reveal the second project on a short landscape screen.
@@ -137,48 +132,78 @@ final class WideSidebarUITests: XCTestCase {
         }
     }
 
-    /// A task's detail opens in the list column, beside the sidebar and no narrower than
-    /// the space there allows, and Back returns to the list.
+    /// A task's detail opens beside its list: the row stays, the title starts after it, and
+    /// another row replaces the task. Close Task leaves the list as it was.
     @MainActor
     func testTaskDetailOpensBesideTheSidebar() throws {
         let app = try launchWide()
         let sidebarRow = element("wide-sidebar-today", in: app)
         let row = element("task-row-fixture-en-electricity-bill", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
-        // Measure the list between its first control and the trailing toolbar item.
-        // Window edges include the landscape safe area beyond the trailing control.
-        let circle = row.buttons.matching(identifier: "completion-button").firstMatch
-        XCTAssertTrue(circle.waitForExistence(timeout: 5))
-        let contentStart = circle.frame.minX
-        XCTAssertGreaterThan(contentStart, sidebarRow.frame.maxX)
-        let account = app.buttons["account-button"].firstMatch
-        XCTAssertTrue(account.waitForExistence(timeout: 5))
-        let trailing = account.frame
-        let column = trailing.maxX - contentStart
-        XCTAssertGreaterThan(column, app.frame.width / 2, "The list has the wider column")
-        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let rowTitle = row.staticTexts["Pay the electricity bill"].firstMatch
+        rowTitle.tap()
 
         let title = element("task-title-field", in: app)
-        waitUntil("The detail opens", in: app) { title.exists }
+        waitUntil("The detail opens", in: app) { title.exists && title.isHittable }
         attach(
-            "window \(app.frame), sidebar \(sidebarRow.frame), start \(contentStart), end \(trailing), title \(title.frame)",
-            named: "Detail frames beside the sidebar")
-        XCTAssertTrue(sidebarRow.exists, "The sidebar stays beside the detail")
+            "window \(app.frame), sidebar \(sidebarRow.exists ? "\(sidebarRow.frame)" : "hidden"), row \(rowTitle.frame), title \(title.frame)",
+            named: "Detail frames beside the list")
+        XCTAssertTrue(rowTitle.isHittable, "The list stays beside the detail")
         XCTAssertGreaterThan(
-            title.frame.minX, sidebarRow.frame.maxX,
-            "The title (\(title.frame)) starts after the sidebar's row (\(sidebarRow.frame))")
-        XCTAssertGreaterThan(title.frame.minX, contentStart, "The title leaves room for the completion circle")
-        // The form is at most 672 pt wide (its readable width) and otherwise fills the
-        // column but for its margins and the circle before the title.
-        XCTAssertGreaterThan(
-            title.frame.width, min(column, 672) - 160,
-            "The title (\(title.frame)) uses the space beside the sidebar (\(Int(column)) pt)")
-
-        if column <= 672 {
-            XCTAssertGreaterThanOrEqual(title.frame.maxX, trailing.minX, "The title reaches the trailing toolbar item")
+            title.frame.minX, rowTitle.frame.minX + 100,
+            "The detail's title (\(title.frame)) starts after the list (\(rowTitle.frame))")
+        if isOnScreen(sidebarRow, in: app) {
+            XCTAssertGreaterThan(rowTitle.frame.minX, sidebarRow.frame.maxX, "The sidebar never covers the list")
         }
-        goBack(in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 10), "Back returns to Today")
+
+        // The second row stays visible even in a short landscape window.
+        let other = element("task-row-fixture-en-renew-passport", in: app)
+        other.staticTexts.firstMatch.tap()
+        waitUntil("Another row replaces the open task", in: app) {
+            title.exists && (title.value as? String)?.contains("passport") == true
+        }
+
+        closeTask(in: app)
+        waitUntil("The detail closes", in: app) { !title.exists }
+        XCTAssertTrue(row.exists, "Today stays")
+        waitUntil("The sidebar is there again", in: app) { self.isOnScreen(sidebarRow, in: app) }
+    }
+
+    /// The iPad's menu commands (``PadCommands``): ⌘1 and ⌘2 show lists, ⌘F puts the cursor
+    /// into the search field, ⌘D completes the open task and the next row opens, ⌥⌘I closes
+    /// it. An iPhone has none of them, also at regular width: ⌘1 leaves its list alone.
+    @MainActor
+    func testKeyboardCommandsActOnTheListAndTheOpenTask() throws {
+        let app = try launchWide()
+        app.typeKey("1", modifierFlags: .command)
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            XCTAssertFalse(element("task-row-fixture-en-buy-milk", in: app).waitForExistence(timeout: 2))
+            XCTAssertTrue(element("wide-sidebar-today", in: app).isSelected, "Today stays")
+            return
+        }
+        waitUntil("The Inbox opens", in: app) {
+            self.element("task-row-fixture-en-buy-milk", in: app).exists
+        }
+        app.typeKey("2", modifierFlags: .command)
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        waitUntil("Today opens", in: app) { row.exists }
+
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let title = element("task-title-field", in: app)
+        waitUntil("The detail opens", in: app) { title.exists }
+        app.typeKey("d", modifierFlags: .command)
+        waitUntil("The completed task leaves Today and the next one opens", in: app) {
+            !row.exists && title.exists && (title.value as? String)?.contains("electricity") == false
+        }
+        app.typeKey("i", modifierFlags: [.command, .option])
+        waitUntil("The detail closes", in: app) { !title.exists }
+
+        app.typeKey("f", modifierFlags: .command)
+        waitUntil("Search has the keyboard", in: app) { app.searchFields.firstMatch.exists }
+        app.typeText("milk")
+        waitUntil("The typed word is searched", in: app) {
+            (app.searchFields.firstMatch.value as? String) == "milk"
+        }
     }
 
     /// A label chosen in the sidebar is the stored list of the next launch. The sidebar's
@@ -192,13 +217,13 @@ final class WideSidebarUITests: XCTestCase {
         XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
         let sidebar = sidebarPoint(in: app)
         let group = element("wide-group-labels", in: app)
-        for _ in 0..<8 where !group.isHittable { drag(from: sidebar, by: -160) }
+        reveal(group, from: sidebar, in: app)
         XCTAssertTrue(group.isHittable)
         XCTAssertFalse(label.exists)
         group.tap()
-        XCTAssertTrue(label.waitForExistence(timeout: 5))
         XCTAssertTrue(home.exists)
-        for _ in 0..<8 where !label.isHittable { drag(from: sidebar, by: -160) }
+        // The sidebar creates the label only once it scrolls into view.
+        reveal(label, from: sidebar, in: app)
         XCTAssertTrue(isOnScreen(label, in: app), "The sidebar lists the labels")
         label.tap()
         let title = app.navigationBars["Errands"].firstMatch
@@ -235,14 +260,17 @@ final class WideSidebarUITests: XCTestCase {
         let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
         let work = element("wide-sidebar-project-fixture-en-project-work", in: app)
         for (list, task) in [(inbox, "buy-milk"), (today, "electricity-bill")] {
+            showSidebar(in: app)
             waitUntil("The sidebar row above \(task) is ready", in: app) { list.isHittable }
             list.tap()
             let row = element("task-row-fixture-en-\(task)", in: app)
             waitUntil("The list shows \(task)", in: app) { row.exists && row.isHittable }
             row.staticTexts.firstMatch.tap()
-            waitUntil("The detail of \(task) opens", in: app) { title.exists && !row.exists }
+            waitUntil("The detail of \(task) opens", in: app) { title.exists }
         }
-        XCTAssertTrue(home.exists)
+        // In a narrow window this closes Today's detail; the Inbox's is still on its path.
+        showSidebar(in: app)
+        waitUntil("The sidebar lists Home", in: app) { home.exists }
 
         switchWorkspace(to: "team", named: "Team", in: app)
         let report = element("task-row-fixture-en-expense-report", in: app)
@@ -273,11 +301,15 @@ final class WideSidebarUITests: XCTestCase {
         let inbox = element("wide-sidebar-inbox", in: app)
         let sidebar = sidebarPoint(in: app)
         XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
-        for _ in 0..<8 where !home.isHittable { drag(from: sidebar, by: -160) }
+        reveal(home, from: sidebar, in: app)
         home.tap()
         waitUntil("Home is open", in: app) { home.isSelected }
         let switcher = element("workspace-switcher", in: app)
-        for _ in 0..<8 where !switcher.isHittable { drag(from: sidebar, by: 160) }
+        // The switcher can be partly visible behind the navigation bar after scrolling to Home.
+        for _ in 0..<8 {
+            if switcher.exists, switcher.isHittable, switcher.frame.minY >= app.frame.minY + 44 { break }
+            drag(from: sidebar, by: 160)
+        }
 
         switchWorkspace(to: "team", named: "Team", in: app)
         let offsite = element("task-row-fixture-en-plan-offsite", in: app)
@@ -285,7 +317,7 @@ final class WideSidebarUITests: XCTestCase {
         XCTAssertFalse(home.exists, "Home isn't in Team")
 
         let projects = element("wide-sidebar-projects", in: app)
-        for _ in 0..<8 where !projects.isHittable { drag(from: sidebar, by: -160) }
+        reveal(projects, from: sidebar, in: app)
         projects.tap()
         waitUntil("Projects starts at its own list", in: app) {
             projects.isSelected && element("project-row-fixture-en-project-work", in: app).exists
@@ -313,9 +345,28 @@ final class WideSidebarUITests: XCTestCase {
 
     @MainActor
     private func sidebarToggle(in app: XCUIApplication) throws -> XCUIElement {
-        let toggle = app.buttons["wide-sidebar-toggle"].firstMatch
+        // The system's button. Its identifier is UIKit's; the label is the fallback.
+        let toggle = app.buttons.matching(
+            NSPredicate(format: "identifier == 'ToggleSidebar' OR label IN {'Show Sidebar', 'Hide Sidebar', 'Toggle Sidebar'}")
+        ).firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
         return toggle
+    }
+
+    /// Brings the sidebar back where an open task took its place.
+    @MainActor
+    private func showSidebar(in app: XCUIApplication) {
+        let row = element("wide-sidebar-today", in: app)
+        guard !isOnScreen(row, in: app), let toggle = try? sidebarToggle(in: app) else { return }
+        toggle.tap()
+        waitUntil("The sidebar shows", in: app) { self.isOnScreen(row, in: app) && row.isHittable }
+    }
+
+    @MainActor
+    private func closeTask(in app: XCUIApplication) {
+        let close = app.buttons["wide-inspector-close"].firstMatch
+        waitUntil("The detail can be closed", in: app) { close.exists && close.isHittable }
+        close.tap()
     }
 
     /// A point of the sidebar that stays on screen while its rows scroll: the middle of
@@ -325,6 +376,17 @@ final class WideSidebarUITests: XCTestCase {
         let frame = element("wide-sidebar-today", in: app).frame
         return app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: frame.midX - app.frame.minX, dy: frame.midY - app.frame.minY))
+    }
+
+    /// A partially visible row can report as hittable while its centre is under the pinned footer.
+    @MainActor
+    private func reveal(_ row: XCUIElement, from point: XCUICoordinate, in app: XCUIApplication) {
+        let footer = element("wide-sidebar-trash", in: app)
+        for _ in 0..<8 {
+            if row.exists, row.isHittable, row.frame.maxY <= footer.frame.minY { return }
+            drag(from: point, by: -120)
+        }
+        XCTAssertTrue(row.exists && row.isHittable)
     }
 
     /// Drags the sidebar's rows by `dy` points (negative: up), holding at the end so they
@@ -345,6 +407,7 @@ final class WideSidebarUITests: XCTestCase {
         guard element.exists else { return false }
         let frame = element.frame
         return frame.height > 0 && frame.midY > app.frame.minY && frame.midY < app.frame.maxY
+            && frame.midX > app.frame.minX && frame.midX < app.frame.maxX
     }
 
     @MainActor

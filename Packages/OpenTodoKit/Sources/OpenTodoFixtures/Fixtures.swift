@@ -769,9 +769,8 @@ private struct DateBuilder {
 
     /// `hour`:00 on the day `dayOffset` days from `today`, in `calendar`'s zone.
     func date(dayOffset: Int, hour: Int) -> Date {
-        let day = today.adding(days: dayOffset)
-        let components = DateComponents(year: day.year, month: day.month, day: day.day, hour: hour)
-        return calendar.date(from: components) ?? Date(timeIntervalSince1970: 0)
+        today.adding(days: dayOffset).instant(at: WallTime(hour: hour), in: calendar)
+            ?? Date(timeIntervalSince1970: 0)
     }
 }
 

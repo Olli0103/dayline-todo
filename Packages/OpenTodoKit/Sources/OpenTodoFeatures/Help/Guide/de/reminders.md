@@ -16,7 +16,7 @@ Schalte **Aufgabentitel anzeigen** aus, wenn andere deinen Bildschirm sehen kön
 
 ## An einem Ort
 
-1. Öffne auf deinem iPhone **Einstellungen** › **Mitteilungen** und schalte unter **Ortserinnerungen** den Punkt **Auf diesem iPhone** ein.
+1. Öffne auf deinem iPhone oder iPad **Einstellungen** › **Mitteilungen** und schalte unter **Ortserinnerungen** den Punkt **Auf diesem Gerät** ein.
 2. Erlaube den Ortungszugriff und wähle *Immer*. Mit weniger wird nichts beobachtet, solange Dayline geschlossen ist.
 3. Öffne eine Aufgabe, wähle das Pluszeichen und füge unter **Ort** den Ort hinzu.
 4. Füge ebenso eine **Erinnerung** hinzu und wähle **Beim Ankommen** oder **Beim Verlassen**.

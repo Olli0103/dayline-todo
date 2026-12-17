@@ -70,7 +70,7 @@ struct ProjectOverviewScreen: View {
     var body: some View {
         switch lists.projects.phase {
         case .loading:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case .waitingForSignIn:
             WaitingForSignInView()
         case let .unavailable(error):
@@ -94,6 +94,10 @@ struct ProjectOverviewScreen: View {
 
     @ViewBuilder
     private var banners: some View {
+        if lists.status.localDataNotice != nil {
+            MacLocalDataBanner(status: lists.status)
+                .padding([.horizontal, .top])
+        }
         if let notice = lists.status.purgeNotice {
             MacPurgeNoticeBanner(notice: notice) { await lists.status.dismissPurgeNotice() }
                 .padding([.horizontal, .top])

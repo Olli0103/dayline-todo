@@ -8,6 +8,8 @@ import OpenTodoRepository
 /// account), so nothing of one account is shown, saved or undone in the next.
 @MainActor
 final class QuickEntrySession {
+    /// What the form reads besides its model: the When picker's week start and free days.
+    let repository: any Repository
     let model: QuickAddModel
     /// The undo and redo steps windows registered for this session's saves. They leave the
     /// windows' undo stacks when the session ends.
@@ -33,6 +35,7 @@ final class QuickEntrySession {
         team.projects = projects
         model.team = team
         undoHandoff.collectSaves(of: model)
+        self.repository = repository
         self.store = store
         self.undoHandoff = undoHandoff
         self.model = model

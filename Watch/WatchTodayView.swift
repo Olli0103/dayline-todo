@@ -13,7 +13,8 @@ import SwiftUI
 /// apps speak different message schemas it asks to update the older one, above the
 /// last Today it has. While the iPhone app is signed out it says "Signed out on iPhone"
 /// and offers no capture; changes dropped at a sign-out or account switch are counted
-/// ("2 changes not sent") until dismissed (issue #149).
+/// ("2 changes not sent") until dismissed (issue #149). A list of an earlier day says so on
+/// top, and tasks dictated before an account was known wait under "Not assigned yet".
 ///
 /// System components only, so watchOS draws them with Liquid Glass: list sections
 /// with title-case headers and a section footer, a standard toolbar placement for "+".
@@ -29,6 +30,9 @@ struct WatchTodayView: View {
 
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var isCapturing = false
+    /// Which account was open on the iPhone when the capture began: a task begun before one
+    /// was known never goes into one that appeared meanwhile.
+    @State private var captureAccount = WatchPhoneAccount.unknown
     @State private var path: [TaskID] = []
 
     /// The groups of the list, in order. This Evening follows Today (owner decision Q5,
@@ -39,6 +43,10 @@ struct WatchTodayView: View {
         case update(WatchUpdateNotice)
         /// This many changes were dropped, unsent, at a sign-out or account switch.
         case discarded(Int)
+        /// Changes kept on the Watch could not be read.
+        case unreadable
+        /// The snapshot is of an earlier day; `true` when it does not cover today.
+        case stale(isOutdated: Bool)
         /// The iPhone app is signed out.
         case signedOut
         /// No snapshot from the iPhone yet.
@@ -48,6 +56,7 @@ struct WatchTodayView: View {
         case today
         case evening
         case addedToInbox
+        case unassigned
     }
 
     var body: some View {
@@ -91,7 +100,7 @@ struct WatchTodayView: View {
                 if model.acceptsChanges {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
-                            isCapturing = true
+                            beginCapture()
                         } label: {
                             Label("Add task", systemImage: "plus")
                         }
@@ -102,14 +111,22 @@ struct WatchTodayView: View {
                 // The New Task complication (WP-51): straight to dictation, over Today.
                 guard ExtensionLink(url: url) == .quickAdd else { return }
                 path = []
-                isCapturing = true
+                // Signed out on the iPhone: the list says so, and there is nothing to add to.
+                guard model.acceptsChanges else { return }
+                beginCapture()
             }
             .sheet(isPresented: $isCapturing) {
                 WatchCaptureView(
                     read: { model.dictation($0) }, dayStartMinutes: model.snapshot.dayStartMinutes ?? 0,
-                    onAdd: { model.addFromDictation($0) })
+                    isUnassigned: captureAccount == .unknown,
+                    onAdd: { model.capture($0, startedFor: captureAccount) })
             }
         }
+    }
+
+    private func beginCapture() {
+        captureAccount = model.phoneAccount
+        isCapturing = true
     }
 
     var sections: some View {
@@ -142,16 +159,20 @@ struct WatchTodayView: View {
         var groups: [ListGroup] = []
         if let updateNotice { groups.append(.update(updateNotice)) }
         if let discarded = content.discarded { groups.append(.discarded(discarded.count)) }
+        if content.hasUnreadableChanges { groups.append(.unreadable) }
         if content.isPhoneSignedOut {
             groups.append(.signedOut)
         } else if content.isWaitingForPhone {
             groups.append(.waitingForPhone)
         } else {
-            if content.isTodayEmpty { groups.append(.nothingPlanned) }
+            if content.freshness != .current { groups.append(.stale(isOutdated: content.freshness == .outdated)) }
+            // Too old to know: not "nothing planned".
+            if content.isTodayEmpty, content.freshness != .outdated { groups.append(.nothingPlanned) }
             if !content.overdue.isEmpty { groups.append(.overdue) }
             if !content.today.isEmpty { groups.append(.today) }
             if !content.evening.isEmpty { groups.append(.evening) }
         }
+        if !content.unassigned.isEmpty { groups.append(.unassigned) }
         if !content.addedToInbox.isEmpty { groups.append(.addedToInbox) }
         return groups
     }
@@ -159,11 +180,12 @@ struct WatchTodayView: View {
     @ViewBuilder
     private func header(of group: ListGroup) -> some View {
         switch group {
-        case .update, .discarded, .signedOut, .waitingForPhone, .nothingPlanned: EmptyView()
+        case .update, .discarded, .unreadable, .stale, .signedOut, .waitingForPhone, .nothingPlanned: EmptyView()
         case .overdue: Text("Overdue")
         case .today: Text("Today")
         case .evening: WatchLabel("This Evening", systemImage: "moon.stars")
         case .addedToInbox: WatchText("Added to Inbox")
+        case .unassigned: WatchText("Not assigned yet")
         }
     }
 
@@ -179,13 +201,22 @@ struct WatchTodayView: View {
             } label: {
                 Text("OK")
             }
+        case .unreadable:
+            WatchUnreadableNoticeView()
+            Button {
+                model.dismissUnreadable()
+            } label: {
+                Text("OK")
+            }
+        case let .stale(isOutdated):
+            WatchStaleNoticeView(updatedAt: content.updatedAt, isOutdated: isOutdated)
         case .signedOut:
             WatchSignedOutView()
         case .waitingForPhone:
             WatchWaitingForPhoneView()
             // Dictation works without the iPhone: the task waits on the Watch.
             Button {
-                isCapturing = true
+                beginCapture()
             } label: {
                 WatchButtonLabel("Add task", systemImage: "plus")
             }
@@ -194,7 +225,7 @@ struct WatchTodayView: View {
             WatchLabel("Nothing planned for today", systemImage: "sun.max")
                 .font(.headline)
             Button {
-                isCapturing = true
+                beginCapture()
             } label: {
                 WatchButtonLabel("Add task", systemImage: "plus")
             }
@@ -202,13 +233,45 @@ struct WatchTodayView: View {
         case .today: rows(content.today)
         case .evening: rows(content.evening)
         case .addedToInbox: rows(content.addedToInbox)
+        case .unassigned: unassignedRows(in: content)
         }
+    }
+
+    /// The tasks of no account: what that means, Add to Inbox once an account is open, and
+    /// each task with Delete (swipe, VoiceOver action, and in the task).
+    @ViewBuilder
+    private func unassignedRows(in content: WatchTodayContent) -> some View {
+        WatchUnassignedNoticeView(canAssign: content.assignmentOffer != nil)
+        if let offer = content.assignmentOffer {
+            Button {
+                model.assign(offer)
+            } label: {
+                WatchButtonLabel("Add to Inbox", systemImage: "tray.and.arrow.down")
+            }
+        }
+        ForEach(content.unassigned) { row in
+            NavigationLink(value: row.id) {
+                WatchTaskRow(row: row, today: model.day)
+            }
+            .swipeActions(edge: .trailing) {
+                Button(role: .destructive) {
+                    delete(row)
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            .accessibilityAction(named: Text("Delete")) { delete(row) }
+        }
+    }
+
+    private func delete(_ row: WatchTodayContent.Row) {
+        if let id = row.unassignedCommandID { model.deleteUnassigned(id) }
     }
 
     private func rows(_ rows: [WatchTodayContent.Row]) -> some View {
         ForEach(rows) { row in
             NavigationLink(value: row.id) {
-                WatchTaskRow(row: row)
+                WatchTaskRow(row: row, today: model.day)
             }
             .accessibilityAction(named: row.isCompleted ? Text("Mark as not done") : Text("Complete")) {
                 if row.isCompleted {

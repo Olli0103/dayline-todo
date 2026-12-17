@@ -59,7 +59,7 @@ struct MacSidebar: View {
                     }
                 }
                 // A task dropped here leaves its project (issue #336).
-                .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onProject: nil) }
+                .tasksDropDestination(lists: lists) { tasks in _ = await lists.drop(tasks, onProject: nil) }
                 row(.today, count: lists.today.badgeCount) {
                     Label {
                         Text("Today", tableName: "Mac")
@@ -164,7 +164,9 @@ struct MacSidebar: View {
         }
         .listStyle(.sidebar)
         .accessibilityIdentifier("sidebar")
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        // A bar, not an inset: the system fades the rows that scroll under it, so Help never
+        // sits on top of a project's name.
+        .safeAreaBar(edge: .bottom, spacing: 0) {
             Button {
                 openWindow(id: MacHelpScene.id)
             } label: {
@@ -222,8 +224,8 @@ struct MacSidebar: View {
                 // The whole name as a tooltip where a narrow sidebar cuts it (design review M-3).
                 .help(Text(verbatim: node.project.name))
                 // A task dropped here moves to the project, with its subtasks (issue #336).
-                .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: node.id)) { task in
-                    _ = await lists.drop(task, onProject: node.id)
+                .tasksDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: node.id)) { tasks in
+                    _ = await lists.drop(tasks, onProject: node.id)
                 }
                 .contextMenu {
                     StructureProjectMenu(

@@ -93,7 +93,7 @@ public final class NotificationListModel {
     public func open(_ item: NotificationItem) async -> TaskID? {
         guard account != nil else { return nil }
         markRead(item)
-        if await ParentResolver.first(of: repository.task(item.taskID)) != nil, account != nil { return item.taskID }
+        if (try? await repository.currentTask(item.taskID)) != nil, account != nil { return item.taskID }
         await refresh()
         return nil
     }
@@ -176,7 +176,7 @@ public final class NotificationListModel {
         let events = inbox.log.events.filter { allows($0.kind) }
         var tasks: [TaskID: TaskItem] = [:]
         for id in Set(events.map(\.taskID)) {
-            tasks[id] = await ParentResolver.first(of: repository.task(id))
+            tasks[id] = try? await repository.currentTask(id)
         }
         var due: [DueReminder] = []
         var next: Date?

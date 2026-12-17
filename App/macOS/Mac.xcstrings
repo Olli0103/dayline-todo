@@ -306,6 +306,22 @@
         }
       }
     },
+    "Copy" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
+          }
+        }
+      }
+    },
     "Couldn't redo the change" : {
       "localizations" : {
         "de" : {
@@ -407,7 +423,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Heute erledigen"
+            "value" : "Für heute planen"
           }
         },
         "en" : {
@@ -542,6 +558,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hide Inspector (⌥⌘I)"
+          }
+        }
+      }
+    },
+    "If you quit now, text you typed in a task's details is lost. Cancel to copy it first." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du jetzt beendest, geht Text verloren, den du in den Details einer Aufgabe eingegeben hast. Brich ab, um ihn vorher zu kopieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you quit now, text you typed in a task's details is lost. Cancel to copy it first."
           }
         }
       }
@@ -1155,6 +1187,22 @@
         }
       }
     },
+    "Quit Anyway" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trotzdem beenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit Anyway"
+          }
+        }
+      }
+    },
     "Redo" : {
       "localizations" : {
         "de" : {
@@ -1364,6 +1412,22 @@
         }
       }
     },
+    "Some text couldn't be saved" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Teil des Textes konnte nicht gesichert werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some text couldn't be saved"
+          }
+        }
+      }
+    },
     "Sub-project of %@" : {
       "localizations" : {
         "de" : {
@@ -1457,6 +1521,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "That date already has an occurrence of this repeating task."
+          }
+        }
+      }
+    },
+    "Dayline couldn't write to this device's storage. Check that there is free space, then try again." : {
+      "comment" : "Failed-write banner detail: the device's own storage refused the change, for example because it is full. Retry is offered.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline konnte nicht auf den Speicher dieses Geräts schreiben. Prüfe, ob noch Platz frei ist, und versuche es erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline couldn't write to this device's storage. Check that there is free space, then try again."
           }
         }
       }

@@ -123,7 +123,8 @@ struct SignInGate: ViewModifier {
     }
 
     /// The account's content, or why its database cannot be used (issue #28): a database
-    /// that did not open is never shown as an empty account. Retry opens it again.
+    /// that did not open is never shown as an empty account. Retry opens it again. While it
+    /// is still being opened the account has no content yet either.
     @MainActor @ViewBuilder
     private func accountContent(_ content: Content) -> some View {
         if model.account != nil, let unavailable = model.databaseUnavailable {
@@ -131,6 +132,10 @@ struct SignInGate: ViewModifier {
                 Task { await model.retryDatabase() }
             }
             .transition(.opacity)
+            .takesLaunchRequests()
+        } else if model.account != nil, model.isOpeningDatabase {
+            DatabaseOpeningView()
+                .takesLaunchRequests()
         } else {
             content
         }

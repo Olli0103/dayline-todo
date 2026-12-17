@@ -4,15 +4,15 @@ import OpenTodoRepository
 import OpenTodoSync
 
 /// Where a ``SyncScheduler`` sends its triggers: the signed-in account's repository.
-public struct SyncTarget: Sendable {
+package struct SyncTarget: Sendable {
     /// Reports a reason to sync (``SyncEngine/trigger(_:)``); returns at once.
-    public var trigger: @Sendable (SyncTrigger) async -> Void
+    package var trigger: @Sendable (SyncTrigger) async -> Void
     /// Runs a full sync now and waits for it (pull to refresh, ⌘R).
-    public var refresh: @Sendable () async -> Void
+    package var refresh: @Sendable () async -> Void
     /// Stops the engine's pending debounce and retry timers (sign-out).
-    public var cancelScheduledRuns: @Sendable () async -> Void
+    package var cancelScheduledRuns: @Sendable () async -> Void
 
-    public init(
+    package init(
         trigger: @escaping @Sendable (SyncTrigger) async -> Void,
         refresh: @escaping @Sendable () async -> Void,
         cancelScheduledRuns: @escaping @Sendable () async -> Void
@@ -23,7 +23,7 @@ public struct SyncTarget: Sendable {
     }
 
     /// The triggers of a ``LiveRepository``'s ``SyncEngine``.
-    public static func live(_ repository: LiveRepository) -> SyncTarget {
+    package static func live(_ repository: LiveRepository) -> SyncTarget {
         SyncTarget(
             trigger: { await repository.syncEngine.trigger($0) },
             refresh: { await repository.refresh() },
@@ -119,7 +119,7 @@ public final class SyncScheduler {
 
     /// Starts sending triggers to `target` (the repository is open): `.launch` at once,
     /// and the poll while the app is active. Replaces an attached target.
-    public func attach(_ target: SyncTarget) {
+    package func attach(_ target: SyncTarget) {
         attachment = UUID()
         self.target = target
         isAttached = true
@@ -131,7 +131,7 @@ public final class SyncScheduler {
     /// cancel its scheduled runs (``SyncTarget/cancelScheduledRuns``) before deleting its
     /// data.
     @discardableResult
-    public func detach() -> SyncTarget? {
+    package func detach() -> SyncTarget? {
         let detached = target
         attachment = UUID()
         target = nil

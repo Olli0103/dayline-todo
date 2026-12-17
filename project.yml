@@ -96,6 +96,11 @@ targets:
         # App/Shared/Assets.xcassets/AccentColor: Iris, the default accent (issue #319), for
         # system UI that the chosen accent (`.appAccent()`) does not reach.
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+      configs:
+        # Labs is an internal tool of Debug builds (docs/labs-access.md): its code and its
+        # strings are left out of every archive. scripts/release/verify_archive.py checks that.
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: "*/App/Shared/Labs/* */App/Shared/LabsAccess/*"
     dependencies:
       - package: OpenTodoKit
         product: OpenTodoModel
@@ -170,7 +175,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WIDGETS)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoWidgets-Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: OpenTodo
+        INFOPLIST_KEY_CFBundleDisplayName: Dayline
         TARGETED_DEVICE_FAMILY: "1,2"
         # The App Group only (Extensions/OpenTodoWidgets.entitlements); on the Mac also App
         # Sandbox, which every app extension needs. Signed like the app (docs/release.md).
@@ -215,7 +220,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_SHARE)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoShare-Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: OpenTodo
+        INFOPLIST_KEY_CFBundleDisplayName: Dayline
         TARGETED_DEVICE_FAMILY: "1,2"
         # The App Group only (Extensions/OpenTodoShare.entitlements); on the Mac also App
         # Sandbox, and no outgoing connections. Signed like the app (docs/release.md).
@@ -246,7 +251,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WATCH_COMPLICATION)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoWatchComplication-Info.plist
-        INFOPLIST_KEY_CFBundleDisplayName: OpenTodo
+        INFOPLIST_KEY_CFBundleDisplayName: Dayline
         SKIP_INSTALL: YES
         # Looked up by key in the WatchComplication table.
         STRING_CATALOG_GENERATE_SYMBOLS: NO

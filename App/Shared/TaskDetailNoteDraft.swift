@@ -64,10 +64,18 @@ struct NoteDraftNotice: View {
                     .accessibilityIdentifier("note-draft-unsaved-discard")
                 }
             }
-            Text(
-                "This draft is only available in this window. Copy it before closing the window or quitting the app.",
-                tableName: "SignIn"
-            )
+            Group {
+                if model.task?.areNotesEncrypted == true {
+                    // Not written to the device in the clear.
+                    Text(
+                        "This draft is only available in this window. Copy it before closing the window or quitting the app.",
+                        tableName: "SignIn")
+                } else {
+                    Text(
+                        "This draft is kept on this device until you decide. Signing out deletes it.",
+                        tableName: "SignIn")
+                }
+            }
             .foregroundStyle(.secondaryText)
             .fixedSize(horizontal: false, vertical: true)
         }

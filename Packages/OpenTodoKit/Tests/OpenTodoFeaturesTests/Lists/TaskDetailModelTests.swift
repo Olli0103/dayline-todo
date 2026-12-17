@@ -159,7 +159,7 @@ struct TaskDetailModelTests {
         #expect(await eventually { detail.phase == .loaded })
         let nextWeek = CalendarDay(year: 2026, month: 3, day: 18)
 
-        await detail.setDueDay(nextWeek)
+        await detail.setDueDay(nextWeek, calendar: Fixtures.referenceCalendar)
         #expect(detail.task?.due == .allDay(nextWeek))
         #expect(await eventually { !lists.inbox.tasks.contains { $0.id == T.buyMilk.en } })
         #expect(await staysTrue { detail.task?.due == .allDay(nextWeek) })
@@ -170,7 +170,7 @@ struct TaskDetailModelTests {
         #expect(await eventually { lists.inbox.tasks.contains { $0.id == T.buyMilk.en } })
     }
 
-    @Test("Changing the day keeps the time and zone; removing the due date clears it")
+    @Test("Changing the day keeps the time and zone as the viewer sees them; removing the due date clears it")
     func dueKeepsTime() async {
         let (lists, run) = makeLists(repository)
         defer { run.cancel() }
@@ -179,13 +179,15 @@ struct TaskDetailModelTests {
         #expect(await eventually { detail.phase == .loaded })
         let day = CalendarDay(year: 2026, month: 3, day: 20)
 
-        await detail.setDueDay(day)
+        // 06:00 in Tokyo is 22:00 the evening before in Berlin, where the viewer picks the day.
+        await detail.setDueDay(day, calendar: Fixtures.referenceCalendar)
         let due = await repository.task(T.tokyoCall.en)?.due
-        #expect(due?.date == day)
+        #expect(due?.local(in: Fixtures.referenceCalendar).date == day)
+        #expect(due?.date == day.adding(days: 1))
         #expect(due?.time == WallTime(hour: 6))
         #expect(due?.timeZoneIdentifier == "Asia/Tokyo")
 
-        await detail.setDueDay(nil)
+        await detail.setDueDay(nil, calendar: Fixtures.referenceCalendar)
         #expect(await repository.task(T.tokyoCall.en)?.due == nil)
     }
 

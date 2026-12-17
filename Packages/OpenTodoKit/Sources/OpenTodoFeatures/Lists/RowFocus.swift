@@ -159,6 +159,15 @@ public enum SelectionCommandRoute: Hashable, Sendable {
         if isEditingText { return .textField }
         return isCovered ? .none : .selection
     }
+
+    /// Where every other selection command goes (Complete, Priority, When…, Move to
+    /// Project…). No text field needs their keys, so only what is in front of the list
+    /// counts.
+    ///
+    /// - Parameter isCovered: A sheet, a popover or another window is in front of the list.
+    public static func command(isCovered: Bool) -> SelectionCommandRoute {
+        isCovered ? .none : .selection
+    }
 }
 
 extension SidebarItem {

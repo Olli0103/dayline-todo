@@ -151,7 +151,16 @@ final class MacFocusTests: XCTestCase {
         XCTAssertTrue(archived.waitForNonExistence(timeout: 10), "Work is archived")
 
         let flights = element("task-row-fixture-en-book-flights", in: app)
+        // Move only for the covered toggle. The completed row needs the full screen height.
+        let window = app.windows.firstMatch
+        let originalY = window.frame.minY
+        moveClearOfSystemAlert(window, in: app)
         showArchivedProjects(true, in: app)
+        let offset = originalY - window.frame.minY
+        if abs(offset) > 1 {
+            let grip = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 100, dy: 10))
+            grip.click(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: offset)))
+        }
         checkProjectOverview(app)
         app.pressKey("h", modifierFlags: [.command, .shift])
         waitUntil("Work lists its archived history", in: app) { flights.exists }

@@ -21,7 +21,9 @@ import UIKit
 /// reminders and completion as soon as they change. There is no Save button and no
 /// hidden unsaved state. Undo is in the toolbar, with what it undoes as
 /// the subtitle (the shell's `DetailUndo`), because the bottom accessory is off on a
-/// pushed detail.
+/// pushed detail. Text still in a field when the app goes to the background is saved too,
+/// except a subtask or comment being written, which is kept on the device
+/// (``TaskEditDraftStore``).
 ///
 /// The one thing not saved on its own is a note draft that meets another version (issue
 /// #27): when another device changed the note during editing, or the note became
@@ -66,6 +68,9 @@ struct TaskDetailScreen: View {
 
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
+    /// Closes the detail in the inspector or in its own window; `nil` on a navigation stack.
+    @Environment(\.closeTaskDetail) private var closeDetail
+    @Environment(\.scenePhase) private var scenePhase
     /// The author of new comments (issue #159).
     @Environment(\.commentAccountID) private var commentAccountID
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -82,6 +87,9 @@ struct TaskDetailScreen: View {
     }
 
     private let lists: TaskLists
+    private let openedID: TaskID
+    /// Keeps the model and the edited field while the layout changes; `nil` outside the shell.
+    private let continuity: TaskDetailContinuity?
 
     /// What a chip pushes.
     enum Pushed: Hashable {
@@ -91,9 +99,12 @@ struct TaskDetailScreen: View {
         case assignee
     }
 
-    init(lists: TaskLists, taskID: TaskID, initialTask: TaskItem?) {
+    init(lists: TaskLists, taskID: TaskID, initialTask: TaskItem?, continuity: TaskDetailContinuity? = nil) {
         self.lists = lists
-        _model = State(initialValue: lists.detailModel(taskID, initialTask: initialTask))
+        self.continuity = continuity
+        openedID = taskID
+        let make = { lists.detailModel(taskID, initialTask: initialTask) }
+        _model = State(initialValue: continuity?.model(for: taskID, make: make) ?? make())
         _appends = State(initialValue: lists.noteAppendsModel(taskID))
     }
 
@@ -132,11 +143,19 @@ struct TaskDetailScreen: View {
         }
         // Opening the task removes its snoozed reminder notification (issue #336).
         .task(id: model.taskID) { await AppReminders.shared.responses.taskOpened(model.taskID) }
-        .onChange(of: focusedField) { old, _ in
+        .onChange(of: focusedField) { old, new in
+            continuity?.edited(new)
             commit(old)
         }
+        .onAppear { continuity?.opened(openedID, model: model) }
+        // Edit Title, and the field that was edited before the window changed its layout.
+        .onChange(of: continuity?.requestedField, initial: true) { editRequestedField() }
         .onDisappear {
             commit(focusedField)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // This window only: on iPad another one can stay in front.
+            if phase == .background { model.enterBackground() }
         }
         .sheet(isPresented: $isShowingWhen) {
             whenPicker
@@ -485,7 +504,20 @@ struct TaskDetailScreen: View {
         commit(focusedField)
         focusedField = nil
         Task {
-            if await model.delete() { dismiss() }
+            guard await model.delete() else { return }
+            if let closeDetail { closeDetail() } else { dismiss() }
+        }
+    }
+
+    private func editRequestedField() {
+        // Another tab can keep its own detail; only the open one answers.
+        guard let continuity, continuity.requestedField != nil, continuity.model === model else { return }
+        Task {
+            // The field has to be on screen before it can take the keyboard.
+            await Task.yield()
+            guard let field = continuity.takeRequestedField() else { return }
+            if field == .notes { opensNotes = true }
+            focusedField = field
         }
     }
 

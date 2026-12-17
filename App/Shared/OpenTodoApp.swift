@@ -10,6 +10,10 @@ import AppKit
 
 @main
 struct OpenTodoApp: App {
+    #if os(macOS)
+    /// Handles the Dock menu and waits for pending edits on quit.
+    @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
+    #endif
     /// The accounts, the sign-in gate, the repository and the sync triggers for this launch
     /// (``AppLaunchMode``): the live account by default (the sign-in flow without one),
     /// fixture data in UI tests and Debug demos (`--fixtures`).
@@ -32,6 +36,8 @@ struct OpenTodoApp: App {
         // Before any window exists: the system can launch the app in the background for an
         // App Intent or a Watch command (WP-32), which then reach the account's repository.
         LaunchSignpost.interval("LaunchConnect") { accounts.connect() }
+        // Unsaved text in the task details goes to disk at the same moments; the Mac's Quit
+        // and the way to the background also save it (`AppTaskEdits`).
         // Quick Add and the Mac's Quick Entry write their drafts at most twice a second
         // (WP-61, issue #253); what is still only in memory is written before the app ends.
         // Leaving the foreground writes it too (`AppAccounts.scenePhaseChanged`), which covers
@@ -44,7 +50,10 @@ struct OpenTodoApp: App {
         #endif
         for name in notifications {
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { AppQuickAddDraft.flush() }
+                MainActor.assumeIsolated {
+                    AppQuickAddDraft.flush()
+                    AppTaskEdits.shared.record()
+                }
             }
         }
         #if os(iOS)
@@ -64,35 +73,27 @@ struct OpenTodoApp: App {
         // The ID lets File › New Window open another window on the Mac (MacWindow.id).
         WindowGroup(id: "main") {
             RootView()
-                .environment(\.repository, accounts.repository)
-                // Whose data that is (issue #54): stored selections, drags and open
-                // requests are scoped to it.
-                .environment(\.routeOwner, RouteOwner(accounts))
-                .environment(\.repositoryUndoScope, accounts.undoScope)
-                .environment(\.syncRefresh, accounts.refresh)
-                .environment(\.liveUpdates, accounts.liveUpdates)
-                // The device's calendar events in Today and Upcoming (issue #322).
-                .environment(\.calendarEvents, AppCalendarEvents.shared)
-                .environment(\.commentAccountID, accounts.commentAccountID)
-                // The screens build their models from the repository once; a sign-in or
-                // sign-out that changes it rebuilds them.
-                .id(accounts.repositoryID)
-                .signInGate(accounts)
-                // The first-run onboarding, and Show Welcome from Settings (issue #193).
-                .onboardingGate(accounts.onboarding)
-                // The app's phase (active while any scene is): `.foreground` and the poll.
-                .onChange(of: scenePhase, initial: true) { _, phase in
-                    accounts.scenePhaseChanged(phase)
-                }
-                // For Instruments (issue #414): when the first window showed its content.
-                .onAppear { LaunchSignpost.firstWindowAppeared() }
+                .modifier(AccountWindow(accounts: accounts, scenePhase: scenePhase))
         }
+        #if os(iOS)
+        // The iPad's menu bar and keyboard shortcuts. An iPhone has the shell's own.
+        .commands {
+            if PadCommands.isAvailable { PadCommands() }
+        }
+        #endif
         #if os(macOS)
         .defaultSize(width: 1_100, height: 700)
         .commands {
             MacCommands()
             MacRefreshCommand(refresh: accounts.refresh)
             MacHelpCommands()
+        }
+        #endif
+        #if os(iOS)
+        // One task beside the lists (iPad): Open in New Window.
+        WindowGroup(id: AppWindow.task, for: TaskRef.self) { $ref in
+            TaskWindowRootView(ref: ref)
+                .modifier(AccountWindow(accounts: accounts, scenePhase: scenePhase))
         }
         #endif
         #if os(macOS)
@@ -104,5 +105,40 @@ struct OpenTodoApp: App {
         // Help › Dayline Help (⌘?).
         MacHelpScene()
         #endif
+    }
+}
+
+/// What every window of the app shares: the open account's data, the sign-in gate and the
+/// onboarding.
+private struct AccountWindow: ViewModifier {
+    let accounts: AppAccounts
+    /// The app's phase (active while any scene is), not the window's.
+    let scenePhase: ScenePhase
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.repository, accounts.repository)
+            // Whose data that is (issue #54): stored selections, drags and open
+            // requests are scoped to it.
+            .environment(\.routeOwner, RouteOwner(accounts))
+            .environment(\.repositoryUndoScope, accounts.undoScope)
+            .environment(\.taskEditDrafts, accounts.taskEditDrafts)
+            .environment(\.syncRefresh, accounts.refresh)
+            .environment(\.liveUpdates, accounts.liveUpdates)
+            // The device's calendar events in Today and Upcoming (issue #322).
+            .environment(\.calendarEvents, AppCalendarEvents.shared)
+            .environment(\.commentAccountID, accounts.commentAccountID)
+            // The screens build their models from the repository once; a sign-in or
+            // sign-out that changes it rebuilds them.
+            .id(accounts.repositoryID)
+            .signInGate(accounts)
+            // The first-run onboarding, and Show Welcome from Settings (issue #193).
+            .onboardingGate(accounts.onboarding)
+            // `.foreground` and the poll.
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                accounts.scenePhaseChanged(phase)
+            }
+            // For Instruments (issue #414): when the first window showed its content.
+            .onAppear { LaunchSignpost.firstWindowAppeared() }
     }
 }

@@ -30,6 +30,9 @@ public actor FixtureRepository: Repository {
         case throwing(AppError)
         /// The next `perform` or `undo` throws the error, then the failure clears.
         case throwingOnce(AppError)
+        /// The next `perform` or `undo` fails as if the device's database could not be
+        /// written (``StorageFailure``), then the failure clears.
+        case storageFailingOnce
         /// Writes apply locally, but their sync fails with the error: the task is
         /// marked ``SyncState/failed(_:)`` and the change stays queued.
         case failingSync(AppError)
@@ -46,8 +49,10 @@ public actor FixtureRepository: Repository {
 
     private enum Observer: Sendable {
         case today(AsyncStream<TodayBuckets>.Continuation)
+        case todayAhead(Int, AsyncStream<TodayAhead>.Continuation)
         case upcoming(AsyncStream<[UpcomingDay]>.Continuation)
         case counts(AsyncStream<OpenTaskCounts>.Continuation)
+        case completedCounts(AsyncStream<[ProjectID: Int]>.Continuation)
         case inbox(AsyncStream<[TaskItem]>.Continuation)
         case planned(AsyncStream<[TaskItem]>.Continuation)
         case projects(AsyncStream<[Project]>.Continuation)
@@ -194,7 +199,7 @@ public actor FixtureRepository: Repository {
         reminders: [Reminder] = [],
         comments: [TaskComment] = [],
         latency: Duration = .zero,
-        calendar: Calendar = .current,
+        calendar: Calendar = .autoupdatingCurrent,
         now: @escaping @Sendable () -> Date = { Date() },
         weekStart: WeekStart = .system,
         dayStartMinutes: Int = 0,
@@ -900,12 +905,20 @@ public actor FixtureRepository: Repository {
         observe { .today($0) }
     }
 
+    public nonisolated func todayAhead(days: Int) -> AsyncStream<TodayAhead> {
+        observe { .todayAhead(days, $0) }.mapDistinct { $0 }
+    }
+
     public nonisolated func upcoming() -> AsyncStream<[UpcomingDay]> {
         observe { .upcoming($0) }
     }
 
     public nonisolated func openTaskCounts() -> AsyncStream<OpenTaskCounts> {
         observe { .counts($0) }
+    }
+
+    public nonisolated func completedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
+        observe { .completedCounts($0) }
     }
 
     public nonisolated func inbox() -> AsyncStream<[TaskItem]> {
@@ -1107,6 +1120,13 @@ public actor FixtureRepository: Repository {
         TodayBucketing.buckets(for: dayListTasks, now: dayNow(), calendar: calendar)
     }
 
+    public func todayAheadSnapshot(days: Int) -> TodayAhead {
+        let later = calendar.date(byAdding: .day, value: days, to: dayNow()) ?? dayNow()
+        return TodayAhead(
+            tasks: TodayBucketing.buckets(for: dayListTasks, now: later, calendar: calendar).all,
+            through: CalendarDay(later, in: calendar))
+    }
+
     public func upcomingSnapshot() -> [UpcomingDay] {
         UpcomingGrouping.days(for: dayListTasks, now: dayNow(), calendar: calendar)
     }
@@ -1114,9 +1134,13 @@ public actor FixtureRepository: Repository {
     public func openTaskCountsSnapshot() -> OpenTaskCounts {
         var counts = OpenTaskCounts.counting(
             listedTasks, now: dayNow(), calendar: calendar, archivedProjects: archivedProjectIDs)
-        counts.completedProjects = OpenTaskCounts.completedByProject(
-            tasks.values.lazy.filter { task in task.projectID.map { self.deletedProjects[$0] == nil } ?? true })
+        counts.completedProjects = completedTaskCountsSnapshot()
         return counts
+    }
+
+    private func completedTaskCountsSnapshot() -> [ProjectID: Int] {
+        OpenTaskCounts.completedByProject(
+            tasks.values.lazy.filter { task in task.projectID.map { self.deletedProjects[$0] == nil } ?? true })
     }
 
     public func inboxSnapshot() -> [TaskItem] {
@@ -1289,6 +1313,9 @@ public actor FixtureRepository: Repository {
         case let .throwingOnce(error):
             failure = nil
             throw error
+        case .storageFailingOnce:
+            failure = nil
+            throw LocalStoreError.corruptValue("simulated")
         case .failingSync, .rejecting, nil:
             return
         }
@@ -1449,8 +1476,10 @@ public actor FixtureRepository: Repository {
         let result: Bool
         switch observer {
         case let .today(c): result = c.yield(todaySnapshot()).isLive
+        case let .todayAhead(days, c): result = c.yield(todayAheadSnapshot(days: days)).isLive
         case let .upcoming(c): result = c.yield(upcomingSnapshot()).isLive
-        case let .counts(c): result = c.yield(openTaskCountsSnapshot()).isLive
+        case let .counts(c): result = c.yield(openTaskCountsSnapshot().withoutCompleted).isLive
+        case let .completedCounts(c): result = c.yield(completedTaskCountsSnapshot()).isLive
         case let .inbox(c): result = c.yield(inboxSnapshot()).isLive
         case let .planned(c): result = c.yield(plannedSnapshot()).isLive
         case let .projects(c): result = c.yield(projectsSnapshot()).isLive

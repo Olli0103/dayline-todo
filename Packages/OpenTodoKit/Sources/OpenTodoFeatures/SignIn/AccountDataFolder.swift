@@ -4,7 +4,7 @@ import OpenTodoRepository
 /// The folder that holds one account's local data: `<data directory>/<account ID>/`
 /// (``AccountManager/dataFolder(for:)``). Sign-out deletes the whole folder, so whatever
 /// is kept here goes with the account (issue #123): the SQLite store with the outbox, the
-/// Quick Add draft, the Mac's Quick Entry draft, the iPhone's ledger of Watch commands and
+/// Quick Add draft, the Mac's Quick Entry draft, unsaved task edits, the iPhone's ledger of Watch commands and
 /// the cached profile pictures (issue #397).
 public struct AccountDataFolder: Hashable, Sendable {
     /// The folder itself.
@@ -36,6 +36,12 @@ public struct AccountDataFolder: Hashable, Sendable {
     public var quickEntryDraft: URL {
         url.appendingPathComponent("QuickAdd", isDirectory: true)
             .appendingPathComponent("quick-entry-draft.json", isDirectory: false)
+    }
+
+    /// The account's unsaved title, notes, subtask and comment text (``TaskEditDraftStore``).
+    public var taskEditDrafts: URL {
+        url.appendingPathComponent("TaskEdits", isDirectory: true)
+            .appendingPathComponent("drafts.json", isDirectory: false)
     }
 
     /// The iPhone's ledger of the Watch commands it took in for this account

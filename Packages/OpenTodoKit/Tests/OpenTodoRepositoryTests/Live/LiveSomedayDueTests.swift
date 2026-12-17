@@ -194,7 +194,7 @@ struct LiveSomedayDueTests {
         let expected = try #require(await fixture.task(id), sourceLocation: sourceLocation)
         #expect(live.start == start && expected.start == start, sourceLocation: sourceLocation)
         #expect(live.due == expected.due, sourceLocation: sourceLocation)
-        let expectedCounts = await fixture.openTaskCountsSnapshot()
+        let expectedCounts = await fixture.openTaskCountsSnapshot().withoutCompleted
         #expect(
             await firstValue(from: h.repository.openTaskCounts()) { $0 == expectedCounts } != nil,
             sourceLocation: sourceLocation)

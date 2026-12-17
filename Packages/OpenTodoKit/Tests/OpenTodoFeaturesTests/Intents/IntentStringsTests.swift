@@ -114,6 +114,24 @@ struct IntentStringsTests {
         }
     }
 
+    /// Siri and Shortcuts run intents on a locked device unless the intent says otherwise.
+    @Test("Completing and reopening tasks needs an unlocked device; adding one says it does not")
+    func authentication() throws {
+        func policy(of intent: String, in path: String) throws -> Substring {
+            let code = Self.code(Self.source(path))
+            let start = try #require(code.range(of: "struct \(intent): "), "\(intent) is in \(path)")
+            let body = code[start.upperBound...]
+            let end = try #require(body.range(of: "func perform()"))
+            return body[..<end.lowerBound]
+        }
+        for intent in ["CompleteTaskIntent", "ReopenTaskIntent"] {
+            let declaration = try policy(of: intent, in: "App/Shared/Intents/TaskIntents.swift")
+            #expect(declaration.contains("authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication"))
+        }
+        let add = try policy(of: "AddTaskIntent", in: "App/Shared/QuickAdd/Intents/QuickAddIntents.swift")
+        #expect(add.contains("authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed"))
+    }
+
     /// Issue #400 (owner decision 2026-12-12): a Spotlight result only ever opens its task.
     /// An App Shortcut is offered by the system in Spotlight and as a Siri suggestion, and a
     /// phrase with a task in it lists every task there as a result that runs the intent.

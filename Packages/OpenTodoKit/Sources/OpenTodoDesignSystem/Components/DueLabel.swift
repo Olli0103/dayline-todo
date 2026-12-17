@@ -11,7 +11,7 @@ import SwiftUI
 /// Reads the viewer's calendar, time zone and locale from the environment
 /// (`\.calendar`, `\.locale`), and the account's day start
 /// (``EnvironmentValues/accountDayStartMinutes``). Pass `now` explicitly; screens refresh it (for example
-/// with a `TimelineView`) so "Today" turns into "Overdue since yesterday" at the day start.
+/// with a `MinuteTimeline`) so "Today" turns into "Overdue since yesterday" at the day start.
 /// See ``DuePresentation`` for the rules.
 public struct DueLabel: View {
     private let due: Due?

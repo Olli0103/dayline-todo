@@ -18,14 +18,15 @@ public enum TaskShortcutQuery {
 
     /// The tasks with these IDs, in the order given, open or completed (so Complete Task can
     /// say that one is already done). Unknown, deleted and encrypted tasks are left out,
-    /// and so are the tasks of archived projects.
+    /// and so are the tasks of archived projects, in every workspace: a saved shortcut keeps
+    /// its task whichever workspace the app shows now.
     public static func tasks(for ids: [TaskID], in repository: any Repository) async -> [TaskSummary] {
-        let projects = await currentValue(of: repository.projects()) ?? []
+        let projects = (try? await repository.unscoped.currentProjects()) ?? []
         let names = TaskSummary.projectNames(projects)
         var result: [TaskSummary] = []
         var seen: Set<TaskID> = []
         for id in ids where seen.insert(id).inserted {
-            guard let task = await currentValue(of: repository.task(id)) ?? nil,
+            guard let task = try? await repository.currentTask(id),
                 ProjectDestinations.isActive(task.projectID, in: projects),
                 let summary = TaskSummary(task, projectNames: names)
             else { continue }
@@ -41,7 +42,7 @@ public enum TaskShortcutQuery {
     ) async -> [TaskSummary] {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
         let found = await currentValue(of: repository.search(text)) ?? []
-        return summaries(of: found, limit: limit, projects: await currentValue(of: repository.projects()) ?? [])
+        return summaries(of: found, limit: limit, projects: (try? await repository.currentProjects()) ?? [])
     }
 
     /// The tasks offered before anything is typed: Today (Overdue first, as the list shows
@@ -50,7 +51,7 @@ public enum TaskShortcutQuery {
         let today = await currentValue(of: repository.today())?.all ?? []
         let inbox = await currentValue(of: repository.inbox()) ?? []
         return summaries(
-            of: today + inbox, limit: limit, projects: await currentValue(of: repository.projects()) ?? [])
+            of: today + inbox, limit: limit, projects: (try? await repository.currentProjects()) ?? [])
     }
 
     // MARK: - Helpers

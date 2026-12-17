@@ -43,6 +43,18 @@ struct TaskTitlePresentationTests {
         #expect(presentation.text == title)
     }
 
+    @Test("Copied tasks are their titles, a line each; an encrypted one is the placeholder")
+    func lines() {
+        func task(_ title: String) -> TaskItem {
+            TaskItem(id: .generate(), title: title, createdAt: Fixtures.referenceDate)
+        }
+        #expect(TaskTitlePresentation.lines([], locale: Self.english) == "")
+        #expect(TaskTitlePresentation.lines([task("Buy milk")], locale: Self.english) == "Buy milk")
+        #expect(
+            TaskTitlePresentation.lines([task("Buy milk"), task(Self.secret), task("Call")], locale: Self.german)
+                == "Buy milk\nVerschlüsselter Titel\nCall")
+    }
+
     @Test("A task and its title give the same answer")
     func task() {
         let task = TaskItem(id: "secret", title: Self.secret, createdAt: Fixtures.referenceDate)

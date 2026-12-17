@@ -58,14 +58,26 @@ public final class WorkspaceScopedRepository: Repository {
         return stream
     }
 
-    /// The current scope, or ``WorkspaceScope/everything`` before it is known.
-    public func currentScope() async -> WorkspaceScope {
-        await hub.latest ?? .everything
+    /// The scope of the choice as it is now. Waits for the workspaces and the projects when
+    /// no list has asked for them yet, so it never answers "everything" for "not known yet"
+    /// (an App Intent runs without a window, so nothing else subscribes).
+    /// - Throws: `CancellationError` when the calling task was cancelled,
+    ///   ``WorkspaceScopeError/unavailable`` when the account cannot say (its repository
+    ///   closed).
+    public func currentScope() async throws -> WorkspaceScope {
+        try await hub.current()
     }
 
     // MARK: Filtered reads
 
     public func today() -> AsyncStream<TodayBuckets> { scopedToday(base.today()) }
+    public func todayAhead(days: Int) -> AsyncStream<TodayAhead> {
+        scoped(base.todayAhead(days: days)) { ahead, scope, resolver in
+            TodayAhead(
+                tasks: scope.tasks(ahead.tasks, parents: await resolver.parents(of: ahead.tasks, in: scope)),
+                through: ahead.through)
+        }
+    }
     public func todayRows() -> AsyncStream<TodayBuckets> { scopedToday(base.todayRows()) }
     public func upcoming() -> AsyncStream<[UpcomingDay]> { scopedUpcoming(base.upcoming()) }
     public func upcomingRows() -> AsyncStream<[UpcomingDay]> { scopedUpcoming(base.upcomingRows()) }
@@ -76,6 +88,10 @@ public final class WorkspaceScopedRepository: Repository {
 
     public func sidebarCounts() -> AsyncStream<OpenTaskCounts> {
         scopedCounts(base.sidebarCounts(), inbox: inboxRows(), today: todayRows())
+    }
+
+    public func completedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
+        scoped(base.completedTaskCounts()) { counts, scope, _ in scope.completedCounts(counts) }
     }
 
     public func inboxRows() -> AsyncStream<[TaskItem]> { scopedTasks(base.inboxRows()) }
@@ -171,6 +187,21 @@ public final class WorkspaceScopedRepository: Repository {
     public func subtaskRows() -> AsyncStream<[TaskItem]> { scopedTasks(base.subtaskRows()) }
     public func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> { base.subtasks(of: taskID) }
     public func task(_ id: TaskID) -> AsyncStream<TaskItem?> { base.task(id) }
+    public func currentTask(_ id: TaskID) async throws -> TaskItem? { try await base.currentTask(id) }
+    public func currentSubtasks(of taskID: TaskID) async throws -> [TaskItem] {
+        try await base.currentSubtasks(of: taskID)
+    }
+    public func currentSections(_ projectID: ProjectID) async throws -> [ProjectSection] {
+        try await base.currentSections(projectID)
+    }
+    /// The current workspace's, like ``projects()``.
+    public func currentProjects() async throws -> [Project] {
+        let projects = try await base.currentProjects()
+        return try await currentScope().projects(projects)
+    }
+    /// The whole account's local copy, in every workspace.
+    public func localDataHealth() -> AsyncStream<LocalDataHealth> { base.localDataHealth() }
+    public func retryLocalReads() { base.retryLocalReads() }
     public func keepsOpenSubtasks() -> AsyncStream<Bool> { base.keepsOpenSubtasks() }
     public func groupsTodayByDayPart() -> AsyncStream<Bool> { base.groupsTodayByDayPart() }
     public func offersTimeSectors() -> AsyncStream<Bool> { base.offersTimeSectors() }
@@ -222,7 +253,7 @@ public final class WorkspaceScopedRepository: Repository {
     /// project for the Inbox stays in the workspace it was in.
     @discardableResult
     public func perform(_ command: Command) async throws -> CommandID {
-        try await base.perform(await placed(command))
+        try await base.perform(try await placed(command))
     }
 
     /// `command` with the workspace it needs: the current one written into a new Inbox
@@ -231,11 +262,14 @@ public final class WorkspaceScopedRepository: Repository {
     /// project and no parent, the workspace it is in now ("Leaving its project for the
     /// Inbox, a task keeps the workspace it was in", #508), written only when its own
     /// value differs. With fewer than two workspaces nothing is added.
-    func placed(_ command: Command) async -> Command {
+    ///
+    /// Waits for the workspaces when they are not known yet, and throws instead of writing
+    /// the task into the default workspace when they cannot be read (``currentScope()``).
+    func placed(_ command: Command) async throws -> Command {
         switch command {
         case let .create(id, task):
             guard task.projectID == nil, task.parentID == nil, task.workspaceID == nil,
-                let workspace = await currentScope().workspaceIDForNewItems
+                let workspace = try await hub.workspaceIDForNewItems()
             else { return command }
             var placed = task
             placed.workspaceID = workspace
@@ -244,8 +278,8 @@ public final class WorkspaceScopedRepository: Repository {
             guard to.workspace == nil, to.projectID == nil, to.parentID == nil, from.projectID != nil else {
                 return command
             }
-            let scope = await currentScope()
-            guard scope.isPartitioned, let task = await ParentResolver.first(of: base.task(taskID)) else {
+            let scope = try await currentScope()
+            guard scope.isPartitioned, let task = try await base.currentTask(taskID) else {
                 return command
             }
             let parents = await ParentResolver(base: base).parents(of: [task], in: scope)
@@ -283,19 +317,19 @@ public final class WorkspaceScopedRepository: Repository {
     /// writes the same `workspaceFields()`).
     @discardableResult
     public func perform(_ command: StructureCommand) async throws -> CommandID {
-        try await base.perform(await placed(command))
+        try await base.perform(try await placed(command))
     }
 
     /// `command` with the current workspace written into a new top-level project or a new
     /// label that names none; nothing in the default workspace.
-    func placed(_ command: StructureCommand) async -> StructureCommand {
+    func placed(_ command: StructureCommand) async throws -> StructureCommand {
         switch command.intent {
         case let .createProject(id, name, color, nil, nil):
-            guard let workspace = await currentScope().workspaceIDForNewItems else { return command }
+            guard let workspace = try await hub.workspaceIDForNewItems() else { return command }
             return StructureCommand(
                 .createProject(id, name: name, color: color, parentID: nil, workspaceID: workspace), id: command.id)
         case let .createLabel(id, name, color, nil):
-            guard let workspace = await currentScope().workspaceIDForNewItems else { return command }
+            guard let workspace = try await hub.workspaceIDForNewItems() else { return command }
             return StructureCommand(.createLabel(id, name: name, color: color, workspaceID: workspace), id: command.id)
         default:
             return command
@@ -405,6 +439,12 @@ extension Repository {
     }
 }
 
+/// Why a ``WorkspaceScopedRepository`` did not write a new item.
+public enum WorkspaceScopeError: Error, Hashable, Sendable {
+    /// The account's workspaces could not be read, so nothing says where the item belongs.
+    case unavailable
+}
+
 /// The latest ``WorkspaceScope`` of one account, shared by every filtered stream of a
 /// ``WorkspaceScopedRepository``: one observation of the workspaces, the projects and the
 /// choice, however many lists are open.
@@ -430,6 +470,36 @@ actor WorkspaceScopeHub {
         continuation.onTermination = { _ in Task { await self.unsubscribe(token) } }
         startIfNeeded()
         return stream
+    }
+
+    /// The scope of the choice as it is now, read from the account when nothing subscribed
+    /// yet. It starts no observation: an App Intent reads once and is done.
+    func current() async throws -> WorkspaceScope {
+        if let known = latest, known.current == chosenWorkspace(in: known.workspaces) { return known }
+        // Not known yet, or the choice changed and the observation has not followed.
+        async let workspaces = currentValue(of: base.workspaces())
+        async let projects = currentValue(of: base.projects())
+        guard let workspaces = await workspaces, let projects = await projects else { throw Self.unavailable() }
+        return WorkspaceScope(workspaces: workspaces, projects: projects, chosen: selection.chosen)
+    }
+
+    /// ``WorkspaceScope/workspaceIDForNewItems`` of the choice as it is now. Needs the
+    /// workspaces only, so projects that cannot be read never hold up a capture.
+    func workspaceIDForNewItems() async throws -> WorkspaceID? {
+        var known = latest?.workspaces
+        if known == nil { known = await currentValue(of: base.workspaces()) }
+        guard let known else { throw Self.unavailable() }
+        return WorkspaceScope(workspaces: known, projects: [], chosen: selection.chosen).workspaceIDForNewItems
+    }
+
+    /// Why a read ended without a value.
+    private static func unavailable() -> any Error {
+        Task.isCancelled ? CancellationError() : WorkspaceScopeError.unavailable
+    }
+
+    /// What ``WorkspaceScope/current`` is for the stored choice among `workspaces`.
+    private func chosenWorkspace(in workspaces: [Workspace]) -> WorkspaceID? {
+        workspaces.count > 1 ? WorkspaceScope.resolve(selection.chosen, in: workspaces) : nil
     }
 
     /// Ends the observation and every subscription.
@@ -464,7 +534,7 @@ actor WorkspaceScopeHub {
 /// Finds the parent tasks the partition needs and a list does not hold: a task without
 /// a known project follows its parent task (upstream `Partition.taskRow`). Few tasks need
 /// this (subtasks without a project whose parent is listed elsewhere), so each is read
-/// once per list update through ``Repository/task(_:)``.
+/// once per list update through ``Repository/currentTask(_:)``.
 final class ParentResolver: Sendable {
     private let base: any Repository
 
@@ -482,7 +552,7 @@ final class ParentResolver: Sendable {
             rounds += 1
             var next: [TaskItem] = []
             for id in missing {
-                if let parent = await Self.first(of: base.task(id)) {
+                if let parent = try? await base.currentTask(id) {
                     found[id] = parent
                     next.append(parent)
                 }
@@ -490,12 +560,6 @@ final class ParentResolver: Sendable {
             missing = scope.missingParents(of: next, known: found).subtracting(tasks.map(\.id))
         }
         return found
-    }
-
-    /// The first value of a ``Repository/task(_:)`` stream.
-    static func first(of stream: AsyncStream<TaskItem?>) async -> TaskItem? {
-        for await value in stream { return value }
-        return nil
     }
 }
 

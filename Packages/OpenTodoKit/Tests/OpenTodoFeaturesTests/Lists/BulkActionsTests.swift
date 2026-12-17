@@ -86,6 +86,29 @@ private func item(_ id: TaskID, parent: TaskID? = nil, project: ProjectID? = nil
     return task
 }
 
+@Suite("Mac menu commands and what covers the list")
+struct MenuTasksTests {
+    @Test("Under Quick Add or a sheet the menu bar has no tasks to act on")
+    func covered() {
+        let rows = [item("a"), item("b")]
+        for ids: Set<TaskID> in [["a"], ["a", "b"]] {
+            let selection = BulkSelection(ids, in: rows)
+            #expect(selection.menuTasks(in: .none, isCovered: false)?.map(\.id) == ids.sorted { $0.rawValue < $1.rawValue })
+            #expect(selection.menuTasks(in: .none, isCovered: true) == nil)
+        }
+    }
+
+    @Test("Nor without a selection, or with a task the user may only view")
+    func readOnly() {
+        let team = Team(me: "me", memberships: [ProjectMembership(projectID: home, role: .viewer)])
+        let rows = [item("mine"), item("viewed", project: home)]
+        #expect(BulkSelection([], in: rows).menuTasks(in: team, isCovered: false) == nil)
+        #expect(BulkSelection(["mine"], in: rows).menuTasks(in: team, isCovered: false)?.map(\.id) == ["mine"])
+        #expect(BulkSelection(["viewed"], in: rows).menuTasks(in: team, isCovered: false) == nil)
+        #expect(BulkSelection(["mine", "viewed"], in: rows).menuTasks(in: team, isCovered: false) == nil)
+    }
+}
+
 @MainActor
 @Suite("Phone task selection")
 struct PhoneTaskSelectionTests {

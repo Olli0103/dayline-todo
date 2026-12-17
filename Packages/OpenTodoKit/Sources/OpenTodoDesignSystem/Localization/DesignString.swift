@@ -170,6 +170,8 @@ enum DesignString: String, CaseIterable, Sendable {
     case offlineMessage = "Your changes stay on this device and sync when you're back online."
     /// Offline during the sign-in, when nothing waits to sync yet.
     case offlineSignInMessage = "Connect to the internet to reach your server."
+    case certificateTitle = "Can't connect to your server securely"
+    case certificateMessage = "Its certificate couldn't be verified. Check the certificate on the server and the date on this device. A public Wi-Fi sign-in page can also cause this."
     case unreachableTitle = "Your server isn't reachable right now"
     case localDataKept = "Your local data stays on this device."
     case timeoutTitle = "Your server is taking too long to respond"
@@ -271,6 +273,7 @@ enum DesignString: String, CaseIterable, Sendable {
     case onboardingDemoDetail = "Connect your own server any time in Settings."
     case onboardingStartDemo = "Get Started"
     case onboardingClose = "Close"
+    case onboardingPrivacyPolicy = "Privacy Policy"
 
     // MARK: Comments (issue #159)
     case comments = "Comments"
@@ -364,6 +367,20 @@ enum DesignString: String, CaseIterable, Sendable {
     // MARK: Purge notice (issue #299)
     case purgedOneTitle = "A task with changes that weren't sent yet was deleted on the server."
     /// The argument is the number of tasks, at least 2.
+    // Reading and writing the local copy (LocalDataNoticePresentation).
+    case localReadFailedTitle =
+        "Couldn't read your tasks"
+    case localReadFailedDetail =
+        "The copy on this device can't be read right now. The lists may be out of date."
+    case unreadableOneTitle =
+        "A task can't be shown"
+    case unreadableManyTitle =
+        "%lld tasks can't be shown"
+    case unreadableDetail =
+        "The data stored for this on this device is damaged. Everything else is shown."
+    case storageFailedDetail =
+        "The storage on this device couldn't be read or written. Check the free space, then try again."
+
     case purgedManyTitle = "%lld tasks with changes that weren't sent yet were deleted on the server."
     case purgedOneDetail =
         "It was removed for good, or its shared project is no longer in your account, so its changes couldn't be kept."

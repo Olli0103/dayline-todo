@@ -47,7 +47,7 @@ struct FiltersScaffold<Rows: View>: View {
     var body: some View {
         switch phase {
         case .loading:
-            MacLoadingList()
+            MacLocalLoadingList(status: lists.status)
         case let .unavailable(error):
             MacUnavailableView(error: error) { await lists.status.retryFailedChanges() }
         case .waitingForSignIn:
@@ -99,11 +99,14 @@ struct FiltersScaffold<Rows: View>: View {
 
     @ViewBuilder
     private var banners: some View {
-        if lists.undo.failure != nil || lists.status.purgeNotice != nil || lists.status.banner != nil {
+        if lists.undo.failure != nil || lists.status.purgeNotice != nil || lists.status.banner != nil
+            || lists.status.localDataNotice != nil
+        {
             VStack(spacing: 8) {
                 if let failure = lists.undo.failure {
                     MacWriteFailureBanner(failure: failure, undo: lists.undo)
                 }
+                MacLocalDataBanner(status: lists.status)
                 if let notice = lists.status.purgeNotice {
                     MacPurgeNoticeBanner(notice: notice) { await lists.status.dismissPurgeNotice() }
                 }
@@ -154,7 +157,7 @@ struct FilterTaskRow: View {
         let avatar = lists.team.rowAvatar(of: task)
         HStack(spacing: 8) {
             // Refreshes due texts at midnight, as in every list.
-            TimelineView(.everyMinute) { timeline in
+            MinuteTimeline { now in
                 TaskRow(
                     task: task,
                     projectName: project?.name,
@@ -162,7 +165,7 @@ struct FilterTaskRow: View {
                     labelNames: labelNames,
                     assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
                     isAssignedToUser: avatar?.isUser ?? false,
-                    now: timeline.date,
+                    now: now,
                     isCompletionEnabled: !isReadOnly,
                     onToggleCompletion: { Task { await onToggleCompletion() } },
                     onRetrySync: { Task { await lists.status.retryFailedChanges() } }
@@ -177,6 +180,7 @@ struct FilterTaskRow: View {
             }
         }
         .contentShape(.rect)
+        .pointerHighlight()
         .onTapGesture(perform: onOpen)
         .taskRowActions(for: task, isEnabled: !isReadOnly)
         .taskListRowInsets()

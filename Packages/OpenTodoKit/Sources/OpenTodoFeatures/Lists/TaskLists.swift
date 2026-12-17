@@ -40,26 +40,38 @@ public final class TaskLists {
     /// The note drafts a task detail could not save and must not lose (issue #27): kept
     /// for the task's next detail in this window, never for another repository.
     public let noteDrafts: NoteDraftShelf
+    /// The account's unsaved title, notes, subtask and comment text, which survives the app
+    /// ending.
+    public let editDrafts: TaskEditDraftStore
     let now: @Sendable () -> Date
 
     /// - Parameters:
     ///   - repository: The data source (a `FixtureRepository` until the live one exists).
     ///   - owner: Whose data `repository` holds; the fixtures for previews and tests.
+    ///   - editDrafts: Where the account of `repository` keeps unsaved text; in memory by
+    ///     default.
     ///   - toastDuration: How long the undo toast stays.
     ///   - now: The clock for completion times and for the days Upcoming lists.
-    ///   - calendar: The user's calendar, for the days Upcoming lists and the part of the
-    ///     day a due time falls in.
+    ///   - calendar: Pins one calendar and time zone (tests, previews); `nil` follows
+    ///     `calendars`.
+    ///   - calendars: The user's calendar and time zone, for the days Upcoming lists and the
+    ///     part of the day a due time falls in. The lists follow a change while they run.
     public init(
         repository: any Repository,
         owner: RouteOwner = .fixtures,
+        editDrafts: TaskEditDraftStore? = nil,
         toastDuration: Duration = TransientUIDuration.undo,
         now: @escaping @Sendable () -> Date = { Date() },
-        calendar: Calendar = .current
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system
     ) {
         self.repository = repository
         self.owner = owner
         self.now = now
-        noteDrafts = NoteDraftShelf(repository: repository)
+        let calendars = calendar.map { .fixed($0) } ?? calendars
+        let editDrafts = editDrafts ?? TaskEditDraftStore()
+        self.editDrafts = editDrafts
+        noteDrafts = NoteDraftShelf(repository: repository, editDrafts: editDrafts)
         status = StatusModel(repository: repository)
         let undo = UndoCoordinator(repository: repository, toastDuration: toastDuration, now: now)
         let parentOffer = ParentCompletionOffer(repository: repository, undo: undo, now: now)
@@ -76,13 +88,13 @@ public final class TaskLists {
         status.structure = structure
         self.team = team
         assigned = AssignedModel(
-            repository: repository, undo: undo, status: status, projects: projects, calendar: calendar)
+            repository: repository, undo: undo, status: status, projects: projects, calendars: calendars)
         today = TodayModel(
-            repository: repository, undo: undo, status: status, projects: projects, team: team, calendar: calendar)
+            repository: repository, undo: undo, status: status, projects: projects, team: team, calendars: calendars)
         inbox = InboxModel(repository: repository, undo: undo, status: status)
         upcoming = UpcomingModel(
             repository: repository, undo: undo, status: status, projects: projects, team: team, now: now,
-            calendar: calendar)
+            calendars: calendars)
         undo.feedback.today = today
         undo.feedback.inbox = inbox
         undo.feedback.upcoming = upcoming
@@ -96,6 +108,7 @@ public final class TaskLists {
     public func run() async {
         await withDiscardingTaskGroup { group in
             group.addTask { await self.observeSubtasks() }
+            group.addTask { await self.editDrafts.removeDrafts(ofTasksMissingIn: self.repository) }
             group.addTask { await self.status.run() }
             group.addTask { await self.projects.run() }
             group.addTask { await self.labels.run() }
@@ -138,6 +151,6 @@ public final class TaskLists {
         let seed = repository.unscoped is LiveRepository ? nil : initialTask
         return TaskDetailModel(
             taskID: id, initialTask: seed, repository: repository, undo: undo, status: status,
-            projects: projects, team: team, noteDrafts: noteDrafts, now: now)
+            projects: projects, team: team, noteDrafts: noteDrafts, editDrafts: editDrafts, now: now)
     }
 }

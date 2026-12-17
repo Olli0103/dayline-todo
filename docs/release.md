@@ -6,11 +6,21 @@ Include a short user-facing changelog line in the pull request or use `none` for
 
 ## TestFlight approval
 
-Prepare two archives for the same revision. The universal iOS app, widgets and Share extension must each declare both iPhone and iPad. The iOS archive also carries the companion Watch app and complication. Build macOS separately. Before distribution, open the same TestFlight build on iPhone and iPad, resize the iPad window, check the sidebar and verify the Watch install from a paired iPhone.
+Prepare two archives for the same revision. The universal iOS app, widgets and Share extension must each declare both iPhone and iPad. The iOS archive also carries the companion Watch app and complication. Build macOS separately. Before distribution, open the same TestFlight build on iPhone and iPad and verify the Watch install from a paired iPhone.
+
+On iPad, check with a hardware keyboard and a trackpad:
+
+- Show and hide the sidebar, open a task beside its list and close it, in portrait and landscape.
+- Edit a title, then resize the window to its narrowest and back. The text and the keyboard stay in the field.
+- Hold `⌘` for the list of commands and try those in [the iPad keyboard reference](help/ipad-keyboard.md). `⌘⌫` in a text field deletes text, not the task.
+- Move through a list with the arrow keys and rest the pointer on rows, chips and sidebar items.
+- Open two windows side by side and one task in a window of its own. A tapped reminder opens in the window used last.
 
 Dispatch **Release CI** on `main`. For a squash merge of an internal owner PR, the workflow can reuse the latest successful PR run when the merge and PR have identical Git trees and the same base. It requires the complete private Apple matrix and all six groups plus the public package and aggregate jobs. Missing evidence, a different tree or a focused run selects Full CI. Select `force_full` to repeat all tests. Either route checks the changelog feed and validates unsigned iOS and macOS archives, including extensions and Watch. It has no signing credentials or upload step.
 
 The default local upload path and Xcode Cloud archive hook require a clean checkout and a successful latest Release CI run for that commit on `main`. If GitHub cannot confirm the run, retry after access returns. Local `--no-upload` remains available offline. For `--upload-only`, use the original clean revision. Rebuild archives with missing, dirty or mismatched revision records. Keep the existing signing, entitlement and device checks.
+
+The archive check also confirms that Labs is absent, that every bundle is named Dayline and that the privacy manifests are complete. See [App Review notes](app-review.md) for the reviewer text and the open points before a submission.
 
 ## Builds without a tag
 
@@ -36,7 +46,7 @@ Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources`; [`s
 | Sign-in window inside the app | `AccessLoginWebView.swift` (`WKWebView`, non-persistent store) | The system's TLS in WebKit | The sign-in pages only | The server's Cloudflare Access login and the identity provider it sends the user to |
 | Sign-in in the system browser | `WebAuthenticationBrowser.swift` (`ASWebAuthenticationSession`) | The browser's TLS; the app sees none of it | No | Cloudflare Access and the identity provider, from the browser |
 | Credentials at rest | `KeychainCredentialStore.swift` (`SecItem…`, `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`) | The system's Keychain | Credentials, not tasks | Nobody |
-| Files at rest | `LiveRepository+SQLite.swift` (database folder), `Accounts.swift` (account list), `WatchTransport.swift` (bridge files), `AvatarStore.swift` (profile pictures): data protection class "until first user authentication" | The system's file data protection. The database is plain SQLite through GRDB, without SQLCipher | Yes, at rest. The system's | Nobody |
+| Files at rest | `LiveRepository+SQLite.swift` (database folder), `Accounts.swift` (account list), `WatchTransport.swift` (Watch bridge files), `SharedContainer.swift` (iOS App Group files), `AvatarStore.swift` (profile pictures): data protection class "until first user authentication" | The system's file data protection. The database is plain SQLite through GRDB, without SQLCipher | Yes, at rest. The system's | Nobody |
 | iPhone and Watch link | `PhoneWatchLink.swift`, `WatchConnectivityLink.swift` (`WCSession`) | Apple's WatchConnectivity; the app adds nothing | Yes, in transit, by the system | The user's own paired Watch |
 | Random numbers | `NaClBox.swift` (`SecRandomCopyBytes`) | The system's generator, for the one-time key pair below | No | Nobody |
 | **Opening the Access sign-in handover** | `Curve25519.swift`, `Salsa20.swift`, `Poly1305.swift`, `NaClBox.swift` in `OpenTodoCredentials/NaCl`; called from `AccessHandover.swift` and `BrowserAccessLogin.swift` | **The app's own Swift code:** NaCl `crypto_box`, that is X25519 key agreement ([RFC 7748](https://www.rfc-editor.org/rfc/rfc7748)), HSalsa20 key derivation and XSalsa20-Poly1305 with a 256-bit key (published by D. J. Bernstein; Poly1305 also in [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439)). Checked against published test vectors | **No.** It decrypts one message per sign-in: the Access token that Cloudflare sealed to a key pair made for that sign-in. The key pair lives in memory until the sign-in ends. The app never encrypts with it (`seal` is internal and used by tests only) | Cloudflare's relay `login.cloudflareaccess.org`: the public key goes out, the sealed token comes back |

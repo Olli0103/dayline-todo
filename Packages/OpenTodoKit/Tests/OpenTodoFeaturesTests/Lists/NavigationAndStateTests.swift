@@ -141,6 +141,13 @@ struct ListStateTests {
         #expect(StatusBanner(down) == .serverUnreachable(lastSyncedAt: date, pendingChanges: 1))
     }
 
+    @Test("A certificate problem is named, although it is tried again by itself; it is never \"offline\"")
+    func certificate() {
+        #expect(AppError.certificate.isTransient)
+        let status = RepositoryStatus(pendingChangeCount: 1, lastError: .certificate)
+        #expect(StatusBanner(status) == .needsAttention(.certificate))
+    }
+
     @Test("Errors that need the user, such as an expired token, ask for attention")
     func needsAttention() {
         #expect(StatusBanner(RepositoryStatus(lastError: .expired)) == .needsAttention(.expired))

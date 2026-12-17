@@ -68,6 +68,15 @@ public struct OthersTasksFilter: Hashable, Sendable {
         }
     }
 
+    /// ``today(of:)`` with the tasks of the next `days` days (``Repository/todayAhead(days:)``).
+    public static func todayAhead(
+        of repository: any Repository, days: Int = TodayAhead.sharedDays
+    ) -> AsyncStream<TodayAhead> {
+        LatestValues.combine(repository.todayAhead(days: days), updates(of: repository)) { ahead, filter in
+            TodayAhead(tasks: filter.visible(ahead.tasks), through: ahead.through)
+        }
+    }
+
     /// The tasks completed today, as the Watch shows them: `repository`'s
     /// ``Repository/completedToday()`` without the tasks left out.
     public static func completedToday(of repository: any Repository) -> AsyncStream<[TaskItem]> {

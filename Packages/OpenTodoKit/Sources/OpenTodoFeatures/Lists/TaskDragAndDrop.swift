@@ -150,7 +150,7 @@ extension TaskLists {
     public func drop(_ task: TaskItem, onDay day: CalendarDay) async -> Bool {
         guard canMove(task) else { return false }
         var edited = task
-        edited.due = DueEditing.due(task.due, on: day)
+        edited.due = DueEditing.due(task.due, on: day, calendar: upcoming.calendar)
         guard let command = Command.update(task, to: edited) else { return true }
         return await undo.perform(command, action: .scheduled(.date(day)))
     }
@@ -158,8 +158,7 @@ extension TaskLists {
     /// The task with `id` as stored now (a drop carries only the ID), or `nil` when it is
     /// gone.
     public func storedTask(_ id: TaskID) async -> TaskItem? {
-        for await task in repository.task(id) { return task }
-        return nil
+        try? await repository.currentTask(id)
     }
 
     /// "Project › Section", or "Project" for No section, as the task detail's Section names
@@ -167,10 +166,7 @@ extension TaskLists {
     func headingName(_ projectID: ProjectID, _ sectionID: SectionID?) async -> String? {
         var section: String?
         if let sectionID {
-            for await sections in repository.sections(projectID) {
-                section = sections.first { $0.id == sectionID }?.name
-                break
-            }
+            section = try? await repository.currentSections(projectID).first { $0.id == sectionID }?.name
         }
         let name = [projects.name(for: projectID), section].compactMap { $0 }.joined(separator: " › ")
         return name.isEmpty ? nil : name
@@ -260,7 +256,7 @@ extension TaskLists {
         }
         guard canMove(task) else { return false }
         var edited = task
-        edited.due = DueEditing.due(task.due, on: day)
+        edited.due = DueEditing.due(task.due, on: day, calendar: upcoming.calendar)
         guard let command = Command.update(task, to: edited) else { return true }
         let line: DayOrder.Placement? =
             ids.indices.contains(index) ? .before(ids[index]) : ids.last.map { .after($0) }

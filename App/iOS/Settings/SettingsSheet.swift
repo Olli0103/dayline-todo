@@ -18,9 +18,9 @@ struct AccountToolbarItem: ToolbarContent {
     /// Everything the avatar resolves its look from: accent, light or dark mode,
     /// Increase Contrast, text size, the screen's scale and the account's picture.
     @Environment(\.self) private var environment
-    /// Light or dark, read on its own as well: the item's bitmap is drawn again whenever
-    /// it changes, and in the mode the bar is in now (issue #380: a bitmap drawn once kept
-    /// the light accent in dark mode).
+    /// Light or dark, read on its own as well, so the item's bitmap is the one of the mode
+    /// the bar is in now (issue #380: a bitmap drawn once kept the light accent in dark
+    /// mode).
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some ToolbarContent {
@@ -45,19 +45,22 @@ struct AccountToolbarItem: ToolbarContent {
 
     /// ``AccountAvatar`` drawn into a bitmap in the current environment, kept in its own
     /// colours (bar items are otherwise tinted as templates). The padding leaves room
-    /// for the sync-problem dot, which sits just outside the circle.
+    /// for the sync-problem dot, which sits just outside the circle. The same look is drawn
+    /// once (``AvatarImageCache``).
     @MainActor private var avatarImage: Image {
         var resolved = environment
         resolved.colorScheme = colorScheme
-        let renderer = ImageRenderer(
-            content: AccountAvatar(
-                account: account, hasSyncProblem: hasSyncProblem, picture: resolved.ownAvatarPicture)
-            .padding(2)
-            .environment(\.self, resolved))
-        renderer.scale = environment.displayScale
-        guard let image = renderer.cgImage else {
-            return Image(systemName: "person.crop.circle.fill")
+        let picture = resolved.ownAvatarPicture
+        let look = AvatarImageCache.Look(name: account?.accountName, hasSyncProblem: hasSyncProblem, in: resolved)
+        let image = AvatarImageCache.toolbar.image(for: look, picture: picture?.image) {
+            let renderer = ImageRenderer(
+                content: AccountAvatar(account: account, hasSyncProblem: hasSyncProblem, picture: picture)
+                    .padding(2)
+                    .environment(\.self, resolved))
+            renderer.scale = resolved.displayScale
+            return renderer.cgImage
         }
+        guard let image else { return Image(systemName: "person.crop.circle.fill") }
         return Image(decorative: image, scale: environment.displayScale).renderingMode(.original)
     }
 }
@@ -83,7 +86,7 @@ private struct AccountAvatar: View {
             .overlay(alignment: .topTrailing) {
                 if hasSyncProblem {
                     Circle()
-                        .fill(.orange)
+                        .fill(StatusTint(.attention))
                         .overlay(Circle().stroke(.background, lineWidth: 2))
                         .frame(width: size * 0.36, height: size * 0.36)
                         .offset(x: 2, y: -2)

@@ -168,7 +168,14 @@ public final class CalendarEventsModel {
     @ObservationIgnored private let now: @Sendable () -> Date
     /// The account's day start and the viewer's calendar the lists asked with.
     @ObservationIgnored private var dayStart = DayStart.midnight
-    @ObservationIgnored private var calendar = Calendar.current
+    @ObservationIgnored private var calendar = Calendar.autoupdatingCurrent
+    /// The zone and kind of ``calendar`` when the lists asked: an auto-updating calendar
+    /// equals itself after the device's time zone changed.
+    @ObservationIgnored private var shownIn: CalendarKey?
+    private struct CalendarKey: Equatable {
+        var zone: String
+        var kind: Calendar.Identifier
+    }
     /// The days the lists asked for: today through this day.
     @ObservationIgnored private var requested: ClosedRange<CalendarDay>?
     /// Counts reads, so an older read never replaces a newer one's events.
@@ -241,10 +248,10 @@ public final class CalendarEventsModel {
         let dayStart = DayStart(minutes: dayStartMinutes)
         let today = dayStart.day(of: now(), in: calendar)
         let lastDay = max(today, lastDay)
-        if dayStart != self.dayStart || calendar.timeZone != self.calendar.timeZone
-            || calendar.identifier != self.calendar.identifier || requested?.lowerBound != today
-        {
+        let shownIn = CalendarKey(zone: calendar.timeZone.identifier, kind: calendar.identifier)
+        if dayStart != self.dayStart || shownIn != self.shownIn || requested?.lowerBound != today {
             self.dayStart = dayStart
+            self.shownIn = shownIn
             self.calendar = calendar
             requested = today...lastDay
         } else if let requested, lastDay <= requested.upperBound {

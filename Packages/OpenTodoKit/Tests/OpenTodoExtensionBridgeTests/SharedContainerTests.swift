@@ -91,6 +91,46 @@ struct SharedContainerTests {
         #expect(container.readState()?.today.items.map(\.id) == ["a"])
     }
 
+    @Test("Every launch sets the file protection of the folder and everything an earlier build left in it")
+    func protectsExistingFiles() throws {
+        struct Refused: Error {}
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        var protected: [String] = []
+        container.protectExistingFiles { protected.append($0.lastPathComponent) }
+        #expect(protected.isEmpty, "No folder yet")
+
+        try container.writeState(todayState(items: [item("a")]))
+        try container.enqueue(
+            ExtensionCommand(
+                id: "c1", accountID: "account-1", action: .create(taskID: "new", title: "Milk", notes: nil),
+                issuedAt: referenceNow, source: .share))
+        try container.requestOpen(.quickAdd, at: referenceNow)
+        // One refusal does not keep the rest from being protected.
+        container.protectExistingFiles { file in
+            protected.append(file.lastPathComponent)
+            throw Refused()
+        }
+        #expect(
+            Set(protected) == [
+                container.url.lastPathComponent, "today.json", "queue", "c1.json", "open-request.json",
+            ])
+        #expect(protected.count == 5)
+
+        container.protectExistingFiles()
+        #expect(container.readState()?.today.items.map(\.id) == ["a"])
+        #expect(container.queuedCommands().map(\.id) == ["c1"])
+    }
+
+    @Test("Files are written whole, and on iPhone and Watch encrypted until the first unlock")
+    func writingOptions() {
+        #expect(SharedContainer.writingOptions.contains(.atomic))
+        #if os(iOS) || os(watchOS)
+        #expect(SharedContainer.writingOptions.contains(.completeFileProtectionUntilFirstUserAuthentication))
+        #endif
+    }
+
     @Test("Signed out carries no tasks, even when built with some")
     func signedOutIsEmpty() {
         let state = todayState(account: nil, items: [item("a")])

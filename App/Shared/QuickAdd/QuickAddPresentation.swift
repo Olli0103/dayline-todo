@@ -180,6 +180,7 @@ private struct QuickAddHostModifier: ViewModifier {
     @State private var isShowingRamble = false
     @State private var opensRamble = false
     @State private var bridge = QuickAddIntentBridge.shared
+    @Environment(\.takesRequests) private var takesRequests
     @Environment(\.repository) private var repository
     #if os(macOS)
     @Environment(\.undoManager) private var undoManager
@@ -203,6 +204,8 @@ private struct QuickAddHostModifier: ViewModifier {
             }
             .onAppear(perform: setUp)
             .onChange(of: bridge.openRequestCount) { _, _ in openForShortcut() }
+            // The request can arrive before its window is in front.
+            .onChange(of: takesRequests) { _, _ in openForShortcut() }
             .onChange(of: model.lastSaved, registerUndo)
             #if os(macOS)
             .onChange(of: quickEntrySaves.pendingCount, initial: true) { takeQuickEntrySaves() }
@@ -233,7 +236,7 @@ private struct QuickAddHostModifier: ViewModifier {
     }
 
     private func openForShortcut() {
-        guard QuickAddIntentBridge.shared.consumeOpenRequest() else { return }
+        guard takesRequests, QuickAddIntentBridge.shared.consumeOpenRequest() else { return }
         model.present(in: .inbox)
     }
 

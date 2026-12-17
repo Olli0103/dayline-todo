@@ -77,13 +77,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ortserinnerungen brauchen „Immer“, damit sie auch dann kommen, wenn Dayline geschlossen ist und du an einem Ort ankommst oder ihn verlässt. Dein Standort bleibt auf diesem iPhone und wird nie an deinen Server gesendet."
+            "value" : "Ortserinnerungen brauchen „Immer“, damit sie auch dann kommen, wenn Dayline geschlossen ist und du an einem Ort ankommst oder ihn verlässt. Dein Standort bleibt auf diesem Gerät und wird nie an deinen Server gesendet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Location reminders need “Always” to fire when you arrive at a place or leave it while Dayline is closed. Your position stays on this iPhone and is never sent to your server."
+            "value" : "Location reminders need “Always” to fire when you arrive at a place or leave it while Dayline is closed. Your position stays on this device and is never sent to your server."
           }
         }
       }
@@ -94,13 +94,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dayline verwendet deinen Standort nur für Ortserinnerungen. So erkennt die App, wenn du an einem Ort ankommst oder ihn verlässt. Dein Standort bleibt auf diesem iPhone."
+            "value" : "Dayline verwendet deinen Standort nur für Ortserinnerungen. So erkennt die App, wenn du an einem Ort ankommst oder ihn verlässt. Dein Standort bleibt auf diesem Gerät."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dayline uses your location only for location reminders, to notice when you arrive at a place or leave it. Your position stays on this iPhone."
+            "value" : "Dayline uses your location only for location reminders, to notice when you arrive at a place or leave it. Your position stays on this device."
           }
         }
       }

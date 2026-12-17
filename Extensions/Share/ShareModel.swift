@@ -1,6 +1,10 @@
+// Apple platforms only: the package's Mac tests compile this file too (ShareModelTests), and
+// Linux has no share sheet.
+#if os(iOS) || os(macOS)
 import Foundation
 import Observation
 import OpenTodoExtensionBridge
+import OpenTodoModel
 import UniformTypeIdentifiers
 
 /// The Share extension's state ("Save as task", WP-51): reads what the share sheet hands
@@ -30,11 +34,18 @@ final class ShareModel {
     var notes = ""
     /// The last save could not be written into the App Group folder.
     private(set) var saveFailed = false
+    /// The task is queued and the sheet is closing. It stays on screen and takes taps for a
+    /// moment, so from here on neither Save nor Cancel does anything.
+    private(set) var isSaved = false
 
     private let context: NSExtensionContext?
     private let container: SharedContainer?
     /// The account the sheet opened for (``load()``); the task is queued only for it.
     @ObservationIgnored private var destination: SharedAccount?
+    /// One sheet saves one task: every attempt uses the same IDs, so a retry replaces what a
+    /// failed attempt may have left in the queue instead of adding a second task.
+    private let taskID = TaskID.generate()
+    private let commandID = CommandID.generate()
 
     init(context: NSExtensionContext?, container: SharedContainer? = AppGroup.container) {
         self.context = context
@@ -47,7 +58,7 @@ final class ShareModel {
     }
 
     var canSave: Bool {
-        phase == .editing && draft.canSave
+        phase == .editing && !isSaved && draft.canSave
     }
 
     /// Checks the account first (a signed-out device says so at once), then reads the items.
@@ -77,12 +88,16 @@ final class ShareModel {
     }
 
     /// Queues the task and closes the share sheet; tells a running app to take it in at once.
+    /// Only the first successful save counts; after a failed one Save works again.
     func save() {
         guard canSave, let container else { return }
         saveFailed = false
         do {
-            switch try container.queueSharedTask(draft, at: Date(), shownFor: destination) {
+            switch try container.queueSharedTask(
+                draft, at: Date(), shownFor: destination, taskID: taskID, commandID: commandID)
+            {
             case .queued:
+                isSaved = true
                 AppGroup.notifyApp()
                 context?.completeRequest(returningItems: nil, completionHandler: nil)
             case .notSignedIn:
@@ -98,6 +113,7 @@ final class ShareModel {
     }
 
     func cancel() {
+        guard !isSaved else { return }
         context?.cancelRequest(withError: CocoaError(.userCancelled))
     }
 
@@ -145,3 +161,4 @@ final class ShareModel {
         }
     }
 }
+#endif

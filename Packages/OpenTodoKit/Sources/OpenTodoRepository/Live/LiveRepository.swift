@@ -161,7 +161,10 @@ public actor LiveRepository: Repository {
 
     let store: any LocalStore
     let clock: LiveRepositoryClock
-    let calendar: Calendar
+    /// The user's calendar and time zone, read again for every calculation and stream.
+    let calendars: CalendarProvider
+    /// The calendar now. A write takes one copy, so its ops never mix two time zones.
+    nonisolated var calendar: Calendar { calendars.current }
     private let options: Options
     private let dayChanges: DayChangeSignal
 
@@ -169,6 +172,7 @@ public actor LiveRepository: Repository {
     private nonisolated let todayRowsFeed = SharedObservation<AccountList, TodayBuckets>()
     private nonisolated let upcomingRowsFeed = SharedObservation<AccountList, [UpcomingDay]>()
     private nonisolated let countsFeed = SharedObservation<AccountList, OpenTaskCounts>()
+    private nonisolated let completedCountsFeed = SharedObservation<AccountList, [ProjectID: Int]>()
     private nonisolated let inboxRowsFeed = SharedObservation<AccountList, [TaskItem]>()
     private nonisolated let projectRowsFeed = SharedObservation<ProjectID, [TaskItem]>()
     private nonisolated let groupedRowsFeed = SharedObservation<ProjectID, [SectionGroup]>()
@@ -216,6 +220,9 @@ public actor LiveRepository: Repository {
     let quickAddParseLimiter = QuickAddParseLimiter()
     /// Counts for Settings diagnostics over this account session. No request data is retained.
     public internal(set) var quickAddParseFailures: [QuickAddParseFailure: Int] = [:]
+    /// The workspace directory and the memberships as last read (``workspaces()``, ``team()``).
+    let workspaceDirectory = LastRead<[Workspace]>(empty: []) { try WorkspaceDirectory.read($0) }
+    let teamDirectory = LastRead<[ProjectMembership]>(empty: []) { try TeamDirectory.read($0) }
     /// Signals a dismissed purge notice to ``purgedUnsentChanges()`` (issue #299) and a
     /// discarded refusal to ``refusedStructureChanges()`` (issue #26).
     private let noticeDismissals = ChangeSignal()
@@ -224,8 +231,11 @@ public actor LiveRepository: Repository {
     ///   - store: the local working copy and outbox (``SQLiteLocalStore`` in the app).
     ///   - client: the API client for the signed-in server.
     ///   - clock: time and sleeping.
-    ///   - calendar: the user's calendar and time zone, for Today, Upcoming and the counts.
-    ///     "Today" starts at the account's synced day start (``dayStartMinutes``).
+    ///   - calendar: pins one calendar and time zone (tests); `nil` follows `calendars`.
+    ///   - calendars: the user's calendar and time zone, for Today, Upcoming, the counts and
+    ///     the reminder times a due change writes. "Today" starts at the account's synced day
+    ///     start (``dayStartMinutes``). When it changes (travel), the lists and counts are
+    ///     re-evaluated and the wait for the next day starts over.
     ///   - options: see ``Options``.
     ///   - dayChanges: when Today, Upcoming and the counts must be re-evaluated; by
     ///     default at every start of day of `calendar` (midnight plus the day start).
@@ -240,15 +250,16 @@ public actor LiveRepository: Repository {
         store: any LocalStore,
         client: OpenTodoClient,
         clock: LiveRepositoryClock = .system,
-        calendar: Calendar = .current,
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system,
         options: Options = Options(),
         dayChanges: DayChangeSignal? = nil,
         userID: UserID? = nil,
         avatarFolder: URL? = nil
     ) {
         self.init(
-            store: store, transport: client, clock: clock, calendar: calendar, options: options,
-            dayChanges: dayChanges, occurrences: client, placeSearch: client, quickAddParse: client, identity: client,
+            store: store, transport: client, clock: clock, calendar: calendar, calendars: calendars,
+            options: options, dayChanges: dayChanges, occurrences: client, placeSearch: client, quickAddParse: client, identity: client,
             userID: userID, avatars: client, avatarFolder: avatarFolder)
     }
 
@@ -258,7 +269,8 @@ public actor LiveRepository: Repository {
         store: any LocalStore,
         transport: any SyncTransport,
         clock: LiveRepositoryClock,
-        calendar: Calendar,
+        calendar: Calendar? = nil,
+        calendars: CalendarProvider = .system,
         options: Options,
         dayChanges: DayChangeSignal?,
         occurrences: (any OccurrenceTransport)? = nil,
@@ -277,23 +289,24 @@ public actor LiveRepository: Repository {
         self.identity = AccountIdentity(userID)
         self.store = store
         self.clock = clock
-        self.calendar = calendar
+        let calendars = calendar.map { .fixed($0) } ?? calendars
+        self.calendars = calendars
         self.options = options
-        let timeZone = calendar.timeZone
         let afterPull = AfterPullForwarder()
         let syncEngine = SyncEngine(
             store: store, transport: transport, clock: SyncEngineClock(now: clock.now, sleep: clock.sleep),
             configuration: SyncEngineConfiguration(
                 opsPerRequest: options.batchSize, automaticSync: options.autoSync, retry: options.flushRetry,
-                jitter: options.jitter, timeZone: { timeZone }),
+                jitter: options.jitter, timeZone: { calendars.current.timeZone }),
             afterPull: { _ in await afterPull.run() })
         self.syncEngine = syncEngine
         let dayStart = AccountDayStart()
         self.dayStart = dayStart
-        self.dayChanges = (dayChanges ?? .dayStarts(calendar: calendar, clock: clock) { dayStart.current })
+        self.dayChanges = (dayChanges ?? .dayStarts(calendars: calendars, clock: clock) { dayStart.current })
+            .merging(DayChangeSignal(changes: calendars.changes))
             .merging(
                 dayStart.changes(
-                    store: store, calendar: calendar, now: clock.now, activity: { syncEngine.activity() }))
+                    store: store, calendars: calendars, now: clock.now, activity: { syncEngine.activity() }))
         // Issue #223: after every pull, a series that stands on a recorded date moves on.
         afterPull.forward { [weak self] in await self?.repairSeriesAfterPull() }
     }
@@ -306,52 +319,66 @@ public actor LiveRepository: Repository {
 
     // MARK: - Reads
 
+    /// Starts `query` with the calendar and the account's "now" of the moment, and again on
+    /// every day or time zone change. Holds no reference to the repository.
+    private nonisolated func observing<Element: Sendable>(
+        _ query: @escaping @Sendable (any LocalStore, Calendar, @escaping @Sendable () -> Date) -> AsyncStream<Element>
+    ) -> @Sendable () -> AsyncStream<Element> {
+        let (store, calendars, now, dayStart, dayChanges) = (store, calendars, clock.now, dayStart, dayChanges)
+        return {
+            dayChanges.restarting {
+                let calendar = calendars.current
+                return query(store, calendar, dayStart.logicalNow(now, calendar: calendar))
+            }
+        }
+    }
+
     package nonisolated func spotlightTasks() -> AsyncStream<[TaskSummary]> {
-        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        return dayChanges.restarting { store.observeSpotlightTasks(calendar: calendar, now: now) }
-            .mapDistinct { $0 }
+        observing { $0.observeSpotlightTasks(calendar: $1, now: $2) }().mapDistinct { $0 }
     }
 
     /// Today, re-evaluated after every change and on every day change (the store's query
     /// does not tick at midnight on its own, so the stream re-subscribes). The day starts
     /// at the account's day start (``dayStartMinutes``).
     public nonisolated func today() -> AsyncStream<TodayBuckets> {
+        observing { $0.observeToday(calendar: $1, now: $2) }()
+    }
+
+    /// ``today()`` as it will be `days` days from now, which holds every task that is in
+    /// Today on a day up to then (``TodayAhead``): one query, so the days never disagree.
+    public nonisolated func todayAhead(days: Int) -> AsyncStream<TodayAhead> {
         let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        return dayChanges.restarting { store.observeToday(calendar: calendar, now: now) }
+        let later: @Sendable () -> Date = { calendar.date(byAdding: .day, value: days, to: now()) ?? now() }
+        return dayChanges.restarting { store.observeToday(calendar: calendar, now: later) }
+            .mapDistinct { TodayAhead(tasks: $0.all, through: CalendarDay(later(), in: calendar)) }
     }
 
     /// Upcoming, re-evaluated after every change and on every day change, like ``today()``.
     public nonisolated func upcoming() -> AsyncStream<[UpcomingDay]> {
-        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        return dayChanges.restarting { store.observeUpcoming(calendar: calendar, now: now) }
+        observing { $0.observeUpcoming(calendar: $1, now: $2) }()
     }
 
     /// The counts, re-evaluated after every change and on every day change (the Today
     /// count depends on the date), like ``today()``.
     public nonisolated func openTaskCounts() -> AsyncStream<OpenTaskCounts> {
-        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        return dayChanges.restarting { store.observeOpenTaskCounts(calendar: calendar, now: now) }
+        observing { $0.observeOpenTaskCounts(calendar: $1, now: $2) }()
     }
 
     public nonisolated func todayRows() -> AsyncStream<TodayBuckets> {
-        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
-        return todayRowsFeed.stream(.current) {
-            dayChanges.restarting { store.observeTodayRows(calendar: calendar, now: now) }
-        }
+        todayRowsFeed.stream(.current, observe: observing { $0.observeTodayRows(calendar: $1, now: $2) })
     }
 
     public nonisolated func upcomingRows() -> AsyncStream<[UpcomingDay]> {
-        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
-        return upcomingRowsFeed.stream(.current) {
-            dayChanges.restarting { store.observeUpcomingRows(calendar: calendar, now: now) }
-        }
+        upcomingRowsFeed.stream(.current, observe: observing { $0.observeUpcomingRows(calendar: $1, now: $2) })
     }
 
     public nonisolated func sidebarCounts() -> AsyncStream<OpenTaskCounts> {
-        let (store, calendar, now, dayChanges) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar), dayChanges)
-        return countsFeed.stream(.current) {
-            dayChanges.restarting { store.observeOpenTaskCounts(calendar: calendar, now: now) }
-        }
+        countsFeed.stream(.current, observe: observing { $0.observeOpenTaskCounts(calendar: $1, now: $2) })
+    }
+
+    public nonisolated func completedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
+        let store = store
+        return completedCountsFeed.stream(.current) { store.observeCompletedTaskCounts() }
     }
 
     public nonisolated func inboxRows() -> AsyncStream<[TaskItem]> {
@@ -436,16 +463,36 @@ public actor LiveRepository: Repository {
         store.observeVisibleTask(id)
     }
 
+    public nonisolated func currentTask(_ id: TaskID) async throws -> TaskItem? {
+        try await store.visibleTaskSnapshot(id)
+    }
+
+    public nonisolated func currentSubtasks(of taskID: TaskID) async throws -> [TaskItem] {
+        try await store.subtasksSnapshot(of: taskID)
+    }
+
+    public nonisolated func currentProjects() async throws -> [Project] {
+        try await store.projectsSnapshot()
+    }
+
+    public nonisolated func currentSections(_ projectID: ProjectID) async throws -> [ProjectSection] {
+        try await store.sectionsSnapshot(projectID)
+    }
+
+    public nonisolated func localDataHealth() -> AsyncStream<LocalDataHealth> { store.observeDataHealth() }
+
+    public nonisolated func retryLocalReads() { store.retryFailedReads() }
+
     /// Read (``CompleteSubtasksPreference``) now, after every change of the outbox and
     /// after every change of the sync engine's activity (``writablePreferenceSwitch(_:)``).
-    /// A store that cannot be read yields `false` (the default: complete the subtasks).
+    /// Without any readable value `false` (the default: complete the subtasks).
     public nonisolated func keepsOpenSubtasks() -> AsyncStream<Bool> {
         writablePreferenceSwitch { store in try await CompleteSubtasksPreference.keepsOpenSubtasks(in: store) }
     }
 
     /// Read (``TodayAssigneesPreference``) now, after every change of the outbox and after
-    /// every change of the sync engine's activity (``writablePreferenceSwitch(_:)``). A
-    /// store that cannot be read yields `false` (the default: others' tasks hidden).
+    /// every change of the sync engine's activity (``writablePreferenceSwitch(_:)``).
+    /// Without any readable value `false` (the default: others' tasks hidden).
     public nonisolated func showsOthersTasks() -> AsyncStream<Bool> {
         writablePreferenceSwitch { store in try await TodayAssigneesPreference.showsOthersTasks(in: store) }
     }
@@ -455,7 +502,7 @@ public actor LiveRepository: Repository {
     /// repeats. A change made on this device enters the outbox and counts at once; one made
     /// on another device arrives when a sync run pulls it, and every run that reaches the
     /// server ends with an activity change, so it shows up once the run that pulled it has
-    /// stored it. A store that cannot be read yields `false`.
+    /// stored it. A failed read keeps the last value; `false` when there is none.
     nonisolated func writablePreferenceSwitch(
         _ read: @escaping @Sendable (any LocalStore) async throws -> Bool
     ) -> AsyncStream<Bool> {
@@ -463,8 +510,8 @@ public actor LiveRepository: Repository {
     }
 
     /// A `user_prefs` value this device also writes, read as
-    /// ``writablePreferenceSwitch(_:)`` reads a switch; a store that cannot be read yields
-    /// `unreadable`.
+    /// ``writablePreferenceSwitch(_:)`` reads a switch. A failed read keeps the last value;
+    /// `unreadable` when there is none.
     nonisolated func writablePreference<Value: Equatable & Sendable>(
         default unreadable: Value, _ read: @escaping @Sendable (any LocalStore) async throws -> Value
     ) -> AsyncStream<Value> {
@@ -484,7 +531,7 @@ public actor LiveRepository: Repository {
             }
             var last: Value?
             for await _ in changes {
-                let value = (try? await read(store)) ?? unreadable
+                let value = (try? await read(store)) ?? last ?? unreadable
                 guard value != last else { continue }
                 last = value
                 continuation.yield(value)
@@ -498,8 +545,8 @@ public actor LiveRepository: Repository {
 
     /// The account's day order (``UserPreferences/dayOrder(in:)-(LocalStore)``, issue #390),
     /// read now, after every change of the outbox (a move made here) and after every
-    /// change of the sync engine's activity (one made elsewhere), without repeats. A store
-    /// that cannot be read yields ``DayOrderSettings/none``.
+    /// change of the sync engine's activity (one made elsewhere), without repeats. A
+    /// failed read keeps the last order; ``DayOrderSettings/none`` only before the first.
     public nonisolated func dayOrder() -> AsyncStream<DayOrderSettings> {
         writablePreference(default: .none) { store in try await UserPreferences.dayOrder(in: store) }
     }
@@ -517,17 +564,17 @@ public actor LiveRepository: Repository {
     }
 
     /// The workspace directory the last exchange stored (``WorkspaceDirectory``, issue #196),
-    /// re-read after every sync activity, without repeats; empty when the store cannot be
-    /// read.
+    /// re-read after every sync activity, without repeats. A failed read keeps the last
+    /// directory that was read (``LastRead``).
     public nonisolated func workspaces() -> AsyncStream<[Workspace]> {
-        let store = store
+        let (store, directory) = (store, workspaceDirectory)
         let activity = syncEngine.activity()
         let (stream, continuation) = AsyncStream.makeStream(
             of: [Workspace].self, bufferingPolicy: .bufferingNewest(1))
         let task = Task {
             var last: [Workspace]?
             for await _ in activity {
-                let value = (try? await store.write { tx in try WorkspaceDirectory.read(tx) }) ?? []
+                let value = await directory(store)
                 guard value != last else { continue }
                 last = value
                 continuation.yield(value)
@@ -540,10 +587,10 @@ public actor LiveRepository: Repository {
 
     /// The account's ID and the memberships the last exchange stored (``TeamDirectory``,
     /// issue #159), re-read after every sync activity and once the account's ID becomes
-    /// known (``AccountIdentity``), without repeats; no memberships when the store cannot be
-    /// read.
+    /// known (``AccountIdentity``), without repeats. A failed read keeps the last
+    /// memberships that were read (``LastRead``).
     public nonisolated func team() -> AsyncStream<Team> {
-        let (store, identity, server) = (store, identity, identityTransport)
+        let (store, identity, server, directory) = (store, identity, identityTransport, teamDirectory)
         let activity = syncEngine.activity()
         let identityActivity = syncEngine.activity()
         let identities = identity.changes()
@@ -562,7 +609,7 @@ public actor LiveRepository: Repository {
             }
             var last: Team?
             for await _ in changes {
-                let memberships = (try? await store.write { tx in try TeamDirectory.read(tx) }) ?? []
+                let memberships = await directory(store)
                 let value = Team(me: identity.current, memberships: memberships)
                 guard value != last else { continue }
                 last = value
@@ -610,7 +657,8 @@ public actor LiveRepository: Repository {
     }
 
     /// A synced `user_prefs` switch read with `read` now and again after every change of
-    /// the sync engine's activity, without repeats; `false` when the store cannot be read.
+    /// the sync engine's activity, without repeats. A failed read keeps the last value;
+    /// `false` when there is none.
     nonisolated func preferenceSwitch(
         _ read: @escaping @Sendable (any LocalStore) async throws -> Bool
     ) -> AsyncStream<Bool> {
@@ -620,7 +668,7 @@ public actor LiveRepository: Repository {
         let task = Task {
             var last: Bool?
             for await _ in activity {
-                let value = (try? await read(store)) ?? false
+                let value = (try? await read(store)) ?? last ?? false
                 guard value != last else { continue }
                 last = value
                 continuation.yield(value)
@@ -681,9 +729,9 @@ public actor LiveRepository: Repository {
     /// issue #139): with 04:30, a task completed yesterday evening is still listed at
     /// 02:00. A changed day start restarts the stream with the new value.
     public nonisolated func completedToday() -> AsyncStream<[TaskItem]> {
-        let (store, calendar, now, dayStart) = (store, calendar, clock.now, dayStart)
+        let (store, calendars, now, dayStart) = (store, calendars, clock.now, dayStart)
         return dayChanges.restarting {
-            store.observeCompletedToday(calendar: calendar, dayStartMinutes: dayStart.currentMinutes, now: now)
+            store.observeCompletedToday(calendar: calendars.current, dayStartMinutes: dayStart.currentMinutes, now: now)
         }
     }
 
@@ -711,8 +759,8 @@ public actor LiveRepository: Repository {
     /// and again after every change of the sync engine's activity. The register only
     /// changes when a sync run pulls it (this client never writes `week_start`), and every
     /// run that reaches the server ends with an activity change, so a new value shows up
-    /// once the run that pulled it has stored it. A store that cannot be read yields
-    /// ``WeekStart/system``.
+    /// once the run that pulled it has stored it. A failed read keeps the last value;
+    /// ``WeekStart/system`` when there is none.
     public nonisolated func weekStart() -> AsyncStream<WeekStart> {
         let store = store
         let activity = syncEngine.activity()
@@ -720,7 +768,7 @@ public actor LiveRepository: Repository {
         let task = Task {
             var last: WeekStart?
             for await _ in activity {
-                let value = (try? await UserPreferences.weekStart(in: store)) ?? .system
+                let value = (try? await UserPreferences.weekStart(in: store)) ?? last ?? .system
                 guard value != last else { continue }
                 last = value
                 continuation.yield(value)
@@ -812,8 +860,8 @@ public actor LiveRepository: Repository {
 
     /// Tasks with unsent changes that a sync exchange deleted because the server purged
     /// them or their shared project left the account (``PurgedUnsentChanges``, issue
-    /// #299), read after every sync activity and every dismissal, without repeats; 0 when
-    /// the store cannot be read.
+    /// #299), read after every sync activity and every dismissal, without repeats. A failed
+    /// read keeps the last count; 0 when there is none.
     public nonisolated func purgedUnsentChanges() -> AsyncStream<Int> {
         let store = store
         let activity = syncEngine.activity()
@@ -830,7 +878,7 @@ public actor LiveRepository: Repository {
         let task = Task {
             var last: Int?
             for await _ in events {
-                let value = (try? await store.write { tx in try PurgedUnsentChanges.count(tx) }) ?? 0
+                let value = (try? await store.read { tx in try PurgedUnsentChanges.count(tx) }) ?? last ?? 0
                 guard value != last else { continue }
                 last = value
                 continuation.yield(value)
@@ -852,7 +900,8 @@ public actor LiveRepository: Repository {
 
     /// The refused changes to projects, sections and labels of this account's store
     /// (``RefusedStructureChanges``, issue #26), read after every sync activity and every
-    /// dismissal, without repeats; none when the store cannot be read.
+    /// dismissal, without repeats. A failed read keeps the last list. In a write transaction:
+    /// reading also drops the records of items that are gone.
     public nonisolated func refusedStructureChanges() -> AsyncStream<[RefusedStructureChange]> {
         let store = store
         let activity = syncEngine.activity()
@@ -870,7 +919,7 @@ public actor LiveRepository: Repository {
         let task = Task {
             var last: [RefusedStructureChange]?
             for await _ in events {
-                let value = (try? await store.write { tx in try RefusedStructureChanges.changes(in: tx) }) ?? []
+                let value = (try? await store.write { tx in try RefusedStructureChanges.changes(in: tx) }) ?? last ?? []
                 guard value != last else { continue }
                 last = value
                 continuation.yield(value)

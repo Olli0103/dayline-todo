@@ -19,7 +19,7 @@ public enum UserPreferences {
     /// out of range reads as `"00:00"`, midnight, and is kept as stored)" (docs/sync.md,
     /// "Schema (v1)"). Returns 0 when no value was synced.
     public static func dayStartMinutes(in store: any LocalStore) async throws -> Int {
-        let register = try await store.write { tx in try tx.fieldRegister(entity, field: "day_start") }
+        let register = try await store.read { tx in try tx.fieldRegister(entity, field: "day_start") }
         guard let register, let text = try? JSONDecoder().decode(String.self, from: register.value) else {
             return 0
         }
@@ -31,7 +31,7 @@ public enum UserPreferences {
     /// ``WeekStart/system`` when no value was synced or the value is not a string; unknown
     /// strings read as ``WeekStart/system`` too (``WeekStart/init(wireValue:)``).
     public static func weekStart(in store: any LocalStore) async throws -> WeekStart {
-        let register = try await store.write { tx in try tx.fieldRegister(entity, field: "week_start") }
+        let register = try await store.read { tx in try tx.fieldRegister(entity, field: "week_start") }
         guard let register, let text = try? JSONDecoder().decode(String.self, from: register.value) else {
             return .system
         }
@@ -81,6 +81,6 @@ public enum UserPreferences {
 
     /// ``dayOrder(in:)-(LocalStoreTransaction)`` in a transaction of its own.
     public static func dayOrder(in store: any LocalStore) async throws -> DayOrderSettings {
-        try await store.write { tx in try dayOrder(in: tx) }
+        try await store.read { tx in try dayOrder(in: tx) }
     }
 }

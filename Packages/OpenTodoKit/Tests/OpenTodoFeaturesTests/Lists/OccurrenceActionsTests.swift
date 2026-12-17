@@ -4,6 +4,7 @@ import OpenTodoAPI
 import OpenTodoFeatures
 import OpenTodoFixtures
 import OpenTodoModel
+import OpenTodoPersistence
 import OpenTodoRepository
 
 /// Completing and skipping the current occurrence of a repeating task from a window
@@ -130,15 +131,21 @@ struct OccurrenceActionsTests {
         #expect(WriteFailure.Reason(forbidden) == .readOnly)
         #expect(WriteFailure.Reason(OpenTodoRefusal(statusCode: 400, code: .notAnOccurrence)) == .conflict)
         #expect(WriteFailure.Reason(AppError.offline) == .needsConnection(.offline))
+        #expect(WriteFailure.Reason(AppError.certificate) == .needsConnection(.certificate))
         #expect(WriteFailure.Reason(AppError.timeout()) == .needsConnection(.timeout()))
         #expect(WriteFailure.Reason(AppError.tunnelUnavailable()) == .needsConnection(.tunnelUnavailable()))
         #expect(WriteFailure.Reason(AppError.server(statusCode: 503)) == .error(.server(statusCode: 503)))
         let taken = CommandError.unsupported(series.id, .seriesDateTaken)
         #expect(WriteFailure.Reason(taken) == .unsupported(.seriesDateTaken))
+        // The device's own database: the change still fits the task, so Retry may help.
+        #expect(WriteFailure.Reason(LocalStoreError.corruptValue("due")) == .storage)
+        #expect(WriteFailure.Reason(LocalStoreError.duplicateOpID("op")) == .conflict)
+        #expect(WriteFailure.Reason(CommandError.taskNotFound(series.id)) == .conflict)
         let skip = OccurrenceAction(kind: .skip, seriesID: series.id, date: today, at: Fixtures.referenceDate)
         let operation = WriteFailure.Operation.occurrence(skip, .skipped(title: series.title))
         #expect(WriteFailure(reason: .needsConnection(.offline), operation: operation).canRetry)
         #expect(!WriteFailure(reason: .readOnly, operation: operation).canRetry)
+        #expect(WriteFailure(reason: .storage, operation: operation).canRetry)
     }
 
     @Test("The task detail skips the occurrence it shows")

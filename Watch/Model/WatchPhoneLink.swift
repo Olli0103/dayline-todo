@@ -21,6 +21,9 @@ protocol WatchPhoneLink: AnyObject {
     /// Sends a batch of commands, oldest first: as an immediate message when the iPhone
     /// is reachable, and through the queued channel when ``WatchDelivery/needsGuaranteedDelivery``.
     func send(_ delivery: WatchDelivery)
+    /// Asks the iPhone for the latest snapshot, as an immediate message only: a queued
+    /// request would be answered long after the next snapshot came anyway.
+    func requestSnapshot(_ request: WatchSnapshotRequest)
 }
 
 #if DEBUG
@@ -66,6 +69,9 @@ final class SimulatedPhoneLink: WatchPhoneLink {
             }
         }
     }
+
+    /// The pretend iPhone's Today never changes.
+    func requestSnapshot(_ request: WatchSnapshotRequest) {}
 
     private func deliver(_ command: WatchCommand) {
         let timing = timing

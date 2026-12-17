@@ -106,16 +106,16 @@ struct CompletedTaskRow: View {
     private var completedRow: some View {
         let decision = lists.team.reopenDecision(for: task)
         let project = task.projectID.flatMap { lists.projects.project($0) }
-        return NavigationLink(value: ListRoute.task(task.id)) {
+        return TaskRowLink(task: task.id) {
             VStack(alignment: .leading, spacing: 4) {
-                TimelineView(.everyMinute) { timeline in
+                MinuteTimeline { now in
                     TaskRow(
                         task: task,
                         projectName: project?.name,
                         projectColor: project?.color,
                         labelNames: lists.labels.names(for: task),
                         context: context,
-                        now: timeline.date,
+                        now: now,
                         isCompletionEnabled: decision.isAllowed,
                         onToggleCompletion: { Task { await onReopen() } },
                         onRetrySync: { Task { await lists.status.retryFailedChanges() } }
@@ -135,7 +135,7 @@ struct CompletedTaskRow: View {
             }
         }
         .accessibilityValue(decision.explanation.map(CompletedText.refusal) ?? Text(verbatim: ""))
-        .navigationLinkIndicatorVisibility(.hidden)
+        .pointerHighlight()
         .taskListRowInsets()
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if decision.isAllowed {
@@ -158,6 +158,7 @@ struct CompletedTaskRow: View {
         .modifier(RowFocusReceiver(row: task.id.rawValue))
         .accessibilityIdentifier("task-row-\(task.id.rawValue)")
         .id(task.id.rawValue)
+        .tag(task.id)
         .onAppear { tracker?.appeared(task.id.rawValue) }
         .onDisappear { tracker?.disappeared(task.id.rawValue) }
     }

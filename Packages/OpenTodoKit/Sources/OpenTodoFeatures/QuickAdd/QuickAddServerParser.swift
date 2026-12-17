@@ -22,7 +22,7 @@ public struct ServerQuickAddParser: QuickAddParsing {
 
     /// The app's parser, on the account's repository.
     public init(
-        repository: any Repository, calendar: Calendar = .current, now: @escaping @Sendable () -> Date = { Date() }
+        repository: any Repository, calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.init(calendar: calendar, now: now) { line, today, wallTime in
             try await repository.parseQuickAdd(line, today: today, now: wallTime)
@@ -30,7 +30,7 @@ public struct ServerQuickAddParser: QuickAddParsing {
     }
 
     /// A parser that asks `ask` (tests and previews).
-    public init(calendar: Calendar = .current, now: @escaping @Sendable () -> Date = { Date() }, ask: @escaping Ask) {
+    public init(calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() }, ask: @escaping Ask) {
         self.ask = ask
         self.calendar = calendar
         self.now = now

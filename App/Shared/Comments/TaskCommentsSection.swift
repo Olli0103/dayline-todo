@@ -25,6 +25,7 @@ struct TaskCommentsSection: View {
 
     @Environment(\.locale) private var locale
     @Environment(\.fixedNow) private var fixedNow
+    @Environment(\.scenePhase) private var scenePhase
 
     /// - Parameter accountID: The author of new comments, the screen's
     ///   `EnvironmentValues.commentAccountID`. It stays for the screen's lifetime: another
@@ -66,6 +67,9 @@ struct TaskCommentsSection: View {
         }
         .accessibilityIdentifier("task-comments")
         .task { await model.run() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { model.keepDraft() }
+        }
     }
 
     @ViewBuilder

@@ -79,12 +79,7 @@ public enum ReminderNotificationBody {
         }
         let local = due.local(in: calendar)
         let day = dayText(local.date, today: today, calendar, locale, words)
-        guard let time = local.time,
-            let instant = calendar.date(
-                from: DateComponents(
-                    year: local.date.year, month: local.date.month, day: local.date.day, hour: time.hour,
-                    minute: time.minute))
-        else { return day }
+        guard let time = local.time, let instant = local.date.instant(at: time, in: calendar) else { return day }
         return day + " " + timeText(instant, calendar, locale)
     }
 
@@ -97,10 +92,7 @@ public enum ReminderNotificationBody {
         if day == today { return words.today }
         if day == today.adding(days: 1) { return words.tomorrow }
         // Noon, so the day is the same whatever the zone's rules do at midnight.
-        guard
-            let date = calendar.date(
-                from: DateComponents(year: day.year, month: day.month, day: day.day, hour: 12))
-        else { return day.description }
+        guard let date = day.instant(in: calendar) else { return day.description }
         var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
             .weekday(.abbreviated).day().month(.abbreviated)
         if day.year != today.year { style = style.year() }

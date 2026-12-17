@@ -35,6 +35,18 @@ final class QuickAddIntentBridge {
         target.target
     }
 
+    /// Waits while the signed-in account's database is still being opened; set by the app on
+    /// live data.
+    @ObservationIgnored var waitForAccount: (@MainActor () async -> Void)?
+
+    /// ``intentTarget`` once it is known whether there is one: the system starts the app for
+    /// an intent, which then runs while the account's database is still opening. That is not
+    /// "signed out".
+    func readyTarget() async -> IntentTarget? {
+        await waitForAccount?()
+        return intentTarget
+    }
+
     /// Makes `repository` the one intents use, replacing the previous one: the account's
     /// repository, or `nil` while signed out. `owner` is whose data it holds. Called by the
     /// app.

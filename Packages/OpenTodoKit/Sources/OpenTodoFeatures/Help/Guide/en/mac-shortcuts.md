@@ -38,7 +38,9 @@ Every command is in the menu bar, and you can do nearly everything without the m
 | **Move to Project…** | `⇧⌘M` |
 | **Priority** 1, 2 or 3 | `⌥⌘1` to `⌥⌘3` |
 | **No Priority** | `⌥⌘4` |
+| Move a task up or down | `⌥⌘↑` or `⌥⌘↓` |
 | **Edit Title** | `↩` |
+| **Copy** the titles | `⌘C` |
 | **Delete** | `⌘⌫` |
 | Select the next or previous task | `↓` or `↑` |
 

@@ -238,6 +238,51 @@ struct TaskDragAndDropTests {
         #expect(await repository.task("b")?.due == .allDay(day))
     }
 
+    @Test("A task with its own time zone lands on the day it was moved to, as the viewer sees it")
+    func zonedOnDay() async throws {
+        let (lists, run) = await lists()
+        defer { run.cancel() }
+        let calendar = Fixtures.referenceCalendar
+        let tokyo = try #require(TimeZone(identifier: "Asia/Tokyo"))
+        let day = CalendarDay(year: 2026, month: 3, day: 14)
+        let plain = try #require(await repository.task("a"))
+        // 06:00 on the 13th in Tokyo is 22:00 on the 12th in Berlin.
+        var edited = plain
+        edited.due = .zoned(CalendarDay(year: 2026, month: 3, day: 13), hour: 6, timeZone: tokyo)
+        _ = try await repository.perform(try #require(Command.update(plain, to: edited)))
+        let expected = Due.zoned(day.adding(days: 1), hour: 6, timeZone: tokyo)
+
+        // A drop on a day of Upcoming.
+        let stored = try #require(await repository.task("a"))
+        #expect(await lists.drop(stored, onDay: day))
+        #expect(await repository.task("a")?.due == expected)
+        #expect(await repository.task("a")?.due?.local(in: calendar).date == day)
+        await lists.undo.undo()
+
+        // A drop at a place in another day.
+        #expect(await lists.dropInUpcoming(stored, at: 0, in: [], day: day))
+        #expect(await repository.task("a")?.due == expected)
+        await lists.undo.undo()
+
+        // A multi-row drag uses the same viewer calendar on both drop targets.
+        let other = try #require(await repository.task("b"))
+        #expect(await lists.drop([stored, other], onDay: day))
+        #expect(await repository.task("a")?.due == expected)
+        #expect(await repository.task("b")?.due == .allDay(day))
+        await lists.undo.undo()
+        #expect(await repository.task("a")?.due == stored.due)
+        #expect(await lists.dropInUpcoming([stored, other], at: 0, in: [], day: day))
+        #expect(await repository.task("a")?.due == expected)
+        #expect(await repository.task("b")?.due == .allDay(day))
+        await lists.undo.undo()
+
+        // Schedule in a menu. Tomorrow is the 12th, where Berlin already sees the task.
+        #expect(await lists.schedule(stored, .tomorrow, calendar: calendar))
+        #expect(await repository.task("a")?.due == stored.due)
+        #expect(await lists.schedule(stored, on: day, calendar: calendar))
+        #expect(await repository.task("a")?.due == expected)
+    }
+
     @Test("A viewer's tasks are not moved, and a project the user may only view takes no drops")
     func viewer() async throws {
         await repository.setTeam(Team(me: nil, memberships: [ProjectMembership(projectID: "q", role: .viewer)]))

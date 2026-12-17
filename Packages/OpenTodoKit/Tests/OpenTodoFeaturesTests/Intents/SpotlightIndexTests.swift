@@ -548,4 +548,41 @@ struct OpenRequestTests {
         #expect(home(TaskItem(id: "d", title: "D", due: .allDay(today.adding(days: -2)), createdAt: now)) == .today)
         #expect(home(TaskItem(id: "e", title: "E", due: .allDay(today.adding(days: 3)), createdAt: now)) == .upcoming)
     }
+
+    private static let sidebar: [SidebarItem?] = [
+        .inbox, .today, .upcoming, .projects, .filters, .reporting, .project("p"), .completed, .trash, .assigned, nil,
+    ]
+
+    @Test("Mac: a reminder opens its task's list, whatever the sidebar shows", arguments: sidebar)
+    func macReminderDestination(selected: SidebarItem?) {
+        let calendar = Fixtures.referenceCalendar
+        let today = CalendarDay(now, in: calendar)
+        func destination(_ task: TaskItem) -> SidebarItem {
+            .destination(opening: task, from: selected, now: now, calendar: calendar)
+        }
+        #expect(destination(TaskItem(id: "a", title: "A", projectID: "q", createdAt: now)) == .project("q"))
+        #expect(destination(TaskItem(id: "b", title: "B", createdAt: now)) == .inbox)
+        #expect(destination(TaskItem(id: "c", title: "C", due: .allDay(today), createdAt: now)) == .today)
+        #expect(
+            destination(TaskItem(id: "d", title: "D", due: .allDay(today.adding(days: 3)), createdAt: now))
+                == .upcoming)
+    }
+
+    @Test("Mac: a reminder's missing task is named in the inspector, which is always beside the list",
+          arguments: sidebar)
+    func macMissingTaskDestination(selected: SidebarItem?) {
+        let destination = SidebarItem.destination(
+            opening: nil, from: selected, now: now, calendar: Fixtures.referenceCalendar)
+        #expect(destination.hasInspector)
+        if let selected, selected.hasInspector {
+            #expect(destination == selected, "The window stays where it is")
+        } else {
+            #expect(destination == .today)
+        }
+    }
+
+    @Test("Mac: only the Trash and the project overview have no inspector")
+    func macInspector() {
+        #expect(Self.sidebar.compactMap { $0 }.filter { !$0.hasInspector } == [.projects, .trash])
+    }
 }

@@ -47,7 +47,7 @@ public final class CompletedModel {
         status: StatusModel,
         projects: ProjectsModel,
         now: @escaping @Sendable () -> Date = { Date() },
-        calendar: Calendar = .current
+        calendar: Calendar = .autoupdatingCurrent
     ) {
         self.scope = scope
         self.repository = repository

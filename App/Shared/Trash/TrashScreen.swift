@@ -68,6 +68,10 @@ struct TrashScreen: View {
             #if os(iOS)
             ListStatusBanners(status: lists.status)
             #else
+            if lists.status.localDataNotice != nil {
+                MacLocalDataBanner(status: lists.status)
+                    .padding(.horizontal)
+            }
             if let notice = lists.status.purgeNotice {
                 MacPurgeNoticeBanner(notice: notice) { await lists.status.dismissPurgeNotice() }
                     .padding(.horizontal)

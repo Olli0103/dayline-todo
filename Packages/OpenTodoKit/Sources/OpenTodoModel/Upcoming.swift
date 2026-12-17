@@ -91,6 +91,8 @@ public struct OpenTaskCounts: Hashable, Sendable, Codable {
     public var projects: [ProjectID: Int]
 
     /// Completed history for visible projects, using the same exclusions as Completed.
+    /// `nil` while it is not known: the streams of open counts leave it out, and the
+    /// history has a stream of its own.
     public var completedProjects: [ProjectID: Int]?
 
     public init(
@@ -102,6 +104,13 @@ public struct OpenTaskCounts: Hashable, Sendable, Codable {
         self.overdue = overdue
         self.projects = projects
         self.completedProjects = completedProjects
+    }
+
+    /// The open counts alone, as their streams yield them.
+    public var withoutCompleted: OpenTaskCounts {
+        var counts = self
+        counts.completedProjects = nil
+        return counts
     }
 
     /// No open tasks anywhere.

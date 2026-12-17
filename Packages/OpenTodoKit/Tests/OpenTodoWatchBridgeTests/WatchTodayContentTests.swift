@@ -82,12 +82,24 @@ struct WatchTodayContentTests {
         #expect(WatchDueSummary(item: dictated, now: now, calendar: calendar) == .noDueDate)
     }
 
+    @Test("A due time today is the same instant in a Buddhist calendar")
+    func dueInstantInAnotherCalendar() {
+        var buddhist = Calendar(identifier: .buddhist)
+        buddhist.timeZone = calendar.timeZone
+        let due = Due.floating(CalendarDay(now, in: calendar), hour: 18)
+        let item = TodaySnapshot.Item(id: "t", title: "Task", due: due, isOverdue: false)
+        #expect(
+            WatchDueSummary(item: item, now: now, calendar: buddhist)
+                == WatchDueSummary(item: item, now: now, calendar: calendar))
+    }
+
     @Test("The Watch's own changes are overlaid, and dictated tasks listed under Added to Inbox")
     func overlaysChangesAndDictation() throws {
         var queue = WatchCommandQueue()
         let plumber = Fixtures.SampleTask.callPlumber.id(language)
         queue.enqueue(.complete(plumber, id: "c1"), now: now)
-        queue.enqueue(.createFromDictation(title: "Buy stamps", taskID: "new-1", id: "c2"), now: now)
+        queue.enqueue(
+            .createFromDictation(title: "Buy stamps", taskID: "new-1", id: "c2", accountKey: fixtureAccountKey), now: now)
         queue.apply(.received("c1"), now: now)
         let content = WatchTodayContent(snapshot: snapshot, queue: queue, now: now, calendar: calendar)
         let row = try #require(content.row(for: plumber))
@@ -134,8 +146,9 @@ struct WatchTodayContentTests {
             snapshot: TodaySnapshot.none.rebucketed(now: now, calendar: calendar), queue: queue, now: now,
             calendar: calendar)
         #expect(content.isWaitingForPhone)
-        // Dictation works while waiting: the task waits on the Watch.
-        #expect(content.addedToInbox.map(\.item.title) == ["Buy stamps"])
+        // Dictation works while waiting: the task waits on the Watch, for no account yet.
+        #expect(content.unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(content.addedToInbox.isEmpty)
     }
 }
 

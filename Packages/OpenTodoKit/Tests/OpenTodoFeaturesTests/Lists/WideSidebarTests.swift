@@ -50,7 +50,8 @@ struct WideSidebarTests {
         let today = state.selectingWideSidebarItem(.today)
         #expect(today.selection == .today)
         #expect(today.path(for: .today) == [.task("t1")])
-        #expect(today.wideColumnPath == [.task("t1")])
+        #expect(today.openTask == "t1")
+        #expect(today.wideColumnPath == [], "The task stands beside the list, not on top of it")
     }
 
     @Test("Choosing a project opens it in the Projects tab; choosing it again keeps the open task")
@@ -94,11 +95,11 @@ struct WideSidebarTests {
         state.setWideColumnPath([.project("p1")])
         #expect(state.wideSidebarItem == .project("p1"))
         #expect(state.wideColumnPath == [])
-        // A task path on another tab is the column path as it is.
+        // A task on another tab is the end of that tab's path.
         var inbox = NavigationState(selection: .inbox)
-        inbox.setWideColumnPath([.task("t1")])
+        inbox.inspectWideTask("t1")
         #expect(inbox.path(for: .inbox) == [.task("t1")])
-        inbox.setWideColumnPath([])
+        inbox.inspectWideTask(nil)
         #expect(inbox.path(for: .inbox) == [])
     }
 
@@ -108,7 +109,8 @@ struct WideSidebarTests {
         #expect(state.selection == .projects)
         #expect(state.wideSidebarItem == .assigned)
         state.setWideColumnPath([.task("t1")])
-        #expect(state.wideColumnPath == [.task("t1")])
+        #expect(state.openTask == "t1")
+        #expect(state.wideColumnPath == [])
         // Folded: the Projects tab with Assigned to me and the task on its stack.
         #expect(state.path(for: .projects) == [.assigned, .task("t1")])
         // Opened from the Projects list in the column, its row is selected too.
@@ -133,5 +135,108 @@ struct WideSidebarTests {
 
         let project = state.selectingWideSidebarItem(.project("p2"))
         #expect(project.path(for: .projects) == [.project("p2")])
+    }
+
+    @Test("A task opens beside its list: the column keeps its path and the next task replaces it")
+    func inspector() {
+        var state = NavigationState(selection: .projects)
+        state.setWideColumnPath([.projectOverview, .project("p1")])
+        state.inspectWideTask("t1")
+        #expect(state.openTask == "t1")
+        #expect(state.wideColumnPath == [.projectOverview, .project("p1")])
+        state.inspectWideTask("t2")
+        #expect(state.path(for: .projects) == [.projectOverview, .project("p1"), .task("t2")])
+        // The column's stack writes its path back as it is: the task stays open.
+        state.setWideColumnPath(state.wideColumnPath)
+        #expect(state.openTask == "t2")
+        // Back to another list: its task closes with it.
+        state.setWideColumnPath([.projectOverview])
+        #expect(state.openTask == nil)
+        #expect(state.path(for: .projects) == [.projectOverview])
+    }
+
+    @Test("Tasks stacked in a narrow window are one inspector in a wide one, and close together")
+    func stackedTasks() {
+        var state = NavigationState(selection: .today)
+        state = state.opening(.task("t1")).opening(.task("t2"))
+        #expect(state.path(for: .today) == [.task("t1"), .task("t2")])
+        #expect(state.openTask == "t2")
+        #expect(state.wideColumnPath == [])
+        state.inspectWideTask(nil)
+        #expect(state.path(for: .today) == [])
+    }
+
+    @Test("The project of the sidebar row stays when its task closes")
+    func closingInProject() {
+        var state = NavigationState(selection: .today).selectingWideSidebarItem(.project("p1"))
+        state.inspectWideTask("t1")
+        #expect(state.path(for: .projects) == [.project("p1"), .task("t1")])
+        state.inspectWideTask(nil)
+        #expect(state.wideSidebarItem == .project("p1"))
+        #expect(state.path(for: .projects) == [.project("p1")])
+    }
+}
+
+@Suite("Wide sidebar visibility")
+struct WideSidebarVisibilityTests {
+    private func visibility(width: Double, prefersSidebar: Bool = true) -> WideSidebarVisibility {
+        var visibility = WideSidebarVisibility(prefersSidebar: prefersSidebar)
+        visibility.layoutChanged(width: width, sidebarWidth: 288)
+        return visibility
+    }
+
+    @Test("A wide window has room for the sidebar, the list and the task", arguments: [1_032.0, 1_180, 1_376])
+    func roomForAll(_ width: Double) {
+        var visibility = visibility(width: width)
+        visibility.inspectorChanged(isShown: true)
+        #expect(visibility.isShown)
+    }
+
+    @Test("A narrow window puts the sidebar away while a task is open", arguments: [744.0, 820, 951])
+    func crowded(_ width: Double) {
+        var visibility = visibility(width: width)
+        #expect(visibility.isShown)
+        visibility.inspectorChanged(isShown: true)
+        #expect(!visibility.isShown)
+        #expect(visibility.prefersSidebar, "The choice is kept for the next launch")
+        visibility.inspectorChanged(isShown: false)
+        #expect(visibility.isShown)
+    }
+
+    @Test("Resizing with a task open hides and shows the sidebar")
+    func resizing() {
+        var visibility = visibility(width: 1_180)
+        visibility.inspectorChanged(isShown: true)
+        visibility.layoutChanged(width: 820, sidebarWidth: 288)
+        #expect(!visibility.isShown)
+        visibility.layoutChanged(width: 1_180, sidebarWidth: 288)
+        #expect(visibility.isShown)
+        // The wider sidebar of the accessibility text sizes needs more room.
+        visibility.layoutChanged(width: 1_032, sidebarWidth: 384)
+        #expect(!visibility.isShown)
+    }
+
+    @Test("Showing the sidebar where it has no room asks to close the task")
+    func showingClosesTask() {
+        var visibility = visibility(width: 820)
+        visibility.inspectorChanged(isShown: true)
+        let closesTask1 = visibility.userChanged(to: true)
+        #expect(closesTask1)
+        visibility.inspectorChanged(isShown: false)
+        #expect(visibility.isShown)
+    }
+
+    @Test("A hidden sidebar stays hidden, whatever opens or closes")
+    func hiddenStays() {
+        var visibility = visibility(width: 1_180)
+        let closesTask2 = visibility.userChanged(to: false)
+        #expect(!closesTask2)
+        #expect(!visibility.prefersSidebar)
+        visibility.inspectorChanged(isShown: true)
+        visibility.inspectorChanged(isShown: false)
+        #expect(!visibility.isShown)
+        let closesTask3 = visibility.userChanged(to: true)
+        #expect(!closesTask3, "There is room, so nothing closes")
+        #expect(visibility.isShown)
     }
 }

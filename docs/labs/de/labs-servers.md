@@ -1,6 +1,7 @@
-<!-- keywords: mehrere server, favoriten, stern, anheften, arbeitsbereich filter, ansicht, projekt ausblenden, zwei konten, kombinieren -->
-
 # Mehrere Server in Labs
+
+> [!IMPORTANT]
+> Labs gibt es nur in Debug-Builds. Siehe [Labs in Dayline](../../labs-access.md).
 
 Das Multi-Server-Lab zeigt die Projekte von zwei Servern in einer Liste. Alles hier gehört zu [Labs](labs.md) und ist nur zum Lesen.
 

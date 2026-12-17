@@ -12,7 +12,7 @@ import OpenTodoPersistence
 ///
 /// | Failure of the request | Its ops | Sent again |
 /// | --- | --- | --- |
-/// | `offline`, `tunnelUnavailable`, `timeout`, `rateLimited`, `server` | stay pending | by the backoff and every trigger |
+/// | `offline`, `certificate`, `tunnelUnavailable`, `timeout`, `rateLimited`, `server` | stay pending | by the backoff and every trigger |
 /// | `challenge`, `contract` from the transport, `accessDenied` | failed, **held** | after an exchange succeeded |
 /// | `accessGate`, `accessExpired`, `unauthorized`, `expired`, `insufficientScope` | failed, **held** | after an exchange succeeded, so after the sign-in |
 /// | 413 or `invalid_op` for one entity, any other refused request (403 `forbidden`, 400) | failed | only by Retry |
@@ -51,7 +51,7 @@ enum HeldOps {
             true
         case let .contract(serverVersion, minimumVersion):
             serverVersion != nil || minimumVersion != nil
-        case .offline, .tunnelUnavailable, .timeout, .rateLimited, .server:
+        case .offline, .certificate, .tunnelUnavailable, .timeout, .rateLimited, .server:
             false
         }
     }

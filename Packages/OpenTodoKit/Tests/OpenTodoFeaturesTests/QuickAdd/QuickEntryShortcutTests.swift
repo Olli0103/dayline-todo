@@ -68,6 +68,8 @@ struct QuickEntryShortcutTests {
         #expect(GlobalShortcutRules.problem(with: inspector) == .usedByDayline)
         let priority = GlobalShortcut(keyCode: 19, modifiers: [.option, .command], key: "2")
         #expect(GlobalShortcutRules.problem(with: priority) == .usedByDayline)
+        let moveUp = GlobalShortcut(keyCode: 126, modifiers: [.option, .command], key: "↑")
+        #expect(GlobalShortcutRules.problem(with: moveUp) == .usedByDayline)
         // With ⇧ it is another shortcut.
         let shifted = GlobalShortcut(keyCode: 45, modifiers: [.option, .shift, .command], key: "N")
         #expect(GlobalShortcutRules.problem(with: shifted) == nil)

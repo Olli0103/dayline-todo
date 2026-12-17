@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import SwiftUI
 
@@ -5,6 +6,7 @@ import SwiftUI
 struct TaskOutlineRow<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.layoutDirection) private var direction
+    @Environment(\.locale) private var locale
     let entry: TaskTree.Row
     let tree: TaskTree
     @ViewBuilder let content: () -> Content
@@ -15,10 +17,20 @@ struct TaskOutlineRow<Content: View>: View {
         } else {
             outline
                 #if os(iOS)
+                // The list's selection is the task, also for a row inside the stack.
+                .tag(entry.id)
                 // The stack is the list row, so the link's insets no longer reach the list.
                 .taskListRowInsets()
                 #endif
         }
+    }
+
+    /// What VoiceOver reads for the subtasks' toggle: "1/3, Expanded".
+    static func disclosureValue(done: Int, total: Int, isExpanded: Bool, locale: Locale) -> String {
+        let state = Bundle.main.localizedString(
+            forKey: isExpanded ? "Expanded" : "Collapsed", value: nil, table: "QuickAdd",
+            localizations: [locale.language])
+        return "\(done)/\(total), \(state)"
     }
 
     private var outline: some View {
@@ -50,11 +62,14 @@ struct TaskOutlineRow<Content: View>: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Subtasks", tableName: "TaskDetail"))
-                    .accessibilityValue(count)
-                    .accessibilityAddTraits(entry.expanded ? .isSelected : [])
+                    // Open or closed in words: a disclosure is not a selection.
+                    .accessibilityValue(
+                        Text(
+                            verbatim: Self.disclosureValue(
+                                done: entry.done, total: entry.total, isExpanded: entry.expanded, locale: locale)))
                     .accessibilityIdentifier("subtasks-toggle-\(entry.id.rawValue)")
                 } else {
-                    progress.foregroundStyle(.secondary)
+                    progress.foregroundStyle(.secondaryText)
                         .accessibilityLabel(Text("Subtasks", tableName: "TaskDetail"))
                         .accessibilityValue(count)
                 }

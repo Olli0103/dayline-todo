@@ -129,6 +129,38 @@
         }
       }
     },
+    "Another account is open on your iPhone now." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf deinem iPhone ist jetzt ein anderes Konto geöffnet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another account is open on your iPhone now."
+          }
+        }
+      }
+    },
+    "As of %@" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stand: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As of %@"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "de" : {
@@ -189,6 +221,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Completed"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löschen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
           }
         }
       }
@@ -269,6 +317,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New task"
+          }
+        }
+      }
+    },
+    "Not assigned yet" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht zugeordnet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not assigned yet"
           }
         }
       }
@@ -457,6 +521,54 @@
         }
       }
     },
+    "Save on Watch" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf der Watch sichern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save on Watch"
+          }
+        }
+      }
+    },
+    "Saved before this Watch knew your account. Add them to the account that's open on your iPhone?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesichert, bevor diese Watch dein Konto kannte. Zum Konto hinzufügen, das auf deinem iPhone geöffnet ist?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved before this Watch knew your account. Add them to the account that's open on your iPhone?"
+          }
+        }
+      }
+    },
+    "Saved changes can't be read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesicherte Änderungen sind nicht lesbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved changes can't be read"
+          }
+        }
+      }
+    },
     "Saved on Watch" : {
       "localizations" : {
         "de" : {
@@ -469,6 +581,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saved on Watch"
+          }
+        }
+      }
+    },
+    "Saved on this Watch only. You can add them once an account is open on your iPhone." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nur auf dieser Watch gesichert. Du kannst sie hinzufügen, sobald auf deinem iPhone ein Konto geöffnet ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved on this Watch only. You can add them once an account is open on your iPhone."
           }
         }
       }
@@ -521,6 +649,38 @@
         }
       }
     },
+    "Some changes on this Watch may not be sent. They're kept and tried again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Änderungen auf dieser Watch werden vielleicht nicht gesendet. Sie bleiben erhalten und werden erneut versucht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some changes on this Watch may not be sent. They're kept and tried again."
+          }
+        }
+      }
+    },
+    "Started" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begonnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Started"
+          }
+        }
+      }
+    },
     "Synced" : {
       "localizations" : {
         "de" : {
@@ -537,6 +697,22 @@
         }
       }
     },
+    "Task not added" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe nicht hinzugefügt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task not added"
+          }
+        }
+      }
+    },
     "Task title" : {
       "localizations" : {
         "de" : {
@@ -549,6 +725,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Task title"
+          }
+        }
+      }
+    },
+    "Tasks for today may be missing. Open Dayline on your iPhone to update." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgaben für heute können fehlen. Öffne Dayline auf deinem iPhone, um sie zu aktualisieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasks for today may be missing. Open Dayline on your iPhone to update."
+          }
+        }
+      }
+    },
+    "The text is too long for a title. Dictate a shorter one." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Text ist zu lang für einen Titel. Diktiere einen kürzeren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The text is too long for a title. Dictate a shorter one."
+          }
+        }
+      }
+    },
+    "The title is empty." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Titel ist leer."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The title is empty."
           }
         }
       }
