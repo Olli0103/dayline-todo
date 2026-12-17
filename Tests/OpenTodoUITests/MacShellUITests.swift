@@ -339,7 +339,8 @@ final class MacShellUITests: XCTestCase {
         let plumber = element("task-row-fixture-en-call-plumber", in: app)
         XCTAssertTrue(plumber.waitForExistence(timeout: 10), "Due Today lists the plumber")
         plumber.click()
-        XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Call the plumber"))
+        XCTAssertTrue(
+            wait(for: element("task-title-field", in: app), value: "Call the plumber about the dripping kitchen tap"))
 
         app.menuBars.menuBarItems["Task"].click()
         XCTAssertTrue(app.menuItems["Move to Project…"].firstMatch.isEnabled, "The Task menu is active")
