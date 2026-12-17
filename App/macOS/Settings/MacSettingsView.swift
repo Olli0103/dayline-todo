@@ -70,12 +70,7 @@ private struct MacSettingsContent: View {
     /// Brings a main window to the front, or opens one when none is open.
     private func showMainWindow() {
         NSApplication.shared.activate()
-        let main = NSApplication.shared.windows.first { window in
-            window.isVisible && window.identifier?.rawValue.hasPrefix(MacWindow.id) == true
-        }
-        if let main {
-            main.makeKeyAndOrderFront(nil)
-        } else {
+        if !MacMainWindows.shared.bringFront(of: NSApplication.shared.orderedWindows) {
             openWindow(id: MacWindow.id)
         }
     }

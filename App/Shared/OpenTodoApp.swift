@@ -78,6 +78,7 @@ struct OpenTodoApp: App {
         WindowGroup(id: "main") {
             RootView()
                 .modifier(AccountWindow(accounts: accounts, scenePhase: scenePhase))
+                .mainWindowRoot()
         }
         #if os(iOS)
         // The iPad's menu bar and keyboard shortcuts. An iPhone has the shell's own.
@@ -108,6 +109,18 @@ struct OpenTodoApp: App {
         }
         // Help › Dayline Help (⌘?).
         MacHelpScene()
+        #endif
+    }
+}
+
+extension View {
+    /// The root of a main window. On the Mac, Settings finds it by this to bring it to the
+    /// front (``MacMainWindows``, audit F-16).
+    fileprivate func mainWindowRoot() -> some View {
+        #if os(macOS)
+        registersMacMainWindow()
+        #else
+        self
         #endif
     }
 }
