@@ -2,9 +2,10 @@ import XCTest
 
 /// What the performance tests share (issue #414; docs/workflow.md, "Performance").
 ///
-/// The tests measure, they don't assert a budget: Xcode shows each metric with its
-/// baseline and spread; no budgets are set yet (docs/workflow.md). They run only when asked
-/// for, with `OPENTODO_PERFORMANCE=1` in the test runner's environment
+/// Their budgets are Xcode's baselines (`OpenTodo.xcodeproj/xcshareddata/xcbaselines`): a
+/// metric slower than its baseline by more than its allowance fails the test, on the Mac and
+/// Simulator the baseline was recorded for; anywhere else the tests only measure. They run
+/// only when asked for, with `OPENTODO_PERFORMANCE=1` in the test runner's environment
 /// (`TEST_RUNNER_OPENTODO_PERFORMANCE=1` in front of `xcodebuild`): a measurement taken on
 /// a busy CI runner says nothing, and each one launches the app several times.
 ///
