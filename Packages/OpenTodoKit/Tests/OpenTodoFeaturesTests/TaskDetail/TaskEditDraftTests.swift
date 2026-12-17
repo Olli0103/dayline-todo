@@ -296,6 +296,59 @@ struct TaskEditDraftTests {
         #expect(!third.store.needsSaving)
     }
 
+    @Test("A title that changes elsewhere while the user types is not written over without the user (audit C-4)")
+    func titleChangedWhileTyping() async throws {
+        defer { cleanUp() }
+        let repository = makeRepository()
+        let first = try await launch(repository)
+        first.detail.titleDraft = "Plan the herb garden"
+        var theirs = try #require(await repository.task("a"))
+        theirs.title = "Plan the balcony"
+        await repository.receiveRevision(theirs)
+        #expect(await eventually { first.detail.task?.title == "Plan the balcony" })
+        #expect(first.detail.titleDraft == "Plan the herb garden")
+        // The draft names what it was typed over, not the newer title.
+        #expect(first.detail.unfinishedEdit?.title?.base == "Plan the garden")
+        // Going to the background saves nothing over it.
+        #expect(await first.store.saveAll(addsSubtasks: false))
+        #expect(await repository.task("a")?.title == "Plan the balcony")
+        first.kill()
+
+        // Neither does the next launch, which shows the draft.
+        let second = try await launch(repository)
+        #expect(await eventually { second.detail.titleDraft == "Plan the herb garden" })
+        #expect(await second.store.saveAll(addsSubtasks: true))
+        #expect(await repository.task("a")?.title == "Plan the balcony")
+        // The user leaves the field: their choice.
+        await second.detail.commitTitle()
+        #expect(await repository.task("a")?.title == "Plan the herb garden")
+        second.kill()
+    }
+
+    @Test("Typing on while the title is being saved is no change elsewhere")
+    func typingWhileTitleSaves() async throws {
+        let gate = WriteGate()
+        let repository = FailingWritesRepository(
+            base: makeRepository(), beforeWrite: { _ in await gate.pass() }, fails: { _ in false })
+        let lists = TaskLists(
+            repository: repository, editDrafts: TaskEditDraftStore(), toastDuration: .seconds(60),
+            now: { Self.now }, calendar: Fixtures.referenceCalendar)
+        let detail = lists.detailModel("a")
+        let run = Task { await detail.run() }
+        defer { run.cancel() }
+        try #require(await eventually { detail.phase == .loaded })
+        detail.titleDraft = "Plan the herb"
+        let saving = Task { await detail.commitTitle() }
+        await gate.reached()
+        detail.titleDraft = "Plan the herb garden"
+        await gate.open()
+        await saving.value
+        #expect(await eventually { detail.task?.title == "Plan the herb" })
+        #expect(detail.unfinishedEdit?.title?.base == "Plan the herb")
+        await detail.finishEdits(addsSubtask: false)
+        #expect(await repository.base.task("a")?.title == "Plan the herb garden")
+    }
+
     @Test("Text of an encrypted note is not written to the device")
     func encrypted() async throws {
         defer { cleanUp() }

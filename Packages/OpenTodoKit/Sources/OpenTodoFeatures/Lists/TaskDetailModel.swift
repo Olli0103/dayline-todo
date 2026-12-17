@@ -93,7 +93,10 @@ public final class TaskDetailModel {
     private var settledSuggestionWords: [String]?
     /// The title that a restored ``titleDraft`` was an edit of, when the task has another
     /// one by now: the draft is in the field, and only the user leaving the field saves it.
+    /// Also the title the user was typing over when it changed elsewhere (audit C-4).
     private var heldTitleBase: String?
+    /// The title ``commitTitle()`` is writing: when it arrives, that is no change elsewhere.
+    private var titleBeingSaved: String?
 
     public let undo: UndoCoordinator
     public let status: StatusModel
@@ -315,6 +318,8 @@ public final class TaskDetailModel {
             var edited = task
             edited.title = title
             guard let command = Command.update(task, to: edited) else { return }
+            titleBeingSaved = title
+            defer { titleBeingSaved = nil }
             await perform(command, action: .retitled)
         }
     }
@@ -1081,8 +1086,15 @@ public final class TaskDetailModel {
         // The drafts hold what the fields may show: never an encrypted value (issue #401).
         if old == nil || titleDraft == old?.editableTitle || !new.canEditTitle {
             titleDraft = new.editableTitle
+        } else if let old, heldTitleBase == nil, new.editableTitle != old.editableTitle,
+            new.editableTitle != titleBeingSaved
+        {
+            // The title changed elsewhere while the user typed over it (audit C-4): the draft
+            // is an edit of the old one, so only the user leaving the field saves it.
+            heldTitleBase = old.editableTitle
         }
-        if titleDraft == new.editableTitle { heldTitleBase = nil }
+        // Back to what the draft was typed over: nothing newer stands against it.
+        if titleDraft == new.editableTitle || heldTitleBase == new.editableTitle { heldTitleBase = nil }
         followNotes(of: new, isFirst: old == nil)
         task = new
         phase = .loaded
