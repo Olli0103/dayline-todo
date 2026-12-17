@@ -25,14 +25,32 @@ public struct QuickAddMoment: Hashable, Sendable {
     public var isBeforeDayStart: Bool { today != CalendarDay(now, in: calendar) }
 }
 
+extension DayContext {
+    /// The moment Quick Add reads a line at `instant` in this context's zone: the account's
+    /// day of `instant` after the day start, and the wall time. Both parsers take it from
+    /// the same ``DayContextSource``, so they never disagree about today.
+    public func quickAddMoment(at instant: Date) -> QuickAddMoment {
+        let storage = calendar.storage
+        let clock = storage.dateComponents([.hour, .minute], from: instant)
+        return QuickAddMoment(
+            now: instant, calendar: storage, dayStart: dayStart, today: day(of: instant),
+            wallTime: WallTime(hour: clock.hour ?? 0, minute: clock.minute ?? 0))
+    }
+}
+
+extension DayContextSource {
+    /// The moment Quick Add reads a line at now (``DayContext/quickAddMoment(at:)``): the
+    /// clock is read once, for the day and the wall time alike.
+    public func quickAddMoment() -> QuickAddMoment {
+        let instant = now()
+        return context(at: instant).quickAddMoment(at: instant)
+    }
+}
+
 extension DayStart {
     /// The moment Quick Add reads a line at `instant` in `calendar`'s zone: the account's
     /// today after this day start, and the wall time. Of `calendar` only the zone counts.
     public func quickAddMoment(at instant: Date, in calendar: Calendar) -> QuickAddMoment {
-        let storage = calendar.storage
-        let clock = storage.dateComponents([.hour, .minute], from: instant)
-        return QuickAddMoment(
-            now: instant, calendar: storage, dayStart: self, today: day(of: instant, in: storage),
-            wallTime: WallTime(hour: clock.hour ?? 0, minute: clock.minute ?? 0))
+        DayContext(at: instant, calendar: calendar, dayStart: self).quickAddMoment(at: instant)
     }
 }

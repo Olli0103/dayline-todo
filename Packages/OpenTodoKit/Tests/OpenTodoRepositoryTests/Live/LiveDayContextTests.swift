@@ -123,4 +123,24 @@ struct LiveDayContextTests {
         #expect(model.query.from == Self.calendar.date(byAdding: .hour, value: -22, to: Self.night))
         #expect(model.query.until == Self.calendar.date(byAdding: .hour, value: 2, to: Self.night))
     }
+
+    @Test("Both Quick Add parsers, made before the day start synced, read today from it afterwards")
+    func quickAddParsers() async throws {
+        let h = try await Harness()
+        let night = Self.night
+        let local = LocalQuickAddParser(repository: h.repository, calendar: Self.calendar, now: { night })
+        let server = ServerQuickAddParser(repository: h.repository, calendar: Self.calendar, now: { night })
+        let before = try #require(try await local.parse("Call Anna today"))
+        #expect(before.tokens.contains { $0.value == .due(.allDay(Self.thursday)) })
+
+        // An open list, as in the app: the repository reads the synced day start then.
+        _ = await firstValue(from: h.repository.today())
+        try await syncDayStart(h)
+
+        let after = try #require(try await local.parse("Call Anna today"))
+        #expect(after.tokens.contains { $0.value == .due(.allDay(Self.wednesday)) }, "the device: \(after.tokens)")
+        _ = try await server.answer(for: "Call Anna today")
+        let sent = h.server.state.withLock { $0.quickAddParses }
+        #expect(sent.last?["today"] == "2026-03-11", "sent to the parse route: \(sent)")
+    }
 }

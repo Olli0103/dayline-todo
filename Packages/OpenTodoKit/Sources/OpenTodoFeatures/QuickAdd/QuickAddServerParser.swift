@@ -8,8 +8,8 @@ import OpenTodoRepository
 /// keeps to the route's 60 requests a minute. `today` and `now` come from the device, as
 /// upstream asks ("send `today` and `now` from the device", docs/api.md v1.15.0,
 /// "Quick-add parse"): the account's day after its day start and the wall-clock time in
-/// `calendar`'s zone, read as ``LocalQuickAddParser`` reads them
-/// (``DayStart/quickAddMoment(at:in:)``, finding D-1).
+/// `calendar`'s zone, read as ``LocalQuickAddParser`` reads them, from the same kind of
+/// ``DayContextSource`` (``DayContextSource/quickAddMoment()``, finding D-1).
 ///
 /// **Before the day start** (with 04:00, at 01:30 on Thursday) `today` is Wednesday while
 /// the clock shows Thursday's 01:30. The route reads the two as one moment, so the words
@@ -28,16 +28,15 @@ public struct ServerQuickAddParser: QuickAddParsing {
         -> QuickAddParseAnswer?
 
     private let ask: Ask
-    private let calendar: Calendar
-    private let now: @Sendable () -> Date
-    private let dayStartMinutes: @Sendable () -> Int
+    /// The account's day (``DayContext``): the same source as the device's parser.
+    private let dayContexts: DayContextSource
 
     /// The app's parser, on the account's repository and its synced day start.
     public init(
         repository: any Repository, calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.init(
-            calendar: calendar, now: now, dayStartMinutes: { repository.dayStartMinutes },
+            dayContexts: repository.dayContexts(calendars: .fixed(calendar), now: now),
             ask: { line, today, wallTime in try await repository.parseQuickAdd(line, today: today, now: wallTime) })
     }
 
@@ -47,10 +46,15 @@ public struct ServerQuickAddParser: QuickAddParsing {
         calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() },
         dayStartMinutes: @escaping @Sendable () -> Int = { 0 }, ask: @escaping Ask
     ) {
+        self.init(
+            dayContexts: DayContextSource(calendars: .fixed(calendar), now: now, dayStartMinutes: dayStartMinutes),
+            ask: ask)
+    }
+
+    /// A parser that reads the account's day from `dayContexts` and asks `ask`.
+    public init(dayContexts: DayContextSource, ask: @escaping Ask) {
         self.ask = ask
-        self.calendar = calendar
-        self.now = now
-        self.dayStartMinutes = dayStartMinutes
+        self.dayContexts = dayContexts
     }
 
     public func parse(_ line: String) async throws -> QuickAddParseResult? {
@@ -60,7 +64,7 @@ public struct ServerQuickAddParser: QuickAddParsing {
 
     /// The route's answer for `line` as sent; `nil` for a line that is not sent.
     public func answer(for line: String) async throws -> QuickAddParseAnswer? {
-        let moment = DayStart(minutes: dayStartMinutes()).quickAddMoment(at: now(), in: calendar)
+        let moment = dayContexts.quickAddMoment()
         guard let answer = try await ask(line, moment.today, moment.wallTime) else { return nil }
         return QuickAddParseMapping.datingClockWords(of: answer, in: line, at: moment)
     }

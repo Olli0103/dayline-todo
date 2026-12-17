@@ -4,9 +4,8 @@ import OpenTodoRepository
 
 /// Reads English and German Quick Add phrases using the device's clock and local projects.
 public struct LocalQuickAddParser: QuickAddDeviceReading {
-    private let calendar: Calendar
-    private let now: @Sendable () -> Date
-    private let dayStartMinutes: @Sendable () -> Int
+    /// The account's day (``DayContext``): the same source as the server's parser.
+    private let dayContexts: DayContextSource
     private let projects: @Sendable () async -> [Project]
 
     /// Uses the current day start and visible projects from the local repository.
@@ -15,7 +14,7 @@ public struct LocalQuickAddParser: QuickAddDeviceReading {
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.init(
-            calendar: calendar, now: now, dayStartMinutes: { repository.dayStartMinutes },
+            dayContexts: repository.dayContexts(calendars: .fixed(calendar), now: now),
             // `#project` never names an archived project (issue #418).
             projects: { ProjectDestinations.projects(in: (try? await repository.currentProjects()) ?? []) })
     }
@@ -27,9 +26,14 @@ public struct LocalQuickAddParser: QuickAddDeviceReading {
         dayStartMinutes: @escaping @Sendable () -> Int = { 0 },
         projects: @escaping @Sendable () async -> [Project] = { [] }
     ) {
-        self.calendar = calendar
-        self.now = now
-        self.dayStartMinutes = dayStartMinutes
+        self.init(
+            dayContexts: DayContextSource(calendars: .fixed(calendar), now: now, dayStartMinutes: dayStartMinutes),
+            projects: projects)
+    }
+
+    /// Reads the account's day from `dayContexts` and the projects from `projects`.
+    public init(dayContexts: DayContextSource, projects: @escaping @Sendable () async -> [Project] = { [] }) {
+        self.dayContexts = dayContexts
         self.projects = projects
     }
 
@@ -39,9 +43,9 @@ public struct LocalQuickAddParser: QuickAddDeviceReading {
 
     public func parse(_ line: String) async throws -> QuickAddParseResult? {
         try Task.checkCancellation()
-        // The same today as the server is sent (``DayStart/quickAddMoment(at:in:)``). Due
+        // The same today as the server is sent (``DayContextSource/quickAddMoment()``). Due
         // dates use Gregorian components in the device's zone, whatever calendar it displays.
-        let moment = DayStart(minutes: dayStartMinutes()).quickAddMoment(at: now(), in: calendar)
+        let moment = dayContexts.quickAddMoment()
         let (calendar, now, dayStart, today) = (moment.calendar, moment.now, moment.dayStart, moment.today)
         let grammar = LocalQuickAddGrammar(line: line, today: today, now: now, calendar: calendar)
         var phrases = grammar.phrases()
