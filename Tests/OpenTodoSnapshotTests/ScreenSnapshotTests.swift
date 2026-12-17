@@ -1261,6 +1261,16 @@ struct ScreenSnapshotTests {
             when: { fixture.lists.inbox.hasLoaded && fixture.lists.undo.toast != nil })
     }
 
+    /// Button Shapes (Settings › Accessibility; "Show Borders" from iOS 26.1) draws a shape
+    /// behind Undo and Add task, plain buttons the system leaves alone (audit H-17).
+    @Test("Undo and Add task with Button Shapes", arguments: [ScreenVariant.light])
+    func undoInAccessoryWithButtonShapes(_ variant: ScreenVariant) async throws {
+        let fixture = ScreenFixture()
+        try await snapshot(
+            try await inboxAfterCompleting(fixture).environment(\._accessibilityShowButtonShapes, true), fixture,
+            variant, when: { fixture.lists.inbox.hasLoaded && fixture.lists.undo.toast != nil })
+    }
+
     @Test("Project editor with Save enabled on open Duo", arguments: ScreenVariant.appearances)
     func projectEditorOnDuo(_ variant: ScreenVariant) async throws {
         let fixture = ScreenFixture()

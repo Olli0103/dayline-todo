@@ -88,6 +88,8 @@ struct SectionCapture: View {
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                // Button Shapes: grey behind the row's whole target (audit H-17).
+                .buttonShapeWhenShown(in: .rect(cornerRadius: Radius.small))
                 .disabled(add.isPresented)
                 .accessibilityValue(Text(verbatim: item.section?.name ?? model.project?.name ?? ""))
                 .accessibilityIdentifier("section-add-\(item.id)")

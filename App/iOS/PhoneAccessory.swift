@@ -101,6 +101,7 @@ private struct AccessoryStatus: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .buttonShapeWhenShown()
             .keyboardShortcut("z", modifiers: .command)
             .foregroundStyle(.tint)
             .accessibilityValue(isInline || !showsMessage ? message : Text(verbatim: ""))
@@ -139,6 +140,7 @@ private struct CompactAddTaskButton: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .buttonShapeWhenShown(in: .circle)
             .foregroundStyle(.tint)
             .modifier(QuickAddTransitionSource(id: QuickAddAccessoryButton.sourceID, namespace: namespace))
             .accessibilityLabel(Text("Add Task", tableName: "QuickAdd"))
