@@ -482,6 +482,19 @@ struct LargeAccountPerformanceTests {
         }
         #expect(rows == passes * (count - count / 5))
         if large { print("PERF Today body pass (\(count) tasks): \(start.duration(to: .now) / passes) on average") }
+
+        // The groups alone (audit C-7), without the outline's rows.
+        let groupsStart = ContinuousClock.now
+        var shown = 0
+        for _ in 0..<passes {
+            let model = lists.today
+            _ = (model.phase, model.badgeCount, model.dayOrderRows.count, model.tasks.count)
+            for section in model.sections { shown += model.tasks(in: section.group).count }
+        }
+        #expect(shown == passes * (count - count / 5))
+        if large {
+            print("PERF Today groups read (\(count) tasks): \(groupsStart.duration(to: .now) / passes) on average")
+        }
     }
 
     private func waitUntil(_ predicate: @Sendable () -> Bool) async throws {
