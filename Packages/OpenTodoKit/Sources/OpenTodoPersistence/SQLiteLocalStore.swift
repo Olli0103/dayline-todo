@@ -32,6 +32,7 @@ public final class SQLiteLocalStore: LocalStore {
     private let writer: any DatabaseWriter
     private let faultInjector: FaultInjector?
     private let reminderCache: ReminderSnapshotCache
+    private let completedCounter: CompletedTaskCounter
     private let reminderObservation: AnyDatabaseCancellable
     private let readFaultInjector: ReadFaultInjector?
     private let retryDelay: @Sendable (Int) -> Duration
@@ -77,6 +78,11 @@ public final class SQLiteLocalStore: LocalStore {
         self.readFaultInjector = readFaultInjector
         self.retryDelay = retryDelay
         try Self.migrate(writer)
+        do {
+            completedCounter = try CompletedTaskCounter(installingOn: writer)
+        } catch {
+            throw DatabaseUnavailable(.openFailed)
+        }
         let cache = ReminderSnapshotCache()
         reminderCache = cache
         // The callback and snapshot read both run on the writer queue, so no projection
@@ -174,9 +180,10 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func openTaskCountsSnapshot(now: Date, calendar: Calendar) async throws -> OpenTaskCounts {
-        try await writer.read { db in
+        let counter = completedCounter
+        return try await writer.read { db in
             var counts = try SQLiteQueries.openTaskCounts(db, now: now, calendar: calendar)
-            counts.completedProjects = try SQLiteQueries.completedTaskCounts(db)
+            counts.completedProjects = try SQLiteQueries.completedTaskCounts(db, counter: counter)
             return counts
         }
     }
@@ -288,7 +295,10 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func completedSnapshot(_ scope: CompletedScope, limit: Int) async throws -> CompletedPage {
-        try await writer.read { db in try SQLiteQueries.completed(db, scope: scope, limit: limit) }
+        let counter = completedCounter
+        return try await writer.read { db in
+            try SQLiteQueries.completed(db, scope: scope, limit: limit, counter: counter)
+        }
     }
 
     public func commandRecord(_ id: CommandID) async throws -> CommandRecord {
@@ -349,7 +359,8 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func observeCompletedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
-        observe { db, _ in try SQLiteQueries.completedTaskCounts(db) }
+        let counter = completedCounter
+        return observe { db, _ in try SQLiteQueries.completedTaskCounts(db, counter: counter) }
     }
 
     public func observeInbox() -> AsyncStream<[TaskItem]> {
@@ -439,7 +450,10 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func observeCompleted(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage> {
-        observe { db, unreadable in try SQLiteQueries.completed(db, scope: scope, limit: limit, unreadable: unreadable) }
+        let counter = completedCounter
+        return observe { db, unreadable in
+            try SQLiteQueries.completed(db, scope: scope, limit: limit, counter: counter, unreadable: unreadable)
+        }
     }
 
     public func observeCommandRecord(_ id: CommandID) -> AsyncStream<CommandRecord> {

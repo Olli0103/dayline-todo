@@ -595,8 +595,10 @@ final class StatementProfile: Sendable {
 
     static func kind(of sql: String) -> String {
         if sql.contains("t.parent_id IS NOT NULL AND t.id <> t.parent_id") { return "subtask rows" }
-        if sql.contains("GROUP BY t.project_id") { return "completed counts by project" }
-        if sql.contains("COUNT(*)") && sql.contains("completed_at IS NOT NULL") { return "Completed total" }
+        if sql.contains("COUNT(*)") && sql.contains("completed_at IS NOT NULL") {
+            let oneProject = sql.contains("t.project_id = ") || sql.contains("t.project_id IS NULL AND")
+            return oneProject ? "completed count, one project" : "completed counts, whole history"
+        }
         if sql.contains("ORDER BY t.completed_at DESC") { return "Completed page" }
         if sql.hasPrefix("INSERT INTO tasks") { return "write" }
         return "other"
