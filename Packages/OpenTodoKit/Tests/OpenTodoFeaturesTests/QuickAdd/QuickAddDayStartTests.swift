@@ -69,8 +69,9 @@ struct QuickAddDayStartTests {
         #expect(sent.1 == WallTime(hour: clock.hour, minute: clock.minute), "the device's clock")
     }
 
-    /// A line, the route's due chip, and its due as the route answers it when asked with
-    /// `today` 11 March and `now` 01:30 (a time already past at `now` is due the next day).
+    /// A line, the words of the route's due chip, and its due as the route answers it when
+    /// asked with `today` 11 March and `now` 01:30 (a time already past at `now` is due the
+    /// next day). The chip's `text` is the route's label of that due (``label(_:)``).
     struct NightLine: Sendable, CustomTestStringConvertible {
         var line: String
         var chip: String
@@ -118,7 +119,7 @@ struct QuickAddDayStartTests {
         )
         let answer = QuickAddParseAnswer(
             title: "Call Anna", fields: .init(due: night.answered),
-            chips: [.init(kind: "due", text: night.chip, start: utf16.0, end: utf16.1)])
+            chips: [.init(kind: "due", text: Self.label(night.answered), start: utf16.0, end: utf16.1)])
         let server = ServerQuickAddParser(
             calendar: berlin, now: { now }, dayStartMinutes: { 240 },
             ask: { _, today, _ in
@@ -136,6 +137,16 @@ struct QuickAddDayStartTests {
         #expect(deviceDue.first == night.expected, "the device's reading")
     }
 
+    /// The route's label on a `due` chip, as in "Fri 11 Dec 15:00": a due chip's `text`
+    /// is not the line's words (server-contract.md, "Quick-add parse"; the pinned fixture).
+    static func label(_ due: Due) -> String {
+        let weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+        let day = "\(weekdays[due.date.isoWeekday - 1]) \(due.date.day) \(months[due.date.month - 1])"
+        guard let time = due.time else { return day }
+        return day + " " + String(format: "%02d:%02d", time.hour, time.minute)
+    }
+
     @Test("From the day start on, the server's answer is taken as it is")
     func afterDayStartUnchanged() async throws {
         var berlin = Calendar(identifier: .gregorian)
@@ -144,7 +155,7 @@ struct QuickAddDayStartTests {
         let moment = DayStart(minutes: 240).quickAddMoment(at: now, in: berlin)
         let answer = QuickAddParseAnswer(
             title: "Call Anna", fields: .init(due: .floating(Self.march12, hour: 21)),
-            chips: [.init(kind: "due", text: "9pm", start: 10, end: 13)])
-        #expect(QuickAddParseMapping.datingClockWords(of: answer, at: moment) == answer)
+            chips: [.init(kind: "due", text: Self.label(.floating(Self.march12, hour: 21)), start: 10, end: 13)])
+        #expect(QuickAddParseMapping.datingClockWords(of: answer, in: "Call Anna 9pm", at: moment) == answer)
     }
 }

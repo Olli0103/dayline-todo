@@ -15,7 +15,7 @@ import OpenTodoRepository
 /// the clock shows Thursday's 01:30. The route reads the two as one moment, so the words
 /// that count from the clock would be dated a day early: a time alone ("9pm") and an
 /// offset in hours or minutes ("in 2 hours"). For a due chip on such words the device's
-/// date is taken (``QuickAddParseMapping/datingClockWords(of:at:)``); date words ("tomorrow",
+/// date is taken (``QuickAddParseMapping/datingClockWords(of:in:at:)``); date words ("tomorrow",
 /// "Friday") keep the server's date, which counts from the account's day.
 ///
 /// The answer is mapped to Quick Add's tokens by ``QuickAddParseMapping``. A failure throws
@@ -60,7 +60,7 @@ public struct ServerQuickAddParser: QuickAddParsing {
     public func answer(for line: String) async throws -> QuickAddParseAnswer? {
         let moment = DayStart(minutes: dayStartMinutes()).quickAddMoment(at: now(), in: calendar)
         guard let answer = try await ask(line, moment.today, moment.wallTime) else { return nil }
-        return QuickAddParseMapping.datingClockWords(of: answer, at: moment)
+        return QuickAddParseMapping.datingClockWords(of: answer, in: line, at: moment)
     }
 }
 
@@ -69,17 +69,20 @@ extension QuickAddParseMapping {
     /// the device, when it was asked before the day start (see ``ServerQuickAddParser``).
     /// Otherwise, and for every other answer, `answer` itself.
     ///
-    /// The chip's words are read as ``LocalDuePhrase`` reads them: a time alone is dated
-    /// as the device dates it (its next occurrence, ``LocalQuickAddGrammar``), with the
-    /// server's time; an offset in hours or minutes is dated by the device's clock. Words
-    /// the device does not read, or reads as a day, keep the server's date.
-    public static func datingClockWords(of answer: QuickAddParseAnswer, at moment: QuickAddMoment)
+    /// The chip's words, taken from `line` (the line that was sent) at the chip's position,
+    /// are read as ``LocalDuePhrase`` reads them: a time alone is dated as the device dates
+    /// it (its next occurrence, ``LocalQuickAddGrammar``), with the server's time; an offset
+    /// in hours or minutes is dated by the device's clock. Words the device does not read,
+    /// or reads as a day, keep the server's date. A due chip's `text` is the route's label
+    /// of the due ("Thu 12 Mar 21:00"), not the words, so it is never read.
+    public static func datingClockWords(of answer: QuickAddParseAnswer, in line: String, at moment: QuickAddMoment)
         -> QuickAddParseAnswer
     {
         guard moment.isBeforeDayStart, let due = answer.fields.due, let time = due.time,
             let chip = answer.chips.first(where: { $0.kind == "due" }),
+            let words = UTF16Offsets(line).words(of: chip, in: line),
             let phrase = LocalDuePhrase(
-                in: chip.text, now: moment.now, calendar: moment.calendar, dayStart: moment.dayStart),
+                in: words, now: moment.now, calendar: moment.calendar, dayStart: moment.dayStart),
             phrase.due.time != nil
         else { return answer }
         let day: CalendarDay
@@ -259,6 +262,11 @@ public enum QuickAddParseMapping {
                 let upper = starts.firstIndex(where: { $0 >= chip.end })
             else { return nil }
             return lower..<upper
+        }
+
+        /// The words of `line` that `chip` spans; `nil` when its span is not in the line.
+        func words(of chip: QuickAddParseAnswer.Chip, in line: String) -> String? {
+            characters(chip).map { String(Array(line)[$0]) }
         }
     }
 }
