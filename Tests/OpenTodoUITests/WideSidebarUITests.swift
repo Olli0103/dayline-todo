@@ -252,6 +252,43 @@ final class WideSidebarUITests: XCTestCase {
         }
     }
 
+    /// The keyboard reaches the sidebar's groups (audit E-9). Below the closed Projects the
+    /// down arrow stops on the Labels heading without leaving the shown list; the right arrow
+    /// opens the labels, the left arrow closes them and the space bar opens them again. Back
+    /// on Projects, the right arrow opens its projects.
+    @MainActor
+    func testKeyboardOpensTheSidebarGroups() throws {
+        let app = try launchWide()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("The sidebar keys of a hardware keyboard are tested on iPad")
+        }
+        let projects = element("wide-sidebar-projects", in: app)
+        let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
+        element("wide-group-projects", in: app).tap()
+        XCTAssertTrue(home.waitForNonExistence(timeout: 5), "The projects close")
+        projects.tap()
+        waitUntil("Projects opens", in: app) { projects.isSelected }
+
+        let labels = element("wide-group-labels", in: app)
+        let errands = element("wide-sidebar-label-fixture-en-label-errands", in: app)
+        XCTAssertFalse(errands.exists)
+        app.typeKey(.downArrow, modifierFlags: [])
+        waitUntil("The down arrow stops on the Labels heading", in: app) { labels.isSelected }
+        XCTAssertTrue(app.navigationBars["Projects"].exists, "The shown list stays")
+        app.typeKey(.rightArrow, modifierFlags: [])
+        waitUntil("The right arrow opens the labels", in: app) { errands.exists }
+        app.typeKey(.leftArrow, modifierFlags: [])
+        XCTAssertTrue(errands.waitForNonExistence(timeout: 5), "The left arrow closes them")
+        app.typeKey(" ", modifierFlags: [])
+        waitUntil("The space bar opens them again", in: app) { errands.exists }
+
+        app.typeKey(.upArrow, modifierFlags: [])
+        waitUntil("The up arrow goes back to Projects", in: app) { projects.isSelected && !labels.isSelected }
+        app.typeKey(.rightArrow, modifierFlags: [])
+        waitUntil("The right arrow opens the projects", in: app) { home.exists }
+    }
+
     /// Select mode beside the sidebar shows one bar: the Add Task bar under the list steps
     /// aside until Done (audit E-15/H-6).
     @MainActor

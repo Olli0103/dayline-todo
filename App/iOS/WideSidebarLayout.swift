@@ -40,6 +40,8 @@ struct WideSidebarLayout: View {
     @State private var projectsOpen = true
     @State private var labelsOpen = false
     @State private var archiveOpen = false
+    /// The heading the arrow keys stopped on, which keeps the shown list (audit E-9).
+    @State private var keyboardHeading: SidebarGroup?
 
     /// - Parameter overview: A model that already observes, for a snapshot whose first
     ///   layout has every row; the layout makes its own otherwise.
@@ -140,12 +142,48 @@ struct WideSidebarLayout: View {
         }
     }
 
-    private var selection: Binding<WideSidebarItem?> {
+    /// The shown list's row, or the heading the arrow keys stopped on.
+    private var selection: Binding<SidebarRow?> {
         Binding {
-            shownItem
-        } set: { item in
-            if let item { navigation = navigation.selectingWideSidebarItem(item) }
+            keyboardHeading.map(SidebarRow.heading) ?? .item(shownItem)
+        } set: { row in
+            switch row {
+            case let .item(item)?:
+                keyboardHeading = nil
+                navigation = navigation.selectingWideSidebarItem(item)
+            case let .heading(group)?:
+                keyboardHeading = group
+            case nil:
+                break
+            }
         }
+    }
+
+    /// The arrow keys walk through the rows and the headings; on a heading, or on Projects,
+    /// the right arrow opens the group and the left arrow closes it. The space bar and
+    /// Return open or close a heading's group.
+    private func openOrClose(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.isEmpty, !FirstResponder.isEditingText else { return .ignored }
+        let group: Binding<Bool>
+        switch keyboardHeading {
+        case .labels?:
+            guard !model.labels.isEmpty else { return .ignored }
+            group = $labelsOpen
+        case .archived?:
+            guard !model.archivedItems.isEmpty else { return .ignored }
+            group = $archiveOpen
+        case nil:
+            guard shownItem == .projects, !model.items.isEmpty,
+                press.key == .rightArrow || press.key == .leftArrow
+            else { return .ignored }
+            group = $projectsOpen
+        }
+        switch press.key {
+        case .rightArrow: group.wrappedValue = true
+        case .leftArrow: group.wrappedValue = false
+        default: group.wrappedValue.toggle()
+        }
+        return .handled
     }
 
     private var sidebar: some View {
@@ -158,6 +196,8 @@ struct WideSidebarLayout: View {
             destinations
             groups
         }
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .space, .return], phases: .down, action: openOrClose)
+        .onChange(of: shownItem) { keyboardHeading = nil }
         .listStyle(.sidebar)
         .environment(\.defaultMinListRowHeight, 44)
         .safeAreaBar(edge: .bottom) {
@@ -211,7 +251,7 @@ struct WideSidebarLayout: View {
                     .accessibilityIdentifier("wide-group-projects")
                 }
             }
-            .tag(WideSidebarItem.projects)
+            .tag(SidebarRow.item(.projects))
             if projectsOpen {
                 ForEach(projectRows) { row in
                     projectLink(row.item)
@@ -220,7 +260,7 @@ struct WideSidebarLayout: View {
                             row.parentName.map { Text("Sub-project of \($0)", tableName: "Projects") }
                                 ?? Text(verbatim: "")
                         )
-                        .tag(WideSidebarItem.project(row.id))
+                        .tag(SidebarRow.item(.project(row.id)))
                         .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: row.id)) { task in
                             _ = await lists.drop(task, onProject: row.id)
                         }
@@ -228,7 +268,7 @@ struct WideSidebarLayout: View {
             }
         }
         Section {
-            heading(Text("Labels", tableName: "Projects"), "labels", model.labels.count, $labelsOpen)
+            heading(.labels, Text("Labels", tableName: "Projects"), model.labels.count, $labelsOpen)
             if labelsOpen {
                 ForEach(model.labels) { label in
                     link(
@@ -239,7 +279,7 @@ struct WideSidebarLayout: View {
                     }
                 }
             }
-            heading(Text("Archived", tableName: "Projects"), "archived", model.archivedItems.count, $archiveOpen)
+            heading(.archived, Text("Archived", tableName: "Projects"), model.archivedItems.count, $archiveOpen)
             if archiveOpen {
                 ForEach(model.archivedItems) { item in projectLink(item) }
             }
@@ -253,7 +293,9 @@ struct WideSidebarLayout: View {
         .accessibilityValue(ProjectProgressRing.accessibilityValue(item.progress))
     }
 
-    private func heading(_ title: Text, _ id: String, _ count: Int, _ open: Binding<Bool>) -> some View {
+    /// A group's heading. It is a row of the list, so the arrow keys stop on it, but the
+    /// list it shows stays.
+    private func heading(_ group: SidebarGroup, _ title: Text, _ count: Int, _ open: Binding<Bool>) -> some View {
         Button {
             open.wrappedValue.toggle()
         } label: {
@@ -274,9 +316,9 @@ struct WideSidebarLayout: View {
         .buttonStyle(.plain)
         .pointerHighlight()
         .disabled(count == 0)
-        .selectionDisabled()
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("wide-group-\(id)")
+        .tag(SidebarRow.heading(group))
+        .accessibilityAddTraits(keyboardHeading == group ? [.isHeader, .isSelected] : .isHeader)
+        .accessibilityIdentifier("wide-group-\(group.rawValue)")
         .accessibilityValue(Text(open.wrappedValue && count > 0 ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
     }
 
@@ -352,7 +394,7 @@ struct WideSidebarLayout: View {
     ) -> some View {
         line(title, count, icon: icon)
             .marked(id, isSelected: item == shownItem)
-            .tag(item)
+            .tag(SidebarRow.item(item))
     }
 
     private func line<Icon: View>(_ title: Text, _ count: Int, @ViewBuilder icon: () -> Icon) -> some View {
@@ -510,6 +552,17 @@ struct WideSidebarLayout: View {
         .id(task)
         .environment(\.closeTaskDetail, wide.map { CloseTaskDetailAction($0) })
     }
+}
+
+/// A group of the sidebar with a heading of its own.
+private enum SidebarGroup: String {
+    case labels, archived
+}
+
+/// A row the sidebar's selection can stand on: a list's row, or a group's heading.
+private enum SidebarRow: Hashable {
+    case item(WideSidebarItem)
+    case heading(SidebarGroup)
 }
 
 extension View {
