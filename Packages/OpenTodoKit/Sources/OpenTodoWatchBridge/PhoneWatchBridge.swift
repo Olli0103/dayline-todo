@@ -480,11 +480,18 @@ public actor PhoneWatchBridge {
     }
 
     /// Publishes the current snapshot again, even if unchanged (the Watch app was
-    /// installed, or another Watch was paired).
-    public func republish() {
+    /// installed, another Watch was paired, Send Today Now).
+    ///
+    /// Returns what became of it when it went out at once (``WatchHandoff``), so Send Today Now
+    /// says "sent" only for a snapshot WatchConnectivity took (audit G-9). `nil` when nothing
+    /// went out now: no Today from the Repository yet, the bridge is closed, or Watch commands
+    /// were just applied and the snapshot waits for the Repository's Today
+    /// (``Timing/bucketsTimeout``).
+    @discardableResult
+    public func republish() -> WatchHandoff? {
         lastPublished = nil
         lastPublishedAt = nil
-        schedulePublish()
+        return schedulePublish()
     }
 
     private func commandsApplied() {
@@ -494,16 +501,18 @@ public actor PhoneWatchBridge {
 
     private var publishGeneration = 0
 
-    private func schedulePublish() {
-        guard !isClosed, latest != nil else { return }
+    /// Publishes now or after the throttle. Returns the handoff of a snapshot that went out
+    /// at once, `nil` otherwise.
+    @discardableResult
+    private func schedulePublish() -> WatchHandoff? {
+        guard !isClosed, latest != nil else { return nil }
         let delay = timing.publishDelay(
             now: now(), lastPublishedAt: lastPublishedAt, awaitingBucketsSince: awaitingBucketsSince)
         publishGeneration += 1
         publishTask?.cancel()
         publishTask = nil
         guard delay > 0 else {
-            publishNow()
-            return
+            return publishNow()
         }
         let generation = publishGeneration
         let sleep = timing.sleep
@@ -515,6 +524,7 @@ public actor PhoneWatchBridge {
             }
             self.publishScheduled(generation)
         }
+        return nil
     }
 
     private func publishScheduled(_ generation: Int) {
@@ -523,18 +533,21 @@ public actor PhoneWatchBridge {
         publishNow()
     }
 
-    private func publishNow() {
-        guard !isClosed, var snapshot = makeSnapshot() else { return }
-        if let lastPublished, lastPublished.hasSameContent(as: snapshot) { return }
+    /// Hands the current snapshot to the transport and returns what became of it; `nil` when
+    /// nothing was handed over (closed, no Today yet, or unchanged since it was taken).
+    @discardableResult
+    private func publishNow() -> WatchHandoff? {
+        guard !isClosed, var snapshot = makeSnapshot() else { return nil }
+        if let lastPublished, lastPublished.hasSameContent(as: snapshot) { return nil }
         snapshot.order = sequence.next()
-        guard let envelope = try? WatchEnvelope.snapshot(snapshot) else { return }
+        guard let envelope = try? WatchEnvelope.snapshot(snapshot) else { return nil }
         var handoff = WatchHandoff.skipped
         let isRequested = isSnapshotRequested
         guard unlessClosed({
             handoff = transport.updateLatest(envelope)
             // The application context may take its time; the Watch waits for this one.
             if isRequested, transport.isReachable { transport.sendNow(envelope) }
-        }) else { return }
+        }) else { return nil }
         isSnapshotRequested = false
         lastHandoff = handoff
         // The throttle counts every attempt; the content and "Last sent" only what
@@ -542,9 +555,10 @@ public actor PhoneWatchBridge {
         // next Today update, activation or "Send Today Now" sends it again even if nothing
         // changed.
         lastPublishedAt = now()
-        guard handoff == .accepted else { return }
+        guard handoff == .accepted else { return handoff }
         lastPublished = snapshot
         lastSentAt = lastPublishedAt
+        return handoff
     }
 
     private func makeSnapshot() -> TodaySnapshot? {
