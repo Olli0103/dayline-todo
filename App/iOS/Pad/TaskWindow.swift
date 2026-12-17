@@ -81,7 +81,7 @@ private struct TaskWindowContent: View {
                 .modifier(DetailUndo(undo: lists.undo))
         }
         .writeFailureBanners(lists.undo)
-        .task { await lists.run() }
+        .task { await lists.runForTaskWindow() }
         .environment(\.accountFirstWeekday, lists.upcoming.firstWeekday)
         .environment(\.accountDayStartMinutes, lists.upcoming.dayStartMinutes)
         .environment(\.teamModel, lists.team)

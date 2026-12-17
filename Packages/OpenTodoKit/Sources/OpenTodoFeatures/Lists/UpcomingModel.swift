@@ -278,6 +278,16 @@ public final class UpcomingModel {
         }
     }
 
+    /// Observes only the account's week start and day (``firstWeekday``,
+    /// ``dayStartMinutes``, ``today``) until the calling task is cancelled: for a window that
+    /// dates a task without showing Upcoming (audit E-7).
+    public func runSettings() async {
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.observeWeekStart() }
+            group.addTask { await self.observeDayChanges() }
+        }
+    }
+
     /// The day start passes, or the device moves to another time zone, without any change
     /// to the rows (audit C-1): the repository's lists then send nothing new, so ``today``
     /// follows the account's day (``Repository/dayContexts(calendars:now:)``: the
