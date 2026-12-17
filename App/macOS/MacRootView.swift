@@ -89,9 +89,13 @@ struct MacShell: View {
     /// Narrow windows close the inspector first, then the sidebar (docs/design.md).
     @State private var inspectorAutoHide = ColumnAutoHide(threshold: 860)
     @State private var sidebarAutoHide = ColumnAutoHide(threshold: 640)
+    /// The window is narrower than where the sidebar hides on its own.
+    @State private var isSidebarNarrow = false
 
     @SceneStorage("mac.sidebar") private var storedSidebar = SidebarItem.today.rawValue
     @SceneStorage("mac.inspector") private var showsInspector = true
+    /// The user hid the sidebar: the window opens without it again (audit F-11).
+    @SceneStorage("mac.sidebarHidden") private var hidesSidebar = false
     /// Weekend's day for Schedule › Weekend on several tasks (``WhenPreferences``).
     @AppStorage(WhenPreferences.weekendDayKey) private var weekend = WhenWeekendDay.default
 
@@ -224,7 +228,9 @@ struct MacShell: View {
         }
         .onChange(of: columnVisibility) { _, visibility in
             if visibility != .detailOnly { sidebarAutoHide.columnShown() }
+            if let hidden = Self.keptSidebarHidden(visibility, isNarrow: isSidebarNarrow) { hidesSidebar = hidden }
         }
+        .onAppear(perform: restoreSidebar)
         // Quick Add (WP-12): draft restore, Edit ▸ Undo Add Task, Ramble and Shortcuts.
         .quickAddHost(quickAdd)
         .taskFeedback(lists)
@@ -500,6 +506,20 @@ struct MacShell: View {
         if restored.outcome != .restored { storedSidebar = restored.item.stored(for: lists.owner) }
     }
 
+    /// The sidebar as the user left it in this window (audit F-11); the UI tests' fresh
+    /// start shows it.
+    private func restoreSidebar() {
+        if resetsNavigation { hidesSidebar = false }
+        if hidesSidebar { columnVisibility = .detailOnly }
+    }
+
+    /// What a change of the columns says about the sidebar the window keeps (audit F-11):
+    /// hidden or shown by the user; `nil` in a window too narrow for it, where it hides on
+    /// its own and the user's choice stays.
+    static func keptSidebarHidden(_ visibility: NavigationSplitViewVisibility, isNarrow: Bool) -> Bool? {
+        isNarrow ? nil : visibility == .detailOnly
+    }
+
     private func restorePendingProject() {
         guard let id = pendingProject else { return }
         select(lists.projects.project(id) == nil ? .today : .project(id))
@@ -565,6 +585,8 @@ struct MacShell: View {
     /// Narrow windows: the inspector closes first, then the sidebar. Each comes back
     /// when the window is wide enough again, unless the user changed it meanwhile.
     private func adapt(toWidth width: Double) {
+        let narrow = width < sidebarAutoHide.threshold
+        if narrow != isSidebarNarrow { isSidebarNarrow = narrow }
         if let visible = inspectorAutoHide.update(width: width, isVisible: showsInspector) {
             showsInspector = visible
         }
