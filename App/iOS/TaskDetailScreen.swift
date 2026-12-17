@@ -412,8 +412,10 @@ struct TaskDetailScreen: View {
             let canEdit = mode.canEdit
             Group {
                 if isFormatted {
+                    // Notes are primary text and the empty field's prompt is secondary, so
+                    // neither reads as the other (audit H-2).
                     FormattedNotes(NotesMarkdown(model.notesDraft))
-                        .foregroundStyle(.secondaryText)
+                        .foregroundStyle(.primary)
                         .contentShape(Rectangle())
                         // A tap on a link opens the link; a tap anywhere else opens the
                         // raw text. Notes that can't be changed here stay as they are.
@@ -430,13 +432,12 @@ struct TaskDetailScreen: View {
                         text: $model.notesDraft,
                         // At the accessibility text sizes the screen draws the prompt itself
                         // (``TaskDetailNotesPrompt``), so the field has none of its own there.
-                        prompt: drawsNotesPrompt ? Text(verbatim: "") : Text("Notes").foregroundColor(.readablePrompt),
+                        prompt: drawsNotesPrompt ? Text(verbatim: "") : Text("Notes").foregroundStyle(.secondaryText),
                         axis: .vertical
                     ) {
                         Text("Notes")
                     }
                     .lineLimit(1...)
-                    .foregroundStyle(.secondaryText)
                     .focused($focusedField, equals: .notes)
                     // The empty field's placeholder stops at the largest standard text size, so
                     // at AX5 it doesn't stand as large as the title (design review D-8); notes
@@ -502,8 +503,9 @@ struct TaskDetailScreen: View {
 
 /// "Notes" over the empty notes field at the accessibility text sizes (issue #407), in
 /// the body font of a fixed size: the largest standard size while the field is not being
-/// edited, the reader's size once it is, where the first typed line takes its place.
-/// Decorative: VoiceOver reads the field's own label.
+/// edited, the reader's size once it is, where the first typed line takes its place. In
+/// secondary text, as the field's own prompt (audit H-2). Decorative: VoiceOver reads the
+/// field's own label.
 private struct TaskDetailNotesPrompt: View {
     /// Stop at the largest standard text size.
     let isCapped: Bool
@@ -514,7 +516,7 @@ private struct TaskDetailNotesPrompt: View {
     var body: some View {
         Text("Notes")
             .font(.system(size: pointSize))
-            .foregroundStyle(isEnabled ? AnyShapeStyle(Color.readablePrompt) : AnyShapeStyle(.tertiary))
+            .foregroundStyle(isEnabled ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.tertiary))
             .lineLimit(1)
             .accessibilityHidden(true)
             .allowsHitTesting(false)

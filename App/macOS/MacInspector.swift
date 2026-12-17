@@ -197,14 +197,15 @@ struct MacTaskDetail: View {
             ZStack(alignment: .topLeading) {
                 TextField(
                     text: $model.notesDraft,
-                    prompt: Text("Notes", tableName: "Mac").foregroundColor(.readablePrompt),
+                    // Notes are primary text and the empty field's prompt is secondary, so
+                    // neither reads as the other (audit H-2).
+                    prompt: Text("Notes", tableName: "Mac").foregroundStyle(.secondaryText),
                     axis: .vertical
                 ) {
                     Text("Notes", tableName: "Mac")
                 }
                 .labelsHidden()
                 .lineLimit(3...)
-                .foregroundStyle(.secondaryText)
                 .focused(focus, equals: .notes)
                 .onExitCommand { focus.wrappedValue = .list }
                 .disabled(!canEdit)
@@ -218,7 +219,7 @@ struct MacTaskDetail: View {
 
                 if isFormatted {
                     FormattedNotes(NotesMarkdown(model.notesDraft))
-                        .foregroundStyle(.secondaryText)
+                        .foregroundStyle(.primary)
                         .contentShape(Rectangle())
                         // A click on a link opens the link; a double-click anywhere else
                         // opens the raw text. Notes that can't be changed here stay as
