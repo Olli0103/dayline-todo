@@ -34,7 +34,11 @@ private struct TaskDetailSheets: ViewModifier {
     }
 
     private var sheet: Binding<TaskDetailSheet?> {
-        Binding { continuity.sheet } set: { continuity.present($0) }
+        Binding {
+            continuity.sheet
+        } set: { sheet in
+            continuity.present(sheet)
+        }
     }
 }
 

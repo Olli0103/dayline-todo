@@ -28,6 +28,9 @@ struct WideSidebarLayout: View {
     /// The window's remembered sidebar choice (the shell's scene storage).
     @Binding private var prefersSidebar: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The inspector's width grows with the text, as far as the window allows
+    /// (``WideSidebarVisibility/inspectorWidth``; audit E-6).
+    @ScaledMetric(relativeTo: .body) private var scaledInspectorWidth = WideSidebarVisibility.usualInspectorWidth
     /// The shell's list actions, which close the inspector too.
     @Environment(\.wideTaskList) private var wide
     @State private var model: ProjectsOverviewModel
@@ -76,10 +79,11 @@ struct WideSidebarLayout: View {
             proxy.size
         } action: { size in
             height = size.height
-            visibility.layoutChanged(width: Double(size.width), sidebarWidth: Double(sidebarWidth))
+            visibility.layoutChanged(
+                width: Double(size.width), sidebarWidth: Double(sidebarWidth), inspectorWidth: scaledInspectorWidth)
         }
         .onChange(of: typeSize) {
-            visibility.layoutChanged(sidebarWidth: Double(sidebarWidth))
+            visibility.layoutChanged(sidebarWidth: Double(sidebarWidth), inspectorWidth: scaledInspectorWidth)
         }
         .onChange(of: navigation.openTask != nil) { _, isOpen in
             visibility.inspectorChanged(isShown: isOpen)
@@ -112,7 +116,7 @@ struct WideSidebarLayout: View {
                 if let task = navigation.openTask {
                     Divider()
                     inspector(task)
-                        .frame(width: WideSidebarVisibility.inspectorWidth)
+                        .frame(width: visibility.inspectorWidth)
                 }
             }
         }
