@@ -95,6 +95,17 @@ struct MacShell: View {
 
     @SceneStorage("mac.sidebar") private var storedSidebar = SidebarItem.today.rawValue
     @SceneStorage("mac.inspector") private var showsInspector = true
+    /// The inspector column: ``showsInspector`` where the list offers one
+    /// (``offersInspector``), else closed (``syncInspectorColumn()``).
+    ///
+    /// The inspector gets this state's own binding, not one made of closures: SwiftUI keeps
+    /// the inspector's binding with the split view's columns, which can outlive the window's
+    /// views, and a closure binding keeps the whole window (its lists, undo stack and
+    /// repository) with them (rest of audit VM-1). Nor does it get ``showsInspector``'s:
+    /// SwiftUI writes the column it closes for the Trash or the project overview into the
+    /// binding it kept from the list before, and the inspector stayed closed in every list
+    /// after. Only a list that offers the inspector passes the column on.
+    @State private var inspectorColumn = true
     /// The user hid the sidebar: the window opens without it again (audit F-11).
     @SceneStorage("mac.sidebarHidden") private var hidesSidebar = false
     /// Weekend's day for Schedule › Weekend on several tasks (``WhenPreferences``).
@@ -170,11 +181,7 @@ struct MacShell: View {
             .navigationTitle(title)
             .navigationSubtitle(subtitle)
             .frame(minWidth: 260)
-            // The scene storage's own binding, not one made of closures: SwiftUI keeps the
-            // inspector's binding with the split view's columns, which can outlive the
-            // window's views, and a closure binding keeps the whole window (its lists, undo
-            // stack and repository) with them (rest of audit VM-1).
-            .inspector(isPresented: offersInspector ? $showsInspector : .constant(false)) {
+            .inspector(isPresented: $inspectorColumn) {
                 MacInspector(
                     lists: lists,
                     taskID: selectedTaskID,
@@ -223,11 +230,17 @@ struct MacShell: View {
             adapt(toWidth: Double(width))
         }
         .onChange(of: showsInspector) { _, shown in
+            syncInspectorColumn()
             if shown {
                 inspectorAutoHide.columnShown()
             } else {
                 returnToListAfterInspector()
             }
+        }
+        .onChange(of: offersInspector, initial: true) { syncInspectorColumn() }
+        .onChange(of: inspectorColumn) { _, shown in
+            // The user closed or opened the column itself; elsewhere it is SwiftUI closing it.
+            if offersInspector, shown != showsInspector { showsInspector = shown }
         }
         .onChange(of: columnVisibility) { _, visibility in
             if visibility != .detailOnly { sidebarAutoHide.columnShown() }
@@ -353,6 +366,12 @@ struct MacShell: View {
     /// The Trash and the project overview list no task to inspect; search results do.
     private var offersInspector: Bool {
         isSearching || sidebarSelection?.hasInspector != false
+    }
+
+    /// Opens or closes the inspector column as ``showsInspector`` and ``offersInspector`` say.
+    private func syncInspectorColumn() {
+        let shown = showsInspector && offersInspector
+        if inspectorColumn != shown { inspectorColumn = shown }
     }
 
     private var inspectorHelp: Text {

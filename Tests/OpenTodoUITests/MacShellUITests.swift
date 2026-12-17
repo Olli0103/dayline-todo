@@ -351,6 +351,27 @@ final class MacShellUITests: XCTestCase {
         XCTAssertTrue(plumber.waitForNonExistence(timeout: 5), "The completed task leaves the filter")
     }
 
+    /// The project overview and the Trash show no inspector. Out of them, the next list
+    /// has it again: it stayed closed in every list after them.
+    @MainActor
+    func testInspectorComesBackAfterTheProjectOverview() {
+        let app = launch()
+        let toggle = element("toolbar-inspector", in: app)
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        XCTAssertEqual(toggle.label, "Hide Inspector", "The inspector is open at launch")
+
+        element("sidebar-projects", in: app).click()
+        let work = element("project-overview-row-fixture-en-project-work", in: app)
+        XCTAssertTrue(work.waitForExistence(timeout: 10), "The project overview lists Work")
+        work.click()
+        let expense = element("task-row-fixture-en-expense-report", in: app)
+        XCTAssertTrue(expense.waitForExistence(timeout: 10), "Work lists its tasks")
+        expense.click()
+        XCTAssertTrue(
+            wait(for: element("task-title-field", in: app), value: "Submit expense report"),
+            "The inspector is back beside the project")
+    }
+
     // MARK: - Helpers
 
     /// English fixture data in one fresh window on Today (``MacLaunchArguments``: the
