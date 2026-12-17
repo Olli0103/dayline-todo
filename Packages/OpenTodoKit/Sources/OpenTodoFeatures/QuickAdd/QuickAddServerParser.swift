@@ -16,7 +16,9 @@ import OpenTodoRepository
 /// that count from the clock would be dated a day early: a time alone ("9pm") and an
 /// offset in hours or minutes ("in 2 hours"). For a due chip on such words the device's
 /// date is taken (``QuickAddParseMapping/datingClockWords(of:in:at:)``); date words ("tomorrow",
-/// "Friday") keep the server's date, which counts from the account's day.
+/// "Friday") keep the server's date, which counts from the account's day. A repeat rule
+/// with such a time ("every day at 9pm") starts on the rule's first day from that date on,
+/// as ``LocalQuickAddParser`` dates it.
 ///
 /// The answer is mapped to Quick Add's tokens by ``QuickAddParseMapping``. A failure throws
 /// so ``LocalFirstQuickAddParser`` keeps what the device read.
@@ -75,6 +77,10 @@ extension QuickAddParseMapping {
     /// in hours or minutes is dated by the device's clock. Words the device does not read,
     /// or reads as a day, keep the server's date. A due chip's `text` is the route's label
     /// of the due ("Thu 12 Mar 21:00"), not the words, so it is never read.
+    ///
+    /// With a repeat rule ("every Wednesday at 9pm") that date is only the earliest: the
+    /// series starts on the rule's first day from it on, and its stored rule is written for
+    /// that day, as ``LocalQuickAddParser`` does (``series(of:in:from:at:)``).
     public static func datingClockWords(of answer: QuickAddParseAnswer, in line: String, at moment: QuickAddMoment)
         -> QuickAddParseAnswer
     {
@@ -85,7 +91,7 @@ extension QuickAddParseMapping {
                 in: words, now: moment.now, calendar: moment.calendar, dayStart: moment.dayStart),
             phrase.due.time != nil
         else { return answer }
-        let day: CalendarDay
+        var day: CalendarDay
         if !phrase.namesDay {
             day = LocalQuickAddGrammar.day(
                 forTimeAlone: time, today: moment.today, dayStart: moment.dayStart, now: moment.now,
@@ -97,8 +103,35 @@ extension QuickAddParseMapping {
             return answer
         }
         var dated = answer
+        if answer.fields.recurrence != nil {
+            guard let series = series(of: answer, in: line, from: day, at: moment) else { return answer }
+            (day, dated.fields.recurrence) = (series.first, series.rule)
+        }
         dated.fields.due = Due(date: day, time: time, timeZoneIdentifier: due.timeZoneIdentifier)
         return dated
+    }
+
+    /// The first day of the series `answer` sets, on or after `earliest`, and its rule as
+    /// stored for that day. `nil` when the device does not read the `recurrence` chip's words
+    /// (the user's own) as the rule the route stored for its own first day, or when the series
+    /// would end before it starts: the route's answer then stands.
+    private static func series(
+        of answer: QuickAddParseAnswer, in line: String, from earliest: CalendarDay, at moment: QuickAddMoment
+    ) -> (first: CalendarDay, rule: String)? {
+        guard let stored = answer.fields.recurrence, let routeDay = answer.fields.due?.date,
+            let chip = answer.chips.first(where: { $0.kind == "recurrence" }),
+            let words = UTF16Offsets(line).words(of: chip, in: line),
+            let repetition = LocalQuickAddGrammar(
+                line: words, today: moment.today, now: moment.now, calendar: moment.calendar
+            ).phrases().repetition?.value,
+            // The route's stored form depends on its first day: "every 2 weeks on wednesday"
+            // is stored as "every 2 weeks" for a Wednesday.
+            repetition.rule(startingOn: routeDay).stored(due: routeDay) == stored
+        else { return nil }
+        let first = repetition.rule.firstOccurrence(onOrAfter: earliest)
+        let rule = repetition.rule(startingOn: first)
+        if case let .until(lastDay) = rule.end, first > lastDay { return nil }
+        return (first, rule.stored(due: first))
     }
 }
 
