@@ -2,10 +2,12 @@ import Foundation
 import OpenTodoModel
 
 /// A place in the app that something outside it asks to show: Open Today and Open Inbox
-/// (Siri, Shortcuts), or a task picked in Spotlight (WP-50).
+/// (Siri, Shortcuts), a task picked in Spotlight (WP-50), or Upcoming (the Home Screen
+/// quick action and the Mac's Dock menu, WP-24).
 public enum OpenRequest: Hashable, Sendable {
     case today
     case inbox
+    case upcoming
     case task(TaskID)
 }
 
@@ -48,8 +50,9 @@ public struct PendingOpenRequests: Hashable, Sendable {
 }
 
 extension NavigationState {
-    /// The iPhone's navigation after `request`: Today or the Inbox at the top of its tab;
-    /// a task's detail pushed onto the selected tab (Search's results stay behind it), once.
+    /// The iPhone's navigation after `request`: Today, the Inbox or Upcoming at the top of
+    /// its tab; a task's detail pushed onto the selected tab (Search's results stay behind
+    /// it), once.
     public func opening(_ request: OpenRequest) -> NavigationState {
         var state = self
         switch request {
@@ -59,6 +62,9 @@ extension NavigationState {
         case .inbox:
             state.selection = .inbox
             state.setPath([], for: .inbox)
+        case .upcoming:
+            state.selection = .upcoming
+            state.setPath([], for: .upcoming)
         case let .task(id):
             let path = state.path(for: state.selection)
             if path.last != .task(id) {

@@ -558,6 +558,8 @@ struct MacShell: View {
             select(.today)
         case .inbox:
             select(.inbox)
+        case .upcoming:
+            select(.upcoming)
         case let .task(id):
             // The request was taken for this window's owner (issue #54), and the task is
             // read from this window's own repository.
