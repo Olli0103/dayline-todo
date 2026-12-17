@@ -252,6 +252,35 @@ final class WideSidebarUITests: XCTestCase {
         }
     }
 
+    /// Esc in the list closes the open task, as Close Task does: Esc in the title gives the
+    /// keyboard back to the list, a second Esc closes the task. The simulator doesn't send
+    /// the Esc key, so this presses ⌘., Esc on the Magic Keyboard;
+    /// `ShellCommandsTests.escapeInTheList` covers the command behind both.
+    @MainActor
+    func testEscapeInTheListClosesTheOpenTask() throws {
+        let app = try launchWide()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("The list keys of a hardware keyboard are tested on iPad")
+        }
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let title = element("task-title-field", in: app)
+        waitUntil("The detail opens", in: app) { title.exists }
+
+        title.tap()
+        waitUntil("The title has the keyboard", in: app) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+        app.typeKey(".", modifierFlags: .command)
+        waitUntil("The list has the keyboard again", in: app) {
+            title.exists && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
+        }
+        app.typeKey(".", modifierFlags: .command)
+        waitUntil("The detail closes", in: app) { !title.exists }
+        XCTAssertTrue(row.exists, "Today stays")
+    }
+
     /// The keyboard reaches the sidebar's groups (audit E-9). Below the closed Projects the
     /// down arrow stops on the Labels heading without leaving the shown list; the right arrow
     /// opens the labels, the left arrow closes them and the space bar opens them again. Back

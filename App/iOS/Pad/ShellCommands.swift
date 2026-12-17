@@ -156,5 +156,9 @@ extension ShellCommands: WideTaskListActions {
     func closeTaskDetail() {
         closeOpenTask()
     }
+
+    func closeOpenTaskFromList() {
+        perform(.closeTask)
+    }
 }
 #endif

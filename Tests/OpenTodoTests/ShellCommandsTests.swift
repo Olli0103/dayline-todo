@@ -62,6 +62,26 @@ struct ShellCommandsTests {
         #expect(shell.commands.openTask == nil)
     }
 
+    /// Esc in the list (``SelectableTaskList``) runs Close Task, so it closes nothing while a
+    /// sheet or Quick Add covers the window. The simulator doesn't send Esc to the list, so
+    /// this runs the list's command.
+    @Test("Esc in the list closes the open task as Close Task does, and not under Quick Add")
+    func escapeInTheList() {
+        let covered = Shell()
+        covered.restore()
+        covered.commands.open("task")
+        covered.quickAdd.present(in: .inbox)
+        covered.commands.closeOpenTaskFromList()
+        #expect(covered.navigation.openTask == "task")
+
+        let shell = Shell()
+        shell.restore()
+        shell.commands.open("task")
+        shell.commands.closeOpenTaskFromList()
+        #expect(shell.navigation.openTask == nil)
+        #expect(shell.commands.openTask == nil)
+    }
+
     @Test("In the tab bar's layout Close Task goes back from the pushed task")
     func closeInTheTabBarLayout() {
         let shell = Shell()

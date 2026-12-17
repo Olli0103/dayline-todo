@@ -24,6 +24,9 @@ protocol WideTaskListActions: TaskDetailCloser, Observable {
     func completeOpenTask()
     func editOpenTaskTitle()
     func deleteOpenTask()
+    /// Esc on the selected row: Close Task (``PadWindowCommand/closeTask``), which does
+    /// nothing while something covers the window.
+    func closeOpenTaskFromList()
     /// Reports the rows of the list on screen, for the task that opens after one was
     /// completed or deleted (``OpenTaskHandOver``).
     func listAppeared(with rows: [TaskID])
@@ -53,7 +56,7 @@ struct SelectableTaskList<Content: View>: View {
         if let wide, isSelectable {
             List(selection: selection(wide), content: content)
                 .focused($hasKeyboard)
-                .onKeyPress(keys: [.space, .return, .delete], phases: .down) { press in
+                .onKeyPress(keys: [.space, .return, .delete, .escape, "."], phases: .down) { press in
                     handle(press, wide)
                 }
                 .onAppear {
@@ -88,10 +91,17 @@ struct SelectableTaskList<Content: View>: View {
     }
 
     private func handle(_ press: KeyPress, _ wide: any WideTaskListActions) -> KeyPress.Result {
+        // ⌘. is Esc on a keyboard without an Esc key; the other keys are pressed alone.
+        let isEscape =
+            (press.key == .escape && press.modifiers.isEmpty) || (press.key == "." && press.modifiers == .command)
         // A field inside the list (a section's inline Add Task) keeps its keys.
-        guard batch?.isActive != true, press.modifiers.isEmpty, let task = wide.openTask, tasks.contains(task),
-            !FirstResponder.isEditingText
+        guard batch?.isActive != true, press.modifiers.isEmpty || isEscape, let task = wide.openTask,
+            tasks.contains(task), !FirstResponder.isEditingText
         else { return .ignored }
+        if isEscape {
+            wide.closeOpenTaskFromList()
+            return .handled
+        }
         switch press.key {
         case .space: wide.completeOpenTask()
         case .return: wide.editOpenTaskTitle()
