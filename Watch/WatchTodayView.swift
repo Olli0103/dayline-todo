@@ -17,6 +17,9 @@ import SwiftUI
 /// top, and tasks dictated for no account wait under "Not assigned yet": begun before an
 /// account was known, or for one the iPhone left meanwhile (audit G-12).
 ///
+/// In Always On the system dims the screen and the task titles are redacted
+/// (`watchAppearance()`, audit G-5); the list adds no dimming of its own.
+///
 /// System components only, so watchOS draws them with Liquid Glass: list sections
 /// with title-case headers and a section footer, a standard toolbar placement for "+".
 struct WatchTodayView: View {
@@ -76,7 +79,6 @@ struct WatchTodayView: View {
             // Headers as written, in title case (docs/design.md "Lists"), never
             // uppercased by the system.
             .textCase(nil)
-            .opacity(isLuminanceReduced ? 0.6 : 1)
             .transaction { transaction in
                 if isLuminanceReduced {
                     transaction.animation = nil

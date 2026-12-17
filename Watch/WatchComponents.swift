@@ -175,6 +175,8 @@ struct WatchTaskSummary: View {
                 .watchKeepsWordsWhole(TaskTitlePresentation.text(row.item.title, locale: locale))
                 .strikethrough(row.isCompleted)
                 .font(titleFont)
+                // Hidden in Always On (`watchAppearance()`, audit G-5), as in the widget.
+                .privacySensitive()
             Group {
                 WatchDueText(due: row.due, today: today)
                     .accessibilityLabel { label in

@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoModel
 import OpenTodoWatchBridge
 import SwiftUI
@@ -57,6 +58,8 @@ struct WatchTaskDetailContent: View {
                         model.complete(taskID)
                     } label: {
                         WatchButtonLabel("Complete", systemImage: "checkmark")
+                            // On the accent fill (audit H-10): black where white is too faint.
+                            .onAccentLabel()
                     }
                     .buttonStyle(.borderedProminent)
                     .watchButtonBorder()

@@ -125,15 +125,21 @@ struct WatchCaptureConfirmationContent: View {
                 .watchKeepsWordsWhole(title)
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
+                // The dictated words: hidden in Always On (audit G-5).
+                .privacySensitive()
             if let due {
                 WatchCaptureDueRow(due: due, dayStartMinutes: dayStartMinutes, remove: removeDate)
             }
             Button(action: add) {
-                if isUnassigned {
-                    WatchButtonLabel("Save on Watch", systemImage: "applewatch")
-                } else {
-                    WatchButtonLabel("Add to Inbox", systemImage: "tray.and.arrow.down")
+                Group {
+                    if isUnassigned {
+                        WatchButtonLabel("Save on Watch", systemImage: "applewatch")
+                    } else {
+                        WatchButtonLabel("Add to Inbox", systemImage: "tray.and.arrow.down")
+                    }
                 }
+                // On the accent fill (audit H-10): black where white is too faint.
+                .onAccentLabel()
             }
             .buttonStyle(.borderedProminent)
             // At the accessibility sizes the label takes several lines (the symbol, then
