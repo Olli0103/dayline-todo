@@ -112,37 +112,55 @@ struct TodayComplicationContent: View {
 
     // MARK: - Rectangular: the next tasks
 
+    @ViewBuilder
     private var rectangular: some View {
         // As many task lines as fit at the text size; never shrunk (audit H-4).
-        ViewThatFits(in: .vertical) {
-            rectangular(lines: 3)
-            rectangular(lines: 2)
-            rectangular(lines: 1)
-            rectangular(lines: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-
-    private func rectangular(lines: Int) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            header
-            switch display {
-            case let .day(day):
-                if day.next.isEmpty {
-                    Text("Nothing open", tableName: "WatchShared")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(day.next.prefix(lines)) { item in
-                        WatchComplicationTaskLine(item: item)
-                    }
+        switch display {
+        case let .day(day):
+            ViewThatFits(in: .vertical) {
+                rectangular(day, lines: 3)
+                rectangular(day, lines: 2)
+                rectangular(day, lines: 1)
+                rectangular(day, lines: 0)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        case .signIn, .openPhone:
+            // The request whole, under the app's name when there is room; at the largest
+            // sizes without the name, and cut short only when even that does not fit.
+            ViewThatFits(in: .vertical) {
+                VStack(alignment: .leading, spacing: 1) {
+                    header
+                    wrappingMessage
                 }
-            case .signIn, .openPhone:
+                .fixedSize(horizontal: false, vertical: true)
+                wrappingMessage
                 message
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private func rectangular(_ day: WatchComplicationSnapshot.Day, lines: Int) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            header
+            if !day.next.isEmpty {
+                ForEach(day.next.prefix(lines)) { item in
+                    WatchComplicationTaskLine(item: item)
+                }
+            } else if lines > 0 {
+                Text("Nothing open", tableName: "WatchShared")
+                    .foregroundStyle(.secondary)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The empty states' request on as many lines as it takes.
+    private var wrappingMessage: some View {
+        message
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// "Today" and the count, or the app's name in the empty states.
@@ -161,7 +179,12 @@ struct TodayComplicationContent: View {
         .lineLimit(1)
         .widgetAccentable()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(summary)
+        // The count in words; in the empty states the name, as the request follows.
+        .accessibilityLabel(isDay ? summary : Text(verbatim: "Dayline"))
+    }
+
+    private var isDay: Bool {
+        if case .day = display { true } else { false }
     }
 
     // MARK: - Words
@@ -253,16 +276,15 @@ struct DueTaskCardContent: View {
 
     private func card(_ item: WatchComplicationSnapshot.Item, dueAt: Date, lines: Int) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Label {
-                Text(
-                    "Due \(Text(dueAt, format: Date.FormatStyle(date: .omitted, time: .shortened)))",
-                    tableName: "WatchShared")
-            } icon: {
-                Image(systemName: "clock")
+            // "Due 6:00 PM", or only the time where the words do not fit on one line.
+            ViewThatFits(in: .horizontal) {
+                dueLabel(Text("Due \(time(dueAt))", tableName: "WatchShared"))
+                dueLabel(time(dueAt))
             }
             .font(.headline)
-            .lineLimit(1)
             .widgetAccentable()
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Due \(time(dueAt))", tableName: "WatchShared"))
             Text(verbatim: item.title)
                 .lineLimit(lines)
                 .fixedSize(horizontal: false, vertical: true)
@@ -270,5 +292,17 @@ struct DueTaskCardContent: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+    }
+
+    private func time(_ date: Date) -> Text {
+        Text(date, format: Date.FormatStyle(date: .omitted, time: .shortened))
+    }
+
+    private func dueLabel(_ text: Text) -> some View {
+        Label {
+            text.lineLimit(1)
+        } icon: {
+            Image(systemName: "clock")
+        }
     }
 }

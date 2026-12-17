@@ -20,11 +20,16 @@ enum WatchDisplay: String, CaseIterable {
 /// watchOS has UIImage and ImageRenderer, but the library's UIImage strategy uses iOS view APIs.
 @MainActor
 func watchImage<Content: View>(on display: WatchDisplay) -> Snapshotting<Content, UIImage> {
+    watchImage(size: display.size)
+}
+
+/// The same on a canvas of `size` points (the complications' gallery, audit G-20).
+@MainActor
+func watchImage<Content: View>(size: CGSize) -> Snapshotting<Content, UIImage> {
     Snapshotting(
         pathExtension: "png", diffing: watchImageDiff,
         asyncSnapshot: { view in
             Async { finish in
-                let size = display.size
                 let canvas =
                     view
                     .frame(width: size.width, height: size.height, alignment: .topLeading)
