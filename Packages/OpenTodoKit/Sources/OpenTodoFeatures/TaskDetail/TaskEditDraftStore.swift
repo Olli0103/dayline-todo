@@ -22,6 +22,18 @@ public struct TaskEditDraft: Hashable, Codable, Identifiable, Sendable {
         }
     }
 
+    /// A subtask of ``subtasks`` whose write had started or failed, with the ID it was
+    /// written with.
+    public struct StartedSubtask: Hashable, Codable, Sendable {
+        public var id: TaskID
+        public var title: String
+
+        public init(id: TaskID, title: String) {
+            self.id = id
+            self.title = title
+        }
+    }
+
     /// The editor that typed it.
     public let id: UUID
     public var taskID: TaskID
@@ -31,11 +43,15 @@ public struct TaskEditDraft: Hashable, Codable, Identifiable, Sendable {
     public var unsavedNotes: String?
     /// Subtasks typed and not added: the field's text, and one whose write failed.
     public var subtasks: [String]
+    /// Which of ``subtasks`` were being written or failed, so one that is stored by the time
+    /// the draft comes back is not added again (audit C-6). `nil` for none, and in drafts of
+    /// earlier versions.
+    public var startedSubtasks: [StartedSubtask]?
     public var comment: String?
 
     public init(
         id: UUID, taskID: TaskID, title: Edit? = nil, notes: Edit? = nil, unsavedNotes: String? = nil,
-        subtasks: [String] = [], comment: String? = nil
+        subtasks: [String] = [], startedSubtasks: [StartedSubtask]? = nil, comment: String? = nil
     ) {
         self.id = id
         self.taskID = taskID
@@ -43,6 +59,7 @@ public struct TaskEditDraft: Hashable, Codable, Identifiable, Sendable {
         self.notes = notes
         self.unsavedNotes = unsavedNotes
         self.subtasks = subtasks
+        self.startedSubtasks = startedSubtasks
         self.comment = comment
     }
 
@@ -54,6 +71,17 @@ public struct TaskEditDraft: Hashable, Codable, Identifiable, Sendable {
     /// counts them, audit B-6).
     var editCount: Int {
         [title != nil, notes != nil, unsavedNotes != nil, comment != nil].count { $0 } + subtasks.count
+    }
+
+    /// Without the started subtasks whose ID is in `stored`.
+    func removing(storedSubtasks stored: Set<TaskID>) -> TaskEditDraft {
+        var draft = self
+        for subtask in startedSubtasks ?? [] where stored.contains(subtask.id) {
+            if let index = draft.subtasks.firstIndex(of: subtask.title) { draft.subtasks.remove(at: index) }
+        }
+        draft.startedSubtasks = startedSubtasks?.filter { !stored.contains($0.id) }
+        if draft.startedSubtasks?.isEmpty == true { draft.startedSubtasks = nil }
+        return draft
     }
 }
 
@@ -233,6 +261,23 @@ public final class TaskEditDraftStore {
         store(updated)
     }
 
+    /// Drops the subtasks of the drafts of `taskID` free for `editor` whose write had started
+    /// and that are stored by now (audit C-6): the app ended after the write and before the
+    /// file said so. So `editor` does not add them a second time.
+    func removeStoredSubtasks(of taskID: TaskID, for editor: any TaskEditor, in repository: any Repository) async {
+        let started = drafts(of: taskID, for: editor).flatMap { $0.startedSubtasks ?? [] }
+        var stored: Set<TaskID> = []
+        for subtask in started where (try? await repository.currentTask(subtask.id)) != nil {
+            stored.insert(subtask.id)
+        }
+        guard !stored.isEmpty, !isClosed else { return }
+        var updated = drafts
+        for draft in drafts(of: taskID, for: editor) {
+            Self.set(draft.removing(storedSubtasks: stored), by: draft.id, in: &updated)
+        }
+        store(updated)
+    }
+
     // MARK: - Tasks
 
     /// `copy` took the place of `taskID` (issue #334): its drafts are the copy's. The text
@@ -248,7 +293,7 @@ public final class TaskEditDraftStore {
             Self.set(nil, by: editor.editorID, in: &updated)
             let free = TaskEditDraft(
                 id: UUID(), taskID: copy, title: draft.title, notes: draft.notes, unsavedNotes: draft.unsavedNotes,
-                subtasks: draft.subtasks, comment: draft.comment)
+                subtasks: draft.subtasks, startedSubtasks: draft.startedSubtasks, comment: draft.comment)
             Self.set(free, by: free.id, in: &updated)
         }
         store(updated)

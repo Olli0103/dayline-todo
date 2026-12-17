@@ -226,6 +226,55 @@ struct TaskEditDraftTests {
         #expect(await eventually { TaskEditDraftStore(file: file).drafts(of: "a", for: first.comments).isEmpty })
     }
 
+    @Test("Ended between storing a subtask and updating the device's copy: added once, not twice (audit C-6)")
+    func subtaskStoredBeforeTheEnd() async throws {
+        defer { cleanUp() }
+        let base = makeRepository()
+        let gate = WriteGate()
+        let repository = FailingWritesRepository(
+            base: base, beforeWrite: { _ in await gate.pass() }, fails: { _ in false })
+        let store = TaskEditDraftStore(file: file)
+        let lists = TaskLists(
+            repository: repository, editDrafts: store, toastDuration: .seconds(60), now: { Self.now },
+            calendar: Fixtures.referenceCalendar)
+        let detail = lists.detailModel("a")
+        let run = Task { await detail.run() }
+        try #require(await eventually { detail.phase == .loaded })
+        detail.subtaskDraft = "Buy a hose"
+        let adding = Task { await detail.commitSubtask() }
+        await gate.reached()
+        // The app goes to the background while the subtask is being written…
+        #expect(store.recordAll())
+        // …and is ended right after the write, before the device's copy is updated.
+        store.close()
+        await gate.open()
+        #expect(await adding.value)
+        run.cancel()
+        #expect(await titles(base) == ["Buy a hose", "Order seeds", "Plan the garden"])
+
+        let second = try await launch(base)
+        #expect(await staysTrue { second.detail.subtaskDraft.isEmpty })
+        #expect(await second.store.saveAll(addsSubtasks: true))
+        #expect(await titles(base) == ["Buy a hose", "Order seeds", "Plan the garden"])
+        second.kill()
+
+        // The same for a write that failed and was retried.
+        let third = try await launch(base)
+        third.detail.subtaskDraft = "Water the beds"
+        await base.setFailure(.throwingOnce(.offline))
+        #expect(!(await third.detail.commitSubtask()))
+        #expect(third.store.recordAll())
+        third.store.close()
+        await third.lists.undo.retry()
+        #expect(await eventually { third.detail.subtasks.map(\.title).contains("Water the beds") })
+        third.kill()
+        let fourth = try await launch(base)
+        defer { fourth.kill() }
+        #expect(await staysTrue { fourth.detail.subtaskDraft.isEmpty })
+        #expect(await fourth.store.saveAll(addsSubtasks: true))
+        #expect(await titles(base) == ["Buy a hose", "Order seeds", "Plan the garden", "Water the beds"])
+    }
+
     @Test("A full disk: saved edits are fine, text that is nowhere else is reported")
     func diskFull() async throws {
         defer { cleanUp() }

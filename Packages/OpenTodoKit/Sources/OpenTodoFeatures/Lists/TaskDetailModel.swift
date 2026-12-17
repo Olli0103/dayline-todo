@@ -128,7 +128,7 @@ public final class TaskDetailModel {
     let editorID = UUID()
     @ObservationIgnored private var hasAdoptedDrafts = false
     /// Out of ``subtaskDraft`` and not stored yet: still unsaved when the app ends now.
-    @ObservationIgnored private var subtaskBeingAdded: String?
+    @ObservationIgnored private var subtaskBeingAdded: TaskEditDraft.StartedSubtask?
     /// Edits that were asked for and have not finished.
     @ObservationIgnored private var editsInProgress = 0
 
@@ -680,7 +680,7 @@ public final class TaskDetailModel {
                 subtask.position = last + 1
             }
             subtaskDraft = ""
-            subtaskBeingAdded = title
+            subtaskBeingAdded = TaskEditDraft.StartedSubtask(id: subtask.id, title: title)
             stored = await undo.perform(.create(id: .generate(), task: subtask), action: .subtaskAdded(title: title))
             subtaskBeingAdded = nil
         }
@@ -1001,7 +1001,18 @@ public final class TaskDetailModel {
         guard !hasAdoptedDrafts, isRunning, phase == .loaded, let task, let editDrafts else { return }
         hasAdoptedDrafts = true
         let drafts = editDrafts.drafts(of: task.id, for: self)
-        guard !drafts.isEmpty else { return }
+        guard drafts.contains(where: { $0.startedSubtasks != nil }) else { return adopt(drafts, over: task) }
+        // A subtask whose write had started may be stored by now (audit C-6): looked up
+        // first, so it is not added twice.
+        Task {
+            await editDrafts.removeStoredSubtasks(of: task.id, for: self, in: repository)
+            guard isRunning, phase == .loaded, let current = self.task, current.id == task.id else { return }
+            adopt(editDrafts.drafts(of: current.id, for: self), over: current)
+        }
+    }
+
+    private func adopt(_ drafts: [TaskEditDraft], over task: TaskItem) {
+        guard !drafts.isEmpty, let editDrafts else { return }
         for draft in drafts {
             var rest = draft
             if let title = draft.title, !adoptTitle(title, over: task) { rest.title = nil }
@@ -1010,7 +1021,7 @@ public final class TaskDetailModel {
                 unsavedNoteDraft = unsaved
                 rest.unsavedNotes = nil
             }
-            rest.subtasks.removeAll { $0 == unstoredSubtask }
+            rest.subtasks.removeAll { $0 == unstoredSubtask?.title }
             if canAddSubtask, !isReadOnly, subtaskDraft.isEmpty, !rest.subtasks.isEmpty {
                 subtaskDraft = rest.subtasks.removeFirst()
             }
@@ -1040,11 +1051,11 @@ public final class TaskDetailModel {
         return false
     }
 
-    /// The title of a subtask of this task whose write failed and can be retried.
-    private var unstoredSubtask: String? {
+    /// A subtask of this task whose write failed and can be retried.
+    private var unstoredSubtask: TaskEditDraft.StartedSubtask? {
         guard case let .perform(.create(_, subtask), _) = undo.failure?.operation, subtask.parentID == taskID
         else { return nil }
-        return subtask.title
+        return TaskEditDraft.StartedSubtask(id: subtask.id, title: subtask.title)
     }
 
     /// The task's reminder `id` as last seen, unless deleted.
@@ -1242,8 +1253,11 @@ extension TaskDetailModel: TaskEditor {
             }
             draft.unsavedNotes = unsavedNoteDraft
         }
-        draft.subtasks = [unstoredSubtask, subtaskBeingAdded, Self.normalizedTitle(subtaskDraft)].compactMap { $0 }
-            .filter { !$0.isEmpty }
+        // With the IDs of those whose write started, so they are not added twice (audit C-6).
+        var started = [unstoredSubtask].compactMap { $0 }
+        if let subtaskBeingAdded, subtaskBeingAdded.id != unstoredSubtask?.id { started.append(subtaskBeingAdded) }
+        draft.subtasks = (started.map(\.title) + [Self.normalizedTitle(subtaskDraft)]).filter { !$0.isEmpty }
+        draft.startedSubtasks = started.isEmpty ? nil : started
         return draft.isEmpty ? nil : draft
     }
 
