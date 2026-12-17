@@ -369,12 +369,19 @@ enum SQLiteQueries {
         return CompletedPage(tasks: CompletedList.tasks(rows, in: scope), totalCount: total ?? rows.count)
     }
 
-    static func trashTasks(_ db: Database, includingLiveChildren: Bool) throws -> [TaskItem] {
+    /// Tombstones, and with `includingLiveChildren` every task that has a parent. With
+    /// `unreadable`, a task that cannot be decoded is left out (the Trash list); without, it
+    /// throws (restore).
+    static func trashTasks(
+        _ db: Database, includingLiveChildren: Bool, unreadable: UnreadableTasks? = nil
+    ) throws -> [TaskItem] {
         let condition = includingLiveChildren ? "t.deleted_at IS NOT NULL OR t.parent_id IS NOT NULL" : "t.deleted_at IS NOT NULL"
         let sql = "SELECT \(taskColumns(includeDetails: false)) FROM tasks t WHERE \(condition)"
         let cursor = try Row.fetchCursor(db, sql: sql)
         var result: [TaskItem] = []
-        while let row = try cursor.next() { result.append(try decodeTask(row)) }
+        while let row = try cursor.next() {
+            if let task = try readable(row[0], unreadable, { try decodeTask(row) }) { result.append(task) }
+        }
         return result
     }
 

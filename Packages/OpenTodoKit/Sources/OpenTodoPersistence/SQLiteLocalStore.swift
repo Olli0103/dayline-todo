@@ -513,6 +513,10 @@ final class SQLiteTransaction: LocalStoreTransaction, SendableOutboxPaging {
         try SQLiteQueries.trashTasks(db, includingLiveChildren: includingLiveChildren)
     }
 
+    func listedTrashTasks() throws -> [TaskItem] {
+        try SQLiteQueries.trashTasks(db, includingLiveChildren: false, unreadable: UnreadableTasks())
+    }
+
     func tasks(inSection id: SectionID) throws -> [TaskItem] {
         try SQLiteQueries.tasks(inSection: id, db)
     }

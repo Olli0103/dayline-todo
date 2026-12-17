@@ -735,6 +735,9 @@ final class InMemoryTransaction: LocalStoreTransaction {
     func trashTasks(includingLiveChildren: Bool) throws -> [TaskItem] {
         state.tasks.values.filter { $0.isDeleted || (includingLiveChildren && $0.parentID != nil) }
     }
+    func listedTrashTasks() throws -> [TaskItem] {
+        try trashTasks(includingLiveChildren: false)
+    }
     func tasks(inSection id: SectionID) throws -> [TaskItem] {
         state.tasks.values.filter { !$0.isDeleted && $0.sectionID == id }.compactMap { state.task($0.id) }
     }

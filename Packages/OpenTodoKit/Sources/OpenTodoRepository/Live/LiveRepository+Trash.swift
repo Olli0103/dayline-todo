@@ -5,6 +5,11 @@ import OpenTodoSync
 
 extension LiveRepository {
     /// Both local writes and successful exchanges change the replica the Trash reads.
+    ///
+    /// The stream stays open through the database's failures, as the store's observed lists
+    /// do (audit A-5): a task whose stored values cannot be decoded is left out and its row
+    /// stays stored, and a read that fails keeps the last list and is tried again after a
+    /// growing delay (``trashRetryDelay(afterFailures:)``), or at the next change.
     public nonisolated func trash() -> AsyncStream<[TrashItem]> {
         let store = store
         let activity = syncEngine.activity()
@@ -25,22 +30,44 @@ extension LiveRepository {
                 }
                 changed.finish()
             }
+            let retry = TaskSlot()
             var last: [TrashItem]?
+            var failures = 0
             for await _ in changes {
-                guard
-                    let items = try? await store.write({ tx in
-                        try TrashContents.read(in: tx).items(tasks: tx.trashTasks(includingLiveChildren: false))
-                    })
-                else { break }
+                retry.cancel()
+                let items: [TrashItem]
+                do {
+                    items = try await store.write { tx in
+                        try TrashContents.read(in: tx).items(tasks: tx.listedTrashTasks())
+                    }
+                    failures = 0
+                } catch {
+                    failures += 1
+                    let delay = Self.trashRetryDelay(afterFailures: failures)
+                    retry.replace(
+                        with: Task {
+                            guard (try? await Task.sleep(for: delay)) != nil else { return }
+                            changed.yield()
+                        })
+                    continue
+                }
                 guard items != last else { continue }
                 last = items
                 continuation.yield(items)
             }
+            retry.cancel()
             feeders.cancel()
             continuation.finish()
         }
         continuation.onTermination = { _ in task.cancel() }
         return stream
+    }
+
+    /// The wait before the Trash is read again after its `failures`-th failed read in a row:
+    /// half a second, doubled each time, at most 30 seconds, as the store's observed lists
+    /// wait (`SQLiteLocalStore.retryDelay(afterFailures:)`).
+    static func trashRetryDelay(afterFailures failures: Int) -> Duration {
+        .milliseconds(min(500 << min(max(failures, 1) - 1, 6), 30_000))
     }
 
     public func restore(_ item: TrashItem.ID) async throws {
