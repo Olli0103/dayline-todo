@@ -58,11 +58,11 @@ struct QuickAddDayStartTests {
 
         let asked = Mutex<[(CalendarDay, WallTime)]>([])
         let server = ServerQuickAddParser(
-            calendar: calendar, now: { now }, dayStartMinutes: { clock.dayStartMinutes }
-        ) { _, today, wallTime in
-            asked.withLock { $0.append((today, wallTime)) }
-            return nil
-        }
+            calendar: calendar, now: { now }, dayStartMinutes: { clock.dayStartMinutes },
+            ask: { _, today, wallTime in
+                asked.withLock { $0.append((today, wallTime)) }
+                return nil
+            })
         _ = try await server.answer(for: "Call Anna today")
         let sent = try #require(asked.withLock { $0.first })
         #expect(sent.0 == clock.today, "the day sent to the route")
@@ -119,10 +119,12 @@ struct QuickAddDayStartTests {
         let answer = QuickAddParseAnswer(
             title: "Call Anna", fields: .init(due: night.answered),
             chips: [.init(kind: "due", text: night.chip, start: utf16.0, end: utf16.1)])
-        let server = ServerQuickAddParser(calendar: berlin, now: { now }, dayStartMinutes: { 240 }) { _, today, _ in
-            #expect(today == Self.march11)
-            return answer
-        }
+        let server = ServerQuickAddParser(
+            calendar: berlin, now: { now }, dayStartMinutes: { 240 },
+            ask: { _, today, _ in
+                #expect(today == Self.march11)
+                return answer
+            })
         let local = LocalQuickAddParser(calendar: berlin, now: { now }, dayStartMinutes: { 240 })
 
         let fromServer = try #require(try await server.parse(night.line))

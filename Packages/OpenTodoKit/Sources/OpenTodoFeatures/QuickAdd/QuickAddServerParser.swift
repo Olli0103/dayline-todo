@@ -34,9 +34,9 @@ public struct ServerQuickAddParser: QuickAddParsing {
     public init(
         repository: any Repository, calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.init(calendar: calendar, now: now, dayStartMinutes: { repository.dayStartMinutes }) { line, today, wallTime in
-            try await repository.parseQuickAdd(line, today: today, now: wallTime)
-        }
+        self.init(
+            calendar: calendar, now: now, dayStartMinutes: { repository.dayStartMinutes },
+            ask: { line, today, wallTime in try await repository.parseQuickAdd(line, today: today, now: wallTime) })
     }
 
     /// A parser that asks `ask` (tests and previews).
