@@ -44,10 +44,17 @@ struct MacMoveToProjectSheet: View {
             .onSubmit(commit)
             .accessibilityIdentifier("move-filter")
 
-            List(selection: $highlighted) {
-                ForEach(choices, id: \.choice) { row in
-                    choiceRow(row)
-                        .tag(row.choice)
+            ScrollViewReader { proxy in
+                List(selection: $highlighted) {
+                    ForEach(choices, id: \.choice) { row in
+                        choiceRow(row)
+                            .tag(row.choice)
+                    }
+                }
+                // ↑ and ↓ in the filter field move the highlight; the list follows it, also
+                // to a project below the fold (audit F-15).
+                .onChange(of: highlighted) { _, choice in
+                    if let choice { proxy.scrollTo(choice) }
                 }
             }
             .listStyle(.bordered)
@@ -149,6 +156,8 @@ struct MacMoveToProjectSheet: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityValue(isCurrent(row.choice) ? Text("Current project", tableName: "Mac") : Text(verbatim: ""))
+        // The keyboard stays in the filter field: VoiceOver hears which project Return picks.
+        .accessibilityAddTraits(highlighted == row.choice ? .isSelected : [])
     }
 
     // MARK: - Keys
