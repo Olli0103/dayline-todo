@@ -176,6 +176,9 @@ public actor LiveRepository: Repository {
     private nonisolated let countsFeed = SharedObservation<AccountList, OpenTaskCounts>()
     private nonisolated let completedCountsFeed = SharedObservation<AccountList, [ProjectID: Int]>()
     private nonisolated let inboxRowsFeed = SharedObservation<AccountList, [TaskItem]>()
+    /// Every window's outline reads all subtask rows (``TaskLists``): one query per commit
+    /// for all of them, not one per window (audit A-4).
+    private nonisolated let subtaskRowsFeed = SharedObservation<AccountList, [TaskItem]>()
     private nonisolated let projectRowsFeed = SharedObservation<ProjectID, [TaskItem]>()
     private nonisolated let groupedRowsFeed = SharedObservation<ProjectID, [SectionGroup]>()
     private nonisolated let searchRowsFeed = SharedObservation<String, [TaskItem]>()
@@ -471,7 +474,10 @@ public actor LiveRepository: Repository {
         store.observeReminders(of: taskID)
     }
 
-    public nonisolated func subtaskRows() -> AsyncStream<[TaskItem]> { store.observeSubtaskRows() }
+    public nonisolated func subtaskRows() -> AsyncStream<[TaskItem]> {
+        let store = store
+        return subtaskRowsFeed.stream(.current) { store.observeSubtaskRows() }
+    }
 
     public nonisolated func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
         store.observeSubtasks(of: taskID)
