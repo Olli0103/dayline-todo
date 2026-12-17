@@ -116,12 +116,14 @@ if "archive" in args:
         write(watch / "Info.plist", {
             "CFBundleDisplayName": "Dayline", "CFBundleIdentifier": archived_id + ".watchkitapp", "CFBundleShortVersionString": "0.1.0",
             "CFBundleVersion": build, "WKCompanionAppBundleIdentifier": archived_id,
+            # The Watch's own App Group (audit G-20).
+            "OpenTodoAppGroup": group + ".watch",
         })
         write(watch / "PrivacyInfo.xcprivacy", privacy)
         complication = watch / "PlugIns" / "OpenTodoWatchComplication.appex"
         write(complication / "Info.plist", {
             "CFBundleDisplayName": "Dayline", "CFBundleIdentifier": archived_id + ".watchkitapp.widgets", "CFBundleShortVersionString": "0.1.0",
-            "CFBundleVersion": build,
+            "CFBundleVersion": build, "OpenTodoAppGroup": group + ".watch",
             "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
         })
         write(complication / "PrivacyInfo.xcprivacy", privacy)
