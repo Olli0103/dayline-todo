@@ -22,6 +22,12 @@ public final class ReminderCoordinator {
     private var reconcileSince: ContinuousClock.Instant?
     /// The next replan writes every pending notification again (``textFormatChanged()``).
     private var rewritesText = false
+    /// The pending snoozed notifications as last read. The system keeps the 64 pending
+    /// notifications that fire first and drops the rest, so each snooze takes the slot of a
+    /// reminder (finding D-7): the reminders that fire last wait until a slot frees.
+    private var snoozeCount = 0
+    /// How many reminders may be pending next to the snoozes.
+    private var reminderBudget: Int { max(0, scheduler.limit - snoozeCount) }
 
     public init(scheduler: ReminderScheduler, settings: ReminderSettingsModel) {
         self.scheduler = scheduler
@@ -112,6 +118,7 @@ public final class ReminderCoordinator {
         lastReconcile = nil
         reconcileSince = nil
         rewritesText = false
+        snoozeCount = 0
     }
 
     @discardableResult
@@ -159,8 +166,10 @@ public final class ReminderCoordinator {
         guard let snapshot = try? await source.reminderSnapshot(), current == generation, settings.schedulesReminders
         else { return }
         let now = scheduler.now()
-        let wanted = scheduler.wanted(
+        let candidates = scheduler.wanted(
             snapshot, at: now, showsTitles: settings.preferences.showsTitles, account: account)
+        var budget = reminderBudget
+        var wanted = Array(candidates.prefix(budget))
         let needsReconcile =
             reconcileSince.map { requested in
                 lastReconcile.map { $0 < requested } ?? true
@@ -169,6 +178,9 @@ public final class ReminderCoordinator {
         if wanted != lastWanted || needsReconcile {
             let pending = await scheduler.center.pendingReminderSchedule()
             guard current == generation else { return }
+            snoozeCount = pending.snoozes.count
+            budget = reminderBudget
+            wanted = Array(candidates.prefix(budget))
             let plan = await scheduler.apply(wanted, pending: pending.reminders)
             guard current == generation else { return }
             let rewritesSnoozes = rewritesText
@@ -192,6 +204,7 @@ public final class ReminderCoordinator {
             snoozes = pending.snoozes
         } else if revision != checkedRevision {
             snoozes = await scheduler.center.pendingSnoozes()
+            snoozeCount = snoozes.count
         } else {
             snoozes = []
         }
@@ -203,9 +216,16 @@ public final class ReminderCoordinator {
         if revision == source.reminderRevision, !stale.isEmpty {
             await scheduler.center.removePending(stale)
             guard current == generation else { return }
+            snoozeCount = max(0, snoozeCount - stale.count)
+        }
+        // Snoozes came or went since `wanted` was planned, and that changes how many
+        // reminders fit: plan again, with the queue read.
+        if min(candidates.count, reminderBudget) != wanted.count {
+            let now = ContinuousClock.now
+            self.reconcileSince = max(self.reconcileSince ?? now, now)
         }
         if let next = ReminderSelection.nextBoundary(
-            snapshot, now: now, window: scheduler.window, limit: scheduler.limit, scheduled: wanted)
+            snapshot, now: now, window: scheduler.window, limit: budget, scheduled: wanted)
         {
             let delay = max(0, next.timeIntervalSince(scheduler.now()))
             boundary = Task { [weak self] in

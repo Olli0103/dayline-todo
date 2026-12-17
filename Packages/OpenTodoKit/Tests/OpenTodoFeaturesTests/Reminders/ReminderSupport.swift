@@ -184,6 +184,18 @@ final class FakeReminderSource: ReminderSource {
 
     func reminderChanges() -> AsyncStream<Void> { changes.stream }
 
+    /// Tasks whose snoozed notifications are stale (completed or gone); any other task's
+    /// status is unknown, so its snooze is kept.
+    private let closed = Mutex<Set<TaskID>>([])
+
+    func closeForSnooze(_ id: TaskID) {
+        closed.withLock { _ = $0.insert(id) }
+    }
+
+    func isTaskOpenForSnooze(_ id: TaskID) async -> Bool? {
+        closed.withLock { $0.contains(id) } ? false : nil
+    }
+
     func set(_ snapshot: ReminderSnapshot) {
         state.withLock {
             $0.snapshot = snapshot

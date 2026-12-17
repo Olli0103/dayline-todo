@@ -341,6 +341,60 @@ struct ReminderCoordinatorTests {
         #expect(!center.calls.dropFirst(before.count).contains { $0.hasPrefix("addSnooze") })
     }
 
+    /// Finding D-7: iOS keeps the 64 notifications that fire first and drops the rest, so a
+    /// full schedule of reminders pushed a snoozed notification out.
+    @Test("Pending snoozed notifications count against the system's limit; a delivered one frees its slot")
+    func snoozesCountAgainstTheLimit() async {
+        let center = FakeNotificationCenter()
+        let settings = ReminderSettingsModel(
+            store: InMemoryReminderPreferencesStore(ReminderPreferences(isEnabled: true)), center: center)
+        let coordinator = ReminderCoordinator(
+            scheduler: ReminderScheduler(center: center, now: { reminderNow }, limit: 3), settings: settings)
+        coordinator.follow(FakeReminderSource(snapshot("t", [("a", 5), ("b", 6), ("c", 7), ("d", 8)])))
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.reminderID) == ["a", "b", "c"])
+
+        let snooze = SnoozedReminderRequest(
+            reminder: ReminderNotificationRequest(
+                reminderID: "old", taskID: "t", fireAt: reminderNow.adding(minutes: -5), title: nil),
+            fireAt: reminderNow.adding(minutes: 60))
+        await center.addSnooze(snooze)
+        await coordinator.rescheduleNow(reconcileSince: .now)
+        #expect(center.pendingRequests.map(\.reminderID) == ["a", "b"], "The reminder that fires last makes room")
+        #expect(center.snoozes == [snooze])
+
+        center.deliver(snooze)
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.reminderID) == ["a", "b", "c"], "The delivered snooze freed its slot")
+    }
+
+    @Test("A snoozed notification the coordinator removes as stale frees its slot in the same plan")
+    func staleSnoozeFreesItsSlot() async {
+        let center = FakeNotificationCenter()
+        let settings = ReminderSettingsModel(
+            store: InMemoryReminderPreferencesStore(ReminderPreferences(isEnabled: true)), center: center)
+        let coordinator = ReminderCoordinator(
+            scheduler: ReminderScheduler(center: center, now: { reminderNow }, limit: 2), settings: settings)
+        let source = FakeReminderSource(snapshot("t", [("a", 5), ("b", 6)]))
+        coordinator.follow(source)
+        await coordinator.waitUntilIdle()
+        let snooze = SnoozedReminderRequest(
+            reminder: ReminderNotificationRequest(
+                reminderID: "old", taskID: "gone", fireAt: reminderNow.adding(minutes: -5), title: nil),
+            fireAt: reminderNow.adding(minutes: 60))
+        await center.addSnooze(snooze)
+        await coordinator.rescheduleNow(reconcileSince: .now)
+        #expect(center.pendingRequests.map(\.reminderID) == ["a"])
+
+        // The snoozed task is gone: the snooze is removed, and "b" takes its slot again.
+        source.set(snapshot("t", [("a", 5), ("b", 6)]))
+        source.closeForSnooze("gone")
+        await coordinator.rescheduleNow()
+        #expect(center.snoozes.isEmpty)
+        #expect(center.pendingRequests.map(\.reminderID) == ["a", "b"])
+    }
+
     @Test("Switching accounts while reading discards the old schedule")
     func switchDuringRead() async {
         let (coordinator, center) = make()

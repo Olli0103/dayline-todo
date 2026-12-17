@@ -221,7 +221,10 @@ public final class ReminderTaskRouter {
 /// - **Snooze** (issue #336): the notification is scheduled again on this device
 ///   (``SnoozedReminderRequest``) in ten minutes, in an hour or tomorrow at 09:00, while its
 ///   task is open; nothing is written. It shows the task's title and project only while
-///   Show task titles is on now, whatever the notification showed (finding D-2). Opening the task (``taskOpened(_:)``, Open or a tap)
+///   Show task titles is on now, whatever the notification showed (finding D-2). With 64
+///   notifications pending, the reminder that fires last makes room for it, since the
+///   system would drop whichever fires last, possibly the snooze; the schedule is then
+///   planned again with the snooze counted (finding D-7). Opening the task (``taskOpened(_:)``, Open or a tap)
 ///   and completing it remove a pending snoozed notification.
 /// - **Repeating task:** its current occurrence is completed through the server
 ///   (``Repository/actOnOccurrence(_:)``, routed from the `complete` command), and only
@@ -511,8 +514,26 @@ public final class ReminderResponseHandler {
         guard !task.isCompleted else { return .alreadyCompleted(taskID) }
         let until = choice.fireDate(after: now(), calendar: calendar)
         let snooze = SnoozedReminderRequest(reminder: request, fireAt: until)
+        await makeRoom(for: snooze)
         await center.addSnooze(showsTitles() ? snooze : snooze.hidingTask())
+        await reschedule()
         return .snoozed(taskID, until: until)
+    }
+
+    /// Removes the pending reminders that fire last when `snooze` would make more than the
+    /// system keeps (``ReminderSelection/limit``, finding D-7). A snooze that replaces a
+    /// pending one needs no room. The reminders come back when a slot frees
+    /// (``ReminderCoordinator``).
+    private func makeRoom(for snooze: SnoozedReminderRequest) async {
+        let pending = await center.pendingReminderSchedule()
+        let snoozes = pending.snoozes.filter { $0.identifier != snooze.identifier }.count
+        let excess = pending.reminders.count + snoozes + 1 - ReminderSelection.limit
+        guard excess > 0 else { return }
+        // Unreadable ones first: the scheduler replaces them anyway.
+        let latest = pending.reminders.sorted { a, b in
+            (a.request?.fireAt ?? .distantFuture) > (b.request?.fireAt ?? .distantFuture)
+        }
+        await center.removePending(latest.prefix(excess).map(\.identifier))
     }
 
     private func removeSnoozes(of taskID: TaskID) async {
