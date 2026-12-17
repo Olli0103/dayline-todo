@@ -124,7 +124,11 @@ struct MacWindowCommandsTests {
             isCompleted: false, isSkipped: false, canToggleCompletion: true, canSkip: false, canEditTitle: true,
             canMoveUp: false, canMoveDown: true, offersSchedule: true, offersWhenChoices: false, canPickDate: true,
             sharedProject: SharedValue(nil), projectOptions: [], priority: 2, canDelete: false)
-        let items = MacSelectionCommands(menu: menu) { ran.commands.append(.task($0)) }
+        let window = Self.commands()
+        var shown = Self.shell
+        shown.selection = menu
+        window.update(shown) { ran.commands.append($0) }
+        let items = MacSelectionCommands(menu: menu, window: window)
         #expect(items.skip == nil)
         #expect(items.delete == nil)
         #expect(items.applyWhen == nil)
@@ -144,6 +148,9 @@ struct MacWindowCommandsTests {
             ])
         #expect(items.reorder?.canMoveUp == false)
         #expect(MacSelectionMenu(items) == menu)
+        // Built again for the same window and selection, Move Up and Move Down compare equal.
+        #expect(MacSelectionCommands(menu: menu, window: window).reorder == items.reorder)
+        #expect(MacSelectionCommands(menu: menu, window: Self.commands()).reorder != items.reorder)
     }
 
     @Test("Task › When… is the same command for the same window and tasks")

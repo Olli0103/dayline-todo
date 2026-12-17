@@ -65,11 +65,7 @@ extension MacSelectionCommands {
         commands.toggleCompletion = guarded(toggleCompletion)
         commands.skip = skip.map { guarded($0) }
         commands.editTitle = editTitle.map { guarded($0) }
-        if let reorder {
-            commands.reorder = TaskReorderActions(canMoveUp: reorder.canMoveUp, canMoveDown: reorder.canMoveDown) { step in
-                MacSelectionKeys.perform { reorder.move(step) }
-            }
-        }
+        commands.reorder = reorder?.ifListIsInFront
         commands.schedule = schedule.map { guarded($0) }
         commands.applyWhen = applyWhen.map { guarded($0) }
         commands.pickDate = pickDate.map { guarded($0) }

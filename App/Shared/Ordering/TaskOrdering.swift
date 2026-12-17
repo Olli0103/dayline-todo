@@ -16,10 +16,45 @@ struct TaskMoveTarget: Identifiable {
 /// as a drag and as VoiceOver's actions, for everyone who does not drag. The row's
 /// ordering modifier puts them into the environment; the iPhone's row menu
 /// (``TaskRowActions``) and the Mac's (``MacTaskList``) show them.
-struct TaskReorderActions: Sendable {
-    var canMoveUp: Bool
-    var canMoveDown: Bool
-    var move: @MainActor @Sendable (ManualOrder.Step) -> Void
+///
+/// A value that names what it moves rather than a closure, so SwiftUI can compare it and a
+/// row's menu is not built again with every update of the list (a closure in an `@Entry`
+/// can't be compared; ``PassRequestsOn``, ``WhenCommand``).
+struct TaskReorderActions: Equatable, Sendable {
+    private(set) var canMoveUp: Bool
+    private(set) var canMoveDown: Bool
+    private let target: Target
+    #if os(macOS)
+    /// The move waits until a sheet or a popover is no longer in front of the list
+    /// (``MacSelectionKeys/perform(_:)``): the menu bar's, not the row's.
+    private var checksListInFront = false
+    #endif
+
+    private enum Target: Equatable, Sendable {
+        /// Among `list`, the heading's rows in manual order.
+        case list(TaskItem, [TaskItem], TaskLists)
+        /// In the day order of the page.
+        case day(TaskItem, DayOrderPage, TaskLists)
+        #if os(macOS)
+        /// Task › Move Up and Move Down, run by the window (``MacWindowCommands``).
+        case window(MacWindowCommands)
+        #endif
+
+        static func == (lhs: Target, rhs: Target) -> Bool {
+            switch (lhs, rhs) {
+            case let (.list(task, list, lists), .list(otherTask, otherList, otherLists)):
+                lists === otherLists && task == otherTask && list == otherList
+            case let (.day(task, page, lists), .day(otherTask, otherPage, otherLists)):
+                lists === otherLists && task == otherTask && page == otherPage
+            #if os(macOS)
+            case let (.window(window), .window(other)):
+                window === other
+            #endif
+            default:
+                false
+            }
+        }
+    }
 
     /// The moves of `task` among `list`, its heading's rows in manual order; `nil` when
     /// it cannot move at all.
@@ -28,9 +63,7 @@ struct TaskReorderActions: Sendable {
         guard lists.canMove(task), list.contains(where: { $0.id == task.id }) else { return nil }
         let (up, down) = (list.first?.id != task.id, list.last?.id != task.id)
         guard up || down else { return nil }
-        return TaskReorderActions(canMoveUp: up, canMoveDown: down) { step in
-            Task { await lists.reorder(task, in: list, step) }
-        }
+        return TaskReorderActions(canMoveUp: up, canMoveDown: down, target: .list(task, list, lists))
     }
 
     /// The moves of `task` in the day order of `page`: among its group in Today, or its
@@ -41,8 +74,49 @@ struct TaskReorderActions: Sendable {
         let up = lists.canReorderInDay(task, .up, page: page)
         let down = lists.canReorderInDay(task, .down, page: page)
         guard up || down else { return nil }
-        return TaskReorderActions(canMoveUp: up, canMoveDown: down) { step in
+        return TaskReorderActions(canMoveUp: up, canMoveDown: down, target: .day(task, page, lists))
+    }
+
+    #if os(macOS)
+    /// Task › Move Up and Move Down of the menu bar: `window` runs them on its selection
+    /// (``MacTaskCommand/reorder(_:)``).
+    static func window(_ window: MacWindowCommands, canMoveUp: Bool, canMoveDown: Bool) -> TaskReorderActions? {
+        guard canMoveUp || canMoveDown else { return nil }
+        return TaskReorderActions(canMoveUp: canMoveUp, canMoveDown: canMoveDown, target: .window(window))
+    }
+
+    /// These moves for the menu bar: each looks whether the list is in front at the moment
+    /// it is chosen (``MacSelectionKeys/perform(_:)``).
+    var ifListIsInFront: TaskReorderActions {
+        var actions = self
+        actions.checksListInFront = true
+        return actions
+    }
+    #endif
+
+    /// Moves the task one place up or down.
+    @MainActor
+    func move(_ step: ManualOrder.Step) {
+        #if os(macOS)
+        if checksListInFront {
+            MacSelectionKeys.perform { perform(step) }
+            return
+        }
+        #endif
+        perform(step)
+    }
+
+    @MainActor
+    private func perform(_ step: ManualOrder.Step) {
+        switch target {
+        case let .list(task, list, lists):
+            Task { await lists.reorder(task, in: list, step) }
+        case let .day(task, page, lists):
             Task { await lists.reorderInDay(task, step, page: page) }
+        #if os(macOS)
+        case let .window(window):
+            window.run(.task(.reorder(step)))
+        #endif
         }
     }
 }

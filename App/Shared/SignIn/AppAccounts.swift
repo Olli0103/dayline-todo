@@ -166,7 +166,7 @@ final class AppAccounts {
     /// Pull to refresh and ⌘R: `nil` while there is nothing to sync (fixture data, signed out).
     var refresh: SyncRefreshAction? {
         guard let sync, sync.isAttached else { return nil }
-        return SyncRefreshAction { await sync.refresh() }
+        return SyncRefreshAction(sync: sync)
     }
 
     /// Connects what lives outside the windows, once, from the app's `init()` (so it also

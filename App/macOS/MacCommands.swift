@@ -349,19 +349,18 @@ struct MacProjectCommands {
 }
 
 extension MacSelectionCommands {
-    /// The Task menu's items for `menu`: each runs its command through `run`, and one the
+    /// The Task menu's items for `menu`: each runs its command in `window`, and one the
     /// selection doesn't allow is `nil` (dimmed).
     @MainActor
-    init(menu: MacSelectionMenu, run: @escaping @MainActor @Sendable (MacTaskCommand) -> Void) {
+    init(menu: MacSelectionMenu, window: MacWindowCommands) {
+        let run: @MainActor (MacTaskCommand) -> Void = { window.run(.task($0)) }
         self.init(
             isCompleted: menu.isCompleted, isSkipped: menu.isSkipped, canToggleCompletion: menu.canToggleCompletion,
             sharedProject: menu.sharedProject, projectOptions: menu.projectOptions,
             toggleCompletion: { run(.toggleCompletion) },
             skip: menu.canSkip ? { run(.skip) } : nil,
             editTitle: menu.canEditTitle ? { run(.editTitle) } : nil,
-            reorder: menu.canMoveUp || menu.canMoveDown
-                ? TaskReorderActions(canMoveUp: menu.canMoveUp, canMoveDown: menu.canMoveDown) { run(.reorder($0)) }
-                : nil,
+            reorder: .window(window, canMoveUp: menu.canMoveUp, canMoveDown: menu.canMoveDown),
             schedule: menu.offersSchedule ? { run(.schedule($0)) } : nil,
             applyWhen: menu.offersWhenChoices ? { run(.applyWhen($0)) } : nil,
             pickDate: menu.canPickDate ? { run(.pickDate) } : nil,
@@ -681,7 +680,7 @@ struct MacCommands: Commands {
     /// The Task menu's items for the key window's selection; `nil` without one.
     private var taskCommands: MacSelectionCommands? {
         guard let window, let menu = window.menu.selection else { return nil }
-        return MacSelectionCommands(menu: menu) { window.run(.task($0)) }
+        return MacSelectionCommands(menu: menu, window: window)
     }
 
     /// The Project menu's items for the key window's selected project; `nil` without one.
