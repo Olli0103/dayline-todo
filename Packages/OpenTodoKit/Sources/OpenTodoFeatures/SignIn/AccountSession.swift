@@ -350,14 +350,15 @@ public final class AccountSession {
     /// - A sign-out that is not finished is tried again
     ///   (``AccountManager/finishPendingSignOuts()``), after whatever transition still runs.
     /// - Credentials that could not be read are read again
-    ///   (``AccountManager/retryCredentials(for:)``); sync then runs.
+    ///   (``AccountManager/retryCredentials(for:)``); sync then runs as the user's own
+    ///   request, also while the server's `Retry-After` lasts.
     /// Nothing else can be retried.
     public func retryStorage() async {
         switch storageNotice {
         case .storeUnavailable:
             reloadStore()
         case .credentialsUnavailable:
-            retryCredentials()
+            retryCredentials(manual: true)
         case .signOutUnfinished:
             let manager = manager
             enqueue { await manager.finishPendingSignOuts() }
@@ -404,13 +405,15 @@ public final class AccountSession {
     /// wrong.
     /// - An account list that could not be read is read again; the stored account opens.
     /// - A database that could not be used is opened again (issue #28).
-    /// - Credentials the Keychain could not hand out are read again; sync runs.
+    /// - Credentials the Keychain could not hand out are read again; sync runs as a run the
+    ///   app starts itself (`manual: false`), which sends nothing while the server's
+    ///   `Retry-After` lasts (owner decision of 2026-12-17).
     /// - A stored "token rejected" is checked with the server, until one check in this
     ///   launch got an answer about the token.
     public func recoverSignIn() async {
         // An account that this call opened has just tried its database.
         if !reloadStore() { retryDatabase() }
-        retryCredentials()
+        retryCredentials(manual: false)
         await recheckRejectedToken()
     }
 
@@ -453,7 +456,9 @@ public final class AccountSession {
 
     /// Reads the open account's credentials again when they could not be read; once they
     /// are known, the sync that could not run does.
-    private func retryCredentials() {
+    /// - Parameter manual: `true` for the notice's Retry, `false` when the app retries by
+    ///   itself (``recoverSignIn()``); see ``SyncScheduler/refresh(manual:)``.
+    private func retryCredentials(manual: Bool) {
         guard let account, credentialsProblem != nil || manager.credentialsProblem(for: account.id) != nil else {
             return
         }
@@ -461,7 +466,7 @@ public final class AccountSession {
         refreshCredentialsProblem()
         guard known else { return }
         let sync = sync
-        Task { await sync.refresh() }
+        Task { await sync.refresh(manual: manual) }
     }
 
     /// Asks the server about a stored "token rejected" (``AccountManager/recheckRejectedToken(_:)``).
