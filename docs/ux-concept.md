@@ -23,7 +23,7 @@ The prototype is the **OpenTodoDesignLab** app target (`DesignLab/`, iOS and mac
 
 ## 1. What makes the references beautiful (patterns only)
 
-Researched 2026-12-07. culturedcode.com and apps.apple.com do not resolve from the cloud session, so Things facts come from search-result summaries of those pages and from reviews; Todoist help pages likewise. We take **patterns**, never text, images, icons, colours or branding (Things and Todoist are trademarks of their owners; OpenTodo is AGPL, no code).
+Researched 2026-12-07. culturedcode.com and apps.apple.com do not resolve from the cloud session, so Things facts come from search-result summaries of those pages and from reviews; Todoist help pages likewise. We take **patterns**, never text, images, icons, colours or branding (Things and Todoist are trademarks of their owners). OpenTodo's branding is not taken either, but Dayline is part of the OpenTodo organisation: logic from OpenTodo's code may be adapted, with a comment at that code naming its origin (design.md, "Design direction"; owner decision of 2026-12-17).
 
 | Pattern | Things 3 | Todoist | What we take |
 |---|---|---|---|

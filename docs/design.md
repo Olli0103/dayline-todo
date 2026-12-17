@@ -47,7 +47,8 @@ The layout follows **Todoist** and the **OpenTodo web app**; the look and behavi
 - **"Overdue", not OpenTodo's "Earlier".** The heading names the status. Beneath it the row shows a compact date ("3 days ago", "Since Fri") in medium-weight overdue red. VoiceOver and rows elsewhere use the explicit wording ("Overdue since yesterday").
 - **List layout only in v1.** Board and timeline layouts of a project are not planned for v1.
 - **No filter language and no saved views in v1.** OpenTodo evaluates its filter grammar on the device; reimplementing it is large and out of scope. Search covers "find a task".
-- **Not their look.** No Todoist or OpenTodo branding, colours, icons, illustrations or assets. System fonts, SF Symbols, system colours and one accent colour of our own. OpenTodo is AGPL: patterns are described from its documentation, never copied from its code.
+- **Not their look.** No Todoist or OpenTodo branding, colours, icons, illustrations or assets. System fonts, SF Symbols, system colours and one accent colour of our own.
+- **OpenTodo's logic, with its origin named.** Dayline is part of the OpenTodo organisation on GitHub. Logic from OpenTodo's code may be adapted freely, as long as a comment at the adapted code names where it comes from, for example "A port of upstream web/src/lib/lineage.ts v1.15.0" (`SeriesLineage.swift`). Owner decision of 2026-12-17.
 
 **Award-level bar** (Apple Design Award categories *Interaction*, *Inclusivity*, *Delight and Fun*, *Visuals and Graphics*):
 
@@ -314,7 +315,7 @@ A short word moves to the next line whole; it is never broken in two because som
 - Hamburger menus, drawers, a "More" tab.
 - Custom chrome where a system component exists (a hand-made floating action button, a custom search bar, a custom sheet).
 - Pre-26 fallbacks or availability branches for older looks (`UIDesignRequiresCompatibility` included).
-- Todoist's or OpenTodo's branding, colours, icons, illustrations or other assets; code from OpenTodo (AGPL).
+- Todoist's or OpenTodo's branding, colours, icons, illustrations or other assets; logic adapted from OpenTodo's code without a comment that names where it comes from (see "Design direction").
 - Hidden gestures without a visible or menu equivalent.
 
 ## States every screen must handle
