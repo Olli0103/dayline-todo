@@ -165,5 +165,65 @@ struct MacPrintAndServicesTests {
     func quickEntryTitle(typed: String, sent: String, title: String) {
         #expect(QuickEntryController.title(typed, adding: sent) == title)
     }
+
+    @Test("New Task in Dayline opens Quick Entry with the first line as the title, the whole text as notes")
+    func newTaskFromText() {
+        let opened = OpenedQuickEntries()
+        let provider = MacServiceProvider(openQuickEntry: opened.open)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString("  Call Anna\r\nabout the offer\r\n\r\n- price\n", forType: .string)
+        var message: NSString = ""
+
+        provider.newTask(pasteboard, userData: nil, error: &message)
+        #expect(message == "")
+        #expect(opened.titles == ["Call Anna"])
+        #expect(opened.notes == [QuickAddNotes("Call Anna\nabout the offer\n\n- price")])
+    }
+
+    @Test("Text longer than a note can be opens Quick Entry with the notes cut, marked as cut")
+    func newTaskFromLongText() throws {
+        let opened = OpenedQuickEntries()
+        let provider = MacServiceProvider(openQuickEntry: opened.open)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString("Read the report\n" + String(repeating: "a", count: 70_000), forType: .string)
+        var message: NSString = ""
+
+        provider.newTask(pasteboard, userData: nil, error: &message)
+        let notes = try #require(opened.notes.first)
+        #expect(notes.wasShortened)
+        #expect(notes.text.hasPrefix("Read the report\naaa"))
+        #expect(opened.titles == ["Read the report"])
+    }
+
+    @Test("Blank text, or none, opens nothing and says why", arguments: [String?.none, "", "  \r\n\t "])
+    func newTaskFromBlankText(text: String?) {
+        let opened = OpenedQuickEntries()
+        let provider = MacServiceProvider(openQuickEntry: opened.open)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        if let text { pasteboard.setString(text, forType: .string) }
+        var message: NSString = ""
+
+        provider.newTask(pasteboard, userData: nil, error: &message)
+        #expect(message.length > 0)
+        #expect(opened.titles.isEmpty)
+    }
+}
+
+/// What ``MacServiceProvider`` asked Quick Entry to open.
+@MainActor
+private final class OpenedQuickEntries {
+    private(set) var titles: [String] = []
+    private(set) var notes: [QuickAddNotes] = []
+
+    func open(title: String, notes: QuickAddNotes) {
+        titles.append(title)
+        self.notes.append(notes)
+    }
 }
 #endif

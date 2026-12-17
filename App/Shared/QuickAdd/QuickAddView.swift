@@ -199,6 +199,9 @@ struct QuickAddView: View {
     private var fields: some View {
         VStack(alignment: .leading, spacing: 12) {
             titleEditor
+            if let notes = model.attachedNotes {
+                attachedNotesMessage(notes)
+            }
             if let failure = model.failure {
                 failureMessage(failure)
             }
@@ -745,6 +748,51 @@ struct QuickAddView: View {
                 localized: "A finished draft couldn't be removed. It may appear again after a restart.",
                 table: "QuickAdd", locale: locale)
         }
+    }
+
+    // MARK: - Attached notes
+
+    /// Text for the task's notes that came with the title (the Mac's Services › New Task in
+    /// Dayline, ``QuickAddModel/attachedNotes``): a quiet line under the title says where it
+    /// goes, since Quick Add has no notes field, with a × that leaves it out.
+    private func attachedNotesMessage(_ notes: QuickAddNotes) -> some View {
+        let model = model
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Label {
+                Text(verbatim: attachedNotesText(notes))
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "note.text")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("quick-add-attached-notes")
+            Button {
+                model.removeAttachedNotes()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .frame(minWidth: ChipMetrics.clearWidth, minHeight: ChipMetrics.height)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Remove notes", tableName: "QuickAdd"))
+            // A symbol only: the pointer's tooltip names it, as VoiceOver does (audit F-20).
+            .help(Text("Remove notes", tableName: "QuickAdd"))
+            .accessibilityIdentifier("quick-add-remove-attached-notes")
+        }
+        .font(.footnote)
+        // 4.5:1 in both appearances, as the hints below it.
+        .foregroundStyle(.secondaryText)
+    }
+
+    private func attachedNotesText(_ notes: QuickAddNotes) -> String {
+        guard notes.wasShortened else {
+            return String(localized: "The selected text goes into the task's notes.", table: "QuickAdd", locale: locale)
+        }
+        return String(
+            localized: "The selected text goes into the task's notes, shortened: a note holds at most 64 KB.",
+            table: "QuickAdd", locale: locale)
     }
 
     // MARK: - Project hint

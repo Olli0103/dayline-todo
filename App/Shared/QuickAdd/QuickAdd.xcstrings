@@ -1168,6 +1168,54 @@
           }
         }
       }
+    },
+    "The selected text goes into the task's notes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der markierte Text kommt in die Notizen der Aufgabe."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selected text goes into the task's notes."
+          }
+        }
+      }
+    },
+    "The selected text goes into the task's notes, shortened: a note holds at most 64 KB." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der markierte Text kommt gekürzt in die Notizen der Aufgabe: Eine Notiz fasst höchstens 64 KB."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The selected text goes into the task's notes, shortened: a note holds at most 64 KB."
+          }
+        }
+      }
+    },
+    "Remove notes" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notizen entfernen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove notes"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

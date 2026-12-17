@@ -39,6 +39,9 @@ import OpenTodoRepository
 ///   What the server read stays while its words stay: the device's reading at the next
 ///   pause does not take it away, so an option does not come and go while the user types.
 /// - **Why a `#project` was not applied:** ``projectHint``.
+/// - **Notes:** Quick Add has no notes field; text for the notes can be attached
+///   (``attachedNotes``, the Mac's Services › New Task in Dayline). They are never part of
+///   the stored draft and go with the next task saved.
 @Observable
 @MainActor
 public final class QuickAddModel {
@@ -504,6 +507,30 @@ public final class QuickAddModel {
             dayStartMinutes: repository.dayStartMinutes)
     }
 
+    // MARK: - Attached notes
+
+    /// Notes for the task being captured, which Quick Add has no field for: on the Mac, the
+    /// text Services › New Task in Dayline sends (``QuickAddNotes``). `nil` for none.
+    ///
+    /// They go into the created task's notes (``TaskDraft/notes``) and are dropped once it is
+    /// saved, and when the draft is discarded or the model ends (``invalidate()``). They are
+    /// not part of the ``draft``: never stored with it, so never written to disk, and never
+    /// shown in another window's Quick Add.
+    public private(set) var attachedNotes: QuickAddNotes?
+
+    /// Adds `notes` to the notes of the task being captured, after a blank line when some are
+    /// attached already (the title, too, keeps what was there). Blank notes add nothing; an
+    /// ended model takes none.
+    public func attachNotes(_ notes: QuickAddNotes) {
+        guard !invalidated, !notes.isBlank else { return }
+        attachedNotes = attachedNotes.map { $0.appending(notes) } ?? notes
+    }
+
+    /// Leaves the attached notes out of the task: the × of Quick Add's line about them.
+    public func removeAttachedNotes() {
+        attachedNotes = nil
+    }
+
     /// `true` when Save is offered: the title isn't blank and no save is running.
     public var canSave: Bool { !invalidated && draft.taskDraft.canSave && phase != .saving }
 
@@ -861,6 +888,8 @@ public final class QuickAddModel {
         await readBeforeSaving()
         guard !invalidated, !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
         let saving = draft
+        // Read with the draft: from here on this task is saved as it was when Add was pressed.
+        let notes = attachedNotes?.text
         // A draft can outlive its section, its project or the right to write there.
         let isAvailable: Bool
         do {
@@ -871,7 +900,7 @@ public final class QuickAddModel {
         // Quick Entry may have ended its account session during the lookup.
         guard !invalidated, !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
         guard isAvailable else { return endSave(Self.unavailableTarget(of: saving)) }
-        let task = saving.task(createdAt: now())
+        let task = saving.task(createdAt: now(), notes: notes)
         do {
             let id = try await repository.perform(.create(id: saving.commandID, task: task))
             guard !invalidated else { return false }
@@ -945,6 +974,7 @@ public final class QuickAddModel {
         parseTask?.cancel()
         onSave = nil
         lastSaved = nil
+        attachedNotes = nil
         isPresented = false
     }
 
@@ -1056,11 +1086,13 @@ public final class QuickAddModel {
     }
 
     /// A fresh draft in the same context, with new IDs; or the earlier draft that waited for
-    /// this one to be finished (``QuickAddDraftProblem/earlierWaiting``).
+    /// this one to be finished (``QuickAddDraftProblem/earlierWaiting``). Without attached
+    /// notes: they belonged to the task that was saved or discarded.
     /// - Parameter typed: Text the user typed meanwhile: the fresh draft starts with it, and
     ///   the earlier draft waits on, as it waits while any task is typed.
     private func reset(keeping typed: String = "") {
         parseTask?.cancel()
+        attachedNotes = nil
         hints = []
         serverTokens = []
         handEditOfOption = [:]

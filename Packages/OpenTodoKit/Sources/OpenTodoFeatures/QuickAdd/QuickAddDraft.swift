@@ -238,8 +238,12 @@ public struct QuickAddDraft: Hashable, Sendable, Codable {
     }
 
     /// The task the `create` command creates.
-    public func task(createdAt: Date) -> TaskItem {
-        var task = TaskItem(draft: taskDraft, id: taskID, createdAt: createdAt)
+    /// - Parameter notes: Its notes (``QuickAddModel/attachedNotes``), which the draft does
+    ///   not hold; `nil` or blank for none.
+    public func task(createdAt: Date, notes: String? = nil) -> TaskItem {
+        var draft = taskDraft
+        draft.notes = notes?.allSatisfy(\.isWhitespace) == false ? notes : nil
+        var task = TaskItem(draft: draft, id: taskID, createdAt: createdAt)
         task.sectionID = section?.id
         return task
     }
