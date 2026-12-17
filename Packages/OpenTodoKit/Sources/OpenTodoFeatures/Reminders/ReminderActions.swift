@@ -152,6 +152,10 @@ public enum ReminderResponseOutcome: Hashable, Sendable {
         case notReminder
         /// No account is open.
         case signedOut
+        /// The app did not say in time which account is open: the account's database could
+        /// not be opened, or the account list could not be read before the first unlock
+        /// after a restart (finding B-4). Nothing was touched.
+        case accountUnavailable
         /// The notification belongs to another account than the open one, or names none
         /// (a build before issue #27): nothing of the open account is touched.
         case otherAccount
@@ -227,9 +231,18 @@ public final class ReminderTaskRouter {
 ///   through ``followUps``); tapping it opens the task (``openFollowUp(identifier:target:)``).
 ///   Another account, or none, removes the delivered follow-ups.
 /// - **Cold start:** a response that arrives before the app has said which account is open
-///   (``follow(_:account:sync:)``) waits for it.
+///   (``follow(_:account:sync:)``) waits for it, at most ``accountWait`` (finding B-4): the
+///   app says nothing while the account's database cannot be opened, or before the first
+///   unlock after a restart, when the account list cannot be read. The button then does
+///   nothing (``ReminderResponseOutcome/Ignored/accountUnavailable``) instead of waiting
+///   until the system ends the app.
 @MainActor
 public final class ReminderResponseHandler {
+    /// How long a response waits for the app to say which account is open (finding B-4).
+    /// The system gives a background button about 30 seconds; the rest is for the
+    /// completion, its sync run and a follow-up.
+    public static let accountWait: Duration = .seconds(10)
+
     public let router: ReminderTaskRouter
     /// The open account; `nil` while signed out.
     public private(set) var account: AccountID?
@@ -237,13 +250,14 @@ public final class ReminderResponseHandler {
     private var repository: (any Repository)?
     private var sync: (@MainActor () async -> Void)?
     private var hasFollowed = false
-    private var waitingForAccount: [CheckedContinuation<Void, Never>] = []
+    private var waitingForAccount: [UUID: CheckedContinuation<Void, Never>] = [:]
     private let center: any ReminderNotificationCenter
     private let reschedule: @MainActor () async -> Void
     private let followUps: (any ReminderFollowUpPoster)?
     private let showsTitles: @MainActor () -> Bool
     private let now: @Sendable () -> Date
     private let calendars: CalendarProvider
+    private let sleep: @Sendable (Duration) async throws -> Void
     private var calendar: Calendar { calendars.current }
     private var followUpRemoval: Task<Void, Never>?
 
@@ -258,6 +272,7 @@ public final class ReminderResponseHandler {
     ///   - calendar: Pins one calendar (tests); `nil` follows `calendars`.
     ///   - calendars: The calendar of Tomorrow Morning (issue #336), read when a button is
     ///     used: 09:00 where the device is then.
+    ///   - sleep: Waits out ``accountWait`` (tests end it at once).
     public init(
         router: ReminderTaskRouter = ReminderTaskRouter(),
         center: any ReminderNotificationCenter,
@@ -266,7 +281,8 @@ public final class ReminderResponseHandler {
         showsTitles: @escaping @MainActor () -> Bool = { false },
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar? = nil,
-        calendars: CalendarProvider = .system
+        calendars: CalendarProvider = .system,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.router = router
         self.center = center
@@ -275,6 +291,7 @@ public final class ReminderResponseHandler {
         self.showsTitles = showsTitles
         self.now = now
         self.calendars = calendar.map { .fixed($0) } ?? calendars
+        self.sleep = sleep
     }
 
     /// The open account and its repository (`nil` while signed out or on fixture data),
@@ -300,8 +317,8 @@ public final class ReminderResponseHandler {
         self.repository = account == nil ? nil : repository
         self.sync = account == nil ? nil : sync
         hasFollowed = true
-        let waiting = waitingForAccount
-        waitingForAccount = []
+        let waiting = waitingForAccount.values
+        waitingForAccount = [:]
         for continuation in waiting { continuation.resume() }
     }
 
@@ -314,7 +331,7 @@ public final class ReminderResponseHandler {
                 || SnoozedReminderRequest.isSnoozeIdentifier(response.identifier),
             let request = response.request
         else { return .ignored(.notReminder) }
-        await accountIsKnown()
+        guard await accountIsKnown() else { return .ignored(.accountUnavailable) }
         guard let account, let repository else { return .ignored(.signedOut) }
         guard request.accountID == account else { return .ignored(.otherAccount) }
         switch response.action {
@@ -352,7 +369,7 @@ public final class ReminderResponseHandler {
         guard ReminderFollowUpRequest.isFollowUpIdentifier(identifier), let target else {
             return .ignored(.notReminder)
         }
-        await accountIsKnown()
+        guard await accountIsKnown() else { return .ignored(.accountUnavailable) }
         guard let account, repository != nil else { return .ignored(.signedOut) }
         if let named = target.accountID, named != account { return .ignored(.otherAccount) }
         router.open(target.taskID)
@@ -377,7 +394,7 @@ public final class ReminderResponseHandler {
         guard LocationNotificationRequest.isLocationIdentifier(identifier), let taskID else {
             return .ignored(.notReminder)
         }
-        await accountIsKnown()
+        guard await accountIsKnown() else { return .ignored(.accountUnavailable) }
         guard let account, repository != nil else { return .ignored(.signedOut) }
         guard account == accountID else { return .ignored(.otherAccount) }
         router.open(taskID)
@@ -391,7 +408,7 @@ public final class ReminderResponseHandler {
         identifier: String, taskID: TaskID?, accountID: AccountID?
     ) async -> ReminderResponseOutcome {
         guard TeamNotificationRequest.isTeamIdentifier(identifier), let taskID else { return .ignored(.notReminder) }
-        await accountIsKnown()
+        guard await accountIsKnown() else { return .ignored(.accountUnavailable) }
         guard let account, repository != nil else { return .ignored(.signedOut) }
         guard accountID == account else { return .ignored(.otherAccount) }
         router.open(taskID)
@@ -400,11 +417,30 @@ public final class ReminderResponseHandler {
 
     // MARK: - Private
 
-    private func accountIsKnown() async {
-        guard !hasFollowed else { return }
-        await withCheckedContinuation { continuation in
-            waitingForAccount.append(continuation)
+    /// Waits until the app has said which account is open (``follow(_:account:sync:)``), at
+    /// most ``accountWait``; `false` when it did not say in time. Each wait is resumed once:
+    /// by `follow`, or by its timer, whichever comes first takes it out of the list.
+    private func accountIsKnown() async -> Bool {
+        guard !hasFollowed else { return true }
+        let id = UUID()
+        let sleep = sleep
+        // The sleep itself runs off the main actor (a nonisolated closure); only ending the
+        // wait comes back to it.
+        let timer = Task { [weak self] in
+            guard (try? await sleep(Self.accountWait)) != nil else { return }
+            self?.stopWaiting(id)
         }
+        // Registered before the timer can run: both run on the main actor, and this does
+        // not suspend before the continuation is in the list.
+        await withCheckedContinuation { continuation in
+            waitingForAccount[id] = continuation
+        }
+        timer.cancel()
+        return hasFollowed
+    }
+
+    private func stopWaiting(_ id: UUID) {
+        waitingForAccount.removeValue(forKey: id)?.resume()
     }
 
     /// The outcome, and the task as stored when the button was used (for the follow-up).

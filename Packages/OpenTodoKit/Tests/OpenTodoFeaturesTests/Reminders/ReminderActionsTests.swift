@@ -407,6 +407,65 @@ struct ReminderResponseHandlerTests {
         #expect(handler.router.pendingTaskID == nil)
     }
 
+    /// Finding B-4: the account's database cannot be opened (or the account list cannot be
+    /// read before the first unlock), so the app never says which account is open. A button
+    /// waits a while for it, then gives up instead of waiting until the system ends the app.
+    @Test("A button used while the account's data never opens gives up after ten seconds")
+    func accountNeverKnown() async throws {
+        let sleeper = ManualSleeper()
+        let center = FakeNotificationCenter()
+        let handler = ReminderResponseHandler(center: center, now: { reminderNow }, sleep: sleeper.clock.sleep)
+        let complete = Task { await handler.handle(response(.complete, notification())) }
+        let snooze = Task { await handler.handle(response(.snoozeTenMinutes, notification())) }
+        try await waitUntil { sleeper.pending.count == 2 }
+        try #require(sleeper.pending == [.seconds(10), .seconds(10)], "Both buttons wait, ten seconds at most")
+
+        sleeper.fire()
+
+        #expect(await complete.value == .ignored(.accountUnavailable))
+        #expect(await snooze.value == .ignored(.accountUnavailable))
+        #expect(center.snoozes.isEmpty)
+        #expect(handler.router.pendingTaskID == nil)
+    }
+
+    @Test("The account that opens within the wait is acted on, and its timer ends")
+    func accountKnownInTime() async throws {
+        let sleeper = ManualSleeper()
+        let repository = repository()
+        let handler = ReminderResponseHandler(
+            center: FakeNotificationCenter(), now: { reminderNow }, sleep: sleeper.clock.sleep)
+        let complete = Task { await handler.handle(response(.complete, notification())) }
+        try await waitUntil { sleeper.pending.count == 1 }
+        try #require(sleeper.pending == [.seconds(10)])
+
+        handler.follow(repository, account: owner)
+
+        #expect(await complete.value == .completed("t"))
+        #expect(sleeper.pending.isEmpty, "The timer is cancelled once the account is known")
+        // Known from now on: the next button does not wait.
+        #expect(await handler.handle(response(.open, notification())) == .opened("t"))
+        #expect(sleeper.pending.isEmpty)
+    }
+
+    @Test("After a wait that gave up, a later button waits again and acts once the account opens")
+    func waitsAgainAfterGivingUp() async throws {
+        let sleeper = ManualSleeper()
+        let repository = repository()
+        let handler = ReminderResponseHandler(
+            center: FakeNotificationCenter(), now: { reminderNow }, sleep: sleeper.clock.sleep)
+        let first = Task { await handler.handle(response(.open, notification())) }
+        try await waitUntil { sleeper.pending.count == 1 }
+        try #require(sleeper.pending.count == 1)
+        sleeper.fire()
+        #expect(await first.value == .ignored(.accountUnavailable))
+
+        let second = Task { await handler.handle(response(.open, notification())) }
+        try await waitUntil { sleeper.pending.count == 1 }
+        try #require(sleeper.pending.count == 1)
+        handler.follow(repository, account: owner)
+        #expect(await second.value == .opened("t"))
+    }
+
     @Test("Tapping a location notification opens its task through the same router, only while signed in")
     func openLocationNotification() async {
         let request = LocationNotificationRequest(
