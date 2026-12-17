@@ -801,9 +801,16 @@ struct QuickAddView: View {
     // MARK: - Chips
 
     /// Date, Priority and Repeat, a recognised project, and Ramble when available, in rows
-    /// that wrap: nothing is clipped at any text size.
+    /// that wrap: nothing is clipped at any text size. At accessibility text sizes they stand
+    /// in one leading-aligned column, also where two narrow ones would fit side by side
+    /// (audit AX5). `AnyLayout` switches between the two and keeps the chips' identity and
+    /// state when the text size changes; `ViewThatFits` would build them twice.
     private var chips: some View {
-        QuickAddChipLayout(spacing: 8) {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(QuickAddChipLayout(spacing: 8))
+        return layout {
             dateChip
             priorityChip
             repeatChip
