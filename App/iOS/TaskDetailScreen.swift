@@ -36,10 +36,11 @@ import UIKit
 /// confirmation, closes the screen, and the list's accessory offers Undo ("Deleted: …").
 /// It is not offered for a task this client cannot delete (an occurrence record).
 ///
-/// The When chip opens the When picker (WP-37b) as a sheet of this screen, and the
-/// choice is applied through the screen's model, so a task that the choice takes out
-/// of every list (Someday) still shows its new plan here. Where and the location
-/// reminders are pushed.
+/// The When chip opens the When picker (WP-37b) as a sheet, and the choice is applied
+/// through the screen's model, so a task that the choice takes out of every list (Someday)
+/// still shows its new plan here. The window presents the detail's sheets, not this screen
+/// (``TaskDetailContinuity``): a window that changes its layout replaces the screen, and the
+/// sheet stays open (audit E-2). Where and the location reminders are pushed.
 ///
 /// A note that became a document in the OpenTodo web app is read-only here; **Add to
 /// Note…** under it queues text for its end (issue #321, ``AddToNoteSheet``).
@@ -48,13 +49,12 @@ import UIKit
 /// file; its parts are in App/iOS/TaskDetail/.
 struct TaskDetailScreen: View {
     @State private var model: TaskDetailModel
-    @State private var isShowingWhen = false
-    @State private var isShowingDeadline = false
     /// Text added to a note document (issue #321).
     @State private var appends: NoteAppendsModel
-    @State private var isAddingToNote = false
-    /// The Repeat menu's Custom… editor (issue #312).
-    @State private var isShowingCustomRepeat = false
+    /// The sheet of a screen outside the shell (a preview). In the shell and in a task's own
+    /// window the window presents it (``TaskDetailContinuity``), so it outlasts a change of
+    /// layout (audit E-2).
+    @State private var ownSheet: TaskDetailSheet?
     /// The Where editor, the location reminders or the member picker, pushed from their
     /// chips.
     @State private var pushed: Pushed?
@@ -75,8 +75,6 @@ struct TaskDetailScreen: View {
     @Environment(\.commentAccountID) private var commentAccountID
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
-    /// Weekend's day (``WhenPreferences``), as the When picker reads it.
-    @AppStorage(WhenPreferences.weekendDayKey) private var weekend = WhenWeekendDay.default
 
     /// The text being edited. Internal, not private: the checklist's "Add subtask" field
     /// (``TaskDetailSubtasks``) takes part in the same focus.
@@ -141,9 +139,6 @@ struct TaskDetailScreen: View {
             if appends.taskID != model.taskID { appends = lists.noteAppendsModel(model.taskID) }
             await appends.run()
         }
-        .sheet(isPresented: $isAddingToNote) {
-            AddToNoteSheet(model: appends)
-        }
         // Opening the task removes its snoozed reminder notification (issue #336).
         .task(id: model.taskID) { await AppReminders.shared.responses.taskOpened(model.taskID) }
         .onChange(of: focusedField) { old, new in
@@ -160,17 +155,20 @@ struct TaskDetailScreen: View {
             // This window only: on iPad another one can stay in front.
             if phase == .background { model.enterBackground() }
         }
-        .sheet(isPresented: $isShowingWhen) {
-            whenPicker
-        }
-        .sheet(isPresented: $isShowingDeadline) {
-            deadlinePicker
-        }
-        .sheet(isPresented: $isShowingCustomRepeat) {
-            customRepeat
+        .sheet(item: $ownSheet) { sheet in
+            TaskDetailSheetContent(sheet: sheet, model: model, lists: lists) { ownSheet = nil }
         }
         .refusedChangeSheet(model)
         .noteDraftConflictSheet(model, isPresented: $isComparingNoteVersions)
+        // The menu bar's commands are dimmed under these (audit E-1).
+        .coversWindow(
+            while: ownSheet != nil || model.refusedChange != nil
+                || (isComparingNoteVersions && model.noteConflict != nil))
+    }
+
+    /// Opens `sheet` (``TaskDetailSheetContent``), or closes the open one with `nil`.
+    private func show(_ sheet: TaskDetailSheet?) {
+        if let continuity { continuity.present(sheet) } else { ownSheet = sheet }
     }
 
     /// The widest the form gets (about 70 characters of body text, design review D-7).
@@ -271,7 +269,7 @@ struct TaskDetailScreen: View {
                 }
 
                 if task.serverFacts.hasNoteDocument, !task.areNotesEncrypted {
-                    NoteAppendsView(appends: appends.appends) { isAddingToNote = true }
+                    NoteAppendsView(appends: appends.appends) { show(.addToNote) }
                         .padding(.leading, isTitleStacked ? 0 : CompletionButton.titleInset)
                 }
 
@@ -287,9 +285,9 @@ struct TaskDetailScreen: View {
                     TaskDetailChipRow(
                         task: task, chips: chips, model: model,
                         actions: TaskDetailChipActions(
-                            when: { isShowingWhen = true },
-                            deadline: { isShowingDeadline = true },
-                            customRepeat: { isShowingCustomRepeat = true },
+                            when: { show(.when) },
+                            deadline: { show(.deadline) },
+                            customRepeat: { show(.customRepeat) },
                             location: { pushed = .location },
                             reminders: { pushed = .reminders },
                             assignee: { pushed = .assignee }))
@@ -382,51 +380,6 @@ struct TaskDetailScreen: View {
                     }
                 }
             }
-        }
-    }
-
-    /// The When picker of WP-37b for this task: a quick choice, a day or No Date applies
-    /// at once and closes the sheet.
-    @ViewBuilder
-    private var whenPicker: some View {
-        if let task = model.task {
-            WhenPickerView(mode: .tasks([task]), style: .sheet) { choice, time in
-                isShowingWhen = false
-                Task { await model.applyWhen(choice, time: time, calendar: calendar, weekend: weekend) }
-            } onCancel: {
-                isShowingWhen = false
-            }
-            .whenSheetPresentation()
-        }
-    }
-
-    /// The Deadline sheet: a choice, a day or No Deadline applies at once and closes it.
-    @ViewBuilder
-    private var deadlinePicker: some View {
-        if let task = model.task {
-            TaskDetailDeadlineSheet(deadline: task.deadline) { day in
-                isShowingDeadline = false
-                Task { await model.setDeadline(day) }
-            } onCancel: {
-                isShowingDeadline = false
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
-    }
-
-    /// Custom… of the Repeat chip (issue #312): a rule typed in upstream's grammar.
-    @ViewBuilder
-    private var customRepeat: some View {
-        if let task = model.task {
-            RepeatCustomEditor(initial: task.serverFacts.recurrence) { rule in
-                isShowingCustomRepeat = false
-                Task { await model.setRepeat(rule, calendar: calendar) }
-            } onCancel: {
-                isShowingCustomRepeat = false
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
     }
 

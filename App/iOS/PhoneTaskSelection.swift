@@ -41,6 +41,7 @@ private struct PhoneTaskSelectionModifier: ViewModifier {
                 }
             }
             .sheet(item: $picker, content: pickerView)
+            .coversWindow(while: picker != nil)
             .onChange(of: rows, initial: true) { _, rows in selection.updateRows(rows) }
             .onChange(of: selection.isActive && !selection.isApplying ? selection.ids.count : nil) { _, count in
                 if voiceOverEnabled, let count {

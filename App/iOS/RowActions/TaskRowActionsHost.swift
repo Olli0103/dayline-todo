@@ -121,6 +121,8 @@ struct TaskRowActionsHost: ViewModifier {
             } message: { task in
                 Text(verbatim: TaskTitlePresentation.text(task.title))
             }
+            // The menu bar's commands are dimmed under these (audit E-1).
+            .coversWindow(while: model.moving != nil || model.prioritizing != nil)
     }
 
     private var isPrioritizing: Binding<Bool> {

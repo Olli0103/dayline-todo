@@ -65,23 +65,11 @@ struct WideSidebarLayout: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: columnVisibility) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 240, ideal: sidebarWidth, max: max(360, sidebarWidth))
-        } detail: {
-            let item = shownItem
-            // The system inspector can cover the list even when both columns fit.
-            // Keep the list interactive so a tap selects the next task directly.
-            HStack(spacing: 0) {
-                column(item).id(item)
-                if let task = navigation.openTask {
-                    Divider()
-                    inspector(task)
-                        .frame(width: WideSidebarVisibility.inspectorWidth)
-                }
-            }
+        Group {
+            // Turned in with a task open, the split view would take a guess at the columns
+            // for the user's choice and close the task (``WideSidebarVisibility/isDecided``).
+            if visibility.isDecided { splitView } else { Color.clear }
         }
-        .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: CGSize.self) { proxy in
             proxy.size
         } action: { size in
@@ -103,9 +91,30 @@ struct WideSidebarLayout: View {
         .sheet(isPresented: $showsHelp) {
             SidebarHelpSheet()
         }
+        .coversWindow(while: showsHelp)
         .task { await model.run() }
         // The bar offers Add Task on every list of the column (``CaptureEmptyState``).
         .environment(\.showsCaptureAccessory, accessory != nil)
+    }
+
+    private var splitView: some View {
+        NavigationSplitView(columnVisibility: columnVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 240, ideal: sidebarWidth, max: max(360, sidebarWidth))
+        } detail: {
+            let item = shownItem
+            // The system inspector can cover the list even when both columns fit.
+            // Keep the list interactive so a tap selects the next task directly.
+            HStack(spacing: 0) {
+                column(item).id(item)
+                if let task = navigation.openTask {
+                    Divider()
+                    inspector(task)
+                        .frame(width: WideSidebarVisibility.inspectorWidth)
+                }
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 
     // MARK: - The sidebar

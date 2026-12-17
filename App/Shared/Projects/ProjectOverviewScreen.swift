@@ -389,6 +389,8 @@ struct ProjectOverviewDestination: View {
         }
         .structureDeletion($deletion, structure: lists.structure)
         .structureFailureAlert($failure)
+        // The iPad's menu bar commands are dimmed under the editors (audit E-1).
+        .coversWindow(while: editor != nil || sectionsProject != nil || deletion != nil || failure != nil)
     }
 }
 

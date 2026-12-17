@@ -107,6 +107,8 @@ struct WhenPickerHost: ViewModifier {
                 picker(for: request, style: .sheet)
                     .whenSheetPresentation()
             }
+            // The iPad's menu bar commands are dimmed under it (audit E-1).
+            .coversWindow(while: presenter.request != nil)
             #else
             // The popover points at the request's anchor (the selected row, the Overdue
             // heading) when that view is on screen, else at the top of the list (issue #121).

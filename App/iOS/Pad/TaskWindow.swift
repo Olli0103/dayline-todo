@@ -47,6 +47,7 @@ private struct TaskWindowContent: View {
     @State private var nativeUndo: NativeUndoRegistrar
     @State private var continuity: TaskDetailContinuity
     @State private var actions: OpenTaskActions
+    @State private var presentations = PresentationTracker()
 
     @Environment(\.undoManager) private var undoManager
     @Environment(\.dismissWindow) private var dismissWindow
@@ -92,10 +93,14 @@ private struct TaskWindowContent: View {
         .onAppear { lists.undo.registerSteps(with: nativeUndo) }
         .taskFeedback(lists)
         .openTaskSheets(actions, lists: lists)
+        .taskDetailSheets(continuity, lists: lists)
         .focusedSceneValue(
             \.padWindow,
-            PadWindowCommands(task: actions.isCovered ? nil : actions.commands(openInWindow: nil, close: close)))
+            PadWindowCommands(
+                task: actions.isCovered || presentations.isCovered
+                    ? nil : actions.commands(openInWindow: nil, close: close)))
         .modifier(PassesRequestsOn(owner: owner))
+        .environment(\.presentationTracker, presentations)
     }
 
     private func close() {

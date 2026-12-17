@@ -162,6 +162,11 @@ public struct WideSidebarVisibility: Hashable, Sendable {
     /// The sidebar is on screen.
     public var isShown: Bool { prefersSidebar && !isCrowded }
 
+    /// Whether ``isShown`` is known: with a task open it waits for the window's width. The
+    /// split view takes the columns it starts with for the user's and reports them back
+    /// once it has laid out, so it must not start with a guess.
+    public var isDecided: Bool { !hasInspector || width != nil }
+
     /// An open task leaves no room for the sidebar.
     private var isCrowded: Bool {
         guard hasInspector, let width else { return false }

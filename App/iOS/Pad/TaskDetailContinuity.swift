@@ -3,12 +3,27 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
+/// A sheet of the task detail (``TaskDetailScreen``).
+enum TaskDetailSheet: Hashable, Identifiable {
+    /// The When picker (WP-37b).
+    case when
+    case deadline
+    /// The Repeat menu's Custom… editor (issue #312).
+    case customRepeat
+    /// Add to Note… under a note document (issue #321).
+    case addToNote
+
+    var id: Self { self }
+}
+
 /// Keeps the open task's detail in one piece while the layout around it changes.
 ///
 /// A window that crosses the size-class boundary moves the detail from the inspector onto the
 /// navigation stack, or back, and SwiftUI builds a new screen for it. The shell owns this, so
 /// the new screen goes on with the same model, drafts included, and puts the keyboard back
-/// into the field that was being edited.
+/// into the field that was being edited. The detail's sheets are the shell's too
+/// (``SwiftUI/View/taskDetailSheets(_:lists:)``): presented above the layout switch, a sheet
+/// stays open while the screen under it is replaced (audit E-2).
 ///
 /// The menu commands read the open task from here too (``PadTaskCommands``), because the
 /// detail's model follows every task, whichever list it was opened from.
@@ -22,6 +37,9 @@ final class TaskDetailContinuity {
     /// The field the next screen of the task should edit: Edit Title, or the one that was
     /// edited before the layout changed.
     private(set) var requestedField: TaskDetailScreen.Field?
+    /// The sheet over the detail. It belongs to the open task, not to the screen that asked
+    /// for it.
+    private(set) var sheet: TaskDetailSheet?
     /// The task as it was asked for; the model's own ID can move on to a copy.
     @ObservationIgnored private var openedID: TaskID?
 
@@ -46,6 +64,7 @@ final class TaskDetailContinuity {
         model = nil
         editedField = nil
         requestedField = nil
+        sheet = nil
     }
 
     func edited(_ field: TaskDetailScreen.Field?) {
@@ -66,6 +85,12 @@ final class TaskDetailContinuity {
     func takeRequestedField() -> TaskDetailScreen.Field? {
         defer { if requestedField != nil { requestedField = nil } }
         return requestedField
+    }
+
+    /// Opens `sheet` over the detail, or closes the open one with `nil`.
+    func present(_ sheet: TaskDetailSheet?) {
+        guard self.sheet != sheet else { return }
+        self.sheet = sheet
     }
 }
 

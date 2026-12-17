@@ -206,6 +206,86 @@ final class WideSidebarUITests: XCTestCase {
         }
     }
 
+    /// Command is dimmed under the When sheet: while the detail's own When sheet covers the
+    /// window, ⌘D and ⌘1 do nothing (docs/help/ipad-keyboard.md). Once the sheet is closed
+    /// ⌘D completes the task again.
+    @MainActor
+    func testCommandIsDimmedUnderTheWhenSheet() throws {
+        let app = try launchWide()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("Only the iPad has the menu bar's commands")
+        }
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let title = element("task-title-field", in: app)
+        waitUntil("The detail opens", in: app) { title.exists }
+
+        let when = element("task-detail-when", in: app)
+        waitUntil("The When chip can be tapped", in: app) { when.exists && when.isHittable }
+        when.tap()
+        let picker = element("when-picker", in: app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When chip opens the When sheet")
+
+        app.typeKey("d", modifierFlags: .command)
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertFalse(
+            element("task-row-fixture-en-buy-milk", in: app).waitForExistence(timeout: 2),
+            "Inbox is dimmed under the sheet")
+        XCTAssertTrue(picker.exists, "The sheet stays")
+
+        app.buttons["when-cancel"].firstMatch.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "Cancel closes the sheet")
+        XCTAssertTrue(row.exists, "Complete was dimmed under the sheet: the task is still in Today")
+        XCTAssertTrue(element("wide-sidebar-today", in: app).isSelected, "Today stays")
+
+        app.typeKey("d", modifierFlags: .command)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "Without the sheet ⌘D completes the task")
+    }
+
+    /// The detail's When sheet stays open while the window changes its width class: turning
+    /// a large iPhone moves the detail from the tab's stack into the inspector and back, as
+    /// Stage Manager and Split View do on iPad. Skipped where turning keeps the width class
+    /// (an iPad, an iPhone that is compact both ways).
+    @MainActor
+    func testWhenSheetStaysOpenWhileTheLayoutChanges() throws {
+        let app = XCUIApplication.launchWithFixtures()
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "Today shows its tasks after the launch")
+        let sidebar = element("wide-sidebar-today", in: app)
+        if sidebar.waitForExistence(timeout: 3) {
+            throw XCTSkip("The window is wide either way")
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        guard sidebar.waitForExistence(timeout: 5) else {
+            throw XCTSkip("Turning keeps the compact width")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5), "Portrait is compact again")
+
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let when = element("task-detail-when", in: app)
+        waitUntil("The pushed detail shows its When chip", in: app) { when.exists && when.isHittable }
+        when.tap()
+        let picker = element("when-picker", in: app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When chip opens the When sheet")
+
+        // Landscape is the wide layout (checked above): the detail moves into the inspector.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntil("The window turns", in: app) { app.frame.width > app.frame.height }
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When sheet stays open in the wide layout")
+        XCTAssertFalse(picker.waitForNonExistence(timeout: 3), "The When sheet doesn't close afterwards")
+
+        XCUIDevice.shared.orientation = .portrait
+        waitUntil("The window turns back", in: app) { app.frame.height > app.frame.width }
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When sheet stays open in the tab bar's layout")
+        XCTAssertFalse(picker.waitForNonExistence(timeout: 3), "The When sheet doesn't close afterwards")
+
+        app.buttons["when-cancel"].firstMatch.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "Cancel closes the sheet")
+        XCTAssertTrue(element("task-title-field", in: app).exists, "The detail stays")
+    }
+
     /// A label chosen in the sidebar is the stored list of the next launch. The sidebar's
     /// labels load after the first layout, so for a moment the chosen tab is one the tab
     /// view does not have yet: the app starts all the same and shows the label's list.

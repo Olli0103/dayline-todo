@@ -53,6 +53,8 @@ struct PhoneShell: View {
     /// The Task menu's actions on the open task.
     @State private var taskActions: OpenTaskActions
     @State private var searchField = SearchFieldRequest()
+    /// The sheets and dialogs over the window, which dim the menu bar's commands (audit E-1).
+    @State private var presentations = PresentationTracker()
     @SceneStorage("phone.navigation") private var storedNavigation = Data()
     /// The user's choice to show the sidebar, per window.
     @SceneStorage("phone.sidebar") private var prefersSidebar = true
@@ -121,10 +123,11 @@ struct PhoneShell: View {
             if !PadCommands.isAvailable {
                 ShellKeyboardNewTask(
                     quickAdd: quickAdd, context: quickAddContext(navigation.selection),
-                    isEnabled: showsAccessory && !isShowingSettings)
+                    isEnabled: showsAccessory && !isShowingSettings && !presentations.isCovered)
             }
         }
         .openTaskSheets(taskActions, lists: lists)
+        .taskDetailSheets(continuity, lists: lists)
         .focusedSceneValue(\.padWindow, commands)
         // The shell decides before the layout is replaced: the detail on the other side goes
         // on editing the same field.
@@ -176,6 +179,8 @@ struct PhoneShell: View {
             hiddenQuickAddConfirmation = id
         }
         .taskFeedback(lists)
+        // Outermost, so every sheet of the shell reports to it, and what those sheets present.
+        .environment(\.presentationTracker, presentations)
     }
 
     private func registerQuickAddUndo() {
@@ -308,7 +313,8 @@ struct PhoneShell: View {
 
     /// The menu bar's commands for this window; none while something covers its lists.
     private var commands: PadWindowCommands {
-        guard hasRestored, !isShowingSettings, !quickAdd.isPresented, !taskActions.isCovered else {
+        guard hasRestored, !isShowingSettings, !quickAdd.isPresented, !taskActions.isCovered, !presentations.isCovered
+        else {
             return PadWindowCommands()
         }
         var commands = PadWindowCommands()
