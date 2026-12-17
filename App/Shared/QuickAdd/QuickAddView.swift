@@ -211,6 +211,9 @@ struct QuickAddView: View {
             if let hint = model.projectHint {
                 projectHintMessage(hint)
             }
+            if let hint = model.labelHint {
+                projectHintMessage(hint)
+            }
             chips
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -803,13 +806,13 @@ struct QuickAddView: View {
             Text(verbatim: projectHintText(hint))
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: "number")
+            Image(systemName: hint.reason.isAboutLabel ? "tag" : "number")
         }
         .font(.footnote)
         // 4.5:1 in both appearances, as the failure message above it.
         .foregroundStyle(.secondaryText)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("quick-add-project-hint")
+        .accessibilityIdentifier(hint.reason.isAboutLabel ? "quick-add-label-hint" : "quick-add-project-hint")
     }
 
     private func projectHintText(_ hint: QuickAddHint) -> String {
@@ -826,6 +829,12 @@ struct QuickAddView: View {
             let shown = StructureNamePresentation.text(.project, name, locale: locale)
             return String(
                 localized: "You can only view “\(shown)”, not add tasks to it.", table: "QuickAdd", locale: locale)
+        case .noLabel:
+            return String(localized: "No label matches “\(hint.text)”.", table: "QuickAdd", locale: locale)
+        case let .severalLabels(names):
+            let list = names.formatted(.list(type: .and).locale(locale))
+            return String(
+                localized: "“\(hint.text)” matches several labels: \(list).", table: "QuickAdd", locale: locale)
         }
     }
 
@@ -869,6 +878,9 @@ struct QuickAddView: View {
             if model.isRecognised(.project) {
                 recognisedProjectChip
             }
+            if !model.labels.isEmpty {
+                labelsChip
+            }
             #if DEBUG
             if model.showsRambleButton {
                 rambleChip
@@ -904,6 +916,7 @@ struct QuickAddView: View {
         case .due: return Text("Remove due date", tableName: "QuickAdd")
         case .priority: return Text("Remove priority", tableName: "QuickAdd")
         case .project: return Text("Remove project", tableName: "QuickAdd")
+        case .labels: return Text("Remove labels", tableName: "QuickAdd")
         case .recurrence: return Text("Remove repetition", tableName: "Repeat")
         }
     }
@@ -1101,6 +1114,18 @@ struct QuickAddView: View {
                 .accessibilityLabel(Text("Project: \(targetName)", tableName: "QuickAdd"))
                 .accessibilityHint(recognisedHint(.project))
                 .accessibilityIdentifier("quick-add-project")
+        }
+    }
+
+    /// The labels the line's `@name` words set, by name.
+    private var labelsChip: some View {
+        let names = model.labels.map(\.name).formatted(.list(type: .and).locale(locale))
+        return chip(clearing: .labels, tint: accent.dynamicColor) {
+            chipLabel(Text(verbatim: names), symbol: "tag", symbolStyle: .accentText)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text("Labels: \(names)", tableName: "QuickAdd"))
+                .accessibilityHint(recognisedHint(.labels))
+                .accessibilityIdentifier("quick-add-labels")
         }
     }
 

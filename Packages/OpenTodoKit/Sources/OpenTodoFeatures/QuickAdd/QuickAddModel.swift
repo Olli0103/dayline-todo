@@ -336,7 +336,22 @@ public final class QuickAddModel {
     /// user chose a project by hand.
     public var projectHint: QuickAddHint? {
         let chosenByHand = draft.projectID != draft.initialProjectID && !draft.optionsFromWords.contains(.project)
-        return chosenByHand ? nil : hints.first
+        return chosenByHand ? nil : hints.first { !$0.reason.isAboutLabel }
+    }
+
+    /// Why an `@name` of the line set no label: it names none or several. The words stay
+    /// in the title; no label is created.
+    public var labelHint: QuickAddHint? {
+        hints.first { $0.reason.isAboutLabel }
+    }
+
+    /// The labels the line's `@name` words set, with their names, in the order typed.
+    public var labels: [(id: LabelID, name: String)] {
+        var seen: Set<LabelID> = []
+        return draft.tokens.compactMap { token in
+            guard case let .label(id, name) = token.value, seen.insert(id).inserted else { return nil }
+            return (id, name)
+        }
     }
 
     /// `true` when `option` was set by recognised words; its chip's × then keeps the
@@ -477,6 +492,7 @@ public final class QuickAddModel {
                 draft.recurrence = nil
             case .priority: draft.priority = TaskItem.defaultPriority
             case .project: draft.projectID = nil
+            case .labels: draft.labelIDs = []
             case .recurrence:
                 draft.recurrence = nil
                 // The rule's first date goes with it when no words of the line chose it.
@@ -851,6 +867,8 @@ public final class QuickAddModel {
                 draft.resetToContext(option)
             }
             draft.optionsFromWords = []
+            // Every `@name` adds its label, once.
+            draft.labelIDs = []
             // The last words for an option win.
             for token in placed {
                 switch token.value {
@@ -859,6 +877,8 @@ public final class QuickAddModel {
                     if draft.start == .someday { draft.start = nil }
                 case let .priority(level): draft.priority = min(max(level, 1), TaskItem.defaultPriority)
                 case let .project(id): draft.projectID = id
+                case let .label(id, _):
+                    if !draft.labelIDs.contains(id) { draft.labelIDs.append(id) }
                 case let .recurrence(rule, firstDue):
                     draft.recurrence = rule
                     // The rule's first date, when no words chose a date (upstream: "A rule
