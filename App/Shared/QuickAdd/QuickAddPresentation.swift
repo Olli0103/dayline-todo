@@ -19,15 +19,25 @@ import SwiftUI
 /// Launch arguments for Quick Add.
 ///
 /// - `--ramble-available`: shows the Ramble chip, which opens a placeholder until
-///   Ramble exists (WP-52), so its placement can be judged.
+///   Ramble exists (WP-52), so its placement can be judged. Debug builds only: a Release
+///   build never shows the placeholder, whatever its launch arguments (audit I-5).
 /// - `-OpenTodoResetQuickAddDraft YES` (and `-OpenTodoResetNavigation YES`, which UI
-///   tests pass for a clean start): forget a stored draft at launch.
+///   tests pass for a clean start): forget a stored draft at launch. Debug builds only,
+///   like the Ramble chip: in Release both are always off (audit I-14).
 enum QuickAddLaunchOptions {
+    #if DEBUG
     static let isRambleAvailable = ProcessInfo.processInfo.arguments.contains("--ramble-available")
+    #else
+    static let isRambleAvailable = false
+    #endif
 
+    #if DEBUG
     static let resetsDraft =
         UserDefaults.standard.bool(forKey: "OpenTodoResetQuickAddDraft")
         || UserDefaults.standard.bool(forKey: "OpenTodoResetNavigation")
+    #else
+    static let resetsDraft = false
+    #endif
 }
 
 /// The draft stores Quick Add uses, which follow the account like the repository does

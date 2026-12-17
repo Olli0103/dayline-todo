@@ -42,12 +42,14 @@ private struct AppAccent: ViewModifier {
 }
 
 /// Launch argument for UI tests: start with the default accent and Weekend day, and the
-/// Mac Settings window on its first tab (`-OpenTodoResetSettings YES`).
+/// Mac Settings window on its first tab (`-OpenTodoResetSettings YES`). Debug builds
+/// only: a Release build ignores these defaults (audit I-14).
 enum SettingsLaunchOptions {
     /// The Mac Settings window's selected tab.
     static let macTabKey = "settings.mac.tab"
 
     static func resetIfRequested(_ defaults: UserDefaults = .standard) {
+        #if DEBUG
         // An interrupted UI test may leave this per-project preference enabled.
         // Remove the stored value once so the real toggle can still write it.
         if defaults.bool(forKey: "OpenTodoResetWorkCompleted"), ProcessInfo.processInfo.arguments.contains("--fixtures") {
@@ -66,6 +68,7 @@ enum SettingsLaunchOptions {
         defaults.removeObject(forKey: WhenPreferences.weekendDayKey)
         defaults.removeObject(forKey: QuickAddRecognitionPreference.key)
         defaults.removeObject(forKey: macTabKey)
+        #endif
     }
 }
 

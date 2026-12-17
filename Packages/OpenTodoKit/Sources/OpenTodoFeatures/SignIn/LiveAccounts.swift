@@ -53,6 +53,9 @@ public enum LiveAccounts {
         let network = URLSessionTransport()
         let browserPresenter = browserLogin?.presenter
         #if canImport(Security)
+        // What Labs left in the Keychain on devices that ran an earlier TestFlight build;
+        // once per device, Release builds only (audit I-10).
+        RetiredLabsCredentials.removeInReleaseBuild()
         let credentials: any CredentialStore = KeychainCredentialStore.app(bundle: bundle)
         #else
         let credentials: any CredentialStore = InMemoryCredentialStore()
