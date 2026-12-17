@@ -206,6 +206,29 @@ final class WideSidebarUITests: XCTestCase {
         }
     }
 
+    /// Select mode beside the sidebar shows one bar: the Add Task bar under the list steps
+    /// aside until Done (audit E-15/H-6).
+    @MainActor
+    func testSelectModeShowsOneBar() throws {
+        let app = try launchWide()
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let addTask = element("quick-add-open", in: app)
+        XCTAssertTrue(addTask.waitForExistence(timeout: 5))
+
+        row.staticTexts["Pay the electricity bill"].firstMatch.press(forDuration: 1.2)
+        let menuItem = NSPredicate(format: "identifier == %@ OR label == %@", "batch-select", "Select")
+        let select = app.buttons.matching(menuItem).firstMatch
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        let done = app.buttons["batch-done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "Select opens the batch toolbar")
+        waitUntil("Add Task steps aside", in: app) { !addTask.exists || !addTask.isHittable }
+
+        done.tap()
+        waitUntil("Add Task comes back after Done", in: app) { addTask.exists && addTask.isHittable }
+    }
+
     /// Command is dimmed under the When sheet: while the detail's own When sheet covers the
     /// window, ⌘D and ⌘1 do nothing (docs/help/ipad-keyboard.md). Once the sheet is closed
     /// ⌘D completes the task again.

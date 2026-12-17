@@ -8,6 +8,15 @@ extension EnvironmentValues {
     @Entry var phoneTaskSelection: PhoneTaskSelection? = nil
 }
 
+/// Select mode is on in a list below: the bars around it make way for the selection's own.
+struct TaskSelectionActiveKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 extension View {
     /// Installs Select mode on one list with the task rows it currently shows.
     func phoneTaskSelection(lists: TaskLists, rows: [TaskItem]) -> some View {
@@ -40,6 +49,10 @@ private struct PhoneTaskSelectionModifier: ViewModifier {
                         isApplying: selection.isApplying, onDone: selection.end, onAction: choose)
                 }
             }
+            // One bar while selecting, its own: the tab bar and its Add Task accessory, and
+            // the wide layout's Add Task bar, step aside (audit E-15/H-6).
+            .toolbarVisibility(selection.isActive ? .hidden : .automatic, for: .tabBar)
+            .preference(key: TaskSelectionActiveKey.self, value: selection.isActive)
             .sheet(item: $picker, content: pickerView)
             .coversWindow(while: picker != nil)
             .onChange(of: rows, initial: true) { _, rows in selection.updateRows(rows) }

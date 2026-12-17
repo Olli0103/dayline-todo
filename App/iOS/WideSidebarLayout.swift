@@ -564,8 +564,22 @@ extension View {
     @ViewBuilder
     func wideCaptureBar(_ bar: WideCaptureBar?) -> some View {
         if let bar {
-            safeAreaBar(edge: .bottom) {
-                if let accessory = bar.accessory {
+            modifier(WideCaptureBarHost(bar: bar))
+        } else {
+            self
+        }
+    }
+}
+
+private struct WideCaptureBarHost: ViewModifier {
+    let bar: WideCaptureBar
+    /// Select mode has a bar of its own, and the two would stack (audit E-15/H-6).
+    @State private var isSelecting = false
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaBar(edge: .bottom) {
+                if let accessory = bar.accessory, !isSelecting {
                     accessory
                         .frame(maxWidth: 520, minHeight: 48)
                         // Opaque with Reduce Transparency, outlined with Increase Contrast (#413).
@@ -574,9 +588,7 @@ extension View {
                         .padding(.vertical, Spacing.s)
                 }
             }
-        } else {
-            self
-        }
+            .onPreferenceChange(TaskSelectionActiveKey.self) { isActive in isSelecting = isActive }
     }
 }
 #endif

@@ -45,6 +45,8 @@ struct PhoneShell: View {
     /// Gives the focus back to a list's row when a task's detail closes (issue #411).
     @State private var rowFocus = RowFocusModel()
     @State private var hiddenQuickAddConfirmation: CommandID?
+    /// A list is in Select mode, whose bar takes the place of the tab bar's accessory.
+    @State private var isSelecting = false
     /// What to do once the Settings sheet has closed: Sign Out, Show Welcome or Connect a
     /// Server (the demo data, issue #193) each act over the shell, not over the sheet.
     @State private var afterSettings: SettingsFollowUp?
@@ -230,13 +232,15 @@ struct PhoneShell: View {
                 }
                 .environment(\.wideTaskList, commands)
             } else {
+                // Select mode has its own bar instead of Add Task (audit E-15/H-6).
                 PhoneTabs(
                     lists: lists, navigation: $navigation, account: gate?.account,
-                    accessory: accessory, showsAccessory: showsAccessory, continuity: continuity,
+                    accessory: accessory, showsAccessory: showsAccessory && !isSelecting, continuity: continuity,
                     onOpenTask: openTask
                 ) {
                     isShowingSettings = true
                 }
+                .onPreferenceChange(TaskSelectionActiveKey.self) { isActive in isSelecting = isActive }
             }
         }
         .environment(\.searchFieldRequest, searchField)
