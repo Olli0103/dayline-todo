@@ -12,6 +12,7 @@ struct WatchDueText: View {
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
+    @Environment(\.watchReferenceTime) private var referenceTime
 
     var body: some View {
         switch due {
@@ -49,6 +50,20 @@ struct WatchDueText: View {
             WatchText("Started")
         case .noDueDate:
             Text("Inbox")
+        case let .dictated(due, dayStartMinutes):
+            // The date the words named (audit G-8), as on the review page and the iPhone's
+            // rows: "Friday, 09:30".
+            let presentation = DuePresentation(
+                due: due, now: referenceTime ?? Date(), calendar: calendar, locale: locale,
+                dayStartMinutes: dayStartMinutes)
+            Label {
+                Text(verbatim: presentation.displayText)
+                    .watchKeepsWordsWhole(presentation.displayText)
+            } icon: {
+                Image(systemName: "calendar")
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
         }
     }
 }

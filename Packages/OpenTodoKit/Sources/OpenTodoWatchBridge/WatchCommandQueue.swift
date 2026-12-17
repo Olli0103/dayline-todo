@@ -452,12 +452,12 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
     }
 
     /// Tasks created by dictation on this Watch for an account, oldest first, with the title
-    /// each gets (``WatchCommand/dictatedTitle``: without the words of a recognised date).
-    /// Those for no account yet: ``unassigned``.
-    public var dictated: [(taskID: TaskID, title: String)] {
+    /// each gets (``WatchCommand/dictatedTitle``: without the words of a recognised date) and
+    /// that date (``WatchCommand/recognised``). Those for no account yet: ``unassigned``.
+    public var dictated: [(taskID: TaskID, title: String, due: Due?)] {
         changes.filter { !$0.isUnassigned }.compactMap { change in
             guard case let .dictation(taskID, title) = change.command.payload else { return nil }
-            return (taskID, change.command.dictatedTitle ?? title)
+            return (taskID, change.command.dictatedTitle ?? title, change.command.recognised?.due)
         }
     }
 }
