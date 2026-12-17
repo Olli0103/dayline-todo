@@ -422,7 +422,8 @@ final class AppAccounts {
             return make(.live)
             #endif
         case .live:
-            let accessLogin = AccessLoginController()
+            // The browser login below is always there to hand over to (TF-1).
+            let accessLogin = AccessLoginController(offersBrowser: true)
             let browserLogin = LiveAccounts.makeBrowserLogin(browser: WebAuthenticationBrowser())
             // The web view login never waits forever: after the limit its sheet closes and
             // the sign-in shows "timed out" with Retry (``TimeLimitedAccessLogin``).

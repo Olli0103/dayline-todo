@@ -822,15 +822,18 @@ public final class AccountManager: Sendable {
     ///
     /// The login runs where the account's last one ran (``SignedInAccount/accessLoginRoute``):
     /// the system browser for an account that signed in there, the web view otherwise. In the
-    /// browser, `freshSession` uses a private browser session for this one login.
+    /// browser, `freshSession` uses a private browser session for this one login. When the
+    /// user leaves the web view for the browser (``AccessLoginWebResult/continueInBrowser``),
+    /// the login goes on there, and once it worked the account signs in there from then on.
     /// - Returns: `false` when the user closed the login.
     public func reauthenticateAccess(_ account: AccountID, freshSession: Bool = false) async throws(AppError) -> Bool {
         guard let stored = state.withLock({ $0.list[account] }),
             !stored.account.server.usesHTTP,
-            let presenter = stored.account.accessLoginRoute == .systemBrowser
+            var presenter = stored.account.accessLoginRoute == .systemBrowser
                 ? browserPresenter ?? presenter : presenter,
             let server = ServerConfiguration(baseURL: stored.account.server.url)
         else { throw .contract() }
+        var inBrowser = false
         let auth = authProvider(for: account)
         // What the clients sent until now: the credential that stopped working.
         let ended = auth.currentAccess
@@ -840,6 +843,10 @@ public final class AccountManager: Sendable {
             switch await presenter.logIn(at: stored.account.server, freshSession: freshSession) {
             case let .token(token): value = token
             case .cancelled: return false
+            case .continueInBrowser:
+                guard let browserPresenter, !inBrowser else { return false }
+                (presenter, inBrowser) = (browserPresenter, true)
+                continue
             case let .failed(error): throw error
             }
             let token: (value: String, wasAccepted: Bool)
@@ -883,7 +890,8 @@ public final class AccountManager: Sendable {
                 // A failed Keychain write still leaves the new credential usable in memory.
                 try? credentials.setCredential(access, .accessToken, for: account)
                 auth.updateAccess(access, adopting: token)
-                setStatus(.active, of: account, because: .signedIn)
+                if inBrowser { state.withLock { $0.list[account]?.account.accessLoginRoute = .systemBrowser } }
+                if !setStatus(.active, of: account, because: .signedIn), inBrowser { persist() }
                 return true
             }
             return applied
