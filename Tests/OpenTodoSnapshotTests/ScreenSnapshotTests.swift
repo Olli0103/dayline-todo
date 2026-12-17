@@ -1198,6 +1198,16 @@ struct ScreenSnapshotTests {
         return (model, Task { await model.run() })
     }
 
+    /// The Inbox in the shell's tabs after its first task was completed: the accessory says
+    /// "Completed: …" with Undo and Add task, and keeps saying it.
+    private func inboxAfterCompleting(_ fixture: ScreenFixture) async throws -> some View {
+        let lists = fixture.lists
+        lists.undo.autoDismissesToast = false
+        let task = try #require(fixture.dataset.tasks.first { $0.isInInbox && $0.parentID == nil && !$0.isCompleted })
+        #expect(await lists.undo.toggleCompletion(of: task, playsFeedback: false))
+        return phoneTabs(fixture, NavigationState(selection: .inbox))
+    }
+
     /// The shell's tabs on the fixtures, at `state`.
     private func phoneTabs(_ fixture: ScreenFixture, _ state: NavigationState) -> some View {
         let lists = fixture.lists
@@ -1240,6 +1250,15 @@ struct ScreenSnapshotTests {
         try await snapshot(
             phoneTabs(fixture, NavigationState(selection: .inbox)), fixture, variant,
             when: { fixture.lists.inbox.hasLoaded })
+    }
+
+    /// TestFlight feedback: Undo and the compact Add task button read as one control.
+    @Test("Undo set apart from Add task in the capture accessory", arguments: ScreenVariant.allCases)
+    func undoInAccessory(_ variant: ScreenVariant) async throws {
+        let fixture = ScreenFixture()
+        try await snapshot(
+            try await inboxAfterCompleting(fixture), fixture, variant,
+            when: { fixture.lists.inbox.hasLoaded && fixture.lists.undo.toast != nil })
     }
 
     @Test("Project editor with Save enabled on open Duo", arguments: ScreenVariant.appearances)

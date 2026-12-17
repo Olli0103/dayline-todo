@@ -13,7 +13,8 @@ import SwiftUI
 ///
 /// The two status states are the system's own accessory, not a toast of our own. They
 /// keep a compact Add task button next to Undo, so capture stays one tap away in
-/// every state. The status text can time out while Undo stays in place.
+/// every state; a divider sets the two apart. The status text can time out while Undo
+/// stays in place.
 struct PhoneAccessory: View {
     let context: QuickAddContext
     let undo: UndoCoordinator
@@ -58,6 +59,11 @@ struct PhoneAccessory: View {
 /// "Completed: Buy milk" with Undo and a compact Add task button. While the tab bar is
 /// minimised (inline placement) only the two buttons show; Undo then carries the
 /// message for VoiceOver.
+///
+/// A vertical divider and some room set Undo and Add task apart: side by side in the same
+/// tint they read as one control, and testers tapped one for the other (TestFlight
+/// feedback). The message keeps to one line; at accessibility text sizes a long press
+/// shows it whole in the large content viewer.
 private struct AccessoryStatus: View {
     let message: Text
     let showsMessage: Bool
@@ -78,11 +84,19 @@ private struct AccessoryStatus: View {
                     .font(.subheadline)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityShowsLargeContentViewer {
+                        Label {
+                            message
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill")
+                        }
+                    }
                     .accessibilityIdentifier("undo-status-message")
             }
             Button(action: onUndo) {
                 Text("Undo")
                     .fontWeight(.semibold)
+                    .padding(.horizontal, 8)
                     .frame(minWidth: CompletionButton.minimumHitSize, minHeight: CompletionButton.minimumHitSize)
                     .contentShape(.rect)
             }
@@ -91,7 +105,14 @@ private struct AccessoryStatus: View {
             .foregroundStyle(.tint)
             .accessibilityValue(isInline || !showsMessage ? message : Text(verbatim: ""))
             .accessibilityShowsLargeContentViewer()
+            // The message gives way first: Undo's word is never cut ("Widerr…" at the
+            // largest size in German).
+            .layoutPriority(1)
             .accessibilityIdentifier("undo-button")
+            Divider()
+                .frame(height: 24)
+                .padding(.horizontal, 4)
+                .accessibilityHidden(true)
             CompactAddTaskButton(context: context)
         }
         .padding(.horizontal, 16)
