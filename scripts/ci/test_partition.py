@@ -1,14 +1,14 @@
 import re
 import unittest
 from pathlib import Path
-from partition import DRAG, load_groups, partition
+from partition import DRAG, LARGEST_TEXT, PAD_FLOWS, SMALL_IPAD_SKIPS, UNREQUIRED_WIDE, WIDE, load_groups, partition
 from apple_plan import REQUIRED_FLOWS, selectors, verify
 
 
 class PartitionTests(unittest.TestCase):
     def test_exact_coverage(self):
         groups = load_groups()
-        self.assertEqual(set(groups), {"navigation", "editing", "remaining", "wide"})
+        self.assertEqual(set(groups), {"navigation", "editing", "remaining", "wide", "release"})
         sources = set()
         for file in Path("Tests/OpenTodoUITests").glob("*.swift"):
             for block in file.read_text().split("#if os(iOS)")[1:]:
@@ -75,7 +75,10 @@ class PartitionTests(unittest.TestCase):
                             ("WideAccessibilityAuditTests", "AccessibilityVisualAuditTests")):
             methods = REQUIRED_FLOWS[suite]
             source = Path("Tests/OpenTodoUITests", file + ".swift").read_text().split("class " + suite)[1]
-            self.assertEqual(set(methods), set(re.findall(r"func (test\w+)\(", source)))
+            # Every method is required everywhere, only on an iPad, or named with its reason.
+            by_device = [case.split("/")[-1] for case in PAD_FLOWS + UNREQUIRED_WIDE if case.split("/")[1] == suite]
+            self.assertFalse(set(methods) & set(by_device))
+            self.assertEqual(set(methods) | set(by_device), set(re.findall(r"func (test\w+)\(", source)))
             children = [dict(nodeType="Test Case", name=name + "()", result="Passed") for name in methods]
             suites.append(dict(name=suite, children=children))
             cases += children
@@ -86,6 +89,55 @@ class PartitionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(report, partition("wide")[1])
             case["result"] = "Passed"
+        # On both iPads the iPad's keyboard and menu flows must pass as well.
+        for group in ("ipad", "small-ipad"):
+            with self.assertRaisesRegex(ValueError, PAD_FLOWS[0]):
+                verify(report, partition(group)[1])
+        pad = [dict(nodeType="Test Case", name=case.split("/")[-1] + "()", result="Passed") for case in PAD_FLOWS]
+        suites[0]["children"] += pad
+        for group in ("ipad", "small-ipad"):
+            self.assertEqual(verify(report, partition(group)[1]), len(cases) + len(pad))
+        # The iPad mini leaves out only iPad flows it can't show, each named with its reason,
+        # and doesn't require them; the iPad Pro still does.
+        self.assertTrue(SMALL_IPAD_SKIPS)
+        self.assertLessEqual(set(SMALL_IPAD_SKIPS), set(PAD_FLOWS))
+        self.assertTrue(all(reason.strip() for reason in SMALL_IPAD_SKIPS.values()))
+        self.assertEqual(partition("ipad")[0], partition("wide")[0])
+        self.assertEqual(
+            partition("small-ipad")[0], partition("wide")[0] + ["-skip-testing:" + case for case in SMALL_IPAD_SKIPS])
+        for case in pad:
+            if WIDE + case["name"][:-2] in SMALL_IPAD_SKIPS:
+                case["result"] = "Skipped"
+        with self.assertRaises(ValueError):
+            verify(report, partition("ipad")[1])
+        self.assertEqual(verify(report, partition("small-ipad")[1]), len(cases) + len(pad) - len(SMALL_IPAD_SKIPS))
+
+    def test_largest_text_requires_each_case_on_its_own_device(self):
+        filters, required = partition("largest-text")
+        self.assertEqual(filters, ["-only-testing:" + case for case in LARGEST_TEXT])
+        self.assertEqual(required, list(LARGEST_TEXT))
+        cases = []
+        for case in LARGEST_TEXT:
+            target, suite, method = case.split("/")
+            source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
+            self.assertIn("func " + method + "(", source)
+            self.assertIn(suite, load_groups()["editing"] + load_groups()["remaining"])
+            cases.append(dict(name=suite, children=[dict(nodeType="Test Case", name=method + "()", result="Passed")]))
+        report = {"testNodes": [dict(name="OpenTodoUITests", children=cases)]}
+        self.assertEqual(verify(report, required), len(LARGEST_TEXT))
+        cases[-1]["children"][0]["result"] = "Skipped"
+        with self.assertRaisesRegex(ValueError, LARGEST_TEXT[-1]):
+            verify(report, required)
+
+    def test_release_runs_only_its_own_suite_which_debug_builds_leave_out(self):
+        filters, required = partition("release")
+        self.assertEqual(filters, ["-only-testing:OpenTodoUITests/ReleaseBuildTests"])
+        self.assertEqual(required, ["OpenTodoUITests/ReleaseBuildTests"])
+        self.assertIn("-skip-testing:OpenTodoUITests/ReleaseBuildTests", partition("remaining")[0])
+        source = Path("Tests/OpenTodoUITests/ReleaseBuildTests.swift").read_text()
+        # Debug builds leave it out; the platform guard is the one the lint checks (scripts/ci/lint.sh).
+        self.assertIn("#if !DEBUG\n#if os(iOS)\n", source)
+        self.assertEqual(set(REQUIRED_FLOWS["ReleaseBuildTests"]), set(re.findall(r"func (test\w+)\(", source)))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Exercise the shared navigation entry point without requiring CoreSimulator."""
+"""Exercise the shared device entry point without requiring CoreSimulator."""
 import json
 import os
 from pathlib import Path
@@ -7,50 +7,73 @@ import tempfile
 import unittest
 
 from apple_plan import REQUIRED_FLOWS
-from partition import load_groups
+from partition import LARGEST_TEXT, PAD_FLOWS, load_groups
 
 
-class WideDestinationsTests(unittest.TestCase):
-    def run_wide(self, skip_ipad):
+def report(cases):
+    """An Xcode test tree in which each `Suite/testMethod` of `cases` passed."""
+    suites = {}
+    for case in cases:
+        suite, method = case.split("/")[-2:]
+        suites.setdefault(suite, []).append(dict(nodeType="Test Case", name=method + "()", result="Passed"))
+    return {"testNodes": [dict(name="OpenTodoUITests", children=[
+        dict(name=suite, children=children) for suite, children in suites.items()])]}
+
+
+WIDE = [suite + "/" + method for suite in load_groups()["wide"] for method in REQUIRED_FLOWS[suite]]
+
+
+class DeviceRunTests(unittest.TestCase):
+    def run_group(self, group, reports, destination="platform=iOS Simulator,id=phone"):
+        """Runs run-apple-tests.sh for `group` with fake tools. `reports` maps a result
+        bundle's label to the cases that passed in it."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            suites = [dict(name=suite, children=[
-                dict(nodeType="Test Case", name=name + "()", result="Passed") for name in REQUIRED_FLOWS[suite]])
-                for suite in load_groups()["wide"]]
-            report = {"testNodes": [dict(name="OpenTodoUITests", children=suites)]}
-            (root / "phone").write_text(json.dumps(report))
-            if skip_ipad:
-                suites[0]["children"][-1]["result"] = "Skipped"
-            (root / "tablet").write_text(json.dumps(report))
+            cases = []
+            for label, passed in reports.items():
+                (root / label).write_text(json.dumps(report(passed)))
+                cases.append(f'    xcresulttool*test-{label}.xcresult) cat "$RESULTS/{label}" ;;')
             for tool, command in {
                 "xcodebuild": 'echo "$*" >> "$RESULTS/builds"',
                 "xcrun": """
 echo "$*" >> "$RESULTS/calls"
 case "$*" in
-    "simctl create "*) echo owned-ipad ;;
-    xcresulttool*test-wide.xcresult) cat "$RESULTS/phone" ;;
-    xcresulttool*test-ipad.xcresult) cat "$RESULTS/tablet" ;;
-    "simctl shutdown phone"|"simctl bootstatus owned-ipad -b"|"simctl delete owned-ipad") ;;
+    "simctl create "*) echo owned-device ;;
+%s
+    "simctl shutdown phone"|"simctl bootstatus owned-device -b"|"simctl delete owned-device") ;;
     *) exit 2 ;;
-esac""",
+esac""" % "\n".join(cases),
             }.items():
                 script = root / tool
                 script.write_text("#!/bin/sh\n" + command + "\n")
                 script.chmod(0o755)
-            env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], GROUP="wide",
+            env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], GROUP=group,
                        DERIVED_DATA=directory, RESULTS=directory, GITHUB_STEP_SUMMARY=str(root / "summary"),
-                       DESTINATION="platform=iOS Simulator,id=phone")
+                       DESTINATION=destination)
             run = subprocess.run(["bash", "scripts/ci/run-apple-tests.sh"], env=env,
                                  capture_output=True, text=True)
             builds = (root / "builds").read_text().splitlines()
-            self.assertEqual(len(builds), 2)
-            for args, device in zip(builds, ["phone", "owned-ipad"]):
-                self.assertIn("test-without-building", args)
-                self.assertIn("platform=iOS Simulator,id=" + device, args)
             calls = (root / "calls").read_text().splitlines()
-            self.assertIn("SimDeviceType.iPad-", next(c for c in calls if c.startswith("simctl create")))
-            self.assertEqual(calls[-1], "simctl delete owned-ipad")
-            return run
+            return run, builds, calls
+
+    def assert_fresh_device(self, calls, device_type):
+        self.assertIn("simctl shutdown phone", calls)
+        create = next(c for c in calls if c.startswith("simctl create"))
+        self.assertIn("SimDeviceType." + device_type + " ", create)
+        self.assertIn("SimRuntime.iOS-27-2", create)
+        self.assertEqual(calls[-1], "simctl delete owned-device")
+
+    def run_wide(self, skip_ipad):
+        tablet = WIDE + [case.split("/", 1)[1] for case in PAD_FLOWS]
+        if skip_ipad:
+            tablet = tablet[1:]
+        run, builds, calls = self.run_group("wide", {"wide": WIDE, "ipad": tablet})
+        self.assertEqual(len(builds), 2)
+        for args, device in zip(builds, ["phone", "owned-device"]):
+            self.assertIn("test-without-building", args)
+            self.assertIn("platform=iOS Simulator,id=" + device, args)
+        self.assert_fresh_device(calls, "iPad-Pro-13-inch-M5-12GB")
+        return run
 
     def test_both_devices_pass(self):
         run = self.run_wide(False)
@@ -60,3 +83,58 @@ esac""",
         run = self.run_wide(True)
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("No passing cases for OpenTodoUITests/WideSidebarUITests/", run.stderr)
+
+    def test_ipad_requires_its_keyboard_flows(self):
+        run, _, _ = self.run_group("wide", {"wide": WIDE, "ipad": WIDE})
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("No passing cases for " + PAD_FLOWS[0], run.stderr)
+
+    def test_small_ipad_runs_the_wide_suites_on_an_ipad_mini(self):
+        tablet = WIDE + [case.split("/", 1)[1] for case in PAD_FLOWS]
+        run, builds, calls = self.run_group("small-ipad", {"small-ipad": tablet})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(len(builds), 1)
+        self.assertIn("-only-testing:OpenTodoUITests/WideSidebarUITests", builds[0])
+        self.assertIn("platform=iOS Simulator,id=owned-device", builds[0])
+        self.assert_fresh_device(calls, "iPad-mini-A17-Pro")
+
+    def test_largest_text_runs_on_a_six_one_inch_iphone(self):
+        run, builds, calls = self.run_group("largest-text", {"largest-text": list(LARGEST_TEXT)})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(len(builds), 1)
+        for case in LARGEST_TEXT:
+            self.assertIn("-only-testing:" + case, builds[0])
+        self.assert_fresh_device(calls, "iPhone-17e")
+        run, _, _ = self.run_group("largest-text", {"largest-text": list(LARGEST_TEXT[1:])})
+        self.assertNotEqual(run.returncode, 0)
+
+    def test_release_builds_and_tests_only_its_suite_in_release(self):
+        run, builds, calls = self.run_group(
+            "release", {"release": ["ReleaseBuildTests/" + REQUIRED_FLOWS["ReleaseBuildTests"][0]]})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(len(builds), 2)
+        build, test = builds
+        self.assertIn("build-for-testing", build)
+        self.assertIn("test-without-building", test)
+        for args in builds:
+            self.assertIn("-scheme OpenTodoReleaseUI ", args)
+            self.assertIn("platform=iOS Simulator,id=owned-device", args)
+        self.assertIn("-only-testing:OpenTodoUITests/ReleaseBuildTests", test)
+        self.assertIn("ONLY_ACTIVE_ARCH=YES", build)
+        scheme = Path("OpenTodo.xcodeproj/xcshareddata/xcschemes/OpenTodoReleaseUI.xcscheme").read_text()
+        test_action = scheme.split("<TestAction")[1].split("</TestAction>")[0]
+        self.assertIn('buildConfiguration = "Release"', test_action)
+        self.assertIn('BlueprintName = "OpenTodoUITests"', test_action)
+        self.assertNotIn('BlueprintName = "OpenTodoTests"', test_action)
+        self.assert_fresh_device(calls, "iPhone-17e")
+
+    def test_debug_groups_use_the_app_scheme(self):
+        run, builds, calls = self.run_group("drag", {"drag": [
+            "ManualOrderTests/testDragReordersInboxWithoutSwipeAction"]})
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("-scheme OpenTodo ", builds[0])
+        self.assertFalse(any(call.startswith("simctl create") for call in calls))
+
+
+if __name__ == "__main__":
+    unittest.main()

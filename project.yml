@@ -459,6 +459,17 @@ schemes:
       targets:
         - OpenTodoTests
         - OpenTodoUITests
+  # The iPhone app's UI as a Release build runs it (ReleaseBuildTests; scripts/ci/
+  # run-apple-tests.sh, group release). Its own scheme, because the app's unit tests import it
+  # @testable, which a Release build doesn't allow: only the UI tests are built here.
+  OpenTodoReleaseUI:
+    build:
+      targets:
+        OpenTodo: all
+    test:
+      config: Release
+      targets:
+        - OpenTodoUITests
   OpenTodoWatch:
     build:
       targets:

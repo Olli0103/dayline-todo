@@ -8,6 +8,7 @@
     "PhoneShellUITests", "ProjectsTests", "ProjectOverviewUITests", "ProjectSectionCaptureUITests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
   ],
   "wide": ["WideSidebarUITests", "WideAccessibilityAuditTests"],
+  "release": ["ReleaseBuildTests"],
   "remaining": ["AccessibilityVisualAuditTests", "LabsAccessUITests", "LabSidebarUITests", "NotificationBellUITests", "SearchTests", "SignInErrorTests", "StructureEditorUITests", "TaskDetailTests",
                 "TaskTreesTests", "UpcomingTests", "WhenPickerTests"]
 }

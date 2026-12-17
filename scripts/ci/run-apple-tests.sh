@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Run a partition on the existing build. The wide shard also checks a fresh native iPad.
+# The full matrix's other devices are fresh simulators as well: the largest text size on a
+# 6.1-inch iPhone (largest-text), the regular-width suites on an iPad mini (small-ipad) and
+# the Release build (release), which is built here because there is no Release build to reuse.
 set -euo pipefail
 selection="$(python3 scripts/ci/partition.py "$GROUP" filters)"
-required="$(python3 scripts/ci/partition.py "$GROUP" required)"
 read -r -a filters <<< "$selection"
-read -r -a expected <<< "$required"
+scheme=OpenTodo
+# Runs the selection on $2 and checks the coverage that the label $1 requires there.
 run_partition() {
-    local label="$1" destination="$2"
+    local label="$1" destination="$2" expected
+    read -r -a expected <<< "$(python3 scripts/ci/partition.py "$label" required)"
     bundle="$RESULTS/test-$label.xcresult"
     echo "Testing $label on $destination"
     xcodebuild -project OpenTodo.xcodeproj test-without-building \
-        -scheme OpenTodo -destination "$destination" \
+        -scheme "$scheme" -destination "$destination" \
         -parallel-testing-enabled NO "${filters[@]}" \
         -test-timeouts-enabled YES -collect-test-diagnostics never \
         -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 180 \
@@ -28,16 +32,41 @@ run_partition() {
     xcrun xcresulttool get test-results tests --path "$bundle" > "$RESULTS/$label.json"
     python3 scripts/ci/apple_plan.py "$RESULTS/$label.json" "${expected[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
 }
+# A new simulator of the device type $1 on iOS 27.2, booted, and deleted when the script
+# ends. Public and private jobs share this entry point: a fresh device never inherits a
+# window size or state from an earlier install. The job's own simulator is shut down
+# first, so only one runs.
+fresh_device() {
+    if [[ -n ${DESTINATION:-} ]]; then xcrun simctl shutdown "${DESTINATION##*id=}" || true; fi
+    device=$(xcrun simctl create "Dayline $1 ${RUNNER_NAME:-local} $$" \
+        "com.apple.CoreSimulator.SimDeviceType.$1" com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+    trap 'xcrun simctl delete "$device"' EXIT
+    xcrun simctl bootstatus "$device" -b
+}
 
-run_partition "$GROUP" "$DESTINATION"
-if [[ $GROUP == wide ]]; then
-    # Public and private navigation jobs share this entry point. Reuse the universal
-    # build, but never inherit a compact window from a previous iPhone-only install.
-    xcrun simctl shutdown "${DESTINATION##*id=}" || true
-    ipad=$(xcrun simctl create "Dayline iPad ${RUNNER_NAME:-local} $$" \
-        com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M5-12GB \
-        com.apple.CoreSimulator.SimRuntime.iOS-27-2)
-    trap 'xcrun simctl delete "$ipad"' EXIT
-    xcrun simctl bootstatus "$ipad" -b
-    run_partition ipad "platform=iOS Simulator,id=$ipad"
-fi
+case $GROUP in
+    largest-text)
+        fresh_device iPhone-17e
+        run_partition "$GROUP" "platform=iOS Simulator,id=$device"
+        ;;
+    small-ipad)
+        fresh_device iPad-mini-A17-Pro
+        run_partition "$GROUP" "platform=iOS Simulator,id=$device"
+        ;;
+    release)
+        fresh_device iPhone-17e
+        # The app and its UI tests in Release, without the unit tests (project.yml).
+        scheme=OpenTodoReleaseUI
+        scripts/ci/xcodebuild.sh build-for-testing -scheme "$scheme" \
+            -destination "platform=iOS Simulator,id=$device" ONLY_ACTIVE_ARCH=YES \
+            -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-release.xcresult"
+        run_partition "$GROUP" "platform=iOS Simulator,id=$device"
+        ;;
+    *)
+        run_partition "$GROUP" "$DESTINATION"
+        if [[ $GROUP == wide ]]; then
+            fresh_device iPad-Pro-13-inch-M5-12GB
+            run_partition ipad "platform=iOS Simulator,id=$device"
+        fi
+        ;;
+esac
