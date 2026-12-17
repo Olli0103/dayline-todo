@@ -135,6 +135,21 @@ struct ScreenSnapshotTests {
             }, fixture, variant, redrawsUntilStable: true)
     }
 
+    /// The end of the When picker at the largest text size (issue #3): the time switch, the
+    /// time with its label, and the note on Someday, none of them cut.
+    @Test("When picker's time and note at the largest text size", arguments: [ScreenVariant.ax5])
+    func whenPickerEnd(_ variant: ScreenVariant) async throws {
+        let fixture = ScreenFixture()
+        // Due today at 18:00: the time row is on.
+        let task = fixture.task(.longTitle)
+        try await snapshot(
+            SheetHost {
+                WhenPickerView(mode: .tasks([task]), style: .sheet) { _, _ in } onCancel: {}
+                    .defaultScrollAnchor(.bottom)
+                    .whenSheetPresentation()
+            }, fixture, variant, redrawsUntilStable: true)
+    }
+
     /// The When picker after the time was changed: Done (✓), the confirming bar button,
     /// is shown with its contrasting original symbol (issue #307).
     @Test("When picker with a changed time", arguments: ScreenVariant.withContrast)
