@@ -16,6 +16,7 @@ struct ProjectSectionHeader: View {
     let model: ProjectSectionsModel
     let item: ProjectSectionItem
     @Environment(\.quickAdd) private var add
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let expanded = model.isExpanded(item)
@@ -44,7 +45,15 @@ struct ProjectSectionHeader: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Divider() }
+        // One pixel along the bottom. A `Divider` in an overlay has no stack to take its
+        // direction from and drew a vertical line (audit E-3).
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(.separator)
+                .frame(height: 1 / displayScale)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .textCase(nil)
         .accessibilityLabel(Text("\(title), \(count)", tableName: "Projects"))
         .accessibilityValue(expanded ? Text("Expanded", tableName: "QuickAdd") : Text("Collapsed", tableName: "QuickAdd"))
