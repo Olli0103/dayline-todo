@@ -155,6 +155,11 @@ struct WatchCaptureConfirmationContent: View {
 
 /// The date and time a dictated task gets, in the words the iPhone's rows use
 /// (``DuePresentation``: "Tomorrow, 15:00"), with a × that keeps the words as text.
+///
+/// At the accessibility text sizes a date that does not fit on one line beside the symbol gets
+/// the row's whole width: the calendar symbol and the × move above it, as the buttons' symbols
+/// do (``WatchButtonLabel``). "Tomorrow, 3:00 PM" then breaks between its words on 40 mm
+/// instead of hyphenating "Tomor-row" (audit G-20, step 6).
 struct WatchCaptureDueRow: View {
     let due: Due
     var dayStartMinutes = 0
@@ -163,34 +168,84 @@ struct WatchCaptureDueRow: View {
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.watchReferenceTime) private var referenceTime
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let presentation = DuePresentation(
             due: due, now: referenceTime ?? Date(), calendar: calendar, locale: locale,
             dayStartMinutes: dayStartMinutes)
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Label {
-                Text(verbatim: presentation.displayText)
-                    .watchKeepsWordsWhole(presentation.displayText)
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "calendar")
-            }
-            .foregroundStyle(.tint)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
-            Spacer(minLength: 0)
-            if let remove {
-                Button(action: remove) {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                ViewThatFits(in: .horizontal) {
+                    // Fits only when the whole date fits on one line beside the symbol.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        dateLabel(presentation, onOneLine: true)
+                        Spacer(minLength: 0)
+                        removeButton
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .center, spacing: 6) {
+                            Image(systemName: "calendar")
+                                .foregroundStyle(.tint)
+                                .accessibilityHidden(true)
+                            Spacer(minLength: 0)
+                            removeButton
+                        }
+                        dateText(presentation)
+                            .foregroundStyle(.tint)
+                            .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
+                            // VoiceOver reads the date before the ×, as beside the symbol.
+                            .accessibilitySortPriority(1)
+                    }
+                    .accessibilityElement(children: .contain)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text("Remove date"))
-                .accessibilityHint(Text("Its words stay in the title"))
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    dateLabel(presentation, onOneLine: false)
+                    Spacer(minLength: 0)
+                    removeButton
+                }
             }
         }
         .font(.subheadline)
+    }
+
+    private func dateText(_ presentation: DuePresentation) -> some View {
+        Text(verbatim: presentation.displayText)
+            .watchKeepsWordsWhole(presentation.displayText)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The calendar symbol and the date beside it. `onOneLine`: a plain text, whose ideal
+    /// width is the whole line's, for the layout that fits only when all of it does (the text
+    /// that keeps its words whole is only as wide as its widest word).
+    private func dateLabel(_ presentation: DuePresentation, onOneLine: Bool) -> some View {
+        Label {
+            if onOneLine {
+                Text(verbatim: presentation.displayText)
+                    .lineLimit(1)
+            } else {
+                dateText(presentation)
+            }
+        } icon: {
+            Image(systemName: "calendar")
+        }
+        .foregroundStyle(.tint)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
+    }
+
+    @ViewBuilder
+    private var removeButton: some View {
+        if let remove {
+            Button(action: remove) {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Remove date"))
+            .accessibilityHint(Text("Its words stay in the title"))
+        }
     }
 }
 
