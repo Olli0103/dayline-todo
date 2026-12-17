@@ -62,6 +62,10 @@ struct TaskOutlineRow<Content: View>: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    #if os(macOS)
+                    // The count and chevron alone don't say what they open (audit F-20).
+                    .help(Text("Subtasks", tableName: "TaskDetail"))
+                    #endif
                     .accessibilityLabel(Text("Subtasks", tableName: "TaskDetail"))
                     // Open or closed in words: a disclosure is not a selection.
                     .accessibilityValue(

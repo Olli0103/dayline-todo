@@ -158,6 +158,8 @@ private struct FiltersAndLabelsContent: View {
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
                             .keyboardShortcut("[", modifiers: .command)
+                            // A tooltip names a button that shows only its symbol (audit F-20).
+                            .help(Text("Back to Filters & Labels", tableName: "Filters"))
                     }
                     title
                         .font(.title2.bold())
@@ -185,6 +187,7 @@ private struct FiltersAndLabelsContent: View {
                             .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.borderless)
+                        .help(Text("Clear Search", tableName: "Filters"))
                         .accessibilityIdentifier(FiltersIdentifiers.clearSearch)
                     }
                 }
@@ -222,6 +225,9 @@ private struct FiltersAndLabelsContent: View {
                     Image(systemName: "plus")
                 }
             }
+            #if os(macOS)
+            .help(Text("New Label…", tableName: "Structure"))
+            #endif
             .accessibilityIdentifier(FiltersIdentifiers.newLabel)
         } else if let label = openLabel {
             LabelActionsMenu(label: label, editor: $editor, deletion: $deletion, move: move)
@@ -436,6 +442,9 @@ private struct LabelActionsMenu: View {
         .buttonStyle(.borderless)
         .menuIndicator(.hidden)
         .fixedSize()
+        #if os(macOS)
+        .help(Text("Actions for \(label.name)", tableName: "Filters"))
+        #endif
     }
 }
 
