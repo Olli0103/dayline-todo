@@ -116,7 +116,6 @@ struct HelpGuideTests {
                 case .priority: kind == "priority"
                 case .project: kind == "project"
                 case .recurrence: kind == "recurrence"
-                default: false
                 }
             }
             #expect(found, "\(language.rawValue): \(typed)")

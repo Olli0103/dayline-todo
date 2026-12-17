@@ -25,7 +25,7 @@ struct WatchSignOutSequenceTests {
         link.open(
             PhoneWatchAccountLink.Account(key: "account-a", storage: InMemoryWatchBridgeStorage(), port: port.port),
             feeds: feeds())
-        await try #require(link.bridge).todayChanged(Tasks.buckets)
+        try await #require(link.bridge).todayChanged(Tasks.buckets)
         let series = try #require(transport.snapshots.last?.order?.series)
 
         link.signOut()
@@ -39,7 +39,7 @@ struct WatchSignOutSequenceTests {
         link.open(
             PhoneWatchAccountLink.Account(key: "account-b", storage: InMemoryWatchBridgeStorage(), port: port.port),
             feeds: feeds())
-        await try #require(link.bridge).todayChanged(Tasks.buckets)
+        try await #require(link.bridge).todayChanged(Tasks.buckets)
         let next = try #require(transport.snapshots.last)
         #expect(next.phoneAccount == .account("account-b"))
         #expect(next.order?.series != series)

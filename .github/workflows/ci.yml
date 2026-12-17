@@ -265,7 +265,10 @@ jobs:
       - name: Dayline package tests
         working-directory: Packages/OpenTodoKit
         timeout-minutes: 24
-        run: swift test --force-resolved-versions
+        # A warning in the package fails here, as in the app's targets (project.yml). The
+        # dependencies keep theirs suppressed. Linux builds without the flag: one of its
+        # warnings is Linux-only and has to be fixed on Linux first (docs/workflow.md, "CI").
+        run: swift test --force-resolved-versions -Xswiftc -warnings-as-errors
 
       - name: Benchmark optimized X25519 on the nightly runner
         if: github.event_name == 'schedule'

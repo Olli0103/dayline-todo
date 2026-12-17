@@ -50,7 +50,7 @@ struct FailingWritesRepository: Repository {
     func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> { base.subtasks(of: taskID) }
     func task(_ id: TaskID) -> AsyncStream<TaskItem?> { base.task(id) }
     func keepsOpenSubtasks() -> AsyncStream<Bool> { base.keepsOpenSubtasks() }
-    func setKeepsOpenSubtasks(_ keeps: Bool) async throws { try await base.setKeepsOpenSubtasks(keeps) }
+    func setKeepsOpenSubtasks(_ keeps: Bool) async throws { await base.setKeepsOpenSubtasks(keeps) }
     func groupsTodayByDayPart() -> AsyncStream<Bool> { base.groupsTodayByDayPart() }
     func offersTimeSectors() -> AsyncStream<Bool> { base.offersTimeSectors() }
     func weekStart() -> AsyncStream<WeekStart> { base.weekStart() }
@@ -62,7 +62,7 @@ struct FailingWritesRepository: Repository {
     }
     func commandSyncState(_ id: CommandID) -> AsyncStream<CommandSyncState> { base.commandSyncState(id) }
     func commandSyncStateSnapshot(_ id: CommandID) async throws -> CommandSyncState {
-        try await base.commandSyncStateSnapshot(id)
+        await base.commandSyncStateSnapshot(id)
     }
     func undo(_ commandID: CommandID) async throws -> CommandID { try await base.undo(commandID) }
     func retryFailed() async { await base.retryFailed() }
