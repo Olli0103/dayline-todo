@@ -303,8 +303,9 @@ FOOT = """
             Dayline
           </a>
           <p>
-            An independent app for
-            <a href="https://open-todo.app/">OpenTodo</a>.
+            An app for
+            <a href="https://open-todo.app/">OpenTodo</a>,
+            part of the OpenTodo organisation on GitHub.
           </p>
           <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>
         </div>

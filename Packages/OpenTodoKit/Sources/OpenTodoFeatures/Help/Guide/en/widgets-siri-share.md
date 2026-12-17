@@ -23,7 +23,7 @@ You can say “Add a task to Dayline” to Siri. Use the actions in your own sho
 
 ## Save from other apps
 
-Select text or open a web page, choose *Share* and then *OpenTodo*. **Save as Task** puts it into your **Inbox**. Dayline syncs the task the next time it runs.
+Select text or open a web page, choose *Share* and then *Dayline*. **Save as Task** puts it into your **Inbox**. Dayline syncs the task the next time it runs.
 
 > [!NOTE]
 > Open Dayline once and sign in before you use widgets or sharing. Until then there is nothing to show, and no account to save to.

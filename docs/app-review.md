@@ -4,9 +4,11 @@ A draft for the maintainer, checked against the code. It is not a submission or 
 
 ## Text for the Notes field
 
-> Dayline is a task app for OpenTodo, a self-hosted task server. It is independent of the OpenTodo project.
+> Dayline is a task app for OpenTodo, a self-hosted task server. It is part of the OpenTodo organisation on GitHub (github.com/OpenTodoApp), where OpenTodo's developer is a co-owner of the Dayline repository.
 >
-> **You don't need a server or an account to review the main app.** On first launch choose Continue, then "Try the Demo Data", then "Get Started". The demo holds invented tasks on the device, sends nothing to a server and starts fresh at every launch. To leave it, open Settings and choose "Connect a Server…".
+> **You don't need a server or an account to review the main app.** On first launch choose Continue, then "Try the Demo Data", then "Get Started". The demo holds sample tasks on the device, sends nothing to a server and starts fresh at every launch. To leave it, open Settings and choose "Connect a Server…".
+>
+> Next to everyday tasks, the demo holds a sample project, "Caschys Blog". Its tasks link to that blog (stadt-bremerhaven.de) and to its pages on social networks; a link opens in the browser only when tapped. Dayline's developer writes for Caschys Blog, and the idea for Dayline came from articles about OpenTodo there.
 >
 > Widgets, the Share extension, Siri and Shortcuts, Spotlight, reminder notifications and the Apple Watch app follow a signed-in account only. On the demo data they show a signed-out or empty state.
 >
@@ -52,5 +54,6 @@ GRDB.swift is the only third-party code that ships. Settings › About › Licen
 - **Test account.** To let App Review try widgets, Siri, notifications and the Watch, provide a server and an API token in App Store Connect's sign-in fields. Never put them in this repository.
 - **Privacy policy.** The [published policy](../website/privacy.html) doesn't mention location reminders yet, though the app uses the location for them and says so under Settings › Privacy. Review and update it in both languages before submission.
 - **App privacy answers** in App Store Connect must match the policy and the manifests. Only the maintainer can give them.
+- **Caschys Blog in the demo (guideline 5.2.1).** Keep the blog operator's written consent to show the blog's name and links ready in case App Review asks.
 - **Export compliance.** The points under [What rests on judgement](release.md#what-rests-on-judgement-and-what-the-owner-confirms) are still the owner's to confirm.
 - **iPad.** The README and the release guide call iPad supported, the [roadmap](roadmap.md) lists an iPad app as later work. Settle this before choosing devices and screenshots.

@@ -97,7 +97,7 @@ struct DemoAccountSection: View {
     var body: some View {
         Section {
             LabeledContent {
-                Text("Invented tasks on this device", tableName: "Settings")
+                Text("Sample tasks on this device", tableName: "Settings")
             } label: {
                 Text("Demo data", tableName: "Settings")
             }

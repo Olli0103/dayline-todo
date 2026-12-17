@@ -6,7 +6,7 @@ Dayline shows and edits the tasks on an OpenTodo server that you, or someone you
 
 ## Look around with sample tasks
 
-Choose **Try the Demo Data** on the welcome screen. You get invented tasks and projects that stay on this device. Changes to them are gone when Dayline quits.
+Choose **Try the Demo Data** on the welcome screen. You get sample tasks and projects that stay on this device. Changes to them are gone when Dayline quits.
 
 When you're ready for your own tasks, open **Settings** and choose **Connect a Server…**. [Connect your server](connect-server.md) has the details.
 
