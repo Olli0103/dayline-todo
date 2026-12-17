@@ -4,6 +4,36 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
+/// Scrolling the selected row into view (issue #411) also when its list hasn't shown it
+/// yet (audit F-14): a task opened from a notification is selected while its list still
+/// loads, and the list scrolls to it once its row is there.
+struct MacRowReveal {
+    /// The selected task whose row is awaited.
+    private(set) var pending: TaskID?
+
+    /// A reveal was asked for. Returns the row to scroll to now: the first selected row
+    /// shown. Without one, the one selected task waits for its row.
+    mutating func request(shown: TaskID?, selection: Set<TaskID>) -> TaskID? {
+        pending = nil
+        if let shown { return shown }
+        if selection.count == 1 { pending = selection.first }
+        return nil
+    }
+
+    /// The list's rows changed: the awaited row, once it is there, and only once. A task no
+    /// longer selected is awaited no more.
+    mutating func rowsChanged(_ rows: [TaskID], selection: Set<TaskID>) -> TaskID? {
+        guard let id = pending else { return nil }
+        guard selection == [id] else {
+            pending = nil
+            return nil
+        }
+        guard rows.contains(id) else { return nil }
+        pending = nil
+        return id
+    }
+}
+
 /// What rows and empty states can do, supplied by the window.
 struct MacListActions {
     let toggleCompletion: (TaskItem) -> Void
@@ -59,6 +89,8 @@ struct MacTaskListColumn: View {
 
     /// Upcoming's planned groups switched to their waiting tasks (issue #188).
     @State private var showsWaiting: Set<SectorPlan.Group> = []
+    /// A reveal waiting for its row (audit F-14).
+    @State private var rowReveal = MacRowReveal()
     /// The device's calendar events above Today's and each Upcoming day's tasks, when
     /// turned on (issue #322).
     @Environment(\.calendarEvents) private var calendarEvents
@@ -70,7 +102,25 @@ struct MacTaskListColumn: View {
     var body: some View {
         VStack(spacing: 0) {
             SignInAgainBanners(padding: EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
-            column
+            // Here, not in each list: a task opened from a notification switches the list,
+            // and the new list's rows come later (audit F-14).
+            ScrollViewReader { proxy in
+                column
+                    // Without an anchor the list scrolls only as far as the row needs.
+                    .onChange(of: revealRequest) {
+                        if let id = rowReveal.request(shown: selectedTasks.first?.id, selection: selection) {
+                            proxy.scrollTo(id)
+                        }
+                    }
+                    .onChange(of: visibleRows.map(\.id)) { _, rows in
+                        guard let id = rowReveal.rowsChanged(rows, selection: selection) else { return }
+                        // After the list has its new rows.
+                        Task {
+                            await Task.yield()
+                            proxy.scrollTo(id)
+                        }
+                    }
+            }
         }
         // A container of its own: an identifier on a plain stack goes to the elements
         // inside it and replaced the banner's "signInAgain" (issue #105).
@@ -637,18 +687,6 @@ struct MacTaskListColumn: View {
     }
 
     private func taskList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
-        // Built here: `rows` must not be kept by the reader's closure.
-        let list = selectableList(rows: rows)
-        return ScrollViewReader { proxy in
-            list
-                .onChange(of: revealRequest) {
-                    // Without an anchor the list scrolls only as far as the row needs.
-                    if let id = selectedTasks.first?.id { proxy.scrollTo(id) }
-                }
-        }
-    }
-
-    private func selectableList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
         // A disclosure button can still own the keyboard after a row click.
         // Transfer focus on list input only, leaving inspector-driven changes alone.
         let rowSelection = Binding(

@@ -567,6 +567,8 @@ struct MacShell: View {
                 select(.destination(opening: task, from: sidebarSelection, now: Date(), calendar: calendar))
                 // The keyboard stays in Quick Add or a sheet that is open.
                 reveal(id, focusing: isCovered ? nil : .list)
+                // The list scrolls to the row, also one that is still loading (audit F-14).
+                revealRequest += 1
             }
         }
     }
