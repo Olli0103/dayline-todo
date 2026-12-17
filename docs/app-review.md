@@ -49,11 +49,26 @@ Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources` on 2
 
 GRDB.swift is the only third-party code that ships. Settings › About › Licences shows its full MIT notice. `LegalInformationTests` fails when the package gains a dependency without a notice or when the text differs from the pinned version's file.
 
+## App privacy answers
+
+What to enter under App Store Connect › App Privacy, checked against the code and the [privacy policy](../website/privacy.html) of 17 December 2026. Apple counts data as collected only when it leaves the device in a way that the developer or a third-party partner can access beyond serving the request in real time. Dayline sends data only to the server the person signs in to, which they or someone they trust runs, so the developer never receives it.
+
+| Question | Answer | Why |
+| --- | --- | --- |
+| Do you or your third-party partners collect data from this app? | **No, we do not collect data from this app** ("Data Not Collected") | No analytics, crash reporter, advertising or tracking SDK, and no server of the developer. |
+| Contact info, user content (tasks, comments, notes) | Not collected | Synced only with the person's own OpenTodo server; the developer has no access. |
+| Location | Not collected | Location reminders compare the position with the reminder's area on the device; the position is never stored or sent. Place search goes to the person's server. |
+| Identifiers | Not collected | The sync device ID is random and goes only to the person's server. No advertising or vendor identifier is read. |
+| Usage data, diagnostics | Not collected | "Copy Diagnostics" only copies to the clipboard. "Report a Problem" opens GitHub's public form in the browser; the person decides what to submit there. TestFlight crash reports and feedback are Apple's, under Apple's terms. |
+| Calendar events | Not collected | Read on the device only, never stored or sent. |
+| Tracking | **No** | No data is linked with other companies' data or shared with data brokers (`NSPrivacyTracking` false in every manifest). |
+
+Update the answers and this table together when a feature starts sending anything to the developer or to a service other than the person's server.
+
 ## Open points for the maintainer
 
 - **Test account.** To let App Review try widgets, Siri, notifications and the Watch, provide a server and an API token in App Store Connect's sign-in fields. Never put them in this repository.
-- **Privacy policy.** The [published policy](../website/privacy.html) doesn't mention location reminders yet, though the app uses the location for them and says so under Settings › Privacy. Review and update it in both languages before submission.
-- **App privacy answers** in App Store Connect must match the policy and the manifests. Only the maintainer can give them.
+- **App privacy answers.** Enter them in App Store Connect as in [App privacy answers](#app-privacy-answers). They must match the [privacy policy](../website/privacy.html) and the manifests. Only the maintainer can give them.
 - **Caschys Blog in the demo (guideline 5.2.1).** Keep the blog operator's written consent to show the blog's name and links ready in case App Review asks.
 - **Export compliance.** The points under [What rests on judgement](release.md#what-rests-on-judgement-and-what-the-owner-confirms) are still the owner's to confirm.
 - **iPad.** The README and the release guide call iPad supported, the [roadmap](roadmap.md) lists an iPad app as later work. Settle this before choosing devices and screenshots.
