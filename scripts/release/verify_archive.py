@@ -106,6 +106,7 @@ TEST_MARKERS = (
     b"FakeSignInService", b"--sign-in-scenario", b"--show-sign-in", b"--ramble-available",
     b"--fixture-database-retry", b"OpenTodoResetSettings", b"OpenTodoResetQuickAddDraft",
     b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted", b"OpenTodoResetNavigation",
+    b"OpenTodoQuickAction", b"--quick-actions-fixture-count",
 )
 USER_DEFAULTS_API = "NSPrivacyAccessedAPICategoryUserDefaults"
 USER_DEFAULTS_REASON = "CA92.1"

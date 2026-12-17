@@ -365,7 +365,7 @@ class VerifyArchiveTests(unittest.TestCase):
                 b"\x0017FakeSignInService\x00", b"--sign-in-scenario=", b"\x00--show-sign-in\x00",
                 b"--ramble-available", b"--fixture-database-retry", b"OpenTodoResetSettings",
                 b"OpenTodoResetQuickAddDraft", b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted",
-                b"OpenTodoResetNavigation",
+                b"OpenTodoResetNavigation", b"OpenTodoQuickAction", b"--quick-actions-fixture-count",
             ):
                 with self.subTest(platform=platform, data=data):
                     (self.app / binary).write_bytes(b"\x00binary\x00" + data)
