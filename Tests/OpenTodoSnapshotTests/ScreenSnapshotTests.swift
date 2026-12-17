@@ -581,6 +581,25 @@ struct ScreenSnapshotTests {
             }, fixture, variant, when: { overview.hasLoadedEverything && !overview.archivedItems.isEmpty })
     }
 
+    /// Right to left (audit H-15): the chevrons of Home's sub-projects (open) and of the
+    /// Archived row (closed) mirror, so the closed one points to the trailing edge, the left.
+    @Test("Projects right to left", arguments: [ScreenVariant.light])
+    func projectsRightToLeft(_ variant: ScreenVariant) async throws {
+        let fixture = ScreenFixture { data in
+            let garden = Fixtures.SampleProject.garden.id(FixtureScenario.uiLanguage)
+            guard let index = data.projects.firstIndex(where: { $0.id == garden }) else { return }
+            data.projects[index].isArchived = true
+        }
+        let (overview, observing) = observedOverview(fixture)
+        defer { observing.cancel() }
+        try await snapshot(
+            NavigationStack {
+                ProjectsScreen(lists: fixture.lists, scrollAnchor: .constant(nil), model: overview)
+            }
+            .environment(\.layoutDirection, .rightToLeft),
+            fixture, variant, when: { overview.hasLoadedEverything && !overview.archivedItems.isEmpty })
+    }
+
     @Test("Projects in the second of two workspaces", arguments: ScreenVariant.allCases)
     func projectsInWorkspace(_ variant: ScreenVariant) async throws {
         // The workspace switcher at the top left (issue #196), Team chosen: its Work

@@ -378,6 +378,8 @@ struct ProjectsScreen: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.tint)
                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                // Towards the trailing edge while closed, also right to left (audit H-15).
+                .flipsForRightToLeftLayoutDirection(true)
                 .frame(width: Self.disclosureWidth)
                 .frame(minHeight: 44)
                 .padding(.leading, 20)
@@ -516,6 +518,8 @@ struct ArchivedProjectsToggle: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tint)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    // Towards the trailing edge while closed, also right to left (audit H-15).
+                    .flipsForRightToLeftLayoutDirection(true)
             }
             .contentShape(.rect)
         }
