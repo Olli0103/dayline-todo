@@ -63,7 +63,8 @@ KINDS: dict[str, re.Pattern[str]] = {
     "watch-link": re.compile(r"\bWCSession\b"),
 }
 
-# What the sources contain, as recorded in docs/release.md on 2026-12-11. Path → kinds.
+# What the sources contain, as recorded in docs/release.md on 2026-12-11 (RetiredLabsCredentials
+# added 2026-12-17, audit I-10). Path → kinds.
 RECORDED: dict[str, frozenset[str]] = {
     path: frozenset(kinds)
     for path, kinds in {
@@ -73,6 +74,7 @@ RECORDED: dict[str, frozenset[str]] = {
         "Watch/Connectivity/WatchConnectivityLink.swift": {"watch-link"},
         "Packages/OpenTodoKit/Sources/OpenTodoAPI/HTTPTransport.swift": {"system-tls"},
         "Packages/OpenTodoKit/Sources/OpenTodoCredentials/KeychainCredentialStore.swift": {"keychain"},
+        "Packages/OpenTodoKit/Sources/OpenTodoCredentials/RetiredLabsCredentials.swift": {"keychain"},
         "Packages/OpenTodoKit/Sources/OpenTodoCredentials/NaCl/Curve25519.swift": {"own-encryption"},
         "Packages/OpenTodoKit/Sources/OpenTodoCredentials/NaCl/NaClBox.swift": {"own-encryption", "system-random"},
         "Packages/OpenTodoKit/Sources/OpenTodoCredentials/NaCl/Poly1305.swift": {"own-encryption"},

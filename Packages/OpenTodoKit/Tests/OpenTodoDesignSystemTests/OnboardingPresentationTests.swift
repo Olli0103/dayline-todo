@@ -49,7 +49,7 @@ struct OnboardingPresentationTests {
         #expect(page.primary.title == "Connect a Server")
         #expect(page.secondary?.action == .tryDemo)
         #expect(page.secondary?.title == "Try the Demo Data")
-        #expect(page.footnote == "Invented tasks on this device only. Nothing is sent anywhere.")
+        #expect(page.footnote == "Sample tasks on this device only. Nothing is sent anywhere.")
         #expect(page.points.isEmpty)
     }
 

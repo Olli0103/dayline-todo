@@ -1,3 +1,6 @@
+// Tests, previews and the Debug launch arguments only: no Release build contains this file's
+// code (audit I-14; scripts/release/verify_archive.py fails an app that does).
+#if DEBUG
 import OpenTodoModel
 
 extension SignInGateModel {
@@ -33,3 +36,4 @@ extension SignInGateModel {
         return gate
     }
 }
+#endif

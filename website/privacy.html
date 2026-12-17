@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Privacy Policy – Dayline</title>
-  <meta name="description" content="Dayline collects no data. What the app stores on your device, what it sends to your own OpenTodo server, and how this website is hosted.">
+  <meta name="description" content="The developer of Dayline collects no data. What the app stores on your devices, what it sends to your own OpenTodo server, which features involve Apple or other services, and how this website is hosted.">
   <link rel="canonical" href="https://dayline-todo.app/privacy">
   <link rel="icon" type="image/png" href="/img/favicon-64.png">
   <link rel="apple-touch-icon" href="/img/apple-touch-icon.png">
@@ -48,52 +48,158 @@
       </div>
       <div class="langbody" id="en" lang="en">
         <h1>Privacy policy</h1>
-        <p class="sub">Last updated 11 December 2026</p>
+        <p class="sub">Last updated 17 December 2026</p>
 
         <div class="summary">
           <p>
             <strong>In short:</strong>
-            Dayline collects no data. The developer runs no server for the app, and the app contains no analytics,
-            no crash reporter, no advertising and no tracking. Your tasks stay on your devices and on the OpenTodo
-            server you sign in to.
+            The developer of Dayline collects no data. Dayline has no server of its own, and the app contains no
+            analytics, no crash reporter, no advertising and no tracking. Your tasks stay on your devices and on the
+            OpenTodo server you sign in to. A few features involve Apple, Cloudflare or another website, and only
+            when you use them. This page lists every case.
           </p>
         </div>
 
         <h2>The app</h2>
 
-        <h3>What stays on your device</h3>
-        <ul>
-          <li>A copy of your tasks, projects and labels, so the app works offline.</li>
-          <li>
-            Your sign-in credentials for your server (the OpenTodo access token and, if your server uses Cloudflare
-            Access, its login token). They are kept in the device’s Keychain and removed when you sign out.
-          </li>
-        </ul>
-
-        <h3>What leaves your device, and where it goes</h3>
+        <h3>Your OpenTodo server</h3>
         <p>
-          Dayline sends your tasks only to the OpenTodo server you enter when you sign in. Apart from the sign-in
-          described below, it connects to no other server. That server is run by you or by whoever gave you access
-          to it, not by the developer of Dayline. The app sends it:
+          Dayline syncs with the OpenTodo server you enter when you sign in. That server is run by you or by whoever
+          gave you access to it, not by the developer of Dayline. The app sends it:
         </p>
         <ul>
-          <li>the tasks and changes you create, so they sync;</li>
+          <li>the tasks, projects, sections, labels and comments you create, and every change to them;</li>
           <li>
-            the text you type in Quick Add while you are online, so the server can recognise dates, priorities and
-            projects in it.
+            the text you type in Quick Add while you are online and “Recognise dates, priorities and #projects” is
+            on, so the server can recognise them. Turn the setting off in Settings › Quick Add, and the text is sent
+            only when you save the task;
+          </li>
+          <li>
+            what you type when you search for an address for a task’s place. Your server passes the search on to the
+            map service it uses;
+          </li>
+          <li>
+            a random device ID that Dayline creates for syncing, and your preferred language. Dayline reads no
+            hardware or advertising identifier.
           </li>
         </ul>
         <p>
-          If your server is behind Cloudflare Access, you sign in to Cloudflare Access in a window inside the app,
-          or with Google or GitHub in your browser. That login is run by your server’s operator through Cloudflare.
-          For the login in the browser, Dayline asks Cloudflare’s login service (login.cloudflareaccess.org) for
-          the result: that request carries only a one-time key made for this login, and the answer is encrypted so
-          only your device can read it. Your browser keeps its own sign-in to Google or GitHub, as with any
-          website. Dayline never reads cookies or data from Safari or any other browser.
+          The server sends back your tasks and those shared with you, and the profile pictures of you and your
+          team. Dayline connects to your server over HTTPS. Only for an address on your local network does it allow
+          an unencrypted connection, and it warns you first. If your server is on your local network, the system
+          asks you to allow access to the local network.
         </p>
         <p>
           The operator of your server is responsible for the data stored there. Questions about that data, and
-          requests to see or delete it, go to them.
+          requests to see or delete it, go to them. Signing out of Dayline does not delete anything on your server.
+        </p>
+
+        <h3>Signing in through Cloudflare Access</h3>
+        <p>
+          If your server is behind Cloudflare Access, you sign in to Cloudflare Access in a window inside the app or
+          in your browser. That login is run by your server’s operator through Cloudflare, with the sign-in methods
+          the operator chose, for example Google, GitHub or a code sent by email. Those services handle the login
+          under their own terms.
+        </p>
+        <ul>
+          <li>
+            The window inside the app keeps its own temporary storage for each server, apart from Safari. Dayline
+            deletes it when you sign out.
+          </li>
+          <li>
+            For the login in the browser, Dayline asks Cloudflare’s login service for the result:
+            login.cloudflareaccess.org, or login.fed.cloudflareaccess.org for servers on Cloudflare’s FedRAMP
+            platform. That request carries only a one-time key made for this login, and the answer is encrypted so
+            only your device can read it. Dayline keeps only the token for your server and discards the rest. Your
+            browser keeps its own sign-in to Google or GitHub, as with any website.
+          </li>
+        </ul>
+        <p>Dayline never reads cookies or data from Safari or any other browser.</p>
+
+        <h3>What stays on your device</h3>
+        <ul>
+          <li>
+            A copy of your tasks, projects, labels and comments, so the app works offline, and the profile pictures
+            your server sends.
+          </li>
+          <li>
+            Drafts: text you haven’t saved yet in Quick Add or in a task’s title, notes, subtasks or a comment, so
+            nothing is lost if the app quits. A draft is deleted once you save or discard it.
+          </li>
+          <li>The account list: your server’s address, your account name and your user ID on the server.</li>
+          <li>
+            Your sign-in credentials: the OpenTodo access token and, if your server uses Cloudflare Access, its login
+            token. They are kept in the device’s Keychain, for this device only: they are not synced through iCloud
+            Keychain and don’t move to another device.
+          </li>
+          <li>
+            Your settings, such as reminders, appearance and the calendars you hide, and the state of your windows,
+            for example the last search on iPhone.
+          </li>
+        </ul>
+        <p>
+          These files are protected by the device’s data protection and are left out of device backups. When you
+          sign out, Dayline deletes the account’s data, drafts, profile pictures and credentials. Your settings
+          stay on the device until you delete the app.
+        </p>
+
+        <h3>Widgets, the share sheet and the Apple Watch</h3>
+        <ul>
+          <li>
+            Widgets: the app keeps the tasks for today and the next six days (titles, dates, priority, whether they
+            are done) in a container that only Dayline and its extensions on the same device can read. The widgets
+            show them and mark the titles as private, so the system can hide them on a locked device. Tasks you complete from a widget or
+            save from the share sheet wait there until the app takes them in. The container is left out of device
+            backups and cleared when you sign out.
+          </li>
+          <li>
+            Share sheet: when you share text or a web page with Dayline, it reads only what you share and saves it
+            as a task. It uses no network.
+          </li>
+          <li>
+            Apple Watch: your iPhone sends the Watch a copy of today and the next six days, with each task’s title,
+            dates, priority and whether it is done: up to 50 tasks for today, at most 10 of them completed, and 50
+            coming up. Notes, projects and places are not sent, and neither are tasks assigned to other people. The Watch stores this
+            copy, replaces it with every update and drops it when you sign out on the iPhone. Tasks you add or
+            complete on the Watch go to the iPhone, which syncs them. The Watch app connects to nothing else; when
+            you dictate a task, watchOS dictation does the speech recognition.
+          </li>
+        </ul>
+
+        <h3>Spotlight, Siri and Shortcuts</h3>
+        <p>
+          Dayline puts the titles and project names of your open tasks into the device’s own search index, so you
+          can find them in Spotlight. The index stays on the device. Tasks assigned to other people and encrypted
+          titles are left out. Dayline rebuilds the index at every launch and removes it when you sign out.
+        </p>
+        <p>
+          With Siri and Shortcuts you can add a task, also while the device is locked, and a shortcut can read the
+          titles and projects of your tasks when you run it. Apple processes Siri requests under
+          <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>.
+        </p>
+
+        <h3>Notifications</h3>
+        <p>
+          Reminders are notifications scheduled on the device. Dayline uses no push service. Unless you turn on
+          “Show task titles”, a reminder says only “Dayline reminder”; with it, it shows the task’s title and
+          project. Team notifications, which you turn on separately, name the teammate and the task, and for a
+          comment they show its first 120 characters. Signing out removes all of Dayline’s notifications. The app
+          icon can show how many of your tasks are due today.
+        </p>
+
+        <h3>Location reminders</h3>
+        <p>
+          Location reminders on iPhone and iPad are off until you turn them on in Settings › Notifications.
+          Dayline then asks for access to your location while you use the app, and then always, so that a reminder
+          can fire when you arrive at or leave a place while the app is closed. The places come from your tasks;
+          the system watches the area around the nearest ones and tells Dayline when you enter or leave one. Your
+          position stays on the device: Dayline never stores it and never sends it to your server, to the
+          developer or anywhere else. It keeps only when a reminder fired, and whether you arrived or left. Turn
+          the setting off, or remove the access in the system Settings, at any time.
+        </p>
+        <p>
+          Only when you tap “Open in Maps” on a task’s place is that one place handed to Apple Maps. Address search
+          never uses Apple: what you type goes to your own server.
         </p>
 
         <h3>Calendar events</h3>
@@ -101,8 +207,40 @@
           If you turn on “Show Calendar Events” in Settings, Dayline asks for access to your calendars and shows
           the events of the calendars you choose above your tasks in Today and Upcoming. It only reads them, on
           your device, while it shows them. Calendar data stays on your device: Dayline never sends it to your
-          server, to the developer or anywhere else, and never stores, changes or adds an event. Turn the setting
-          off, or remove the access in the system Settings, at any time.
+          server, to the developer or anywhere else, and never stores, changes or adds an event. It remembers only
+          which calendars you hid. Turn the setting off, or remove the access in the system Settings, at any time.
+        </p>
+
+        <h3>Report a Problem, diagnostics and links</h3>
+        <ul>
+          <li>
+            “Report a Problem” and “Suggest a Feature” open a form on GitHub in your browser. The form is
+            prefilled with the app version, the kind of device (for example iPhone or Mac) and the system version.
+            Nothing is sent until you submit it. What you submit there is public and handled under
+            <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub’s privacy statement</a>.
+            Never post tokens, your server’s address or real tasks there.
+          </li>
+          <li>
+            “Copy Diagnostics” copies technical details to the clipboard for you to paste: no task text, tokens or
+            server address. Dayline sends them nowhere.
+          </li>
+          <li>
+            Links in your notes, in the Help and in the demo data open in your browser only when you tap them. The
+            demo data includes a sample project for Caschys Blog with links to the blog and its pages on social
+            networks. A website you open that way sees your visit as with any other link.
+          </li>
+        </ul>
+
+        <h3>Demo data</h3>
+        <p>
+          “Try the Demo Data” shows sample tasks that exist only in the app’s memory on this device. Nothing is
+          sent, and the data is gone when Dayline quits.
+        </p>
+
+        <h3>Encrypted tasks</h3>
+        <p>
+          Dayline does not decrypt tasks or projects that were encrypted in OpenTodo. It shows a placeholder for
+          them and never puts their encrypted text into Spotlight or a notification.
         </p>
 
         <h3>Ramble (speech)</h3>
@@ -119,10 +257,6 @@
           Apple handles App Store downloads and, if you take part in a beta, TestFlight. Crash reports and feedback
           you choose to send through TestFlight go to Apple and are shared with the developer under
           <a href="https://www.apple.com/legal/privacy/">Apple’s privacy policy</a>.
-        </p>
-        <p>
-          Only when you tap “Open in Maps” on a task’s location is that one place handed to Apple Maps. Address
-          search still never uses Apple: what you type goes to your own server.
         </p>
 
         <h2>This website</h2>
@@ -158,53 +292,166 @@
       </div>
       <div class="langbody" id="de" lang="de">
         <h1>Datenschutzerklärung</h1>
-        <p class="sub">Stand 11. Dezember 2026</p>
+        <p class="sub">Stand 17. Dezember 2026</p>
 
         <div class="summary">
           <p>
             <strong>Kurz gesagt:</strong>
-            Dayline erhebt keine Daten. Der Entwickler betreibt keinen Server für die App, und die App enthält
-            keine Analyse, keine Absturzberichte, keine Werbung und kein Tracking. Deine Aufgaben bleiben auf
-            deinen Geräten und auf dem OpenTodo-Server, bei dem du dich anmeldest.
+            Der Entwickler von Dayline erhebt keine Daten. Dayline hat keinen eigenen Server, und die App enthält
+            keine Analyse, keine Absturzberichte, keine Werbung und kein Tracking. Deine Aufgaben bleiben auf deinen
+            Geräten und auf dem OpenTodo-Server, bei dem du dich anmeldest. Einige Funktionen beziehen Apple,
+            Cloudflare oder eine andere Website ein, und zwar nur, wenn du sie nutzt. Diese Seite nennt jeden Fall.
           </p>
         </div>
 
         <h2>Die App</h2>
 
-        <h3>Was auf deinem Gerät bleibt</h3>
-        <ul>
-          <li>Eine Kopie deiner Aufgaben, Projekte und Labels, damit die App offline funktioniert.</li>
-          <li>
-            Deine Anmeldedaten für deinen Server (das OpenTodo-Zugangstoken und, wenn dein Server Cloudflare Access
-            nutzt, dessen Anmeldetoken). Sie liegen im Schlüsselbund des Geräts und werden beim Abmelden gelöscht.
-          </li>
-        </ul>
-
-        <h3>Was dein Gerät verlässt, und wohin</h3>
+        <h3>Dein OpenTodo-Server</h3>
         <p>
-          Dayline sendet deine Aufgaben nur an den OpenTodo-Server, den du beim Anmelden eingibst. Abgesehen von
-          der unten beschriebenen Anmeldung verbindet es sich mit keinem anderen Server. Diesen Server betreibst du
+          Dayline synchronisiert mit dem OpenTodo-Server, den du beim Anmelden eingibst. Diesen Server betreibst du
           selbst oder die Person, die dir Zugang gegeben hat, nicht der Entwickler von Dayline. Die App sendet ihm:
         </p>
         <ul>
-          <li>die Aufgaben und Änderungen, die du anlegst, damit sie synchronisiert werden;</li>
+          <li>die Aufgaben, Projekte, Abschnitte, Labels und Kommentare, die du anlegst, und jede Änderung daran;</li>
           <li>
-            den Text, den du online in die Schnelleingabe tippst, damit der Server darin Datum, Priorität und
-            Projekt erkennt.
+            den Text, den du in die Schnelleingabe tippst, solange du online bist und „Daten, Prioritäten und
+            #Projekte erkennen“ eingeschaltet ist, damit der Server sie erkennt. Schaltest du die Einstellung unter
+            Einstellungen › Schnelleingabe aus, wird der Text erst beim Sichern der Aufgabe gesendet;
+          </li>
+          <li>
+            was du bei der Adresssuche für den Ort einer Aufgabe eingibst. Dein Server gibt die Suche an den
+            Kartendienst weiter, den er nutzt;
+          </li>
+          <li>
+            eine zufällige Gerätekennung, die Dayline für die Synchronisierung erzeugt, und deine bevorzugte Sprache.
+            Dayline liest keine Hardware- oder Werbekennung.
           </li>
         </ul>
         <p>
-          Liegt dein Server hinter Cloudflare Access, meldest du dich in einem Fenster innerhalb der App bei
-          Cloudflare Access an oder mit Google oder GitHub in deinem Browser. Diese Anmeldung betreibt der
-          Betreiber deines Servers über Cloudflare. Für die Anmeldung im Browser fragt Dayline das Ergebnis beim
-          Anmeldedienst von Cloudflare (login.cloudflareaccess.org) ab: Diese Anfrage enthält nur einen
-          Einmalschlüssel, der für diese Anmeldung erzeugt wird, und die Antwort ist so verschlüsselt, dass nur
-          dein Gerät sie lesen kann. Dein Browser behält seine eigene Anmeldung bei Google oder GitHub, wie bei
-          jeder Website. Dayline liest niemals Cookies oder Daten aus Safari oder einem anderen Browser.
+          Der Server sendet deine Aufgaben und die mit dir geteilten zurück, dazu die Profilbilder von dir und
+          deinem Team. Dayline verbindet sich über HTTPS mit deinem Server. Nur bei einer Adresse in deinem lokalen
+          Netzwerk erlaubt es eine unverschlüsselte Verbindung und weist dich vorher darauf hin. Liegt dein Server in
+          deinem lokalen Netzwerk, fragt das System, ob Dayline auf das lokale Netzwerk zugreifen darf.
         </p>
         <p>
           Für die Daten auf deinem Server ist dessen Betreiber verantwortlich. Fragen zu diesen Daten sowie
-          Auskunfts- und Löschanfragen richtest du an ihn.
+          Auskunfts- und Löschanfragen richtest du an ihn. Das Abmelden in Dayline löscht nichts auf deinem Server.
+        </p>
+
+        <h3>Anmelden über Cloudflare Access</h3>
+        <p>
+          Liegt dein Server hinter Cloudflare Access, meldest du dich in einem Fenster innerhalb der App oder in
+          deinem Browser bei Cloudflare Access an. Diese Anmeldung betreibt der Betreiber deines Servers über
+          Cloudflare, mit den Anmeldeverfahren, die er ausgewählt hat, etwa Google, GitHub oder ein Code per E-Mail.
+          Diese Dienste wickeln die Anmeldung nach ihren eigenen Bedingungen ab.
+        </p>
+        <ul>
+          <li>
+            Das Fenster innerhalb der App hat für jeden Server einen eigenen, vorübergehenden Speicher, getrennt von
+            Safari. Dayline löscht ihn beim Abmelden.
+          </li>
+          <li>
+            Für die Anmeldung im Browser fragt Dayline das Ergebnis beim Anmeldedienst von Cloudflare ab:
+            login.cloudflareaccess.org, bei Servern auf Cloudflares FedRAMP-Plattform
+            login.fed.cloudflareaccess.org. Diese Anfrage enthält nur einen Einmalschlüssel, der für diese Anmeldung
+            erzeugt wird, und die Antwort ist so verschlüsselt, dass nur dein Gerät sie lesen kann. Dayline behält nur
+            das Token für deinen Server und verwirft den Rest. Dein Browser behält seine eigene Anmeldung bei Google
+            oder GitHub, wie bei jeder Website.
+          </li>
+        </ul>
+        <p>Dayline liest niemals Cookies oder Daten aus Safari oder einem anderen Browser.</p>
+
+        <h3>Was auf deinem Gerät bleibt</h3>
+        <ul>
+          <li>
+            Eine Kopie deiner Aufgaben, Projekte, Labels und Kommentare, damit die App offline funktioniert, und die
+            Profilbilder, die dein Server sendet.
+          </li>
+          <li>
+            Entwürfe: Text, den du in der Schnelleingabe oder im Titel, in den Notizen, Teilaufgaben oder einem
+            Kommentar einer Aufgabe noch nicht gesichert hast, damit nichts verloren geht, wenn die App beendet wird.
+            Ein Entwurf wird gelöscht, sobald du ihn sicherst oder verwirfst.
+          </li>
+          <li>Die Kontoliste: die Adresse deines Servers, dein Kontoname und deine Benutzerkennung auf dem Server.</li>
+          <li>
+            Deine Anmeldedaten: das OpenTodo-Zugangstoken und, wenn dein Server Cloudflare Access nutzt, dessen
+            Anmeldetoken. Sie liegen im Schlüsselbund des Geräts, nur für dieses Gerät: Sie werden nicht über den
+            iCloud-Schlüsselbund synchronisiert und wandern nicht auf ein anderes Gerät.
+          </li>
+          <li>
+            Deine Einstellungen, etwa Erinnerungen, Darstellung und die Kalender, die du ausblendest, und der Zustand
+            deiner Fenster, zum Beispiel die letzte Suche auf dem iPhone.
+          </li>
+        </ul>
+        <p>
+          Diese Dateien sind durch den Datenschutz des Geräts geschützt und nicht in Gerätebackups enthalten. Beim
+          Abmelden löscht Dayline die Daten des Kontos, die Entwürfe, die Profilbilder und die Anmeldedaten. Deine
+          Einstellungen bleiben auf dem Gerät, bis du die App löschst.
+        </p>
+
+        <h3>Widgets, Teilen und die Apple Watch</h3>
+        <ul>
+          <li>
+            Widgets: Die App legt die Aufgaben für heute und die nächsten sechs Tage (Titel, Datum, Priorität, ob
+            erledigt) in einem Speicher ab, den nur Dayline und seine Erweiterungen auf demselben Gerät lesen können.
+            Die Widgets zeigen sie und kennzeichnen die Titel als privat, damit das System sie auf einem gesperrten
+            Gerät ausblenden kann. Aufgaben, die du in einem Widget erledigst oder über Teilen sicherst, warten dort,
+            bis die App sie übernimmt. Dieser Speicher ist nicht in Gerätebackups enthalten und wird beim Abmelden
+            geleert.
+          </li>
+          <li>
+            Teilen: Wenn du Text oder eine Webseite mit Dayline teilst, liest es nur das Geteilte und sichert es als
+            Aufgabe. Es nutzt dabei kein Netzwerk.
+          </li>
+          <li>
+            Apple Watch: Dein iPhone sendet der Watch eine Kopie von heute und den nächsten sechs Tagen, mit Titel,
+            Datum, Priorität und Erledigt-Status jeder Aufgabe: bis zu 50 Aufgaben für heute, davon höchstens 10
+            erledigte, und 50 kommende. Notizen, Projekte und Orte werden nicht gesendet, ebenso wenig Aufgaben, die
+            anderen zugewiesen sind. Die Watch speichert diese Kopie, ersetzt sie bei jeder Aktualisierung und
+            verwirft sie, wenn du dich auf dem iPhone abmeldest. Aufgaben, die du auf der Watch anlegst oder
+            erledigst, gehen an das iPhone, das sie synchronisiert. Die Watch-App verbindet sich mit nichts anderem;
+            diktierst du eine Aufgabe, übernimmt die Diktierfunktion von watchOS die Spracherkennung.
+          </li>
+        </ul>
+
+        <h3>Spotlight, Siri und Kurzbefehle</h3>
+        <p>
+          Dayline legt die Titel und Projektnamen deiner offenen Aufgaben im Suchindex des Geräts ab, damit du sie
+          in Spotlight findest. Der Index bleibt auf dem Gerät. Aufgaben, die anderen zugewiesen sind, und
+          verschlüsselte Titel bleiben draußen. Dayline baut den Index bei jedem Start neu auf und entfernt ihn
+          beim Abmelden.
+        </p>
+        <p>
+          Mit Siri und Kurzbefehlen kannst du eine Aufgabe hinzufügen, auch bei gesperrtem Gerät, und ein
+          Kurzbefehl kann beim Ausführen die Titel und Projekte deiner Aufgaben lesen. Siri-Anfragen verarbeitet
+          Apple nach
+          <a href="https://www.apple.com/de/legal/privacy/">Apples Datenschutzrichtlinie</a>.
+        </p>
+
+        <h3>Mitteilungen</h3>
+        <p>
+          Erinnerungen sind Mitteilungen, die auf dem Gerät geplant werden. Dayline nutzt keinen Push-Dienst. Solange
+          du „Aufgabentitel anzeigen“ nicht einschaltest, sagt eine Erinnerung nur „Dayline-Erinnerung“; mit der
+          Einstellung zeigt sie Titel und Projekt der Aufgabe. Team-Mitteilungen, die du gesondert einschaltest,
+          nennen das Teammitglied und die Aufgabe und zeigen bei einem Kommentar dessen erste 120 Zeichen. Beim
+          Abmelden entfernt Dayline alle seine Mitteilungen. Das App-Symbol kann zeigen, wie viele deiner Aufgaben
+          heute fällig sind.
+        </p>
+
+        <h3>Ortserinnerungen</h3>
+        <p>
+          Ortserinnerungen auf iPhone und iPad sind aus, bis du sie unter Einstellungen › Mitteilungen einschaltest.
+          Dann fragt Dayline nach Zugriff auf deinen Standort, zuerst während der Nutzung der App, dann immer, damit
+          eine Erinnerung auch bei geschlossener App auslöst, wenn du an einem Ort ankommst oder ihn verlässt. Die
+          Orte stammen aus deinen Aufgaben; das System überwacht die Umgebung der nächstgelegenen und meldet Dayline,
+          wenn du sie betrittst oder verlässt. Dein Standort bleibt auf dem Gerät: Dayline speichert ihn nie und
+          sendet ihn nie an deinen Server, an den Entwickler oder anderswohin. Es merkt sich nur, wann eine
+          Erinnerung ausgelöst hat und ob du angekommen bist oder den Ort verlassen hast. Du kannst die Einstellung
+          jederzeit ausschalten oder den Zugriff in den Systemeinstellungen entziehen.
+        </p>
+        <p>
+          Nur wenn du beim Ort einer Aufgabe auf „In Karten öffnen“ tippst, geht dieser eine Ort an Apple Karten.
+          Die Adresssuche nutzt Apple nie: Was du eingibst, geht an deinen eigenen Server.
         </p>
 
         <h3>Kalendertermine</h3>
@@ -213,8 +460,42 @@
           Kalender und zeigt die Termine der Kalender, die du auswählst, über deinen Aufgaben in Heute und
           Demnächst. Es liest sie nur, auf deinem Gerät, während es sie zeigt. Kalenderdaten bleiben auf deinem
           Gerät: Dayline sendet sie nie an deinen Server, an den Entwickler oder anderswohin und speichert, ändert
-          oder erstellt nie einen Termin. Du kannst die Einstellung jederzeit ausschalten oder den Zugriff in den
-          Systemeinstellungen entziehen.
+          oder erstellt nie einen Termin. Es merkt sich nur, welche Kalender du ausgeblendet hast. Du kannst die
+          Einstellung jederzeit ausschalten oder den Zugriff in den Systemeinstellungen entziehen.
+        </p>
+
+        <h3>Problem melden, Diagnose und Links</h3>
+        <ul>
+          <li>
+            „Problem melden“ und „Funktion vorschlagen“ öffnen ein Formular auf GitHub in deinem Browser. Darin sind
+            die App-Version, die Art des Geräts (etwa iPhone oder Mac) und die Systemversion schon eingetragen.
+            Gesendet wird erst, wenn du das Formular abschickst. Was du dort abschickst, ist öffentlich und
+            unterliegt der
+            <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">Datenschutzerklärung von GitHub</a>.
+            Veröffentliche dort nie Tokens, die Adresse deines Servers oder echte Aufgaben.
+          </li>
+          <li>
+            „Diagnosedaten kopieren“ kopiert technische Angaben in die Zwischenablage, damit du sie einfügen kannst: ohne
+            Aufgabentext, Tokens oder Serveradresse. Dayline sendet sie nirgendwohin.
+          </li>
+          <li>
+            Links in deinen Notizen, in der Hilfe und in den Demodaten öffnen sich erst, wenn du darauf tippst, in
+            deinem Browser. Die Demodaten enthalten ein Beispielprojekt für Caschys Blog mit Links zum Blog und zu
+            seinen Seiten in sozialen Netzwerken. Eine so geöffnete Website sieht deinen Besuch wie bei jedem
+            anderen Link.
+          </li>
+        </ul>
+
+        <h3>Demodaten</h3>
+        <p>
+          „Demodaten ausprobieren“ zeigt Beispielaufgaben, die nur im Arbeitsspeicher der App auf diesem Gerät
+          liegen. Es wird nichts gesendet, und die Daten sind weg, sobald Dayline beendet wird.
+        </p>
+
+        <h3>Verschlüsselte Aufgaben</h3>
+        <p>
+          Dayline entschlüsselt keine Aufgaben oder Projekte, die in OpenTodo verschlüsselt wurden. Es zeigt dafür
+          einen Platzhalter und legt ihren verschlüsselten Text nie in Spotlight oder einer Mitteilung ab.
         </p>
 
         <h3>Ramble (Sprache)</h3>
@@ -232,10 +513,6 @@
           und Feedback, die du über TestFlight sendest, gehen an Apple und werden nach
           <a href="https://www.apple.com/de/legal/privacy/">Apples Datenschutzrichtlinie</a>
           mit dem Entwickler geteilt.
-        </p>
-        <p>
-          Nur wenn du beim Ort einer Aufgabe auf „In Karten öffnen“ tippst, geht dieser eine Ort an Apple Karten.
-          Die Adresssuche nutzt Apple weiterhin nie: Was du eingibst, geht an deinen eigenen Server.
         </p>
 
         <h2>Diese Website</h2>
@@ -281,8 +558,9 @@
             Dayline
           </a>
           <p>
-            An independent app for
-            <a href="https://open-todo.app/">OpenTodo</a>.
+            An app for
+            <a href="https://open-todo.app/">OpenTodo</a>,
+            part of the OpenTodo organisation on GitHub.
           </p>
           <a href="mailto:contact@dayline-todo.app">contact@dayline-todo.app</a>
         </div>

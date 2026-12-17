@@ -24,6 +24,8 @@ BUNDLE_ID = "org.sample.todo"
 BUILD = "20261208.905"
 IOS_GROUP = "group.org.sample.todo"
 MAC_GROUP = "ABCDE12345.org.sample.todo"
+# The Mac app's own Keychain access group in Release (App/OpenTodo-Mac.entitlements).
+MAC_KEYCHAIN = {"keychain-access-groups": ["ABCDE12345.org.sample.todo"]}
 PRIVACY = {
     "NSPrivacyTracking": False,
     "NSPrivacyTrackingDomains": [],
@@ -236,7 +238,7 @@ class VerifyArchiveTests(unittest.TestCase):
         self.make_mac()
         mac = {
             "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True,
-            "com.apple.application-identifier": "X.y", GROUPS: [MAC_GROUP],
+            "com.apple.application-identifier": "X.y", GROUPS: [MAC_GROUP], **MAC_KEYCHAIN,
         }
         failures, output = self.run_verify(
             "macos", app_entitlements=self.entitlements("app", mac),
@@ -245,6 +247,7 @@ class VerifyArchiveTests(unittest.TestCase):
             share_entitlements=self.entitlements(
                 "share", {"com.apple.security.app-sandbox": True, GROUPS: [MAC_GROUP]}))
         self.assertEqual(failures, 0, output)
+        self.assertIn("ok    macos: app declares a Keychain access group (data protection keychain)", output)
         self.assertIn("ok    macos: OpenTodoWidgets.appex embedded in the app", output)
         self.assertIn("ok    macos: Share extension makes no outgoing connections", output)
         self.assertNotIn("Watch complication", output, "the Mac app has no Watch app")
@@ -335,6 +338,36 @@ class VerifyArchiveTests(unittest.TestCase):
                 self.assertIn("FAIL  ios: Labs is not in the app", output)
                 self.assertIn(name, output)
                 path.unlink()
+
+    def test_retired_labs_credentials_service_is_not_labs(self) -> None:
+        # Release builds remove what Labs left in the Keychain once (RetiredLabsCredentials,
+        # audit I-10), so they carry that service's name on purpose.
+        self.make_ios()
+        (self.app / "Dayline").write_bytes(b"\x00Dayline Labs multi-server credentials\x00")
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 0, output)
+        self.assertIn("ok    ios: Labs is not in the app", output)
+
+    def test_test_doubles_and_test_launch_hooks_fail(self) -> None:
+        # Fake sign-in and the UI tests' launch arguments belong to Debug builds (audit I-14).
+        for platform, binary in (("ios", "Dayline"), ("macos", "Contents/MacOS/Dayline")):
+            self.archive = self.root / f"{platform}.xcarchive"
+            self.make_ios() if platform == "ios" else self.make_mac()
+            for data in (
+                b"\x0017FakeSignInService\x00", b"--sign-in-scenario=", b"\x00--show-sign-in\x00",
+                b"--ramble-available", b"--fixture-database-retry", b"OpenTodoResetSettings",
+                b"OpenTodoResetQuickAddDraft", b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted",
+            ):
+                with self.subTest(platform=platform, data=data):
+                    (self.app / binary).write_bytes(b"\x00binary\x00" + data)
+                    failures, output = self.run_verify(platform)
+                    self.assertEqual(failures, 1, output)
+                    self.assertIn(f"FAIL  {platform}: test code is not in the app", output)
+                    self.assertIn(f"found in {binary} (Debug builds only", output)
+            (self.app / binary).write_bytes(b"\x00binary\x00")
+            failures, output = self.run_verify(platform)
+            self.assertEqual(failures, 0, output)
+            self.assertIn(f"ok    {platform}: test code is not in the app", output)
 
     def test_everything_installed_is_named_dayline(self) -> None:
         app, watch = app_info(), watch_info()
@@ -528,7 +561,7 @@ class VerifyArchiveTests(unittest.TestCase):
         self.make_mac()
         failures, _ = self.run_verify(
             "macos", app_entitlements=self.entitlements(
-                "app", {"com.apple.application-identifier": "X.y", GROUPS: [MAC_GROUP]}))
+                "app", {"com.apple.application-identifier": "X.y", GROUPS: [MAC_GROUP], **MAC_KEYCHAIN}))
         self.assertEqual(failures, 2)
 
     def test_mac_app_needs_an_application_identifier_for_its_keychain(self) -> None:
@@ -542,8 +575,10 @@ class VerifyArchiveTests(unittest.TestCase):
         for method in ("", "developer-id", "debugging"):
             failures, output = self.run_verify(
                 "macos", app_entitlements=self.entitlements("app", mac), export_method=method)
-            self.assertEqual(failures, 1, f"{method}: {output}")
+            # Without a Keychain access group the app also fails that check (audit I-2).
+            self.assertEqual(failures, 2, f"{method}: {output}")
             self.assertIn("FAIL  macos: app is signed with an application identifier", output)
+            self.assertIn("FAIL  macos: app declares a Keychain access group", output)
         # A Keychain access group gives the app the data protection keychain too.
         failures, output = self.run_verify(
             "macos", app_entitlements=self.entitlements("app", {**mac, "keychain-access-groups": ["X.y"]}))
@@ -565,14 +600,15 @@ class VerifyArchiveTests(unittest.TestCase):
             GROUPS: [MAC_GROUP],
         }
         failures, output = self.run_verify(
-            "macos", app_entitlements=self.entitlements("app", mac), export_method="app-store-connect")
+            "macos", app_entitlements=self.entitlements("app", {**mac, **MAC_KEYCHAIN}),
+            export_method="app-store-connect")
         self.assertEqual(failures, 0, output)
         self.assertIn("skip  macos: app is signed with an application identifier", output)
         self.assertNotIn("ok    macos: app is signed with an application identifier", output)
         # The other entitlement checks still run.
         self.assertIn("ok    macos: app is sandboxed", output)
         failures, output = self.run_verify(
-            "macos", app_entitlements=self.entitlements("app", {GROUPS: [MAC_GROUP]}),
+            "macos", app_entitlements=self.entitlements("app", {GROUPS: [MAC_GROUP], **MAC_KEYCHAIN}),
             export_method="app-store-connect")
         self.assertEqual(failures, 2, output)
 
@@ -587,14 +623,50 @@ class VerifyArchiveTests(unittest.TestCase):
         }
         failures, output = self.run_verify(
             "macos", app_entitlements=self.entitlements("app", mac), export_method="app-store-connect")
-        self.assertEqual(failures, 1, output)
+        self.assertEqual(failures, 2, output)
         self.assertIn("FAIL  macos: app is signed with an application identifier", output)
+        self.assertIn("FAIL  macos: app declares a Keychain access group", output)
         failures, output = self.run_verify(
             "macos", app_entitlements=self.entitlements(
-                "app", {**mac, "com.apple.application-identifier": "X.y"}),
+                "app", {**mac, "com.apple.application-identifier": "X.y", **MAC_KEYCHAIN}),
             export_method="app-store-connect")
         self.assertEqual(failures, 0, output)
         self.assertIn("ok    macos: app is signed with an application identifier", output)
+
+    def test_mac_archive_without_a_keychain_access_group_fails_before_the_export(self) -> None:
+        # Audit I-2: build 20261213.904 had no keychain-access-groups and its data protection
+        # keychain refused with -34018. The App Store Connect export keeps the archive's
+        # entitlements and only adds the application identifier, so a Mac archive whose app
+        # declares no group must fail here, on the archive, for every export method and
+        # whether or not a profile is embedded. Before, only the distributed app's check
+        # (Xcode Cloud, --signed-app-entitlements) noticed it.
+        self.make_mac()
+        mac = {
+            "com.apple.security.app-sandbox": True, "com.apple.security.network.client": True,
+            "com.apple.application-identifier": "ABCDE12345.org.sample.todo", GROUPS: [MAC_GROUP],
+        }
+        group_line = "macos: app declares a Keychain access group (data protection keychain)"
+        for method in ("app-store-connect", "developer-id", ""):
+            for groups in (None, [], [" "]):
+                with self.subTest(method=method, groups=groups):
+                    entitlements = dict(mac) if groups is None else {**mac, "keychain-access-groups": groups}
+                    failures, output = self.run_verify(
+                        "macos", app_entitlements=self.entitlements("app", entitlements), export_method=method)
+                    self.assertEqual(failures, 1, output)
+                    self.assertIn("FAIL  " + group_line, output)
+                    self.assertIn("App/OpenTodo-Mac.entitlements", output)
+                    self.assertNotIn("ABCDE12345", output)
+        failures, output = self.run_verify(
+            "macos", app_entitlements=self.entitlements(
+                "app", {**mac, "keychain-access-groups": ["ABCDE12345.org.sample.todo"]}),
+            export_method="app-store-connect")
+        self.assertEqual(failures, 0, output)
+        self.assertIn("ok    " + group_line, output)
+        # The iPhone app is not asked: its default group needs no entitlement.
+        self.make_ios()
+        failures, output = self.run_verify("ios", app_entitlements=self.entitlements("app", {GROUPS: [IOS_GROUP]}))
+        self.assertEqual(failures, 0, output)
+        self.assertNotIn("declares a Keychain access group", output)
 
     def test_export_method_argument_reaches_the_check(self) -> None:
         self.make_mac()
@@ -605,8 +677,19 @@ class VerifyArchiveTests(unittest.TestCase):
         arguments = [
             "--archive", str(self.archive), "--platform", "macos", "--build-number", BUILD,
             "--app-entitlements", str(self.entitlements("app", mac))]
+        # No Keychain access group: every export method fails (audit I-2), and only the
+        # application identifier check tells them apart.
+        for extra, line in (
+            ([], "FAIL  macos: app is signed with an application identifier"),
+            (["--export-method", "app-store-connect"], "skip  macos: app is signed with an application identifier"),
+        ):
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(verify_archive.main([*arguments, *extra]), 1)
+            self.assertIn(line, output.getvalue())
+        arguments[-1] = str(self.entitlements("app2", {**mac, **MAC_KEYCHAIN}))
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(verify_archive.main(arguments), 1)
+            self.assertEqual(verify_archive.main(arguments), 0)
             self.assertEqual(verify_archive.main([*arguments, "--export-method", "app-store-connect"]), 0)
 
     def test_signed_app_entitlements_need_an_application_identifier_or_keychain_group(self) -> None:

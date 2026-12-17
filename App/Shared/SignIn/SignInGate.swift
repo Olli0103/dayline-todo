@@ -14,8 +14,10 @@ import SwiftUI
 ///   ``SignInScenario/signInAgainReason`` (`signInAgainAccessDenied`) starts signed in on
 ///   fixture data instead, with "Sign in again".
 ///
-/// The live sign-in is chosen by ``AppLaunchMode``.
+/// The live sign-in is chosen by ``AppLaunchMode``. The fake auth and these arguments exist
+/// in Debug builds only (audit I-14); a Release build has only ``defaultServer``.
 struct SignInLaunchOptions: Equatable {
+    #if DEBUG
     var showsSignIn: Bool
     var scenario: SignInScenario
 
@@ -27,6 +29,7 @@ struct SignInLaunchOptions: Equatable {
     }
 
     static let current = SignInLaunchOptions(arguments: ProcessInfo.processInfo.arguments)
+    #endif
 
     /// The pre-filled server address: the Info.plist key `OpenTodoDefaultServerURL`,
     /// set from the untracked Local.xcconfig, usually empty.
@@ -35,6 +38,7 @@ struct SignInLaunchOptions: Equatable {
     }
 }
 
+#if DEBUG
 extension SignInGateModel {
     /// The gate for fixture data: signed in to a placeholder account, or the sign-in flow
     /// on fake auth when a launch argument asks for it (``SignInLaunchOptions``), or
@@ -44,16 +48,15 @@ extension SignInGateModel {
         let gate = SignInGateModel.fake(
             scenario: options.scenario, account: options.showsSignIn ? nil : .placeholder, delay: .milliseconds(300),
             defaultServer: SignInLaunchOptions.defaultServer)
-        #if DEBUG
         // Exercise the real gate with an unavailable fixture store, never a live database.
         if ProcessInfo.processInfo.arguments.contains("--fixture-database-retry") {
             gate.databaseUnavailable = DatabaseUnavailable(.migrationFailed, unsentChangeCount: 3)
             gate.onRetryDatabase = { [weak gate] in gate?.databaseUnavailable = nil }
         }
-        #endif
         return gate
     }
 }
+#endif
 
 extension SignedInAccount {
     /// The account shown on fixture data. Uses the documentation hostname.

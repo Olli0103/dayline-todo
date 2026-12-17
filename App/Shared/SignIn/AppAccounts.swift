@@ -411,10 +411,16 @@ final class AppAccounts {
     static func make(_ mode: AppLaunchMode = .current) -> AppAccounts {
         switch mode {
         case .fakeSignIn, .fixtures:
+            #if DEBUG
             return AppAccounts(
                 mode: mode, gate: .forApp(), accessLogin: nil, session: nil,
                 onboarding: OnboardingLaunchOptions.current.makeModel(mode: mode, hasStoredAccount: false),
                 fixtureRepository: FixtureScenario.current.makeRepository())
+            #else
+            // ``AppLaunchMode/current`` is always live in a Release build, which contains no
+            // fake sign-in (audit I-14).
+            return make(.live)
+            #endif
         case .live:
             let accessLogin = AccessLoginController()
             let browserLogin = LiveAccounts.makeBrowserLogin(browser: WebAuthenticationBrowser())

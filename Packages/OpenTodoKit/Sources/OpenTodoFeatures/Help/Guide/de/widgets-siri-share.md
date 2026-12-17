@@ -23,7 +23,7 @@ Sage zu Siri zum Beispiel „Aufgabe zu Dayline hinzufügen“. Die Aktionen las
 
 ## Aus anderen Apps sichern
 
-Markiere Text oder öffne eine Webseite, wähle *Teilen* und dann *OpenTodo*. **Als Aufgabe sichern** legt sie in deinen **Eingang**. Dayline synchronisiert sie, sobald es das nächste Mal läuft.
+Markiere Text oder öffne eine Webseite, wähle *Teilen* und dann *Dayline*. **Als Aufgabe sichern** legt sie in deinen **Eingang**. Dayline synchronisiert sie, sobald es das nächste Mal läuft.
 
 > [!NOTE]
 > Öffne Dayline einmal und melde dich an, bevor du Widgets oder das Teilen nutzt. Vorher gibt es nichts zu zeigen und kein Konto, in dem gesichert werden kann.
