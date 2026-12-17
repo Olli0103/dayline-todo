@@ -713,9 +713,14 @@ public final class TaskDetailModel {
     /// Completing also completes its open subtasks at any depth, in the same undo step,
     /// unless the account keeps them (``UndoCoordinator/complete(_:at:playsFeedback:)``);
     /// reopening reopens only the task.
+    ///
+    /// A tap on a repeating task acts on the occurrence the screen showed when it was made.
+    /// A second tap waits for the first (``serially``), and by then the task stands on its
+    /// next occurrence, which the user never saw here: that tap is dropped (C-3).
     public func toggleCompletion() async {
+        let shown = task
         await serially { [self] in
-            guard let task else { return }
+            guard let task, let shown, task.standsOnOccurrence(of: shown) else { return }
             if task.isCompleted {
                 guard let command = Command.uncomplete(task) else { return }
                 await perform(command, action: .reopened(title: task.title))
@@ -729,21 +734,25 @@ public final class TaskDetailModel {
 
     /// Skips the current occurrence of a repeating task (issue #221): the server moves the
     /// task on to its next date without completing it, and the toast offers Undo. Does
-    /// nothing for a task without one (``TaskItem/canActOnOccurrence``).
+    /// nothing for a task without one (``TaskItem/canActOnOccurrence``), and, like the
+    /// checkmark, nothing for an occurrence other than the one shown on the tap (C-3).
     public func skipOccurrence() async {
+        let shown = task
         await serially { [self] in
-            guard let task, task.canActOnOccurrence else { return }
+            guard let task, let shown, task.canActOnOccurrence, task.standsOnOccurrence(of: shown) else { return }
             await undo.skip(task)
         }
     }
 
     /// Completes or reopens a subtask of the checklist. A completed subtask stays in the
     /// checklist, struck through, so it can be reopened. Completing it also completes its
-    /// own open subtasks, like any completion.
+    /// own open subtasks, like any completion. A repeating subtask is completed only on the
+    /// occurrence `subtask`, its row on the tap, showed (C-3).
     public func toggleSubtask(_ subtask: TaskItem) async {
         await serially { [self] in
             guard subtask.parentID == taskID else { return }
             let current = subtasks.first { $0.id == subtask.id } ?? subtask
+            guard current.standsOnOccurrence(of: subtask) else { return }
             if current.isCompleted {
                 guard let reopen = Command.uncomplete(current) else { return }
                 await undo.perform(reopen, action: .reopened(title: current.title))
