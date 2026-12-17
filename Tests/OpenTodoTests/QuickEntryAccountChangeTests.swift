@@ -22,8 +22,7 @@ struct QuickEntryAccountChangeTests {
         let drafts = drafts
         controller = QuickEntryController(
             bridge: bridge, draftStore: { drafts.store },
-            shortcut: QuickEntryShortcutModel(store: InMemoryQuickEntryShortcutStore(), registrar: NoRegistrar()),
-            repositoryAttempts: 0)
+            shortcut: QuickEntryShortcutModel(store: InMemoryQuickEntryShortcutStore(), registrar: NoRegistrar()))
     }
 
     @Test("The open panel closes; opened again it lists and writes the new account only")
