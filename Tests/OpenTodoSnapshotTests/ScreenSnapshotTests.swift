@@ -1858,11 +1858,6 @@ enum ScreenWindow {
     /// Time for the screen's tasks to read the fixture data and for a sheet to settle.
     static let settleTime = Duration.seconds(2)
 
-    /// Only the decoded image branch counts. Initials and placeholders never signal readiness.
-    private final class Pictures {
-        var visible = 0
-    }
-
     /// - Parameter redrawsUntilStable: Lay the views out anew and draw again until two
     ///   images in a row are the same, for a screen with a system view that finishes its
     ///   layout late (the When sheet's graphical calendar, whose rows can still change after
@@ -1885,12 +1880,11 @@ enum ScreenWindow {
             window.traitOverrides.horizontalSizeClass = sizeClasses.horizontal
             window.traitOverrides.verticalSizeClass = sizeClasses.vertical
         }
-        let pictures = Pictures()
+        // Only the decoded image branch counts. Initials and placeholders never signal readiness.
+        let pictures = SnapshotAvatarVisibility()
         if expectedPictures > 0 {
             window.rootViewController = UIHostingController(
-                rootView: content.environment(\.snapshotAvatarVisibility) { appeared in
-                    pictures.visible += appeared ? 1 : -1
-                })
+                rootView: content.environment(\.snapshotAvatarVisibility, pictures))
         } else {
             window.rootViewController = UIHostingController(rootView: content)
         }

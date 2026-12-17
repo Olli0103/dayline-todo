@@ -57,9 +57,27 @@ enum AvatarFill {
 }
 
 #if DEBUG
+/// Counts the profile pictures on screen, so a screen snapshot can wait for their
+/// asynchronous decoding (#41). Only the decoded image branch counts: initials and
+/// placeholders never signal readiness.
+///
+/// An object compared by identity rather than a closure: SwiftUI can't compare a closure in
+/// an `@Entry`, so every avatar below it would be invalidated with each update of the
+/// screen (``SyncRefreshAction`` and ``CloseTaskDetailAction`` do the same).
+@MainActor
+final class SnapshotAvatarVisibility {
+    /// The pictures on screen now.
+    private(set) var visible = 0
+
+    /// A picture appeared (`true`) or disappeared (`false`).
+    func pictureChanged(appeared: Bool) {
+        visible += appeared ? 1 : -1
+    }
+}
+
 extension EnvironmentValues {
-    /// Screen snapshots can observe the image branch after asynchronous decoding (#41).
-    @Entry var snapshotAvatarVisibility: (@MainActor @Sendable (Bool) -> Void)? = nil
+    /// Screen snapshots observe the image branch after asynchronous decoding (#41).
+    @Entry var snapshotAvatarVisibility: SnapshotAvatarVisibility? = nil
 }
 #endif
 
@@ -87,8 +105,8 @@ struct AvatarCircle: View {
                     .frame(width: size, height: size)
                     .clipShape(Circle())
                     #if DEBUG
-                    .onAppear { snapshotVisibility?(true) }
-                    .onDisappear { snapshotVisibility?(false) }
+                    .onAppear { snapshotVisibility?.pictureChanged(appeared: true) }
+                    .onDisappear { snapshotVisibility?.pictureChanged(appeared: false) }
                     #endif
             } else if let initial = AvatarPresentation.initial(of: name) {
                 switch fill {
