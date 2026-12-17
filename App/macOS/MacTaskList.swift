@@ -50,6 +50,8 @@ struct MacTaskListColumn: View {
     /// in front of the list (``BulkSelection/menuTasks(in:isCovered:)``).
     let menuTasks: [TaskItem]
     var focus: FocusState<MacFocus?>.Binding
+    /// The rows of Filters & Labels and the inspected task, for the Task menu (audit F-1).
+    let shownTasks: MacShownTasks
     let actions: MacListActions
     /// Counts up when the selected row should be scrolled into view: the inspector closed
     /// and the list is wider (issue #411).
@@ -93,7 +95,10 @@ struct MacTaskListColumn: View {
                 case .inbox: inbox
                 case .upcoming: upcoming
                 case .assigned: assignedList
-                case .filters: FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
+                case .filters:
+                    FiltersAndLabelsView(
+                        lists: lists, window: FiltersWindowList(selection: $selection, focus: focus, shown: shownTasks),
+                        onOpen: onOpenTask)
                 case .reporting: ReportingView(lists: lists, onOpen: onOpenTask).id(lists.owner)
                 case .projects: projectOverview
                 case .project:

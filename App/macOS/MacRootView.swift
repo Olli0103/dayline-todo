@@ -54,6 +54,8 @@ struct MacShell: View {
     @State private var undoRegistrar: MacUndoRegistrar
     /// The menu bar's commands for this window, published while it is the key window.
     @State private var commands: MacWindowCommands
+    /// Filters & Labels' rows and the inspected task, for the Task menu (audit F-1).
+    @State private var shownTasks = MacShownTasks()
     /// The open project's list, while a project is selected.
     @State private var project: ProjectSectionsModel?
     /// The Completed list, while it is selected (#89).
@@ -152,6 +154,7 @@ struct MacShell: View {
                 selection: $selection,
                 menuTasks: menuSelection ?? [],
                 focus: $focus,
+                shownTasks: shownTasks,
                 actions: listActions,
                 revealRequest: revealRequest
             )
@@ -171,7 +174,8 @@ struct MacShell: View {
                     initialTask: selectedTask,
                     selectedCount: selectedTasks.count,
                     focus: $focus,
-                    whenRequest: whenRequest
+                    whenRequest: whenRequest,
+                    shownTasks: shownTasks
                 )
                 .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
             }
@@ -405,7 +409,8 @@ struct MacShell: View {
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .filters, .reporting, .projects, .trash, nil: return []
+        case .filters: return shownTasks.filterRows
+        case .reporting, .projects, .trash, nil: return []
         }
     }
 
@@ -737,9 +742,11 @@ struct MacShell: View {
 
     /// The tasks the Task menu acts on: the selected one, or the selected ones the list
     /// shows; `nil` without any, with one in a project the user may only view (issue #159),
-    /// and while Quick Add or a sheet hides the list.
+    /// and while Quick Add or a sheet hides the list. A task in the inspector that no list
+    /// shows counts too: one Reporting opened, a subtask under a collapsed task (audit F-1).
     private var menuSelection: [TaskItem]? {
-        BulkSelection(selection, in: visibleTasks).menuTasks(in: lists.team.team, isCovered: isCovered)
+        let rows = shownTasks.menuRows(visibleTasks, selection: selection)
+        return BulkSelection(selection, in: rows).menuTasks(in: lists.team.team, isCovered: isCovered)
     }
 
     /// The Task menu's and the context menu's actions on one task, or on several (issue

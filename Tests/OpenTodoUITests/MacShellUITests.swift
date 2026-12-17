@@ -327,6 +327,29 @@ final class MacShellUITests: XCTestCase {
         app.pressKey(.escape, modifierFlags: [])
     }
 
+    /// Audit F-1: a filter's tasks are the window's list like any other: the selected task
+    /// is in the inspector, and the Task menu acts on it.
+    @MainActor
+    func testTaskMenuActsInFilters() {
+        let app = launch()
+        element("sidebar-filters", in: app).click()
+        let dueToday = element("filters-filter-due-today", in: app)
+        XCTAssertTrue(dueToday.waitForExistence(timeout: 10))
+        dueToday.click()
+        let plumber = element("task-row-fixture-en-call-plumber", in: app)
+        XCTAssertTrue(plumber.waitForExistence(timeout: 10), "Due Today lists the plumber")
+        plumber.click()
+        XCTAssertTrue(wait(for: element("task-title-field", in: app), value: "Call the plumber"))
+
+        app.menuBars.menuBarItems["Task"].click()
+        XCTAssertTrue(app.menuItems["Move to Project…"].firstMatch.isEnabled, "The Task menu is active")
+        let complete = app.menuItems["Complete"].firstMatch
+        XCTAssertTrue(complete.waitForExistence(timeout: 5))
+        XCTAssertTrue(complete.isEnabled, "Task › Complete acts on the task selected in a filter")
+        complete.click()
+        XCTAssertTrue(plumber.waitForNonExistence(timeout: 5), "The completed task leaves the filter")
+    }
+
     // MARK: - Helpers
 
     /// English fixture data in one fresh window on Today (``MacLaunchArguments``: the

@@ -16,6 +16,8 @@ struct MacInspector: View {
     var focus: FocusState<MacFocus?>.Binding
     /// Schedule › Pick Date…: counts up when the When popover should open.
     var whenRequest = 0
+    /// Hears which task is shown, for the Task menu (audit F-1).
+    var shownTasks: MacShownTasks?
 
     var body: some View {
         Group {
@@ -35,7 +37,8 @@ struct MacInspector: View {
                 .accessibilityIdentifier("inspector-multiple")
             } else if let taskID {
                 MacTaskDetail(
-                    lists: lists, taskID: taskID, initialTask: initialTask, focus: focus, whenRequest: whenRequest
+                    lists: lists, taskID: taskID, initialTask: initialTask, focus: focus, whenRequest: whenRequest,
+                    shownTasks: shownTasks
                 )
                 .id(taskID)
             } else {
@@ -101,16 +104,19 @@ struct MacTaskDetail: View {
     @Environment(\.commentAccountID) private var commentAccountID
 
     private let lists: TaskLists
+    /// Hears which task is shown, for the Task menu (audit F-1).
+    private let shownTasks: MacShownTasks?
 
     init(
         lists: TaskLists, taskID: TaskID, initialTask: TaskItem?, focus: FocusState<MacFocus?>.Binding,
-        whenRequest: Int
+        whenRequest: Int, shownTasks: MacShownTasks? = nil
     ) {
         self.lists = lists
         _model = State(initialValue: lists.detailModel(taskID, initialTask: initialTask))
         _appends = State(initialValue: lists.noteAppendsModel(taskID))
         self.focus = focus
         self.whenRequest = whenRequest
+        self.shownTasks = shownTasks
     }
 
     var body: some View {
@@ -160,10 +166,13 @@ struct MacTaskDetail: View {
             // Leaving the "Add subtask" field adds what was typed, as on the iPhone.
             if old == .subtask, new != .subtask { Task { await model.commitSubtask() } }
         }
+        // The Task menu acts on the task shown here also where no list shows its row.
+        .onChange(of: model.task, initial: true) { _, task in shownTasks?.inspected = task }
         .onDisappear {
             // Another task was selected while editing: save what was typed. Saving an
             // unchanged title or note does nothing.
             model.leave()
+            shownTasks?.inspectorClosed(model.taskID)
         }
     }
 

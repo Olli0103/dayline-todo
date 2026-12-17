@@ -13,6 +13,28 @@ struct FilterRowCommands {
     let complete: (TaskID) -> (() -> Void)?
 }
 
+#if os(macOS)
+/// The Mac window's task list, which a filter's or label's tasks are (audit F-1): its
+/// selection, which the inspector and the Task menu act on, its place in the keyboard's
+/// Tab order, and the rows the Task menu knows.
+struct FiltersWindowList {
+    let selection: Binding<Set<TaskID>>
+    let focus: FocusState<MacFocus?>.Binding
+    let shown: MacShownTasks
+
+    /// The page shows `rows` now, in display order; none when it closes.
+    @MainActor
+    func show(_ rows: [TaskItem]) {
+        if shown.filterRows != rows { shown.filterRows = rows }
+    }
+}
+#else
+/// The iPhone and the iPad select a filter's tasks as every list's (``SelectableTaskList``).
+struct FiltersWindowList {
+    func show(_ rows: [TaskItem]) {}
+}
+#endif
+
 /// The list, or its loading, unavailable and sign-in states, with the sync and write banners.
 struct FiltersScaffold<Rows: View>: View {
     let lists: TaskLists
@@ -24,6 +46,8 @@ struct FiltersScaffold<Rows: View>: View {
     var isNavigation = false
     var selection: Binding<Set<TaskID>> = .constant([])
     var commands: FilterRowCommands?
+    /// The Mac window's list the rows are (audit F-1); `nil` keeps `selection`.
+    var window: FiltersWindowList?
     @ViewBuilder let rows: () -> Rows
 
     #if os(iOS)
@@ -66,7 +90,18 @@ struct FiltersScaffold<Rows: View>: View {
     }
 
     /// Return or a double-click opens the row, Space completes it.
+    @ViewBuilder
     private var taskList: some View {
+        if let window {
+            // The window's list, as Today's or a project's (audit F-1).
+            rowList(selection: window.selection)
+                .focused(window.focus, equals: .list)
+        } else {
+            rowList(selection: selection)
+        }
+    }
+
+    private func rowList(selection: Binding<Set<TaskID>>) -> some View {
         List(selection: selection) { rows() }
             .animation(reduceMotion ? nil : .default, value: rowIDs)
             .contextMenu(forSelectionType: TaskID.self) { ids in
@@ -153,9 +188,29 @@ struct FilterTaskRow: View {
     private var isReadOnly: Bool { lists.team.isReadOnly(task) }
 
     #if os(iOS)
+    @Environment(\.wideTaskList) private var wide
+
     var body: some View {
+        // A button, as every list's row (``TaskRowLink``), not a tap gesture: at regular
+        // width the list's selection is the open task, so the arrow keys and Return move
+        // through the filter's tasks too (audit VU-1).
+        Button(action: onOpen) {
+            row
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(wide?.openTask == task.id ? .isSelected : [])
+        .pointerHighlight()
+        .taskRowActions(for: task, isEnabled: !isReadOnly)
+        .taskListRowInsets()
+        .modifier(RowFocusReceiver(row: task.id.rawValue))
+        .accessibilityIdentifier("task-row-\(task.id.rawValue)")
+        .modifier(ScrollTracked(id: task.id.rawValue))
+    }
+
+    private var row: some View {
         let avatar = lists.team.rowAvatar(of: task)
-        HStack(spacing: 8) {
+        return HStack(spacing: 8) {
             // Refreshes due texts at midnight, as in every list.
             MinuteTimeline { now in
                 TaskRow(
@@ -170,23 +225,11 @@ struct FilterTaskRow: View {
                     onToggleCompletion: { Task { await onToggleCompletion() } },
                     onRetrySync: { Task { await lists.status.retryFailedChanges() } }
                 )
-                // The row is one VoiceOver element with the circle as a named action, so
-                // opening is its default action.
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { onOpen() }
             }
             if let avatar {
                 TaskRowAvatar(avatar: avatar)
             }
         }
-        .contentShape(.rect)
-        .pointerHighlight()
-        .onTapGesture(perform: onOpen)
-        .taskRowActions(for: task, isEnabled: !isReadOnly)
-        .taskListRowInsets()
-        .modifier(RowFocusReceiver(row: task.id.rawValue))
-        .accessibilityIdentifier("task-row-\(task.id.rawValue)")
-        .modifier(ScrollTracked(id: task.id.rawValue))
     }
     #else
     var body: some View {
