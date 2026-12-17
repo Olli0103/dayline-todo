@@ -241,6 +241,22 @@
         }
       }
     },
+    "Added “%@” to %@ for %@." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ wurde zu %2$@ für %3$@ hinzugefügt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added “%1$@” to %2$@ for %3$@."
+          }
+        }
+      }
+    },
     "Added “%@” to the Inbox." : {
       "localizations" : {
         "de" : {
