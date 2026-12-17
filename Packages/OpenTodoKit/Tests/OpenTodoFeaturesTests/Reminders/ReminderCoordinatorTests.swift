@@ -305,6 +305,42 @@ struct ReminderCoordinatorTests {
         #expect(adds.sorted() == ["add 1", "add 2"])
     }
 
+    /// Finding D-2: a snoozed notification is not one of the reminders the plan writes, so
+    /// turning titles off left its title and project on the lock screen until it fired.
+    @Test("Turning titles off writes a pending snoozed notification again without its title and project")
+    func titlesOffHideSnoozedTitles() async throws {
+        let center = FakeNotificationCenter()
+        let settings = ReminderSettingsModel(
+            store: InMemoryReminderPreferencesStore(ReminderPreferences(isEnabled: true, showsTitles: true)),
+            center: center)
+        let coordinator = ReminderCoordinator(
+            scheduler: ReminderScheduler(center: center, now: { reminderNow }), settings: settings)
+        coordinator.follow(FakeReminderSource(snapshot("t", [("a", 5)])))
+        await coordinator.waitUntilIdle()
+        let titled = SnoozedReminderRequest(
+            reminder: ReminderNotificationRequest(
+                reminderID: "old", taskID: "t", fireAt: reminderNow.adding(minutes: -5), title: "Buy milk",
+                due: .allDay(CalendarDay(year: 2026, month: 12, day: 8)), project: .named("Errands")),
+            fireAt: reminderNow.adding(minutes: 10))
+        await center.addSnooze(titled)
+        #expect(center.pendingRequests.first?.title == "Task t")
+
+        settings.setShowsTitles(false)
+        await coordinator.waitUntilIdle()
+
+        var hidden = titled
+        hidden.reminder.title = nil
+        hidden.reminder.project = nil
+        #expect(center.snoozes == [hidden], "Same identifier, time, task, due and buttons; no title or project")
+        #expect(center.pendingRequests.first?.title == nil)
+
+        // Nothing to hide any more: the next replan leaves it alone.
+        let before = center.calls
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(!center.calls.dropFirst(before.count).contains { $0.hasPrefix("addSnooze") })
+    }
+
     @Test("Switching accounts while reading discards the old schedule")
     func switchDuringRead() async {
         let (coordinator, center) = make()

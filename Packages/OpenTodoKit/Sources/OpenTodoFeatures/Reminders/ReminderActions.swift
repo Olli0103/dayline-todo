@@ -220,7 +220,8 @@ public final class ReminderTaskRouter {
 ///   run.
 /// - **Snooze** (issue #336): the notification is scheduled again on this device
 ///   (``SnoozedReminderRequest``) in ten minutes, in an hour or tomorrow at 09:00, while its
-///   task is open; nothing is written. Opening the task (``taskOpened(_:)``, Open or a tap)
+///   task is open; nothing is written. It shows the task's title and project only while
+///   Show task titles is on now, whatever the notification showed (finding D-2). Opening the task (``taskOpened(_:)``, Open or a tap)
 ///   and completing it remove a pending snoozed notification.
 /// - **Repeating task:** its current occurrence is completed through the server
 ///   (``Repository/actOnOccurrence(_:)``, routed from the `complete` command), and only
@@ -509,7 +510,8 @@ public final class ReminderResponseHandler {
         }
         guard !task.isCompleted else { return .alreadyCompleted(taskID) }
         let until = choice.fireDate(after: now(), calendar: calendar)
-        await center.addSnooze(SnoozedReminderRequest(reminder: request, fireAt: until))
+        let snooze = SnoozedReminderRequest(reminder: request, fireAt: until)
+        await center.addSnooze(showsTitles() ? snooze : snooze.hidingTask())
         return .snoozed(taskID, until: until)
     }
 
@@ -547,5 +549,21 @@ extension ReminderResponseHandler {
             // server's Retry-After.
             await session.sync.refresh(manual: false)
         }
+    }
+}
+
+extension SnoozedReminderRequest {
+    /// Whether it shows something of its task besides the due time: the title or the
+    /// project, which only Show task titles allows.
+    var showsTask: Bool { reminder.title != nil || reminder.project != nil }
+
+    /// The same snoozed notification (identifier, time, task, due time and buttons) without
+    /// the task's title and project, as a reminder is written while titles are off
+    /// (finding D-2).
+    func hidingTask() -> SnoozedReminderRequest {
+        var hidden = self
+        hidden.reminder.title = nil
+        hidden.reminder.project = nil
+        return hidden
     }
 }

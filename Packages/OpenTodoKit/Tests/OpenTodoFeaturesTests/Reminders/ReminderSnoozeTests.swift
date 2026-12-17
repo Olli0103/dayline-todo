@@ -34,6 +34,12 @@ private func response(
     return ReminderNotificationResponse(identifier: identifier, action: action, request: request)
 }
 
+/// Show task titles, as the app's settings hold it.
+@MainActor
+private final class TitlesSwitch {
+    var isOn = false
+}
+
 /// Snooze on a reminder notification (issue #336): Snooze 10 Min, Snooze 1 Hour and Tomorrow
 /// Morning schedule the notification again on this device only; opening or completing the
 /// task removes it.
@@ -44,8 +50,10 @@ struct ReminderSnoozeTests {
     private let repository = FixtureRepository(
         tasks: [reminderTask("t"), reminderTask("u"), reminderTask("done", completed: true)], now: { reminderNow })
 
+    /// Titles are on, as for the notifications below, which show "Buy milk".
     private func handler(calendar: Calendar = calendar("Europe/Berlin")) -> ReminderResponseHandler {
-        let handler = ReminderResponseHandler(center: center, now: { reminderNow }, calendar: calendar)
+        let handler = ReminderResponseHandler(
+            center: center, showsTitles: { true }, now: { reminderNow }, calendar: calendar)
         handler.follow(repository, account: owner)
         return handler
     }
@@ -113,6 +121,31 @@ struct ReminderSnoozeTests {
         _ = await handler.handle(response(.snoozeTomorrowMorning, request, snoozed: true))
         #expect(center.snoozes.map(\.fireAt) == [date("2026-12-09T08:00:00Z")])
         #expect(await repository.pendingCommands().isEmpty)
+    }
+
+    /// Finding D-2: the delivered notification was written while titles were on; Show task
+    /// titles is off when it is snoozed, so the snoozed one shows neither title nor project.
+    @Test("A snooze follows Show task titles as it is now, not as it was when the reminder was written")
+    func snoozeFollowsTitles() async throws {
+        let titles = TitlesSwitch()
+        let handler = ReminderResponseHandler(
+            center: center, showsTitles: { titles.isOn }, now: { reminderNow }, calendar: calendar("Europe/Berlin"))
+        handler.follow(repository, account: owner)
+        var request = notification()
+        request.project = .named("Errands")
+        request.due = .allDay(CalendarDay(year: 2026, month: 12, day: 8))
+
+        _ = await handler.handle(response(.snoozeTenMinutes, request))
+        let hidden = try #require(center.snoozes.first)
+        #expect(hidden.reminder.title == nil)
+        #expect(hidden.reminder.project == nil)
+        #expect(hidden.reminder.due == request.due, "The due time stays, as on every reminder without titles")
+        #expect(hidden.identifier == "opentodo.snooze.r")
+        #expect(hidden.reminder.category == request.category)
+
+        titles.isOn = true
+        _ = await handler.handle(response(.snoozeOneHour, request, snoozed: true))
+        #expect(center.snoozes.map(\.reminder) == [request], "With titles on it keeps what it showed")
     }
 
     @Test("A completed, deleted or unknown task, or another account's, is not snoozed")

@@ -171,15 +171,22 @@ public final class ReminderCoordinator {
             guard current == generation else { return }
             let plan = await scheduler.apply(wanted, pending: pending.reminders)
             guard current == generation else { return }
+            let rewritesSnoozes = rewritesText
             if rewritesText {
                 rewritesText = false
                 // Those the plan just added already have the new text.
                 let added = Set(plan.add.map(\.identifier))
                 let kept = wanted.filter { !added.contains($0.identifier) }
                 if !kept.isEmpty { await scheduler.center.add(kept) }
-                for snooze in pending.snoozes { await scheduler.center.addSnooze(snooze) }
-                guard current == generation else { return }
             }
+            // A snoozed notification is no reminder the plan writes: it is written again for
+            // a new text format, and without its title and project once titles are off
+            // (finding D-2), so none shows the task after the user turned titles off.
+            let showsTitles = settings.preferences.showsTitles
+            for snooze in pending.snoozes where rewritesSnoozes || (!showsTitles && snooze.showsTask) {
+                await scheduler.center.addSnooze(showsTitles ? snooze : snooze.hidingTask())
+            }
+            guard current == generation else { return }
             lastWanted = wanted
             lastReconcile = started
             snoozes = pending.snoozes
