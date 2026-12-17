@@ -2,12 +2,12 @@ import Foundation
 import OpenTodoModel
 import OpenTodoRepository
 
-/// Which tasks the app shows outside its lists (issue #334): the Watch's Today, the
-/// Spotlight index and the reminder notifications leave out the tasks assigned to someone
-/// else where "Show tasks assigned to others" leaves them out of the lists, that is
-/// unless the switch is on (``Repository/showsOthersTasks()``). Without a known account ID
-/// nothing is left out (``Team/isAssignedToSomeoneElse(_:)``). The app badge follows it
-/// too (``AppBadgeCount``).
+/// Which tasks the app shows outside its lists (issue #334): the Watch's Today, the widgets
+/// (``SharedTodayFeed``, audit G-1), the Spotlight index and the reminder notifications
+/// leave out the tasks assigned to someone else where "Show tasks assigned to others"
+/// leaves them out of the lists, that is unless the switch is on
+/// (``Repository/showsOthersTasks()``). Without a known account ID nothing is left out
+/// (``Team/isAssignedToSomeoneElse(_:)``). The app badge follows it too (``AppBadgeCount``).
 public struct OthersTasksFilter: Hashable, Sendable {
     public var team: Team
     /// "Show tasks assigned to others" is on.
