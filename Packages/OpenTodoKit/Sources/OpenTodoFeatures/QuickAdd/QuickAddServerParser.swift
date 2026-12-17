@@ -5,35 +5,50 @@ import OpenTodoRepository
 
 /// Quick Add's live parser (issue #313): the server's `POST /api/v1/quick-add/parse`
 /// through the account's repository (``Repository/parseQuickAdd(_:today:now:)``), which
-/// keeps to the route's 60 requests a minute. `today` and `now` are the device's
-/// calendar date and wall-clock time in `calendar`, as upstream asks ("send `today` and
-/// `now` from the device", docs/api.md v1.15.0, "Quick-add parse").
+/// keeps to the route's 60 requests a minute. `today` and `now` come from the device, as
+/// upstream asks ("send `today` and `now` from the device", docs/api.md v1.15.0,
+/// "Quick-add parse"): the account's day after its day start and the wall-clock time in
+/// `calendar`'s zone, read as ``LocalQuickAddParser`` reads them
+/// (``DayStart/quickAddMoment(at:in:)``, finding D-1).
+///
+/// **Before the day start** (with 04:00, at 01:30 on Thursday) `today` is Wednesday while
+/// the clock shows Thursday's 01:30. The route reads the two as one moment, so the words
+/// that count from the clock would be dated a day early: a time alone ("9pm") and an
+/// offset in hours or minutes ("in 2 hours"). For a due chip on such words the device's
+/// date is taken (``QuickAddParseMapping/datingClockWords(of:at:)``); date words ("tomorrow",
+/// "Friday") keep the server's date, which counts from the account's day.
 ///
 /// The answer is mapped to Quick Add's tokens by ``QuickAddParseMapping``. A failure throws
 /// so ``LocalFirstQuickAddParser`` keeps what the device read.
 public struct ServerQuickAddParser: QuickAddParsing {
-    /// Asks the server about one line, with the device's date and wall time.
+    /// Asks the server about one line, with the account's day and the device's wall time.
     public typealias Ask = @Sendable (_ line: String, _ today: CalendarDay, _ now: WallTime) async throws
         -> QuickAddParseAnswer?
 
     private let ask: Ask
     private let calendar: Calendar
     private let now: @Sendable () -> Date
+    private let dayStartMinutes: @Sendable () -> Int
 
-    /// The app's parser, on the account's repository.
+    /// The app's parser, on the account's repository and its synced day start.
     public init(
         repository: any Repository, calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() }
     ) {
-        self.init(calendar: calendar, now: now) { line, today, wallTime in
+        self.init(calendar: calendar, now: now, dayStartMinutes: { repository.dayStartMinutes }) { line, today, wallTime in
             try await repository.parseQuickAdd(line, today: today, now: wallTime)
         }
     }
 
     /// A parser that asks `ask` (tests and previews).
-    public init(calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() }, ask: @escaping Ask) {
+    /// - Parameter dayStartMinutes: The account's day start in minutes after midnight.
+    public init(
+        calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() },
+        dayStartMinutes: @escaping @Sendable () -> Int = { 0 }, ask: @escaping Ask
+    ) {
         self.ask = ask
         self.calendar = calendar
         self.now = now
+        self.dayStartMinutes = dayStartMinutes
     }
 
     public func parse(_ line: String) async throws -> QuickAddParseResult? {
@@ -43,10 +58,44 @@ public struct ServerQuickAddParser: QuickAddParsing {
 
     /// The route's answer for `line` as sent; `nil` for a line that is not sent.
     public func answer(for line: String) async throws -> QuickAddParseAnswer? {
-        let moment = now()
-        let clock = calendar.dateComponents([.hour, .minute], from: moment)
-        let wallTime = WallTime(hour: clock.hour ?? 0, minute: clock.minute ?? 0)
-        return try await ask(line, CalendarDay(moment, in: calendar), wallTime)
+        let moment = DayStart(minutes: dayStartMinutes()).quickAddMoment(at: now(), in: calendar)
+        guard let answer = try await ask(line, moment.today, moment.wallTime) else { return nil }
+        return QuickAddParseMapping.datingClockWords(of: answer, at: moment)
+    }
+}
+
+extension QuickAddParseMapping {
+    /// `answer` with the date of a due chip on words that count from the clock taken from
+    /// the device, when it was asked before the day start (see ``ServerQuickAddParser``).
+    /// Otherwise, and for every other answer, `answer` itself.
+    ///
+    /// The chip's words are read as ``LocalDuePhrase`` reads them: a time alone is dated
+    /// as the device dates it (its next occurrence, ``LocalQuickAddGrammar``), with the
+    /// server's time; an offset in hours or minutes is dated by the device's clock. Words
+    /// the device does not read, or reads as a day, keep the server's date.
+    public static func datingClockWords(of answer: QuickAddParseAnswer, at moment: QuickAddMoment)
+        -> QuickAddParseAnswer
+    {
+        guard moment.isBeforeDayStart, let due = answer.fields.due, let time = due.time,
+            let chip = answer.chips.first(where: { $0.kind == "due" }),
+            let phrase = LocalDuePhrase(
+                in: chip.text, now: moment.now, calendar: moment.calendar, dayStart: moment.dayStart),
+            phrase.due.time != nil
+        else { return answer }
+        let day: CalendarDay
+        if !phrase.namesDay {
+            day = LocalQuickAddGrammar.day(
+                forTimeAlone: time, today: moment.today, dayStart: moment.dayStart, now: moment.now,
+                calendar: moment.calendar)
+        } else if phrase.words.count == 1 {
+            // "in 2 hours": the day and the time from the same words.
+            day = phrase.due.date
+        } else {
+            return answer
+        }
+        var dated = answer
+        dated.fields.due = Due(date: day, time: time, timeZoneIdentifier: due.timeZoneIdentifier)
+        return dated
     }
 }
 
