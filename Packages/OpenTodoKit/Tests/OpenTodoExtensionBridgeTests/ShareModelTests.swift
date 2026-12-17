@@ -97,6 +97,51 @@ struct ShareModelTests {
         #expect(title == "Read tomorrow")
     }
 
+    /// Audit G-13: Save used to replace the form with "Open Dayline first", and what was typed
+    /// was gone. The task still goes to no other account's Inbox.
+    @Test(
+        "The account changed while the sheet was open: nothing is queued, and the typed draft stays to copy",
+        arguments: ["account-b", nil] as [String?])
+    func accountChangedKeepsTheDraft(signedInNow: String?) async throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(todayState(account: "account-a", items: []))
+        let sheet = FakeShareSheet()
+        let model = ShareModel(context: sheet, container: container)
+        await model.load()
+        model.title = "Call the plumber "
+        model.notes = "About the kitchen sink\n"
+
+        try container.writeState(todayState(account: signedInNow, items: []))
+        model.save()
+
+        #expect(container.queuedCommands().isEmpty)
+        #expect(model.phase == .accountChanged)
+        #expect(model.title == "Call the plumber ")
+        #expect(model.notes == "About the kitchen sink\n")
+        #expect(model.draftText == "Call the plumber\n\nAbout the kitchen sink")
+        #expect(!model.canSave)
+        #expect(sheet.completions == 0)
+        #expect(sheet.cancellations == 0)
+
+        // The sheet saves nothing more, even once the first account is back: sharing again
+        // asks anew where the task goes.
+        try container.writeState(todayState(account: "account-a", items: []))
+        model.save()
+        #expect(container.queuedCommands().isEmpty)
+        model.cancel()
+        #expect(sheet.cancellations == 1)
+    }
+
+    @Test("The text to copy is the title alone when there are no notes")
+    func draftTextWithoutNotes() async throws {
+        let model = ShareModel(context: nil, container: nil)
+        model.title = " Read later"
+        model.notes = " \n"
+        #expect(model.draftText == "Read later")
+    }
+
     @Test("Cancel before saving closes the sheet and queues nothing")
     func cancel() async throws {
         let temporary = TemporaryContainer()
