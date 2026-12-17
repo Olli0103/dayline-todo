@@ -94,6 +94,10 @@ private struct TaskWindowContent: View {
                     .accessibilityHidden(true)
             }
         }
+        .background {
+            SceneTitle(title: SceneTitle.title(ofTask: continuity.model?.task?.title))
+                .accessibilityHidden(true)
+        }
         .onChange(of: undoManager, initial: true) { _, manager in
             if let manager { nativeUndo.undoManager = manager }
         }
@@ -205,6 +209,44 @@ final class TaskWindowCommands: PadWindowCommands, TaskDetailCloser {
 
     func closeTaskDetail() {
         dismissWindow?(id: AppWindow.task, value: ref)
+    }
+}
+/// Names the window's scene, which the window list and the app switcher show. SwiftUI leaves a
+/// scene's title empty, so every task's window looked the same (audit E-11).
+struct SceneTitle: UIViewRepresentable {
+    let title: String
+
+    /// A task's window is named after its task, or "Task" until it has loaded. An encrypted
+    /// title is never shown (``TaskTitlePresentation``).
+    static func title(ofTask title: String?, locale: Locale = .current) -> String {
+        guard let title, !title.isEmpty else { return String(localized: "Task") }
+        return TaskTitlePresentation(title: title, locale: locale).text
+    }
+
+    func makeUIView(context: Context) -> SceneTitleView {
+        let view = SceneTitleView()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: SceneTitleView, context: Context) {
+        view.title = title
+    }
+
+    final class SceneTitleView: UIView {
+        var title = "" {
+            didSet { apply() }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            apply()
+        }
+
+        private func apply() {
+            guard let scene = window?.windowScene, scene.title != title else { return }
+            scene.title = title
+        }
     }
 }
 #endif
