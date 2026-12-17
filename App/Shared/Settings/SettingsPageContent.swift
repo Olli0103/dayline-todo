@@ -754,13 +754,13 @@ private struct PrivacySettings: View {
 private struct FeedbackSection: View {
     let app: SettingsDiagnostics.AppInfo
 
-    /// The app doesn't tell iPhone Duo from other iPhones; the form's list lets the
-    /// reporter correct it.
+    /// An iPad says iPad (finding D-6). The app doesn't tell iPhone Duo from other iPhones;
+    /// the form's list lets the reporter correct it.
     private var device: FeedbackLinks.Device {
         #if os(macOS)
         .mac
         #else
-        .iPhone
+        .touchDevice(isPad: UIDevice.current.userInterfaceIdiom == .pad)
         #endif
     }
 

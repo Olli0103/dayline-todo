@@ -35,6 +35,7 @@ body:
       options:
         - iPhone
         - iPhone Duo
+        - iPad
         - Mac
         - Apple Watch
     validations:
