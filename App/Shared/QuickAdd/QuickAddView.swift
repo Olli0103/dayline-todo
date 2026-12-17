@@ -67,6 +67,11 @@ struct QuickAddView: View {
     /// The editor's insertion point or selection, kept when ``restyle()`` replaces the
     /// text.
     @State private var selection = AttributedTextSelection()
+    /// The highlighted suggestion while an `@label` or `#project` is typed.
+    @State private var completionIndex = 0
+    /// The typed reference whose suggestions Escape closed; they stay closed while the
+    /// insertion point is in it.
+    @State private var dismissedCompletion: Range<Int>?
     @State private var fieldsHeight: CGFloat = 0
     @State private var barHeight: CGFloat = 0
     @ScaledMetric(relativeTo: .title3) private var titleLineHeight: CGFloat = 36
@@ -199,6 +204,9 @@ struct QuickAddView: View {
     private var fields: some View {
         VStack(alignment: .leading, spacing: 12) {
             titleEditor
+            if let completion {
+                completionList(completion)
+            }
             if let notes = model.attachedNotes {
                 attachedNotesMessage(notes)
             }
@@ -295,8 +303,17 @@ struct QuickAddView: View {
             .frame(minHeight: titleLineHeight, alignment: .topLeading)
             .focused($isTitleFocused)
             .submitLabel(.done)
+            .onKeyPress(.downArrow) { moveCompletion(by: 1) }
+            .onKeyPress(.upArrow) { moveCompletion(by: -1) }
+            .onKeyPress(.tab) { acceptHighlightedCompletion() }
+            .onKeyPress(.return) { acceptHighlightedCompletion() }
+            .onAppear { model.refreshLabels() }
             #if os(macOS)
             .onKeyPress(.escape) {
+                if let completion {
+                    dismissedCompletion = completion.range
+                    return .handled
+                }
                 model.cancel()
                 return .handled
             }
@@ -321,6 +338,15 @@ struct QuickAddView: View {
     /// Return (``QuickAddLine/input(old:new:)``).
     private func textChanged(_ typed: String) {
         guard typed != model.title else { return }
+        // Return or Tab while names are suggested chooses the highlighted one, when the
+        // key reached the text view before ``acceptHighlightedCompletion()``.
+        if let (caret, key) = Self.insertedKey(old: model.title, new: typed), key == "\n" || key == "\t",
+            let completion = model.completion(caret: caret), completion.range != dismissedCompletion
+        {
+            let index = min(completionIndex, completion.items.count - 1)
+            accept(completion.items[index], of: completion)
+            return
+        }
         // The user typed: focus is where it belongs, never ask for it again.
         titleFocus.userTyped()
         let hadHighlight = !model.tokens.isEmpty
@@ -330,6 +356,98 @@ struct QuickAddView: View {
             restyle()
         }
         if input.submits { submit() }
+    }
+
+    // MARK: - Suggestions
+
+    /// What to suggest for the `@label` or `#project` under the insertion point; never in
+    /// the Mac list's inline row, whose plain field has no insertion point to read.
+    private var completion: QuickAddCompletion? {
+        #if os(macOS)
+        guard style != .inline else { return nil }
+        #endif
+        guard isTitleFocused, let caret = caretOffset(),
+            let completion = model.completion(caret: caret), completion.range != dismissedCompletion
+        else { return nil }
+        return completion
+    }
+
+    /// The names that fit, below the line: a click or Return/Tab chooses one, ↑ and ↓
+    /// move the highlight, Escape closes the list.
+    private func completionList(_ completion: QuickAddCompletion) -> some View {
+        let highlighted = min(completionIndex, completion.items.count - 1)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(completion.items.enumerated()), id: \.element.id) { index, item in
+                Button {
+                    accept(item, of: completion)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: completion.kind == .label ? "tag" : "folder")
+                            .foregroundStyle(.secondary)
+                        Text(verbatim: item.name)
+                            .foregroundStyle(.primary)
+                        if let detail = item.detail {
+                            Text(verbatim: detail)
+                                .foregroundStyle(.secondaryText)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 8)
+                    .frame(minHeight: ControlMetrics.height)
+                    .background(
+                        index == highlighted ? accent.dynamicColor(opacity: AccentSubtle.opacity) : Color.clear,
+                        in: .rect(cornerRadius: 6)
+                    )
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: item.detail.map { "\(item.name), \($0)" } ?? item.name))
+                .accessibilityAddTraits(index == highlighted ? .isSelected : [])
+                .accessibilityIdentifier("quick-add-suggestion-\(item.text)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("quick-add-suggestions")
+        .onChange(of: completion.range) { _, _ in completionIndex = 0 }
+    }
+
+    private func moveCompletion(by step: Int) -> KeyPress.Result {
+        guard let completion else { return .ignored }
+        let count = completion.items.count
+        completionIndex = (min(completionIndex, count - 1) + step + count) % count
+        return .handled
+    }
+
+    private func acceptHighlightedCompletion() -> KeyPress.Result {
+        guard let completion else { return .ignored }
+        accept(completion.items[min(completionIndex, completion.items.count - 1)], of: completion)
+        return .handled
+    }
+
+    /// Writes `item` in place of the typed reference and puts the insertion point after it.
+    private func accept(_ item: QuickAddCompletion.Item, of completion: QuickAddCompletion) {
+        let result = completion.accepting(item, in: model.title)
+        titleFocus.userTyped()
+        model.title = result.line
+        let styled = styledLine(QuickAddEditorText(line: model.title, tokens: model.tokens))
+        text = styled
+        let caret = min(max(result.caret, 0), styled.characters.count)
+        selection = AttributedTextSelection(insertionPoint: styled.characters.index(styled.startIndex, offsetBy: caret))
+        completionIndex = 0
+        dismissedCompletion = nil
+        isTitleFocused = true
+    }
+
+    /// The one character a keystroke inserted into `old` to make `new`, and where.
+    private static func insertedKey(old: String, new: String) -> (Int, Character)? {
+        let before = Array(old)
+        let after = Array(new)
+        guard after.count == before.count + 1 else { return nil }
+        var index = 0
+        while index < before.count, before[index] == after[index] { index += 1 }
+        guard Array(after[(index + 1)...]) == Array(before[index...]) else { return nil }
+        return (index, after[index])
     }
 
     /// Sets the editor's text from the model, with recognised words highlighted, when its

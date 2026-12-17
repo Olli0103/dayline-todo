@@ -250,6 +250,10 @@ public final class QuickAddModel {
     /// only the server knows, or words it reads otherwise). While those words stay in the
     /// line, the device's reading at the next pause keeps them (``keepingServerWords(_:)``).
     @ObservationIgnored private var serverTokens: [QuickAddToken] = []
+    /// Reads the account's labels for ``completion(caret:)``.
+    @ObservationIgnored private var labelLoad: Task<Void, Never>?
+    /// The account's labels as last read, for suggestions while `@name` is typed.
+    public private(set) var knownLabels: [TaskLabel] = []
 
     /// - Parameters:
     ///   - repository: Where the `create` command goes.
@@ -294,6 +298,7 @@ public final class QuickAddModel {
 
     deinit {
         for follower in inlineFollowers { follower.cancel() }
+        labelLoad?.cancel()
     }
 
     // MARK: - Editing
@@ -589,6 +594,28 @@ public final class QuickAddModel {
         self.sourceID = sourceID
         isConfirmingDiscard = false
         isPresented = true
+        refreshLabels()
+    }
+
+    /// Reads the account's labels again, for suggestions; one read at a time.
+    public func refreshLabels() {
+        guard labelLoad == nil else { return }
+        let repository = repository
+        labelLoad = Task { [weak self] in
+            let labels = (try? await repository.currentLabels()) ?? []
+            guard let self else { return }
+            if labels != self.knownLabels { self.knownLabels = labels }
+            self.labelLoad = nil
+        }
+    }
+
+    /// What to suggest while an `@label` or `#project` is typed with the insertion point
+    /// at `caret` (``QuickAddCompletion``); `nil` without recognition or when nothing fits.
+    /// Projects are the ones the user can add tasks to (``projectOptions``).
+    public func completion(caret: Int) -> QuickAddCompletion? {
+        guard parsing != nil, recognitionEnabled() else { return nil }
+        return QuickAddCompletion.suggestions(
+            in: draft.title, caret: caret, labels: knownLabels, projects: projectOptions.map(\.project))
     }
 
     /// Makes `context` the draft's context. The draft takes the context's project and
