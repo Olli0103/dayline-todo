@@ -13,6 +13,10 @@ struct OpenTodoApp: App {
     #if os(macOS)
     /// Handles the Dock menu and waits for pending edits on quit.
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
+    #elseif os(iOS)
+    /// Writes the Home Screen quick actions and gives the scenes their delegate, which
+    /// receives them (WP-24).
+    @UIApplicationDelegateAdaptor(PhoneAppDelegate.self) private var appDelegate
     #endif
     /// The accounts, the sign-in gate, the repository and the sync triggers for this launch
     /// (``AppLaunchMode``): the live account by default (the sign-in flow without one),

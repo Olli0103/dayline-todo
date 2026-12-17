@@ -170,8 +170,23 @@ final class AppExtensionLink {
         return true
     }
 
+    /// Today's open tasks as the Today widget counts them now, for the app icon's quick
+    /// actions (WP-24, ``HomeScreenQuickAction/todayCount(state:queued:now:calendar:)``):
+    /// `nil` while signed out, with nothing open, and before the link started, which it
+    /// never does on fixture data.
+    func todayCount(now: Date = Date()) -> Int? {
+        guard let container else { return nil }
+        return HomeScreenQuickAction.todayCount(
+            state: container.readState(), queued: container.queuedCommands(), now: now, calendar: .autoupdatingCurrent)
+    }
+
+    /// After the widgets' Today state changed (a new list, sign-out, another account).
     private static func reloadWidgets() {
         WidgetCenter.shared.reloadTimelines(ofKind: "TodayWidget")
+        #if os(iOS)
+        // Today's number in the app icon's menu is the widget's (WP-24).
+        AppQuickActions.shared.update()
+        #endif
     }
 
     /// Listens for the "queue changed" notification of a widget or the New Task control
