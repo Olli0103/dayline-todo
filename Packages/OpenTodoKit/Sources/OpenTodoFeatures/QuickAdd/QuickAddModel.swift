@@ -851,7 +851,8 @@ public final class QuickAddModel {
             let saved = QuickAddSavedTask(id: id, task: task)
             lastSaved = saved
             undoFailure = nil
-            reset()
+            // What was typed while the task was written is not part of it (audit D-9).
+            reset(keeping: Self.typedWhileSaving(saving.title, line: draft.title))
             isPresented = false
             onSave?(saved)
             return true
@@ -1017,7 +1018,9 @@ public final class QuickAddModel {
 
     /// A fresh draft in the same context, with new IDs; or the earlier draft that waited for
     /// this one to be finished (``QuickAddDraftProblem/earlierWaiting``).
-    private func reset() {
+    /// - Parameter typed: Text the user typed meanwhile: the fresh draft starts with it, and
+    ///   the earlier draft waits on, as it waits while any task is typed.
+    private func reset(keeping typed: String = "") {
         parseTask?.cancel()
         hints = []
         serverTokens = []
@@ -1027,7 +1030,20 @@ public final class QuickAddModel {
         draft = .new(for: draft.context, today: today)
         phase = .editing
         store.save(nil)
+        guard typed.isEmpty else {
+            title = typed
+            return
+        }
         if let earlier = store.load() { draft = earlier }
+    }
+
+    /// What was typed into `line` while `saved` was being written: what follows the saved
+    /// line, the next task typed on after Return; or the whole line when the saved text was
+    /// changed. Empty when nothing was typed.
+    private static func typedWhileSaving(_ saved: String, line: String) -> String {
+        guard line != saved else { return "" }
+        guard line.hasPrefix(saved) else { return line }
+        return String(line.dropFirst(saved.count)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func failure(for error: any Error) -> Failure {
