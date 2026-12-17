@@ -222,6 +222,29 @@ struct TaskRowPresentationTests {
         #expect(row.due?.isOverdue == false)
     }
 
+    /// Voice Control (audit H-3): "Tap Submit expense report", and for a long title also
+    /// its first words ("Tap Renew passport"), never the whole spoken label with its
+    /// metadata.
+    @Test("Voice Control names a row by its title, and a long title also by its first words")
+    func inputLabels() {
+        let short = Self.row(Self.task(.expenseReport), project: "Work", labels: ["Paperwork"])
+        #expect(short.inputLabels == ["Submit expense report"])
+        var long = Self.task(.buyMilk)
+        long.title = "Renew passport: book an appointment, bring photos"
+        #expect(Self.row(long, project: nil).inputLabels
+            == ["Renew passport: book an appointment, bring photos", "Renew passport"])
+        long.title = "Call the plumber about the kitchen sink"
+        #expect(Self.row(long, project: nil).inputLabels
+            == ["Call the plumber about the kitchen sink", "Call the plumber"])
+        long.title = "  Water   the plants  "
+        #expect(Self.row(long, project: nil).inputLabels == ["Water the plants"])
+        // An encrypted title is named by its placeholder, never by the stored value.
+        var encrypted = Self.task(.buyMilk)
+        encrypted.title = "enc:v1:abcdefghijklmnop"
+        #expect(Self.row(encrypted, project: nil).inputLabels == ["Encrypted title"])
+        #expect(Self.row(encrypted, project: nil, locale: Self.german).inputLabels == ["Verschlüsselter Titel"])
+    }
+
     @Test("Inbox task: title only; synced status is quiet unless asked")
     func minimal() {
         let task = Self.task(.buyMilk)
