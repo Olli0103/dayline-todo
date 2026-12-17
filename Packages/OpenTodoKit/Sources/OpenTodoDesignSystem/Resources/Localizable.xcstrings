@@ -2498,6 +2498,23 @@
         }
       }
     },
+    "Open Link: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link öffnen: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Link: %@"
+          }
+        }
+      }
+    },
     "This comment is too long to send.": {
       "extractionState": "manual",
       "localizations": {

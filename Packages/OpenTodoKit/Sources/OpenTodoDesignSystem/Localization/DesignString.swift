@@ -295,6 +295,9 @@ enum DesignString: String, CaseIterable, Sendable {
     case commentPlaceholder = "Add a comment"
     case commentSend = "Send"
     case commentDelete = "Delete Comment"
+    /// VoiceOver's action for a link in a comment (audit H-12). The argument is the link's
+    /// text.
+    case commentOpenLink = "Open Link: %@"
     case commentTooLong = "This comment is too long to send."
     /// A comment of this device the server has not confirmed yet.
     case commentSending = "Sending…"
