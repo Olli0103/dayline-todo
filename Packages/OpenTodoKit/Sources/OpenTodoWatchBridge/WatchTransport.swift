@@ -45,6 +45,8 @@ public protocol WatchBridgeStorage: Sendable {
     func setAside() throws
     /// The names of the copies set aside, oldest first.
     func setAsideNames() -> [String]
+    /// When the copy `name` was set aside; `nil` when that is not known.
+    func setAsideDate(_ name: String) -> Date?
     /// The data of a copy set aside.
     func loadSetAside(_ name: String) throws -> Data
     /// Deletes a copy set aside (its content was taken over).
@@ -80,6 +82,9 @@ public struct FileWatchBridgeStorage: WatchBridgeStorage {
     /// random part (two in the same moment).
     private var setAsidePrefix: String { fileURL.lastPathComponent + ".unreadable-" }
 
+    /// How many digits of milliseconds since 1970 follow ``setAsidePrefix`` (`%013.0f`).
+    private static let setAsideTimeDigits = 13
+
     public func setAside() throws {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
         let time = String(format: "%013.0f", max(0, Date().timeIntervalSince1970) * 1_000)
@@ -91,6 +96,16 @@ public struct FileWatchBridgeStorage: WatchBridgeStorage {
     public func setAsideNames() -> [String] {
         let names = try? FileManager.default.contentsOfDirectory(atPath: fileURL.deletingLastPathComponent().path)
         return (names ?? []).filter { $0.hasPrefix(setAsidePrefix) }.sorted()
+    }
+
+    /// Read from the name: the milliseconds since 1970 it starts with.
+    public func setAsideDate(_ name: String) -> Date? {
+        guard name.hasPrefix(setAsidePrefix) else { return nil }
+        let digits = name.dropFirst(setAsidePrefix.count).prefix(Self.setAsideTimeDigits)
+        guard digits.count == Self.setAsideTimeDigits, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+            let milliseconds = Double(digits)
+        else { return nil }
+        return Date(timeIntervalSince1970: milliseconds / 1_000)
     }
 
     public func loadSetAside(_ name: String) throws -> Data {
@@ -136,14 +151,17 @@ public final class InMemoryWatchBridgeStorage: WatchBridgeStorage {
         var saveFailure: (any Error & Sendable)?
         var loadFailure: (any Error & Sendable)?
         var setAsideFailure: (any Error & Sendable)?
-        var setAside: [(name: String, data: Data)] = []
+        var setAside: [(name: String, data: Data, date: Date)] = []
         var setAsideCount = 0
     }
 
     private let state: Mutex<State>
+    private let now: @Sendable () -> Date
 
-    public init(data: Data? = nil) {
+    /// - Parameter now: the clock that dates copies set aside (``setAsideDate(_:)``).
+    public init(data: Data? = nil, now: @escaping @Sendable () -> Date = { Date() }) {
         state = Mutex(State(data: data))
+        self.now = now
     }
 
     public var data: Data? { state.withLock { $0.data } }
@@ -176,13 +194,17 @@ public final class InMemoryWatchBridgeStorage: WatchBridgeStorage {
             if let failure = state.setAsideFailure { throw failure }
             guard let data = state.data else { return }
             state.setAsideCount += 1
-            state.setAside.append(("copy-\(state.setAsideCount)", data))
+            state.setAside.append(("copy-\(state.setAsideCount)", data, now()))
             state.data = nil
         }
     }
 
     public func setAsideNames() -> [String] {
         state.withLock { $0.setAside.map(\.name) }
+    }
+
+    public func setAsideDate(_ name: String) -> Date? {
+        state.withLock { $0.setAside.first { $0.name == name }?.date }
     }
 
     public func loadSetAside(_ name: String) throws -> Data {

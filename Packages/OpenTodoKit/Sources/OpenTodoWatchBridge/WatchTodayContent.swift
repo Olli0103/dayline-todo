@@ -21,6 +21,10 @@ public enum WatchDueSummary: Hashable, Sendable {
     case started
     /// No date at all (a task dictated into the Inbox).
     case noDueDate
+    /// A task dictated on this Watch, with the date and time its words named
+    /// (``WatchDictation/Recognised``). It is not in Today's list yet, so the view says it as
+    /// the iPhone's rows do (any day, "Tomorrow, 15:00"), on the account's days.
+    case dictated(Due, dayStartMinutes: Int)
 
     /// - Parameter now: already moved back by the account's day start.
     public init(item: TodaySnapshot.Item, now: Date, calendar: Calendar) {
@@ -155,17 +159,23 @@ public struct WatchTodayContent: Hashable, Sendable {
                 change: queue.latestChange(for: item.id)?.state
             )
         }
+        // A dictated task's title is without the words of the date they named, so the row
+        // shows that date (audit G-8).
+        func makeDictatedRow(_ taskID: TaskID, title: String, due: Due?) -> Row {
+            var row = makeRow(TodaySnapshot.Item(id: taskID, title: title, due: due, isOverdue: false))
+            if let due { row.due = .dictated(due, dayStartMinutes: snapshot.dayStartMinutes ?? 0) }
+            return row
+        }
         overdue = snapshot.items.filter(\.isOverdue).map(makeRow)
         today = snapshot.items.filter { !$0.isOverdue && !$0.isInEvening }.map(makeRow)
         evening = snapshot.items.filter { !$0.isOverdue && $0.isInEvening }.map(makeRow)
         addedToInbox = queue.dictated
             .filter { !snapshotIDs.contains($0.taskID) }
-            .map { makeRow(TodaySnapshot.Item(id: $0.taskID, title: $0.title, due: nil, isOverdue: false)) }
+            .map { makeDictatedRow($0.taskID, title: $0.title, due: $0.due) }
         let waiting = queue.unassigned
         unassigned = waiting.map { change in
-            var row = makeRow(
-                TodaySnapshot.Item(
-                    id: change.taskID, title: change.command.dictatedTitle ?? "", due: nil, isOverdue: false))
+            var row = makeDictatedRow(
+                change.taskID, title: change.command.dictatedTitle ?? "", due: change.command.recognised?.due)
             row.unassignedCommandID = change.id
             return row
         }

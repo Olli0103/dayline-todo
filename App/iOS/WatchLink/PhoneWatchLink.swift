@@ -74,10 +74,14 @@ final class PhoneWatchLink {
     }
 
     /// Settings › Send Today Now: publishes the open account's Today again, even if it did
-    /// not change.
-    func sendTodayNow() async {
-        await accounts?.republish()
+    /// not change. `true` only when WatchConnectivity took it (audit G-9): not when no Watch
+    /// app is there to send to, the session failed, or Today is not ready yet. Then it goes
+    /// out later by itself (activation, the Watch app installed, the next change).
+    @discardableResult
+    func sendTodayNow() async -> Bool {
+        let handoff = await accounts?.republish()
         await updateStatus()
+        return handoff == .accepted
     }
 
     /// Reads the session's state and when Today was last sent, for ``status``.

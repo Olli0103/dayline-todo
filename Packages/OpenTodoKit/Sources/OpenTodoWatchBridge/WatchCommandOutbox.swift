@@ -13,13 +13,20 @@ import OpenTodoModel
 ///   even that fails, the change is only in memory (``isPersisted``).
 /// - **Damaged, or of a newer app version** (read, but does not decode): it is set aside at once.
 /// - Copies set aside are tried again at every launch, and their changes taken over once they
-///   can be read (after an app update, for example). ``WatchCommandQueue/unreadableSince``
-///   tells the user until then.
+///   can be read (after an app update, for example), in time order with the queue's own
+///   (``WatchCommandQueue/merge(earlier:)``). ``WatchCommandQueue/unreadableSince`` tells the
+///   user until then. A copy that still does not decode after ``setAsideLifetime`` is deleted
+///   (audit G-11), and the notice with the last one.
 ///
 /// The Watch's Today model owns one and hands each ``WatchDelivery`` it returns to the
 /// WatchConnectivity link. Main-actor bound, like the model.
 @MainActor
 public final class WatchCommandOutbox {
+    /// How long a copy set aside that does not decode is tried again before it is deleted
+    /// (audit G-11). A month covers app updates that bring a newer format along; a copy that
+    /// cannot be read at all right now (a load error) is kept, since that may pass.
+    public static let setAsideLifetime: TimeInterval = 30 * 24 * 3_600
+
     public private(set) var queue: WatchCommandQueue
     public let policy: WatchResendPolicy
     /// `false` after the last save failed (the queue is still held in memory and saved
@@ -183,28 +190,39 @@ public final class WatchCommandOutbox {
     }
 
     /// Takes over the copies set aside that can be read by now. A copy is deleted only once
-    /// its changes are saved. `true` when there was one.
+    /// its changes are saved, or when it still does not decode after ``setAsideLifetime``.
+    /// `true` when changes were taken over.
     @discardableResult
     private func recoverCopies() -> Bool {
         guard !isStoredQueueUnread else { return false }
         var recovered: [String] = []
+        var expired = 0
         let names = storage.setAsideNames()
-        // The latest first: each goes in front of what is there already.
+        // The latest first: at the same moment, an older copy's change goes first.
         for name in names.reversed() {
-            guard let data = try? storage.loadSetAside(name),
-                let copy = try? WatchMessageCoder.decode(WatchCommandQueue.self, from: data)
-            else { continue }
+            guard let data = try? storage.loadSetAside(name) else { continue }
+            guard let copy = try? WatchMessageCoder.decode(WatchCommandQueue.self, from: data) else {
+                if isExpired(name), (try? storage.removeSetAside(name)) != nil { expired += 1 }
+                continue
+            }
             queue.merge(earlier: copy)
             recovered.append(name)
         }
-        if recovered.count == names.count { retriesCopies = false }
-        guard !recovered.isEmpty else { return false }
-        if recovered.count == names.count { queue.unreadableSince = nil }
+        let isEverythingRead = recovered.count + expired == names.count
+        if isEverythingRead { retriesCopies = false }
+        guard !recovered.isEmpty || expired > 0 else { return false }
+        if isEverythingRead { queue.unreadableSince = nil }
         persist()
         if isPersisted {
             for name in recovered { try? storage.removeSetAside(name) }
         }
-        return true
+        return !recovered.isEmpty
+    }
+
+    /// Set aside longer than ``setAsideLifetime`` ago. A copy of unknown age is kept.
+    private func isExpired(_ name: String) -> Bool {
+        guard let setAsideAt = storage.setAsideDate(name) else { return false }
+        return now().timeIntervalSince(setAsideAt) > Self.setAsideLifetime
     }
 
     private func persist() {

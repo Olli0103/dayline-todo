@@ -137,11 +137,16 @@ public final class PhoneWatchAccountLink {
 
     /// Sends the current state to the Watch again, even if unchanged: "Send Today Now", the
     /// session activated, another Watch paired or the Watch app installed.
-    public func republish() async {
+    ///
+    /// Returns what became of it (``PhoneWatchBridge/republish()``): only ``WatchHandoff/accepted``
+    /// went to WatchConnectivity, so only then may Send Today Now say it was sent (audit G-9).
+    /// `nil` when nothing went out now: no account yet, or no Today of the open one yet.
+    @discardableResult
+    public func republish() async -> WatchHandoff? {
         switch state {
         case .open: await bridge?.republish()
         case let .signedOut(since): publishSignedOut(at: since)
-        case .idle: break
+        case .idle: nil
         }
     }
 
@@ -158,11 +163,13 @@ public final class PhoneWatchAccountLink {
         bridge = nil
     }
 
-    private func publishSignedOut(at date: Date, isRequested: Bool = false) {
+    @discardableResult
+    private func publishSignedOut(at date: Date, isRequested: Bool = false) -> WatchHandoff? {
         var snapshot = TodaySnapshot.signedOut(at: date)
         snapshot.order = sequence.next()
-        guard let envelope = try? WatchEnvelope.snapshot(snapshot) else { return }
-        transport.updateLatest(envelope)
+        guard let envelope = try? WatchEnvelope.snapshot(snapshot) else { return nil }
+        let handoff = transport.updateLatest(envelope)
         if isRequested, transport.isReachable { transport.sendNow(envelope) }
+        return handoff
     }
 }

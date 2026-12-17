@@ -200,15 +200,17 @@ struct SnapshotOrderTests {
         #expect(store.snapshot == corrected)
     }
 
-    @Test("A new series (a new installation) and an updated or older iPhone app are taken")
+    @Test("A new series (a new installation) and an updated or older iPhone app are taken when not older")
     func series() {
         let held = snapshot(order: order(900))
-        #expect(snapshot(at: Times.at(-60), order: order(1, "other")).supersedes(held))
-        #expect(snapshot(order: order(1)).supersedes(snapshot()))
+        #expect(snapshot(at: Times.at(60), order: order(1, "other")).supersedes(held, now: Times.now))
+        // Audit G-6: numbers of two series say nothing, so an older one is not taken.
+        #expect(!snapshot(at: Times.at(-60), order: order(1, "other")).supersedes(held, now: Times.now))
+        #expect(snapshot(order: order(1)).supersedes(snapshot(), now: Times.now))
         // Without a number, by time as before.
-        #expect(snapshot(at: Times.at(60)).supersedes(held))
-        #expect(!snapshot(at: Times.at(-60)).supersedes(held))
-        #expect(snapshot(order: order(1)).supersedes(.none))
+        #expect(snapshot(at: Times.at(60)).supersedes(held, now: Times.now))
+        #expect(!snapshot(at: Times.at(-60)).supersedes(held, now: Times.now))
+        #expect(snapshot(order: order(1)).supersedes(.none, now: Times.now))
     }
 
     @Test("Numbers grow over restarts; a lost or unwritable count starts a new series")
@@ -357,6 +359,22 @@ struct WatchRefreshTests {
         #expect(moved.takeSnapshotRequest(isPhoneReachable: true) != nil)
         clock.advance(by: -days(2))
         #expect(moved.takeSnapshotRequest(isPhoneReachable: true) != nil)
+    }
+
+    @Test("Signed out on the iPhone, the Watch does not keep asking: an opened account sends its Today (audit G-7)")
+    func signedOutDoesNotAsk() {
+        let store = makeStore(.signedOut(at: clock.now))
+        #expect(store.takeSnapshotRequest(isPhoneReachable: true) == nil)
+        for _ in 0..<12 {
+            clock.advance(by: 31 * 60)
+            #expect(store.takeSnapshotRequest(isPhoneReachable: true) == nil)
+        }
+        clock.advance(by: days(1))
+        #expect(store.takeSnapshotRequest(isPhoneReachable: true) == nil)
+        // Signed in again: an old snapshot of the account is asked for as before.
+        store.receive(.snapshot(snapshot(at: clock.now)))
+        clock.advance(by: 31 * 60)
+        #expect(store.takeSnapshotRequest(isPhoneReachable: true) != nil)
     }
 
     @Test("Out of reach, an overdue status query does not wake the app every second")

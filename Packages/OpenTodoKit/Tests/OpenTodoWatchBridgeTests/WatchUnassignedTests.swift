@@ -118,11 +118,59 @@ struct WatchUnassignedTests {
         #expect(store.capture(WatchDictation(line: "  "), startedFor: account) == .blank)
         let long = String(repeating: "word ", count: 5_000)
         #expect(store.capture(WatchDictation(line: long), startedFor: account) == .tooLong)
-        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
-        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: account) == .otherAccount)
         store.receive(.snapshot(.signedOut(at: Times.at(120))))
-        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: account) == .signedOut)
+        // Begun while signed out: there never was an account to add it to.
+        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: store.phoneAccount) == .signedOut)
         #expect(store.queue.changes.isEmpty)
+    }
+
+    @Test("Begun for one account, saved after another opened: kept for no account, the user decides (audit G-12)")
+    func captureAcrossAccountSwitch() throws {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        let began = store.phoneAccount
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: began) == nil)
+        #expect(store.content().unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(store.content().assignmentOffer?.accountKey == "account-b")
+        #expect(store.delivery(isPhoneReachable: true, force: true) == nil, "Never sent to B unasked")
+        #expect(makeStore().content().unassigned.count == 1, "Kept on disk")
+    }
+
+    @Test("Begun for an account, saved after the iPhone signed out: kept on the Watch (audit G-12)")
+    func captureAcrossSignOut() {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        let began = store.phoneAccount
+        store.receive(.snapshot(.signedOut(at: Times.at(60))))
+        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: began) == nil)
+        #expect(store.content().unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(store.content().assignmentOffer == nil, "No account to add it to yet")
+        #expect(!store.acceptsChanges, "Still nothing new while signed out")
+    }
+
+    @Test("A dictated task the iPhone never received stays at a switch; other unsent changes go (audit G-12)")
+    func unsentCaptureSurvivesSwitch() throws {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        let dictation = WatchDictation("Buy stamps tomorrow", now: Times.now, calendar: Times.calendar)
+        #expect(store.addFromDictation(dictation))
+        #expect(store.addFromDictation("Call the plumber"))
+        #expect(store.complete(Tasks.today.id))
+        let received = try #require(store.queue.changes.last { $0.command.kind == .createFromDictation }?.id)
+        #expect(store.receive(.ack(.received(received))), "The plumber reached A's iPhone")
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+
+        #expect(store.content().unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(store.discarded?.count == 1, "Only the completion was dropped unsent")
+        #expect(store.delivery(isPhoneReachable: true, force: true) == nil, "Never sent to B unasked")
+        let kept = try #require(store.queue.unassigned.first)
+        #expect(kept.command.recognised == dictation.recognised, "With the date its words named")
+
+        #expect(store.assign(try #require(store.content().assignmentOffer)))
+        let delivery = try #require(store.delivery(isPhoneReachable: true, force: true))
+        #expect(delivery.commands.map(\.id) == [kept.id], "The same command, created once")
+        #expect(delivery.commands.first?.accountKey == "account-b")
     }
 }
 
@@ -141,6 +189,12 @@ struct WatchUnreadableQueueTests {
     }
 
     private func ids(_ outbox: WatchCommandOutbox) -> [CommandID] { outbox.queue.changes.map(\.id) }
+
+    private func stored(_ commands: WatchCommand...) throws -> Data {
+        var queue = WatchCommandQueue()
+        for command in commands { queue.enqueue(command, now: command.issuedAt) }
+        return try WatchMessageCoder.encode(queue)
+    }
 
     @Test("Nothing stored is an empty queue, not an unreadable one")
     func missing() {
@@ -227,9 +281,11 @@ struct WatchUnreadableQueueTests {
         #expect(storage.setAsideNames().isEmpty)
     }
 
-    @Test("Recovered changes of another account are dropped, never sent")
+    @Test("Recovered changes of another account are never sent: a dictated task waits for the user, the rest go")
     func otherAccount() {
-        makeOutbox().submit(command("c1"))
+        let outbox = makeOutbox()
+        outbox.submit(command("c1"))
+        outbox.submit(.complete(Tasks.today.id, id: "c2", issuedAt: Times.now, accountKey: fixtureAccountKey))
         storage.setLoadFailure(TestFailure.diskFull)
         let store = WatchTodayStore(
             outbox: makeOutbox(), snapshotStorage: InMemoryWatchBridgeStorage(), calendar: Times.calendar,
@@ -237,8 +293,86 @@ struct WatchUnreadableQueueTests {
         store.receive(.snapshot(snapshot("another-account")))
         storage.setLoadFailure(nil)
         #expect(store.refreshDay())
-        #expect(store.queue.changes.isEmpty)
-        #expect(store.discarded?.count == 1)
+        #expect(store.queue.unassigned.map(\.id) == ["c1"])
+        #expect(store.queue.changes.count == 1)
+        #expect(store.discarded?.count == 1, "The completion")
+        #expect(store.delivery(isPhoneReachable: true, force: true) == nil)
+    }
+
+    @Test("Recovered changes go where their time puts them, not in front of newer ones (audit G-10)")
+    func recoveredInTimeOrder() throws {
+        let task = Tasks.today.id
+        // Two copies whose names sort against their times: the Watch's clock was set back
+        // between the two, so the copy with the later change comes first.
+        try storage.save(stored(.complete(task, id: "late", issuedAt: Times.at(120), accountKey: fixtureAccountKey)))
+        try storage.setAside()
+        try storage.save(stored(command("early")))
+        try storage.setAside()
+        // The queue on disk: a reopen made between them.
+        try storage.save(stored(.uncomplete(task, id: "middle", issuedAt: Times.at(60), accountKey: fixtureAccountKey)))
+
+        let outbox = makeOutbox()
+        #expect(ids(outbox) == ["early", "middle", "late"])
+        #expect(storage.setAsideNames().isEmpty)
+        #expect(outbox.queue.isCompleted(task, base: false), "The latest change wins: completed at 120")
+        let delivery = try #require(outbox.delivery(isPhoneReachable: true, force: true, forAccount: fixtureAccountKey))
+        #expect(delivery.commands.map(\.id) == ["early", "middle", "late"], "The iPhone applies them in time order")
+        #expect(ids(makeOutbox()) == ["early", "middle", "late"], "Saved in that order")
+    }
+
+    @Test("Read later, a stored change newer than one made meanwhile goes after it")
+    func storedAfterMeanwhile() throws {
+        try storage.save(
+            stored(.complete(Tasks.today.id, id: "stored", issuedAt: Times.at(120), accountKey: fixtureAccountKey)))
+        storage.setLoadFailure(TestFailure.diskFull)
+        storage.setSetAsideFailure(TestFailure.diskFull)
+        let outbox = makeOutbox()
+        outbox.submit(command("meanwhile"))
+        storage.setLoadFailure(nil)
+        #expect(outbox.retryLoading())
+        #expect(ids(outbox) == ["meanwhile", "stored"])
+    }
+
+    @Test("A copy that never becomes readable goes after its lifetime, and the notice with it (audit G-11)")
+    func expiredCopy() throws {
+        let damaged = InMemoryWatchBridgeStorage(data: Data("{ half a file".utf8), now: clock.closure)
+        #expect(makeOutbox(damaged).queue.unreadableSince == Times.now)
+        #expect(damaged.setAsideNames().count == 1)
+
+        clock.advance(by: WatchCommandOutbox.setAsideLifetime - 60)
+        #expect(makeOutbox(damaged).queue.unreadableSince == Times.now)
+        #expect(damaged.setAsideNames().count == 1, "Still tried at every launch")
+
+        clock.advance(by: 120)
+        let outbox = makeOutbox(damaged)
+        #expect(damaged.setAsideNames().isEmpty)
+        #expect(outbox.queue.unreadableSince == nil)
+        #expect(makeOutbox(damaged).queue.unreadableSince == nil, "Saved")
+    }
+
+    @Test("An old copy that can be read by now is taken over, not dropped")
+    func oldReadableCopy() throws {
+        let copies = InMemoryWatchBridgeStorage(now: clock.closure)
+        try copies.save(stored(command("c1")))
+        try copies.setAside()
+        clock.advance(by: WatchCommandOutbox.setAsideLifetime * 2)
+        #expect(ids(makeOutbox(copies)) == ["c1"])
+        #expect(copies.setAsideNames().isEmpty)
+    }
+
+    @Test("A file copy's name says when it was set aside")
+    func fileCopyDate() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = FileWatchBridgeStorage(fileURL: folder.appendingPathComponent("watch-outbox.json"))
+        try file.save(Data("one".utf8))
+        let before = Date()
+        try file.setAside()
+        let name = try #require(file.setAsideNames().first)
+        let date = try #require(file.setAsideDate(name))
+        #expect(abs(date.timeIntervalSince(before)) < 5)
+        #expect(file.setAsideDate("watch-outbox.json.unreadable-not-a-time") == nil)
+        #expect(file.setAsideDate("other.json") == nil)
     }
 
     @Test("Files: a copy next to the queue, found again at the next launch")

@@ -78,6 +78,63 @@ struct WatchHandoffTests {
         #expect(transport.snapshots.last?.items.map(\.id) == [Tasks.today.id])
         #expect(await bridge.lastSentAt == Times.at(120))
     }
+
+    @Test("Send Today Now reports what became of the snapshot, so a skipped one is never called sent (audit G-9)")
+    func republishReportsHandoff() async {
+        let bridge = makeBridge()
+        #expect(await bridge.republish() == nil, "No Today from the Repository yet: nothing went out")
+
+        transport.setLatestResult(.skipped)
+        await bridge.todayChanged(Tasks.buckets)
+        #expect(await bridge.republish() == .skipped)
+        transport.setLatestResult(.failed)
+        #expect(await bridge.republish() == .failed)
+        transport.setLatestResult(.accepted)
+        #expect(await bridge.republish() == .accepted)
+
+        bridge.close()
+        #expect(await bridge.republish() == nil, "Closed: nothing goes out")
+    }
+
+    @Test("Send Today Now while Watch commands wait for the Repository's Today: not sent yet")
+    func republishWhileAwaitingToday() async {
+        let timing = PhoneWatchBridge.Timing(
+            snapshotInterval: 0, bucketsTimeout: 2, sleep: { _ in try await Task.sleep(for: .seconds(3_600)) })
+        let bridge = PhoneWatchBridge(
+            transport: transport, storage: InMemoryWatchBridgeStorage(), port: port.port,
+            accountKey: fixtureAccountKey, calendar: Times.calendar, timing: timing, now: { Times.now })
+        await bridge.todayChanged(Tasks.buckets)
+        await bridge.receive(commandsEnvelope(.complete(Tasks.today.id, id: "cmd-1", issuedAt: Times.now)))
+        #expect(await bridge.republish() == nil, "It goes out with the next Today, or after the timeout")
+    }
+
+    @Test("The account link reports the handoff of the open account's Today and of the signed-out state")
+    @MainActor
+    func linkReportsHandoff() async throws {
+        let link = PhoneWatchAccountLink(
+            transport: transport, calendar: Times.calendar, timing: .immediate, now: { Times.now })
+        #expect(await link.republish() == nil, "Not told about an account yet")
+
+        let account = PhoneWatchAccountLink.Account(
+            key: fixtureAccountKey, storage: InMemoryWatchBridgeStorage(), port: port.port)
+        link.open(
+            account,
+            feeds: PhoneWatchAccountLink.Feeds(
+                today: AsyncStream { _ in }, completedToday: nil, statusChanges: AsyncStream { _ in }))
+        #expect(await link.republish() == nil, "No Today from the Repository yet")
+        let bridge = try #require(link.bridge)
+        await bridge.todayChanged(Tasks.buckets)
+        transport.setLatestResult(.skipped)
+        #expect(await link.republish() == .skipped)
+        transport.setLatestResult(.accepted)
+        #expect(await link.republish() == .accepted)
+
+        link.signOut()
+        transport.setLatestResult(.failed)
+        #expect(await link.republish() == .failed)
+        transport.setLatestResult(.accepted)
+        #expect(await link.republish() == .accepted)
+    }
 }
 
 /// Issue #405: the sender keeps the encoded snapshot within its byte budget.

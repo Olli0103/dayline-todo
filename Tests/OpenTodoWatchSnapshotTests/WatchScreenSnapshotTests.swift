@@ -13,6 +13,17 @@ struct WatchScreenSnapshotTests {
         case today, detail, capture, confirmation, signedOut, allDone, overdue
         /// The review page of a dictation whose words named a date and a time (issue #350).
         case confirmationWithDate
+        /// A task dictated on the Watch, in Added to Inbox with the date its words named
+        /// (audit G-8), still on the Watch.
+        case addedToInbox
+    }
+
+    /// How a screen is drawn: at the default text size, at a large accessibility size, and in
+    /// Always On (default size), where task titles are redacted (audit G-5).
+    enum Variant: String, CaseIterable {
+        case regular = "default"
+        case ax3
+        case alwaysOn
     }
 
     /// Exercise the renderer and comparator independently of any recorded reference.
@@ -57,23 +68,33 @@ struct WatchScreenSnapshotTests {
             snapshot = TodaySnapshot(generatedAt: now, items: [completed])
         case .overdue:
             snapshot = TodaySnapshot(generatedAt: now, items: [overdue])
+        case .addedToInbox:
+            // An account is open on the iPhone, so the dictated task is for it.
+            snapshot = TodaySnapshot(generatedAt: now, items: [task], accountKey: "fixture-account")
         default:
             snapshot = TodaySnapshot(generatedAt: now, items: [task])
         }
+        let store = WatchTodayStore.inMemory(snapshot: snapshot, calendar: calendar, now: { now })
+        if screen == .addedToInbox {
+            // "… tomorrow 15:00", while the iPhone is out of reach: "Saved on Watch".
+            #expect(store.addFromDictation(store.dictation(task.title + " tomorrow 15:00")))
+        }
         let model = WatchTodayModel(
-            store: .inMemory(snapshot: snapshot, calendar: calendar, now: { now }), link: SimulatedPhoneLink())
+            store: store, link: SimulatedPhoneLink(isPhoneReachable: screen != .addedToInbox))
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("__Snapshots__/WatchScreenSnapshotTests")
-        for size in [DynamicTypeSize.large, .accessibility3] {
+        for variant in Variant.allCases {
             let view = content(for: screen, model: model, task: task)
                 .padding(.horizontal, 8)
-                .environment(\.dynamicTypeSize, size)
+                // As at the root of the app: the accent, and Always On's redaction.
+                .watchAppearance()
+                .environment(\.isLuminanceReduced, variant == .alwaysOn)
+                .environment(\.dynamicTypeSize, variant == .ax3 ? .accessibility3 : .large)
                 .environment(\.locale, locale)
                 .environment(\.calendar, calendar)
                 .environment(\.timeZone, calendar.timeZone)
                 .environment(\.watchReferenceTime, now)
-            let name = [display.rawValue, size.isAccessibilitySize ? "ax3" : "default", language.rawValue]
-                .joined(separator: "-")
+            let name = [display.rawValue, variant.rawValue, language.rawValue].joined(separator: "-")
             if let failure = verifySnapshot(
                 of: view, as: watchImage(on: display), named: name, snapshotDirectory: folder.path,
                 testName: screen.rawValue)
@@ -99,10 +120,19 @@ struct WatchScreenSnapshotTests {
             let dictation = model.dictation(task.title + " tomorrow 15:00")
             WatchCaptureConfirmationContent(title: dictation.title, due: dictation.due, removeDate: {}, add: {})
         case .today, .signedOut, .allDone, .overdue:
-            // ImageRenderer draws SwiftUI content. Unwrap the production List's sections
-            // so system list hosting and navigation chrome do not become placeholders.
+            list(of: model)
+        case .addedToInbox:
+            // Only the last group, so the dictated row is in the picture on 40 mm.
+            list(of: model, lastGroupOnly: true)
+        }
+    }
+
+    /// ImageRenderer draws SwiftUI content. Unwrap the production List's sections so system
+    /// list hosting and navigation chrome do not become placeholders.
+    private func list(of model: WatchTodayModel, lastGroupOnly: Bool = false) -> some View {
+        Group(sections: WatchTodayView(model: model).sections) { sections in
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(sections: WatchTodayView(model: model).sections) { section in
+                ForEach(lastGroupOnly ? Array(sections.suffix(1)) : Array(sections)) { section in
                     section.header.font(.headline)
                     ForEach(subviews: section.content) { row in
                         row.padding(6)
@@ -112,8 +142,8 @@ struct WatchScreenSnapshotTests {
                     section.footer.font(.footnote).foregroundStyle(.secondary)
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
-            .buttonStyle(.plain)
         }
+        .fixedSize(horizontal: false, vertical: true)
+        .buttonStyle(.plain)
     }
 }
