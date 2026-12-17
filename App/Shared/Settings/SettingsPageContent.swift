@@ -511,6 +511,8 @@ private struct ShortcutsSettings: View {
         // Quick Entry's own global shortcut (issue #309), then the Shortcuts app's route,
         // which stays.
         QuickEntryShortcutSection(model: QuickEntryController.shared.shortcut)
+        // The shortcut works while Dayline is open: it can open at login (audit F-8).
+        OpenAtLoginSection()
         Section {
             Text("1. In the Shortcuts app, make a shortcut with Dayline's “New Task” action.", tableName: "Settings")
             Text("2. Open the shortcut's details and choose Add Keyboard Shortcut.", tableName: "Settings")
