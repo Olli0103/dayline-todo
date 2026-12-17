@@ -162,9 +162,9 @@ struct TaskListScaffold<Rows: View, Empty: View>: View {
                 }
                 .listKind(kind)
                 .restoresRowFocus(rowIDs: rowIDs)
-                // A completed row, kept for 0.35 s with its circle filled and its title struck through (TaskRow), slides
-                // out; with Reduce Motion it has faded out by itself and the list doesn't
-                // animate (owner decision of 2026-12-10).
+                // A completed row, its circle filled and its title struck through from the tap
+                // (TaskRow), slides out once the completion is stored (issue #36); with Reduce
+                // Motion the list doesn't animate.
                 .animation(reduceMotion ? nil : .default, value: rowIDs)
                 .syncRefreshable()
                 .environment(\.scrollTracker, tracker)

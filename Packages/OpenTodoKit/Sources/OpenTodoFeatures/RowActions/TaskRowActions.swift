@@ -172,8 +172,8 @@ extension TaskLists {
     }
 
     /// Completes (or reopens) `task` from its row: the leading swipe or the context
-    /// menu. Plays the list's completion haptic (``UndoCoordinator/completionFeedbackCount``),
-    /// because the row's own circle, which plays one when tapped, was not used.
+    /// menu. Plays the list's completion haptic (``UndoCoordinator/completionFeedbackCount``)
+    /// once the completion is stored, as the row's circle does (issue #36).
     @discardableResult
     public func toggleCompletionFromRow(_ task: TaskItem) async -> Bool {
         await undo.toggleCompletion(of: task, playsFeedback: true)

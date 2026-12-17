@@ -147,7 +147,7 @@ public final class FiltersAndLabelsModel {
     /// Completes the task with undo toast. Nothing in a project the user may only view.
     public func toggleCompletion(of task: TaskItem) async {
         guard !lists.team.isReadOnly(task) else { return }
-        await lists.undo.toggleCompletion(of: task, playsFeedback: false)
+        await lists.undo.toggleCompletion(of: task, playsFeedback: true)
     }
 
     // MARK: Observing

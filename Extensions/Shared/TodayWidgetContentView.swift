@@ -22,7 +22,7 @@ enum TodayWidgetSize: String, CaseIterable, Sendable {
 /// "Today" with the open count, the rows and "N more" (WP-51).
 ///
 /// It lists as many rows as fit the widget's height at the current text size (issue #392):
-/// the header and the "N more" line are always there in full, and rows that do not fit are
+/// the header shows the count. When at least one row fits, the remaining rows are
 /// left out and counted in "N more". Before, a fixed number of rows per size could be
 /// taller than the widget, which then cut off the header at the top and "N more" at the
 /// bottom.
@@ -59,8 +59,7 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
                 }
             case .ready:
                 // The first list that fits the height: the most rows first, then one row
-                // fewer each time. The last one has no row at all, only the header and
-                // "N more"; it is what remains when not even one row fits.
+                // fewer each time. The header alone already reports the full count (#38).
                 ViewThatFits(in: .vertical) {
                     ForEach(rowCounts, id: \.self) { count in
                         list(rows: count)
@@ -91,7 +90,7 @@ struct TodayWidgetContentView<CompleteButton: View>: View {
                     row: row, link: content.link(to: row), date: date, compact: size == .small, bundle: bundle, calendar: calendar,
                     completeButton: completeButton)
             }
-            if more > 0 {
+            if count > 0 && more > 0 {
                 Text("\(more) more", tableName: "Widgets", bundle: bundle)
                     .font(.caption)
                     .foregroundStyle(.secondaryText)
@@ -158,23 +157,14 @@ private struct TodayWidgetHeader: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        let stack =
-            !showsAdd && typeSize.isAccessibilitySize
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
-            : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
-        stack {
-            Text("Today", tableName: "Widgets", bundle: bundle)
-                .font(.headline)
-                .foregroundStyle(.tint)
-                .widgetAccentable()
-                .lineLimit(1)
-            if content.status == .ready {
-                Text(content.openCount, format: .number)
-                    .font(.headline)
-                    .foregroundStyle(.secondaryText)
-                    .lineLimit(1)
-                    .contentTransition(.numericText())
+        HStack(alignment: .firstTextBaseline) {
+            // Measure the words and digits together, leaving Add its own target. The
+            // vertical fallback can scale each line independently on narrow widgets.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline) { heading }
+                VStack(alignment: .leading, spacing: 0) { heading }
             }
+            .accessibilityElement(children: .combine)
             if showsAdd || !typeSize.isAccessibilitySize { Spacer(minLength: 0) }
             if showsAdd, content.status == .ready {
                 Link(destination: ExtensionLink.quickAdd.url) {
@@ -189,6 +179,21 @@ private struct TodayWidgetHeader: View {
         // Keep the day and count readable together even on a small widget at AX sizes.
         .minimumScaleFactor(0.5)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var heading: some View {
+        Text("Today", tableName: "Widgets", bundle: bundle)
+            .font(.headline)
+            .foregroundStyle(.tint)
+            .widgetAccentable()
+            .lineLimit(1)
+        if content.status == .ready {
+            Text(content.openCount, format: .number)
+                .font(.headline)
+                .foregroundStyle(.secondaryText)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+        }
     }
 }
 

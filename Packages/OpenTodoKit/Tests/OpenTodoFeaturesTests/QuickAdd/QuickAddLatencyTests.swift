@@ -133,6 +133,18 @@ struct QuickAddLatencyTests {
 
     @Test("A server that fails or never answers leaves the device's reading, and saving does not wait")
     func silentServer() async throws {
+        // A final dictation correction immediately followed by Return, before any preview (#4).
+        let immediate = StagedParser()
+        let (entry, _, entryRun) = makeModel(immediate)
+        defer { entryRun.cancel() }
+        entry.title = "Call Anne"
+        entry.title = "Call Anna p2"
+        #expect(immediate.previews.isEmpty)
+        #expect(await entry.save())
+        let saved = try #require(entry.lastSaved?.task)
+        #expect(saved.title == "Call Anna" && saved.priority == 2)
+        #expect(immediate.requests.isEmpty)
+
         let failing = StagedParser(answersAtOnce: true, fails: true)
         let (first, _, firstRun) = makeModel(failing)
         defer { firstRun.cancel() }

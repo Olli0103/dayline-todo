@@ -446,6 +446,27 @@ class RangeTests(unittest.TestCase):
         self.assertLess(feed.index("#v0-1-0-2<"), feed.index("#v0-1-0<"))
         self.assertEqual((self.repo.root / "notes.md").read_text(), "### Improved\n- Later improvement.\n")
 
+    def test_interrupted_tag_rebuilds_every_output_from_the_saved_page(self) -> None:
+        self.repo.commit("Feature (#1)")
+        self.repo.commit("Internal (#3)")
+        self.repo.commit("Fix (#2)")
+        self.repo.git("tag", "v0.1.0")
+        self.release("v0.1.0")
+        paths = [self.repo.root / name for name in (
+            changelog.CHANGELOG_PAGE, changelog.FEED, changelog.TESTER_NOTES, "notes.md"
+        )]
+        expected = [path.read_bytes() for path in paths]
+        for data in expected:
+            self.assertLess(data.index(b"First feature."), data.index(b"First fix."))
+            self.assertNotIn(b"Internal", data)
+        # Simulate interruption just after the HTML was saved.
+        for path in paths[1:]:
+            path.unlink()
+        self.repo.commit("Later improvement (#4)")
+        self.assertFalse(self.release("v0.1.0").new_entry)
+        self.assertEqual([path.read_bytes() for path in paths], expected)
+        self.assertEqual(self.release("v0.1.0").changed, [])
+
     def test_running_twice_keeps_the_entry_and_its_edits(self) -> None:
         self.repo.commit("WP-1: First feature (#1)")
         self.repo.git("tag", "v0.1.0")
@@ -543,6 +564,20 @@ class BuildTests(unittest.TestCase):
         again = self.build("20261211.1200")
         self.assertFalse(again.new_entry)
         self.assertEqual((again.since, again.pulls, again.changed), (built, [3], []))
+
+    def test_rerun_cannot_mix_a_saved_build_with_later_tester_instructions(self) -> None:
+        self.repo.commit("Initial commit")
+        first = self.head()
+        self.repo.commit("Fix (#2)")
+        built = self.head()
+        self.build("42", since=first)
+        notes = self.repo.root / changelog.TESTER_NOTES
+        before = notes.read_bytes()
+        self.repo.commit("Later (#3)")
+        with self.assertRaisesRegex(changelog.ChangelogError, "already belongs to"):
+            self.build("42", since=first)
+        self.assertEqual(notes.read_bytes(), before)
+        self.assertEqual(self.build("42", since=first, until=built).changed, [])
 
     def test_auto_needs_a_data_commit(self) -> None:
         self.repo.commit("WP-1: First feature (#1)")

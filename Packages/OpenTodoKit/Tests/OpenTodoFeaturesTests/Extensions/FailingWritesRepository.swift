@@ -1,0 +1,87 @@
+import Foundation
+import OpenTodoFixtures
+import OpenTodoModel
+import OpenTodoRepository
+import Synchronization
+
+/// A fixture repository whose writes fail where `fails` says, as if the database could
+/// not be written (or with `error`): for a create, or one subtask of a cascade (issue #37).
+/// Everything else is the fixture's.
+struct FailingWritesRepository: Repository {
+    let base: FixtureRepository
+    /// Whether a command fails; read on every `perform`, so a test can change its mind.
+    let fails: @Sendable (Command) -> Bool
+    /// What a failing command throws: by default as if the database could not be written.
+    let error: any Error & Sendable
+
+    init(
+        base: FixtureRepository, error: any Error & Sendable = AppError.offline,
+        fails: @escaping @Sendable (Command) -> Bool
+    ) {
+        self.base = base
+        self.error = error
+        self.fails = fails
+    }
+
+    func perform(_ command: Command) async throws -> CommandID {
+        if fails(command) { throw error }
+        return try await base.perform(command)
+    }
+
+    func today() -> AsyncStream<TodayBuckets> { base.today() }
+    func upcoming() -> AsyncStream<[UpcomingDay]> { base.upcoming() }
+    func planned() -> AsyncStream<[TaskItem]> { base.planned() }
+    func openTaskCounts() -> AsyncStream<OpenTaskCounts> { base.openTaskCounts() }
+    func inbox() -> AsyncStream<[TaskItem]> { base.inbox() }
+    func projects() -> AsyncStream<[Project]> { base.projects() }
+    func project(_ id: ProjectID) -> AsyncStream<[TaskItem]> { base.project(id) }
+    func sections(_ projectID: ProjectID) -> AsyncStream<[ProjectSection]> { base.sections(projectID) }
+    func groupedProject(_ id: ProjectID) -> AsyncStream<[SectionGroup]> { base.groupedProject(id) }
+    func labels() -> AsyncStream<[TaskLabel]> { base.labels() }
+    func labelTasks(_ id: LabelID) -> AsyncStream<[TaskItem]> { base.labelTasks(id) }
+    func places() -> AsyncStream<[Place]> { base.places() }
+    func reminders(of taskID: TaskID) -> AsyncStream<[Reminder]> { base.reminders(of: taskID) }
+    func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> { base.subtasks(of: taskID) }
+    func task(_ id: TaskID) -> AsyncStream<TaskItem?> { base.task(id) }
+    func keepsOpenSubtasks() -> AsyncStream<Bool> { base.keepsOpenSubtasks() }
+    func setKeepsOpenSubtasks(_ keeps: Bool) async throws { try await base.setKeepsOpenSubtasks(keeps) }
+    func groupsTodayByDayPart() -> AsyncStream<Bool> { base.groupsTodayByDayPart() }
+    func offersTimeSectors() -> AsyncStream<Bool> { base.offersTimeSectors() }
+    func weekStart() -> AsyncStream<WeekStart> { base.weekStart() }
+    func search(_ text: String) -> AsyncStream<[TaskItem]> { base.search(text) }
+    func status() -> AsyncStream<RepositoryStatus> { base.status() }
+    func completedToday() -> AsyncStream<[TaskItem]> { base.completedToday() }
+    func completed(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage> {
+        base.completed(scope, limit: limit)
+    }
+    func commandSyncState(_ id: CommandID) -> AsyncStream<CommandSyncState> { base.commandSyncState(id) }
+    func commandSyncStateSnapshot(_ id: CommandID) async throws -> CommandSyncState {
+        try await base.commandSyncStateSnapshot(id)
+    }
+    func undo(_ commandID: CommandID) async throws -> CommandID { try await base.undo(commandID) }
+    func retryFailed() async { await base.retryFailed() }
+}
+
+/// The tasks whose writes fail, changeable while a test runs (a failure that clears, as
+/// after the database can be written again).
+final class FailingTasks: Sendable {
+    private let ids: Mutex<Set<TaskID>>
+
+    init(_ ids: Set<TaskID>) {
+        self.ids = Mutex(ids)
+    }
+
+    func contains(_ id: TaskID) -> Bool { ids.withLock { $0.contains(id) } }
+    func clear() { ids.withLock { $0.removeAll() } }
+}
+
+/// Two open subtasks, `child-a` and `child-b` (in that order), of the sample task `parentID`, in
+/// its project: a cascade whose second write can be made to fail (issue #37).
+func twoSubtasks(of parentID: TaskID, at date: Date) -> [TaskItem] {
+    let parent = Fixtures.sample(.english).tasks.first { $0.id == parentID }
+    return ["child-a", "child-b"].enumerated().map { index, id in
+        TaskItem(
+            id: TaskID(id), title: "Subtask \(index + 1)", projectID: parent?.projectID, parentID: parentID,
+            createdAt: date, position: Double(index + 1))
+    }
+}

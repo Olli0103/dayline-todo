@@ -132,6 +132,9 @@ struct TaskDetailScreen: View {
         .navigationTitle(Text("Task"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.run() }
+        #if DEBUG
+        .fixtureNoteConflict(model, lists: lists)
+        #endif
         .task(id: model.taskID) {
             // After a move into or out of a shared project the detail follows the copy
             // (issue #334): the note's appends are the copy's.

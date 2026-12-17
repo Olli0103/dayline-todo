@@ -51,6 +51,7 @@ public struct CompletionButton: View {
     private let isCompleted: Bool
     private let isSkipped: Bool
     private let priority: Int
+    private let playsHaptic: Bool
     private let action: () -> Void
 
     @Environment(\.locale) private var locale
@@ -64,15 +65,19 @@ public struct CompletionButton: View {
     ///     shows the skip mark, neutral, and is named "Undo Skip".
     ///   - priority: The task's priority, 1 (highest) to 4 (none). Tints the circle
     ///     for 1 and 2.
+    ///   - playsHaptic: Play the success haptic when `isCompleted` turns `true`. `false`
+    ///     where `isCompleted` turns on the tap, before the write is stored (``TaskRow``,
+    ///     issue #36): whoever stores the completion plays it then.
     ///   - action: Toggles completion. The caller completes or reopens the task and
     ///     offers undo.
     public init(
         isCompleted: Bool, isSkipped: Bool = false, priority: Int = TaskItem.defaultPriority,
-        action: @escaping () -> Void
+        playsHaptic: Bool = true, action: @escaping () -> Void
     ) {
         self.isCompleted = isCompleted
         self.isSkipped = isSkipped
         self.priority = priority
+        self.playsHaptic = playsHaptic
         self.action = action
     }
 
@@ -108,7 +113,7 @@ public struct CompletionButton: View {
         .accessibilityLabel(Text(verbatim: presentation.actionName))
         .accessibilityIdentifier("completion-button")
         .sensoryFeedback(trigger: isCompleted) { old, new in
-            haptics && !old && new ? .success : nil
+            haptics && playsHaptic && !old && new ? .success : nil
         }
     }
 

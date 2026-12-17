@@ -899,6 +899,11 @@ def run_build(
     page = page_path.read_text(encoding="utf-8")
     until_commit = resolve_commit(root, until)
     existing = read_entry(page, version, build)
+    if existing is not None and existing.commit and existing.commit != until_commit:
+        raise ChangelogError(
+            f"Build {build} already belongs to {existing.commit}. "
+            f"Rerun with --until {existing.commit} or use a new build number."
+        )
     if since == "auto":
         others = [entry for entry in read_articles(page) if existing is None or entry.anchor != existing.anchor]
         if not others or not others[0].commit:

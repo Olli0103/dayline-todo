@@ -417,7 +417,7 @@ The API layer classifies every failure into exactly one of these cases. Every sc
 | `unauthorized` | 401 with an OpenTodo error body for a token that was never accepted |
 | `expired` | OpenTodo JSON 401 after the token previously worked (OpenTodo's documented 403s are scope or role refusals, surfaced as refusals) |
 | `insufficientScope` | OpenTodo JSON 403 `insufficient_scope` (a `read` or `agent` token) or `token_restricted` (a token limited to workspaces) on `/api/v1/sync`: the token may not sync; the user pastes a Full token for all workspaces (issue #51, contract change) |
-| `rateLimited` | 429, honouring Retry-After |
+| `rateLimited` | 429, honouring Retry-After. The sync engine sends no automatic run (poll, wake-up, network path, local change) before that time and keeps one retry armed for it, at most an hour away; Retry and pull to refresh are not held back (issue #31) |
 | `server` | 5xx from OpenTodo itself |
 | `contract` | The response doesn't decode, a redirect points to another origin (never followed, no credentials sent), or the server version is below the supported minimum |
 

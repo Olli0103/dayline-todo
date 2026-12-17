@@ -1,6 +1,9 @@
 import Accessibility
 import OpenTodoDesignSystem
 import OpenTodoFeatures
+#if DEBUG
+import OpenTodoRepository
+#endif
 import SwiftUI
 
 /// Under the notes of the iPhone task detail and the Mac inspector (issue #27): what
@@ -278,3 +281,30 @@ private struct NoteDraftConflictSheetModifier: ViewModifier {
             }
     }
 }
+
+#if DEBUG
+extension View {
+    /// A remote edit arriving while the fixture detail holds an unsaved draft (#27).
+    @MainActor
+    func fixtureNoteConflict(_ model: TaskDetailModel, lists: TaskLists) -> some View {
+        task(id: model.phase) {
+            guard ProcessInfo.processInfo.arguments.contains("--fixture-note-conflict"),
+                let repository = (lists.repository as? WorkspaceScopedRepository)?.base as? FixtureRepository,
+                model.phase == .loaded, var task = model.task, task.notes != "Water after sunset"
+            else { return }
+            await repository.setOffline(true)
+            model.notesDraft = "Water the plants"
+            await model.commitNotes()
+            guard await repository.pendingCommands().count == 1, model.task?.notes == "Water the plants" else {
+                await repository.setOffline(false)
+                return
+            }
+            model.notesDraft = "Water before breakfast"
+            await repository.setOffline(false)
+            guard await repository.pendingCommands().isEmpty, model.noteConflict == nil else { return }
+            task.notes = "Water after sunset"
+            await repository.receiveRevision(task)
+        }
+    }
+}
+#endif

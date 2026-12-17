@@ -10,7 +10,8 @@ import OpenTodoRepository
 // "Start Ramble" is not here: it belongs to Ramble (WP-52).
 
 /// Adds a task without opening the app: a title, optionally a project and a due
-/// date with or without a time (``ShortcutDue``). Answers "Added “Buy milk” to the Inbox."
+/// date with or without a time (``ShortcutDue``). Answers "Added “Buy milk” to the Inbox.",
+/// or with the due it resolved: "Added “Buy milk” for Friday, 18 December 2026 at 09:00."
 struct AddTaskIntent: AppIntent {
     static let title = LocalizedStringResource("Add Task", table: "QuickAdd")
     static let description = IntentDescription(
@@ -31,6 +32,15 @@ struct AddTaskIntent: AppIntent {
     @Parameter(title: LocalizedStringResource("Due Date", table: "QuickAdd"))
     var dueDate: Date?
 
+    /// Whether the due date's time counts (issue #43). Unset, as in shortcuts made before
+    /// it existed, a date at the start of its day is all-day and any other time is kept
+    /// (``ShortcutDue``); set, it says so explicitly, also for a task at midnight.
+    @Parameter(
+        title: LocalizedStringResource("Include Time", table: "QuickAdd"),
+        description: LocalizedStringResource(
+            "Keep the due date's time, also midnight. Off adds the task for the whole day.", table: "QuickAdd"))
+    var includesTime: Bool?
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         // Signed out: no account to keep the task in.
@@ -50,7 +60,7 @@ struct AddTaskIntent: AppIntent {
             projectID = id
         }
         let repository = target.repository
-        let due = dueDate.map { ShortcutDue.due(for: $0) }
+        let due = dueDate.map { ShortcutDue.due(for: $0, includesTime: includesTime) }
         let draft = TaskDraft(title: taskTitle, due: due, projectID: projectID)
         guard draft.canSave else { throw AddTaskIntentError.emptyTitle }
         do {
@@ -67,8 +77,13 @@ struct AddTaskIntent: AppIntent {
                 dialog: IntentDialog(LocalizedStringResource("Added “\(title)” to \(project.name).", table: "QuickAdd"))
             )
         }
-        if due != nil {
-            return .result(dialog: IntentDialog(LocalizedStringResource("Added “\(title)”.", table: "QuickAdd")))
+        if let due {
+            // The resolved day and time, so a time that was not meant is heard at once.
+            guard let when = ShortcutDue.text(for: due) else {
+                return .result(dialog: IntentDialog(LocalizedStringResource("Added “\(title)”.", table: "QuickAdd")))
+            }
+            return .result(
+                dialog: IntentDialog(LocalizedStringResource("Added “\(title)” for \(when).", table: "QuickAdd")))
         }
         return .result(
             dialog: IntentDialog(LocalizedStringResource("Added “\(title)” to the Inbox.", table: "QuickAdd")))

@@ -263,7 +263,10 @@ struct ExtensionIntakeTests {
     func notStored() async throws {
         let folders = Folders()
         defer { folders.cleanUp() }
-        let failing = FailingCreateRepository(base: makeIntakeRepository())
+        let failing = FailingWritesRepository(base: makeIntakeRepository()) { command in
+            guard case .create = command else { return false }
+            return true
+        }
         let first = create("First", at: now.addingTimeInterval(-2))
         let second = complete(T.callPlumber.en, at: now.addingTimeInterval(-1))
         try folders.container.enqueue(second)
@@ -274,6 +277,105 @@ struct ExtensionIntakeTests {
         #expect(report.stored.isEmpty)
         #expect(folders.container.queuedCommands().map(\.id) == [first.id, second.id])
         #expect(await currentValue(of: failing.task(T.callPlumber.en))??.isCompleted == false)
+    }
+
+    @Test("A subtask that cannot be stored keeps the completion queued; a later intake, also after a restart, stores only it (#37)")
+    func partialCompletion() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let base = makeIntakeRepository(extra: twoSubtasks(of: T.callPlumber.en, at: now))
+        await base.setOffline(true)
+        let blocked = FailingTasks(["child-b"])
+        let failing = FailingWritesRepository(base: base) { blocked.contains($0.taskID) }
+        let command = complete(T.callPlumber.en, at: now.addingTimeInterval(-30))
+        try folders.container.enqueue(command)
+
+        let first = await intake(folders, failing).takeIn()
+        #expect(first.partiallyStored == [command.id])
+        #expect(first.stored.isEmpty, "Not a full success")
+        #expect(first.hasChanges, "The task's completion is stored and syncs")
+        #expect(folders.container.queuedCommands().map(\.id) == [command.id], "Kept for the subtask")
+        #expect(await base.task(T.callPlumber.en)?.completedAt == command.issuedAt)
+        #expect(await base.task("child-a")?.completedAt == command.issuedAt)
+        #expect(await base.task("child-b")?.isCompleted == false)
+        let written = await base.pendingCommands().count
+
+        // A restart while the subtask still fails: the ledger on disk remembers, and
+        // nothing stored is written twice.
+        let restarted = await intake(folders, failing).takeIn()
+        #expect(restarted.partiallyStored == [command.id])
+        #expect(await base.pendingCommands().count == written)
+
+        // A successful sibling reopened by the user must stay open on retry.
+        let sibling = try #require(await base.pendingCommands().first { $0.taskID == "child-a" })
+        _ = try await base.undo(sibling.id)
+        let beforeRetry = await base.pendingCommands().count
+        blocked.clear()
+        let retried = await intake(folders, failing).takeIn()
+        #expect(retried.stored == [command.id])
+        #expect(retried.partiallyStored.isEmpty)
+        #expect(await base.task("child-b")?.completedAt == command.issuedAt)
+        #expect(await base.task("child-a")?.isCompleted == false)
+        #expect(await base.pendingCommands().count == beforeRetry + 1)
+        #expect(folders.container.queuedCommands().isEmpty)
+
+        // Delivered again: recognised, nothing performed.
+        try folders.container.enqueue(command)
+        let duplicate = await intake(folders, failing).takeIn()
+        #expect(duplicate.alreadyTakenIn == [command.id])
+        #expect(await base.pendingCommands().count == beforeRetry + 1)
+    }
+
+    @Test("A task reopened (Undo) before the retry keeps its subtasks as they are (#37)")
+    func partialCompletionUndone() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let base = makeIntakeRepository(extra: twoSubtasks(of: T.callPlumber.en, at: now))
+        let blocked = FailingTasks(["child-b"])
+        let failing = FailingWritesRepository(base: base) { blocked.contains($0.taskID) }
+        let command = complete(T.callPlumber.en)
+        try folders.container.enqueue(command)
+        #expect(await intake(folders, failing).takeIn().partiallyStored == [command.id])
+
+        _ = try await base.undo(command.id)
+        blocked.clear()
+        let after = await intake(folders, failing).takeIn()
+        #expect(after.alreadyTakenIn == [command.id])
+        #expect(await base.task(T.callPlumber.en)?.isCompleted == false)
+        #expect(await base.task("child-b")?.isCompleted == false, "Not completed under an open parent")
+        #expect(folders.container.queuedCommands().isEmpty)
+    }
+
+    @Test("A subtask this client refuses (read-only) stays open and is not retried (#37)")
+    func refusedSubtask() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let base = makeIntakeRepository(extra: twoSubtasks(of: T.callPlumber.en, at: now))
+        let failing = FailingWritesRepository(
+            base: base, error: CommandError.unsupported("child-b", .recurringCompletion)
+        ) { $0.taskID == "child-b" }
+        let command = complete(T.callPlumber.en)
+        try folders.container.enqueue(command)
+
+        let report = await intake(folders, failing).takeIn()
+        #expect(report.stored == [command.id])
+        #expect(report.partiallyStored.isEmpty)
+        #expect(folders.container.queuedCommands().isEmpty)
+        #expect(await base.task("child-a")?.isCompleted == true)
+        #expect(await base.task("child-b")?.isCompleted == false)
+    }
+
+    @Test("A ledger written before unfinished completions existed still loads")
+    func oldLedgerLoads() throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let old = #"{"entries":[{"id":"cmd-1","takenInAt":0}]}"#
+        try FileManager.default.createDirectory(
+            at: folders.ledger.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(old.utf8).write(to: folders.ledger)
+        let ledger = try #require(ExtensionCommandLedger.load(from: folders.ledger))
+        #expect(ledger.contains("cmd-1"))
+        #expect(!ledger.isUnfinished("cmd-1"))
     }
 }
 
@@ -386,47 +488,4 @@ private final class Counter: Sendable {
     private let count = Mutex(0)
     var value: Int { count.withLock { $0 } }
     func increment() { count.withLock { $0 += 1 } }
-}
-
-/// A repository whose creates fail as if the database could not be written.
-private struct FailingCreateRepository: Repository {
-    let base: FixtureRepository
-
-    func perform(_ command: Command) async throws -> CommandID {
-        if case .create = command { throw AppError.offline }
-        return try await base.perform(command)
-    }
-
-    func today() -> AsyncStream<TodayBuckets> { base.today() }
-    func upcoming() -> AsyncStream<[UpcomingDay]> { base.upcoming() }
-    func planned() -> AsyncStream<[TaskItem]> { base.planned() }
-    func openTaskCounts() -> AsyncStream<OpenTaskCounts> { base.openTaskCounts() }
-    func inbox() -> AsyncStream<[TaskItem]> { base.inbox() }
-    func projects() -> AsyncStream<[Project]> { base.projects() }
-    func project(_ id: ProjectID) -> AsyncStream<[TaskItem]> { base.project(id) }
-    func sections(_ projectID: ProjectID) -> AsyncStream<[ProjectSection]> { base.sections(projectID) }
-    func groupedProject(_ id: ProjectID) -> AsyncStream<[SectionGroup]> { base.groupedProject(id) }
-    func labels() -> AsyncStream<[TaskLabel]> { base.labels() }
-    func labelTasks(_ id: LabelID) -> AsyncStream<[TaskItem]> { base.labelTasks(id) }
-    func places() -> AsyncStream<[Place]> { base.places() }
-    func reminders(of taskID: TaskID) -> AsyncStream<[Reminder]> { base.reminders(of: taskID) }
-    func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> { base.subtasks(of: taskID) }
-    func task(_ id: TaskID) -> AsyncStream<TaskItem?> { base.task(id) }
-    func keepsOpenSubtasks() -> AsyncStream<Bool> { base.keepsOpenSubtasks() }
-    func setKeepsOpenSubtasks(_ keeps: Bool) async throws { try await base.setKeepsOpenSubtasks(keeps) }
-    func groupsTodayByDayPart() -> AsyncStream<Bool> { base.groupsTodayByDayPart() }
-    func offersTimeSectors() -> AsyncStream<Bool> { base.offersTimeSectors() }
-    func weekStart() -> AsyncStream<WeekStart> { base.weekStart() }
-    func search(_ text: String) -> AsyncStream<[TaskItem]> { base.search(text) }
-    func status() -> AsyncStream<RepositoryStatus> { base.status() }
-    func completedToday() -> AsyncStream<[TaskItem]> { base.completedToday() }
-    func completed(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage> {
-        base.completed(scope, limit: limit)
-    }
-    func commandSyncState(_ id: CommandID) -> AsyncStream<CommandSyncState> { base.commandSyncState(id) }
-    func commandSyncStateSnapshot(_ id: CommandID) async throws -> CommandSyncState {
-        try await base.commandSyncStateSnapshot(id)
-    }
-    func undo(_ commandID: CommandID) async throws -> CommandID { try await base.undo(commandID) }
-    func retryFailed() async { await base.retryFailed() }
 }

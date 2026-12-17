@@ -279,13 +279,13 @@ struct CompletionFeedbackTests {
         #expect(!UndoAction.skipped(title: "Water the plants").isCompletion)
     }
 
-    @Test("A list's checkmark plays the haptic itself: the Assigned list adds none")
-    func assignedListPlaysNoSecondHaptic() async throws {
+    @Test("The Assigned list plays the completion haptic once, after the completion is stored (#36)")
+    func assignedListPlaysHapticOnceStored() async throws {
         let (lists, run) = makeLists(repository)
         defer { run.cancel() }
         await lists.assigned.toggleCompletion(of: try await task(.buyMilk))
         #expect(lists.undo.toast?.action == .completed(title: "Buy milk"))
-        #expect(lists.undo.completionFeedbackCount == 0)
+        #expect(lists.undo.completionFeedbackCount == 1)
     }
 }
 

@@ -7,6 +7,26 @@ import XCTest
 /// Undo says what it undoes (issue #178), and every chip is reachable with a VoiceOver
 /// label and value at the largest accessibility size.
 final class TaskDetailTests: XCTestCase {
+    @MainActor
+    func testCancelNoteComparisonPreservesBothVersions() {
+        let app = XCUIApplication.launchWithFixtures(flags: ["--fixture-note-conflict"])
+        let row = element("task-row-fixture-en-call-plumber", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        row.tap()
+        let compare = app.buttons["note-draft-compare"].firstMatch
+        for action in ["note-draft-cancel", "note-draft-keep-stored"] {
+            XCTAssertTrue(compare.waitForExistence(timeout: 10))
+            compare.tap()
+            let button = app.buttons[action].firstMatch
+            XCTAssertTrue(button.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Water before breakfast"].firstMatch.exists)
+            XCTAssertTrue(app.staticTexts["Water after sunset"].firstMatch.exists)
+            button.tap()
+            XCTAssertTrue(button.waitForNonExistence(timeout: 10))
+        }
+        XCTAssertTrue(compare.waitForNonExistence(timeout: 10))
+    }
+
     override func setUp() {
         continueAfterFailure = false
     }

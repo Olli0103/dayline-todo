@@ -12,12 +12,12 @@ import SwiftUI
 /// - Completing is its own control (``CompletionButton``), tinted for priority 1 and
 ///   2; opening details is the list's job (`NavigationLink` on iPhone, selection on
 ///   the Mac).
-/// - Completing from the row (the circle or VoiceOver's "Complete") fills the circle
-///   and strikes the title through at once, with the checkmark's success haptic, and
-///   keeps the row in place for ``completionLinger`` (0.35 s) before it calls
-///   `onToggleCompletion`; the list then
-///   animates the row out. With Reduce Motion the circle cross-fades and the row
-///   fades out instead (owner decision of 2026-12-10). Reopening is immediate.
+/// - Completing from the row (the circle or VoiceOver's "Complete") fills the circle,
+///   strikes the title through and calls `onToggleCompletion` at once, so the completion
+///   is saved on the tap (issue #36); the list animates the row out once it has it. The
+///   success haptic is the list's, once the completion is stored: the row's circle plays
+///   none, so a write that fails never sounds like success. With Reduce Motion the
+///   circle cross-fades and the row leaves without motion. Reopening is immediate.
 /// - The metadata line leaves out what the list already says (``TaskRowContext``):
 ///   in Today a due today shows only its time, inside a project its tasks show no
 ///   project, under an Upcoming day the date is left out.
@@ -79,18 +79,14 @@ public struct TaskRow: View {
 
     /// Shows the filled circle between the tap and the list taking the row out.
     @State private var isCompleting = false
-    /// Reduce Motion: the row fades out before the list takes it out.
-    @State private var isFadingOut = false
-    /// The completion was handed to the list (``completionLinger`` after the tap): from
-    /// then on the row shows the task's own state as soon as the task changes.
+    /// The completion was handed to the list (on the tap): from then on the row shows the
+    /// task's own state as soon as the task changes.
     @State private var hasSentCompletion = false
 
-    /// How long a row stays in its list, its circle filled and its title struck through,
-    /// before it is completed and leaves: long enough to see what was done, short enough
-    /// not to look stuck (owner, 2026-12-13: 0.7 s looked delayed).
-    public static let completionLinger = Duration.milliseconds(350)
-    /// Reduce Motion: how long the row takes to fade out after ``completionLinger``.
-    static let fadeOutDuration = 0.2
+    /// How long the row shows a completion the list has neither stored nor answered (a
+    /// failed write, explained by the list's failure banner) before it shows the task's
+    /// own state again, so the task stays actionable.
+    static let unansweredCompletionTimeout = Duration.seconds(1)
 
     /// - Parameters:
     ///   - task: The task to show.
@@ -117,9 +113,9 @@ public struct TaskRow: View {
     ///     selection circle in place of the completion control.
     ///   - isCompletionEnabled: `false` turns the completion circle and its VoiceOver
     ///     action off: a task in a project the user may only view (issue #159).
-    ///   - onToggleCompletion: Completes or reopens the task. Completing is called
-    ///     ``completionLinger`` after the tap; the row's checkmark has then played the
-    ///     haptic, so the list plays none.
+    ///   - onToggleCompletion: Completes or reopens the task, called on the tap. The
+    ///     list plays the completion haptic once the completion is stored; the row plays
+    ///     none (issue #36).
     ///   - onRetrySync: Retries a failed change. `nil` hides Retry.
     public init(
         task: TaskItem,
@@ -170,9 +166,11 @@ public struct TaskRow: View {
                     .frame(minWidth: CompletionButton.minimumHitSize, minHeight: CompletionButton.minimumHitSize)
                     .accessibilityHidden(true)
             } else {
+                // The circle fills on the tap, before the write is stored: its own haptic
+                // would confirm a success that may not come (issue #36).
                 CompletionButton(
                     isCompleted: task.isCompleted || isCompleting, isSkipped: task.isSkippedOccurrence,
-                    priority: task.priority, action: toggleCompletion)
+                    priority: task.priority, playsHaptic: false, action: toggleCompletion)
                     .disabled(!isCompletionEnabled)
             }
 
@@ -212,12 +210,11 @@ public struct TaskRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .opacity(isFadingOut ? 0 : 1)
         .modifier(TaskArrival(id: task.id))
         // The list answered the completion but kept the row: a repeating task moved on to
         // its next date, or a list that shows done tasks has it completed now. The row
-        // shows that at once instead of staying struck through (or, with Reduce Motion,
-        // invisible) until the timer of ``toggleCompletion()`` runs out.
+        // shows that at once instead of staying struck through until the timer of
+        // ``toggleCompletion()`` runs out.
         .onChange(of: task) {
             if hasSentCompletion { showTaskState() }
         }
@@ -231,8 +228,9 @@ public struct TaskRow: View {
         }
     }
 
-    /// Reopens at once; completes after ``completionLinger`` with the circle filled
-    /// (and, with Reduce Motion, after the row has faded out).
+    /// Reopens at once. Completes at once too (issue #36): the circle fills and the
+    /// completion goes to the list on the tap, whatever storage or the network take; a
+    /// second tap meanwhile does nothing.
     private func toggleCompletion() {
         guard !task.isCompleted else {
             // A row that was completed a moment ago and stayed (a list with done tasks)
@@ -242,40 +240,30 @@ public struct TaskRow: View {
             return
         }
         guard !isCompleting else { return }
-        hasSentCompletion = false
         if reduceMotion {
             isCompleting = true
         } else {
             withAnimation(.easeOut(duration: 0.15)) { isCompleting = true }
         }
-        Task { @MainActor in
-            try? await Task.sleep(for: Self.completionLinger)
-            if reduceMotion {
-                withAnimation(.easeOut(duration: Self.fadeOutDuration)) { isFadingOut = true }
-                try? await Task.sleep(for: .seconds(Self.fadeOutDuration))
-            }
-            hasSentCompletion = true
-            onToggleCompletion()
-            // The list normally takes the row out now, or changes its task (``body``).
-            // Should neither happen (a failed write), the row shows its real state again.
-            try? await Task.sleep(for: .seconds(1))
+        hasSentCompletion = true
+        onToggleCompletion()
+        Task {
+            // The list normally takes the row out once the completion is stored, or
+            // changes its task (``body``). Should neither happen (a failed write), the row
+            // shows its real state again and the task can be completed again.
+            try? await Task.sleep(for: Self.unansweredCompletionTimeout)
             if hasSentCompletion { showTaskState() }
         }
     }
 
-    /// Ends the row's own "done" look: the circle, the title and the opacity follow the
-    /// task again.
+    /// Ends the row's own "done" look: the circle and the title follow the task again.
     private func showTaskState() {
         hasSentCompletion = false
-        guard isCompleting || isFadingOut else { return }
+        guard isCompleting else { return }
         if reduceMotion {
             isCompleting = false
-            isFadingOut = false
         } else {
-            withAnimation(.easeOut(duration: 0.15)) {
-                isCompleting = false
-                isFadingOut = false
-            }
+            withAnimation(.easeOut(duration: 0.15)) { isCompleting = false }
         }
     }
 

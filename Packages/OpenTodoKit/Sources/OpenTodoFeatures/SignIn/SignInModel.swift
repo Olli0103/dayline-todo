@@ -444,10 +444,18 @@ public final class SignInModel {
     }
 
     /// Goes to `target`: back to it if it is an earlier step, forward otherwise.
+    ///
+    /// A recovery can lead to an Access step the flow had skipped or left for its sibling
+    /// (the token check asks for an Access login after a tunnel-only probe, or the user
+    /// switches from the login to a service token). The steps from there on are entered
+    /// again, so Back never leads to a step whose credential was dropped (issue #40).
     private func go(to target: Step) {
         if target == step { return }
         if let index = history.lastIndex(of: target) {
             history.removeSubrange(index...)
+            show(target)
+        } else if target.flowOrder < step.flowOrder {
+            history.removeAll { $0.flowOrder >= target.flowOrder }
             show(target)
         } else {
             move(to: target)
@@ -480,6 +488,20 @@ public final class SignInModel {
         case .done:
             serviceTokenClientSecret = ""
             fieldToFocus = nil
+        }
+    }
+}
+
+extension SignInModel.Step {
+    /// Where the step comes in the flow: the server, the Access choice, one of the two
+    /// Access steps, the token, done.
+    fileprivate var flowOrder: Int {
+        switch self {
+        case .server: 0
+        case .accessChoice: 1
+        case .accessLogin, .serviceToken: 2
+        case .apiToken: 3
+        case .done: 4
         }
     }
 }

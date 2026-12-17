@@ -4,6 +4,20 @@
 
 Include a short user-facing changelog line in the pull request or use `none` for internal changes. See [Contributing](../CONTRIBUTING.md).
 
+### Prepare and recover local release notes
+
+From a clean topic branch, use the actual previous and current build commits. Save the merged PR descriptions as numbered Markdown files such as `42.md` in a temporary directory outside the checkout. The following example reads local files only. Replace the build number, commit variables and directory with the values for your build.
+
+```sh
+python3 scripts/release/changelog.py build --build 42 --since "$PREVIOUS_SHA" --until "$BUILD_SHA" --bodies-dir "$BODIES"
+```
+
+For a tagged release, use `python3 scripts/release/changelog.py release --tag "$TAG" --bodies-dir "$BODIES"` with the existing release tag. To rehearse without touching release files, run `python3 -m unittest discover -s scripts/release -p 'test_changelog.py'`. The tests create disposable repositories and local tags.
+
+If interrupted, inspect the diff and rerun the same command with the original inputs. The script keeps an existing HTML entry, including reviewed edits, and rebuilds the feed and tester notes. If the HTML itself is incomplete, restore only the interrupted edit from the clean starting revision before retrying. Never substitute a later HEAD for the original build commit.
+
+Compare the entries in `website/changelog.html`, `website/changelog.xml` and `TestFlight/WhatToTest.en-US.txt`. Check the tester instructions against the PRs in that range. Commit the three reviewed files together, push the branch and open a draft PR against main with the build number and source commit. Leave the local PR descriptions and generated social drafts out of the commit.
+
 ## TestFlight approval
 
 Prepare two archives for the same revision. The universal iOS app, widgets and Share extension must each declare both iPhone and iPad. The iOS archive also carries the companion Watch app and complication. Build macOS separately. Before distribution, open the same TestFlight build on iPhone and iPad and verify the Watch install from a paired iPhone.

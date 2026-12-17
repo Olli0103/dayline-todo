@@ -41,9 +41,17 @@ extension SignInGateModel {
     /// "Sign in again" with a scripted re-login (``SignInGateModel/fake(scenario:account:delay:defaultServer:)``).
     /// The live app's gate comes from its ``AccountSession``.
     static func forApp(_ options: SignInLaunchOptions = .current) -> SignInGateModel {
-        .fake(
+        let gate = SignInGateModel.fake(
             scenario: options.scenario, account: options.showsSignIn ? nil : .placeholder, delay: .milliseconds(300),
             defaultServer: SignInLaunchOptions.defaultServer)
+        #if DEBUG
+        // Exercise the real gate with an unavailable fixture store, never a live database.
+        if ProcessInfo.processInfo.arguments.contains("--fixture-database-retry") {
+            gate.databaseUnavailable = DatabaseUnavailable(.migrationFailed, unsentChangeCount: 3)
+            gate.onRetryDatabase = { [weak gate] in gate?.databaseUnavailable = nil }
+        }
+        #endif
+        return gate
     }
 }
 

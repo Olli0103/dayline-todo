@@ -7,6 +7,11 @@ public enum CompleteTaskOutcome: Hashable, Sendable {
     /// Stored locally and queued for sync. `commands` are the IDs to undo, the task's own
     /// completion first.
     case completed(title: String, commands: [CommandID])
+    /// The task was stored, but `failedSubtasks` of the open subtasks it completes could
+    /// not be (issue #37): they stay open under the completed task. `commands` are the IDs
+    /// of what was stored, the task's own completion first, so Undo and Reopen take back
+    /// exactly that; running Complete Task again after Reopen retries the subtasks.
+    case partiallyCompleted(title: String, commands: [CommandID], failedSubtasks: Int)
     /// The task was completed already; nothing was written.
     case alreadyCompleted(title: String)
     /// The task repeats but has no date, so it has no current occurrence to complete
@@ -39,13 +44,17 @@ public enum CompleteTaskAction {
         guard let commands = try? await SubtreeCompletion.commands(completing: task, at: date, repository: repository)
         else { return .notStored }
         var stored: [CommandID] = []
+        var failedSubtasks = 0
         for command in commands {
             do {
                 stored.append(try await repository.perform(command))
             } catch {
                 // The task itself was not stored: nothing happened. A subtask that could
-                // not be stored stays open, as in the lists.
-                guard stored.isEmpty else { continue }
+                // not be stored stays open, as in the lists, and the outcome says so.
+                guard stored.isEmpty else {
+                    failedSubtasks += 1
+                    continue
+                }
                 if task.isRecurring {
                     if case CommandError.unsupported = error { return .repeats(title: task.title) }
                     if let error = error as? AppError, error.isTransient {
@@ -54,6 +63,9 @@ public enum CompleteTaskAction {
                 }
                 return .notStored
             }
+        }
+        guard failedSubtasks == 0 else {
+            return .partiallyCompleted(title: task.title, commands: stored, failedSubtasks: failedSubtasks)
         }
         return .completed(title: task.title, commands: stored)
     }
@@ -96,9 +108,18 @@ public struct CompletionReceipt: Hashable, Sendable {
     }
 
     /// The receipt of `outcome`, written to `owner`'s repository; `nil` unless it completed
-    /// something.
+    /// something. A partial completion has one too: Reopen takes back what was stored.
     public init?(_ outcome: CompleteTaskOutcome, owner: RouteOwner? = nil) {
-        guard case let .completed(title, commands) = outcome, !commands.isEmpty else { return nil }
+        let title: String
+        let commands: [CommandID]
+        switch outcome {
+        case let .completed(completed, stored), let .partiallyCompleted(completed, stored, _):
+            title = completed
+            commands = stored
+        default:
+            return nil
+        }
+        guard !commands.isEmpty else { return nil }
         self.init(title: Self.visibleTitle(title), commands: commands, owner: owner)
     }
 
