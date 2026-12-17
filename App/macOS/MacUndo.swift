@@ -46,6 +46,12 @@ final class MacUndoRegistrar {
             nativeUndo?.withdraw(id)
             menu?.refresh()
         }
+        // Weak: the registrar holds the coordinator. A strong reference back made the two hold
+        // each other, and with them the window's repository and database, after the window
+        // closed or the account changed (audit VM-1).
+        coordinator.onPerform = { [weak self] performed in
+            self?.register(performed)
+        }
     }
 
     /// Undo in the window's status ("Completed: Buy milk · Undo", ``MacUndoStatus``): the

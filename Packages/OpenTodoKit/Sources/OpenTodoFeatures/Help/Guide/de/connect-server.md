@@ -1,4 +1,4 @@
-<!-- keywords: login, anmelden, api-token, cloudflare, adresse, konto, http, https, service-token, abmelden -->
+<!-- keywords: login, anmelden, api-token, cloudflare, adresse, konto, http, https, service-token, abmelden, oidc, passkey, identitätsanbieter, pocketid, keycloak, authentik -->
 
 # Server verbinden
 
@@ -20,7 +20,7 @@ Dayline lädt dann eine Kopie deiner Aufgaben auf dieses Gerät. Wiederhole die 
 
 ## Wenn Cloudflare Access deinen Server schützt
 
-Dayline erkennt den Schutz und fragt, wie du Zugang bekommst. **Mit Cloudflare anmelden** öffnet deinen Browser, zum Beispiel für Google oder GitHub. **Mit E-Mail-Code anmelden** öffnet die Anmeldung in der App. Hast du ein Service-Token vom Betreiber des Servers, wähle **Service-Token verwenden**. Danach brauchst du trotzdem dein OpenTodo-Token.
+Dayline erkennt den Schutz und fragt, wie du Zugang bekommst. **Im Browser fortfahren** öffnet die Anmeldung in deinem Browser. Das klappt mit jeder Anmeldeart deines Servers, etwa Google, GitHub, Passkeys oder einem eigenen Identitätsanbieter wie PocketID, Authentik oder Keycloak. **Mit E-Mail-Code anmelden** öffnet die Anmeldung in der App, für eine Einmal-PIN per E-Mail. Hast du ein Service-Token vom Betreiber des Servers, wähle **Service-Token verwenden**. Danach brauchst du trotzdem dein OpenTodo-Token.
 
 > [!IMPORTANT]
 > Adressen mit `http://` funktionieren nur für Server in deinem lokalen Netzwerk. Diese Verbindung ist nicht verschlüsselt. Verwende sie nur in einem Netzwerk, dem du vertraust.

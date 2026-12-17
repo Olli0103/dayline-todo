@@ -22,7 +22,7 @@ import OpenTodoSync
 /// open subtask of a completed parent stays in the lists, counts and search, as in the
 /// live repository (issue #408); ``setKeepsOpenSubtasks(_:)`` sets the account setting.
 /// It has no server. Today, Upcoming and the counts are recomputed on every change, not
-/// at midnight.
+/// at midnight; ``simulateDayChange()`` stands in for the day start.
 public actor FixtureRepository: Repository {
     /// A simulated failure.
     public enum Failure: Hashable, Sendable {
@@ -165,6 +165,8 @@ public actor FixtureRepository: Repository {
     /// Every query ``searchPlaces(_:language:)`` sent to the "server", in order.
     public private(set) var searchedPlaceQueries: [String] = []
     private var observers: [UUID: Observer] = [:]
+    /// ``dayChanges()``'s subscribers (``simulateDayChange()``).
+    private nonisolated let dayChangeSignal = ChangeSignal()
 
     /// - Parameters:
     ///   - projects: initial projects, for example from `OpenTodoFixtures`.
@@ -247,6 +249,14 @@ public actor FixtureRepository: Repository {
         self.failure = failure
         if failure == nil { lastError = nil }
         notify()
+    }
+
+    /// The day has moved on, as at the account's day start: the lists are recomputed with
+    /// the clock's `now` and ``dayChanges()`` yields, also when no list changes. Move the
+    /// injected clock first.
+    public func simulateDayChange() {
+        notify()
+        dayChangeSignal.signal()
     }
 
     /// Sets the account's week start, as if it had been changed in the web app and synced.
@@ -1112,6 +1122,11 @@ public actor FixtureRepository: Repository {
     /// The value of ``setWeekStart(_:)`` (or the initializer's), without repeats.
     public nonisolated func weekStart() -> AsyncStream<WeekStart> {
         observe { .weekStart($0) }.mapDistinct { $0 }
+    }
+
+    /// Yields on every ``simulateDayChange()``.
+    public nonisolated func dayChanges() -> AsyncStream<Void> {
+        dayChangeSignal.stream()
     }
 
     // MARK: - Queries (also usable directly in tests)

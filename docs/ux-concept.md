@@ -367,7 +367,7 @@ iPhone: a sheet from the account button; pages pushed, system Settings shape. Ma
 | **Appearance** | Accent colour (Iris default; every choice passes the contrast checks of §4.3), app icon (alternates) | none | WP-42; #69 for icons | Appearance |
 | **Privacy** | What leaves the device: Search (nothing), Quick Add text (to your server), Ramble (provider named by the server, before the first recording), Diagnostics (only when copied); Remove Local Copy… | text only | WP-52 for Ramble | Privacy |
 | **Help** | Getting started, keyboard shortcuts, connecting through Cloudflare, report a problem | – | – | Help menu |
-| **About & Licences** | App and server version; GRDB.swift (MIT); "An independent client for OpenTodo servers. It contains no code from OpenTodo, which is licensed under the AGPL-3.0." | – | – | app menu |
+| **About & Licences** | App and server version; GRDB.swift (MIT); "Dayline is a client for OpenTodo servers and part of the OpenTodo organisation on GitHub. Some of its logic is adapted from OpenTodo." | – | – | app menu |
 
 Accent colour picker in v1, Iris by default (Q3, decided); no theme setting. No "Areas": the server has a project `flow_mode` value `"area"`, but its meaning for a client is **unknown → upstream**; sub-projects cover grouping.
 

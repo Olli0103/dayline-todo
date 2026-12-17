@@ -68,7 +68,7 @@ struct ProbeTransport: SyncTransport {
 @Suite("SyncEngine: triggers, retries and status")
 struct SyncTriggerTests {
     private func automatic(_ device: Device, _ sleeper: ManualSleeper) -> SyncEngineClock {
-        SyncEngineClock(now: { device.clock.now }, sleep: { try await sleeper.sleep($0) })
+        device.clock.engineClock(sleep: { try await sleeper.sleep($0) })
     }
 
     private var automaticConfiguration: SyncEngineConfiguration {

@@ -58,6 +58,9 @@ public final class ParentCompletionOffer {
         self.now = now
     }
 
+    // Released while it makes an offer: the follower ends with it.
+    deinit { follower?.cancel() }
+
     /// Called after `subtask` was completed from a list. Offers to complete its parent when
     /// that was the parent's last open subtask; otherwise leaves the current offer.
     public func subtaskCompleted(_ subtask: TaskItem) async {
@@ -90,40 +93,55 @@ public final class ParentCompletionOffer {
 
     // MARK: - Private
 
+    /// Shows `new` and follows its parent and subtasks until the offer goes.
+    ///
+    /// The repository's streams never finish, so the loops hold the model weakly and take it
+    /// only for the value they handle (VC-1). A strong reference across the loops would keep
+    /// the model, and the reads of the parent and its subtasks, alive after the lists that
+    /// own it are gone: the follower is the model's own task, so it would be a cycle.
     private func show(_ new: Offer) {
         follower?.cancel()
         offer = new
+        let parents = repository.task(new.parent.id)
+        let subtasks = repository.subtasks(of: new.parent.id)
         follower = Task { [weak self] in
-            guard let self else { return }
             await withDiscardingTaskGroup { group in
-                group.addTask { await self.followParent(of: new) }
-                group.addTask { await self.followSubtasks(of: new) }
+                group.addTask { [weak self] in
+                    for await parent in parents {
+                        guard let self, await self.followParent(parent, of: new) else { return }
+                    }
+                }
+                group.addTask { [weak self] in
+                    for await subtasks in subtasks {
+                        guard let self, await self.followSubtasks(subtasks, of: new) else { return }
+                    }
+                }
             }
         }
     }
 
     /// Withdraws `offer` when its parent is completed or gone; keeps its title current.
-    private func followParent(of offer: Offer) async {
-        for await parent in repository.task(offer.parent.id) {
-            guard self.offer?.id == offer.id else { return }
-            guard let parent, !parent.isCompleted else {
-                withdraw()
-                return
-            }
-            self.offer?.parent = parent
+    /// - Returns: `false` when there is nothing more to follow.
+    private func followParent(_ parent: TaskItem?, of offer: Offer) -> Bool {
+        guard self.offer?.id == offer.id else { return false }
+        guard let parent, !parent.isCompleted else {
+            withdraw()
+            return false
         }
+        self.offer?.parent = parent
+        return true
     }
 
     /// Withdraws `offer` when a subtask of its parent is open again, or its subtask left.
-    private func followSubtasks(of offer: Offer) async {
-        for await subtasks in repository.subtasks(of: offer.parent.id) {
-            guard self.offer?.id == offer.id else { return }
-            let reopened = subtasks.contains { !$0.isCompleted }
-            if reopened || !subtasks.contains(where: { $0.id == offer.subtaskID }) {
-                withdraw()
-                return
-            }
+    /// - Returns: `false` when there is nothing more to follow.
+    private func followSubtasks(_ subtasks: [TaskItem], of offer: Offer) -> Bool {
+        guard self.offer?.id == offer.id else { return false }
+        let reopened = subtasks.contains { !$0.isCompleted }
+        if reopened || !subtasks.contains(where: { $0.id == offer.subtaskID }) {
+            withdraw()
+            return false
         }
+        return true
     }
 
     private func withdraw() {

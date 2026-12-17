@@ -1,4 +1,5 @@
 import Foundation
+import OpenTodoExtensionBridge
 import OpenTodoFixtures
 import OpenTodoModel
 import OpenTodoRepository
@@ -39,8 +40,25 @@ private func value<Element: Sendable>(
     }
 }
 
-/// Issue #334: the Watch, Spotlight and the reminder notifications leave out the tasks
-/// assigned to someone else where the lists do (until "Show tasks assigned to others").
+/// The week ahead as each place outside the lists gets it: the Watch (`PhoneWatchLink`) and
+/// the widgets (`AppExtensionLink`).
+enum AheadFeed: String, CaseIterable, CustomTestStringConvertible {
+    case watch
+    case widgets
+
+    func updates(of repository: any Repository) -> AsyncStream<TodayAhead> {
+        switch self {
+        case .watch: OthersTasksFilter.todayAhead(of: repository)
+        case .widgets: SharedTodayFeed.updates(of: repository)
+        }
+    }
+
+    var testDescription: String { rawValue }
+}
+
+/// Issue #334: the Watch, the Today widget, Spotlight and the reminder notifications leave
+/// out the tasks assigned to someone else where the lists do (until "Show tasks assigned to
+/// others").
 @Suite("Others' tasks outside the lists (issue #334)")
 struct OthersTasksFilterTests {
     @Test("The rule: others' tasks hidden while the switch is off; nothing without a known account")
@@ -95,16 +113,55 @@ struct OthersTasksFilterTests {
         #expect(withoutTheirs?.contains { $0.id == measureHallway } == false)
     }
 
-    @Test("The week the Watch and the widgets get follows the switch, and keeps how far it reaches")
-    func aheadFeed() async throws {
+    @Test(
+        "The week the Watch and the widgets get follows the switch, and keeps how far it reaches",
+        arguments: [AheadFeed.watch, .widgets])
+    func aheadFeed(_ feed: AheadFeed) async throws {
         let repository = makeTeamRepository()
         let all = await value(of: repository.todayAhead(days: TodayAhead.sharedDays)) { _ in true }
         #expect(all?.tasks.contains { $0.id == measureHallway } == true)
-        let hidden = await value(of: OthersTasksFilter.todayAhead(of: repository)) {
+        let hidden = await value(of: feed.updates(of: repository)) {
             $0.tasks.contains { $0.id == orderPaint }
         }
         #expect(hidden?.tasks.contains { $0.id == measureHallway } == false)
         #expect(hidden?.through != nil && hidden?.through == all?.through)
+    }
+
+    @Test("The Today widget's state leaves out others' tasks while the switch is off (audit G-1)")
+    func widgetState() async throws {
+        let repository = makeTeamRepository()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OthersTasksFilterTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let container = SharedContainer(url: root.appendingPathComponent("Group", isDirectory: true))
+        let publisher = SharedTodayPublisher(
+            container: container, account: SharedAccount(id: "account-1"), calendar: Fixtures.referenceCalendar,
+            timing: .immediate, now: { Fixtures.referenceDate }, onChange: {})
+        // Every task the widget's state lists, today's and the next days'.
+        func listed() throws -> [TaskID] {
+            let state = try #require(container.readState())
+            return state.today.items.map(\.id) + (state.today.ahead ?? []).flatMap { $0.items.map(\.id) }
+        }
+
+        // What the app feeds the publisher while the account is open (AppExtensionLink.follow).
+        let hidden = try #require(await value(of: SharedTodayFeed.updates(of: repository)) {
+            $0.tasks.contains { $0.id == orderPaint }
+        })
+        await publisher.todayChanged(hidden)
+        let ids = try listed()
+        #expect(ids.contains(orderPaint))
+        #expect(!ids.contains(measureHallway), "The widget lists Alex's task among \(ids.count) items")
+
+        // After a background sync the app writes the list as stored now (AppExtensionLink.publishNow).
+        let current = try #require(await SharedTodayFeed.current(of: repository))
+        #expect(!current.tasks.contains { $0.id == measureHallway })
+
+        try await repository.setShowsOthersTasks(true)
+        let shown = try #require(await value(of: SharedTodayFeed.updates(of: repository)) {
+            $0.tasks.contains { $0.id == measureHallway }
+        })
+        await publisher.todayChanged(shown)
+        #expect(try listed().contains(measureHallway), "With the switch on the widget lists it like the lists do")
     }
 
     @Test("The feed updates when the switch changes while it is followed, and ends with its query")

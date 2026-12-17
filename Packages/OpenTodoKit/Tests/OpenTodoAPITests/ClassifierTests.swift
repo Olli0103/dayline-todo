@@ -259,6 +259,8 @@ struct ClassificationRuleTests {
             (.clientCertificateRequired, .certificate),
             (.timedOut, .timeout(cfRay: nil)),
             (.badServerResponse, .contract()),
+            // The server answered with more than the route's limit: online, not `offline`.
+            (.dataLengthExceedsMaximum, .contract()),
             (.cancelled, nil),
         ])
     func transportErrors(code: URLError.Code, expected: AppError?) {

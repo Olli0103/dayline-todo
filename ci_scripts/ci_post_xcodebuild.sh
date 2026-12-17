@@ -5,7 +5,8 @@
 # Archive actions: runs the release checks of scripts/release/archive.sh on the new archive
 # (scripts/release/verify_archive.py: no server address, not the placeholder bundle ID, Watch app,
 # its complication and the widget and Share extensions embedded with matching IDs and numbers,
-# App Group, export compliance, privacy manifests, entitlements).
+# App Group, export compliance, privacy manifests, entitlements; for a Mac archive also the app's
+# Keychain access group, which the export keeps as archived and never adds, audit I-2).
 # A failed check fails the action, so the build does not reach TestFlight. Xcode Cloud chooses
 # the build number itself, so the check takes it from the archive and verifies that the Watch
 # app and every extension have the same one. For a Mac archive it then checks the app Xcode
@@ -70,7 +71,9 @@ find_distributed_app() {
 # application identifier (or a Keychain access group), or the action fails. Apple's reference
 # does not say whether that path is a directory, the app or a package, so all three are
 # handled; without the variable or without an app in it the check is reported as skipped and the
-# archive's own checks stand. "$1": a directory for temporary files.
+# archive's own checks stand. They include the Keychain access group (keychain-access-groups,
+# App/OpenTodo-Mac.entitlements) that build 20261213.904 lacked, so a skip here no longer lets an
+# app without it through (audit I-2). "$1": a directory for temporary files.
 check_distributed_app() {
     local checks="$1" signed="${CI_APP_STORE_SIGNED_APP_PATH:-}" distributed
     local name="macos: distributed app is signed with an application identifier (data protection keychain)"

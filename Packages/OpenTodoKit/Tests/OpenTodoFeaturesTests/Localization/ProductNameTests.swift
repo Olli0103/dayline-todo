@@ -16,8 +16,10 @@ struct ProductNameTests {
     private static let serverSide = [
         "OpenTodo server", "OpenTodo Server", "OpenTodo-Server", "OpenTodo web app", "OpenTodo-Web-App",
         "OpenTodo account", "OpenTodo-Konto", "OpenTodo API", "OpenTodo-API", "OpenTodo token", "OpenTodo-Token",
+        // The OpenTodo project Dayline belongs to and adapts logic from (Settings › Licences).
+        "OpenTodo organisation", "OpenTodo-Organisation", "adapted from OpenTodo", "aus OpenTodo übernommen",
         // The server's own pages and code.
-        "code from OpenTodo", "Code von OpenTodo", "open OpenTodo at in your browser", "du OpenTodo im Browser",
+        "open OpenTodo at in your browser", "du OpenTodo im Browser",
         "Full access in OpenTodo", "all workspaces in OpenTodo", "in OpenTodo ein Token",
         "API-Pfade von OpenTodo", "labels you create in OpenTodo", "Labels, die du in OpenTodo anlegst",
     ]

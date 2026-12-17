@@ -108,7 +108,7 @@ struct WatchFollowsAccountTests {
         }
     }
 
-    @Test("Account switch: nil, then the new account; the old account's Watch change is dropped, never performed")
+    @Test("Account switch: nil, then the new account; the old account's Watch task is never performed, it waits")
     func accountSwitch() async throws {
         let setup = try await AccountSwitchTests.setUp(unsent: 0)
         defer { setup.cleanUp() }
@@ -140,12 +140,14 @@ struct WatchFollowsAccountTests {
         #expect(wiring.performed.all.isEmpty)
         #expect(wiring.transport.acks.isEmpty)
 
-        // Then the new account's Today arrives: the old change is dropped with a notice, and
-        // new changes are for the new account.
+        // Then the new account's Today arrives: the old account's dictated task stays on the
+        // Watch for no account, offered to the new one only if the user agrees (audit G-12),
+        // and new changes are for the new account.
         wiring.deliverLatest(to: watch)
         #expect(watch.phoneAccount == .account(newKey))
-        #expect(watch.queue.changes.isEmpty)
-        #expect(watch.discarded?.count == 1)
+        #expect(watch.queue.unassigned.map(\.command.dictatedTitle) == ["Made for the first account"])
+        #expect(watch.discarded == nil)
+        #expect(watch.content().assignmentOffer?.accountKey == newKey)
         #expect(watch.addFromDictation("Made for the second account"))
         try await wiring.watchSends(watch)
         #expect(await eventually { wiring.performed.ids(for: newKey).count == 1 })
@@ -153,7 +155,7 @@ struct WatchFollowsAccountTests {
         #expect(await eventually { !wiring.transport.acks.isEmpty })
     }
 
-    @Test("Sign-out: the Watch is told, takes no change, and the deleted folder is not written again")
+    @Test("Sign-out: the Watch is told, keeps its dictated task, takes no new one; the folder stays deleted")
     func signOut() async throws {
         let setup = try await AccountSwitchTests.setUp(unsent: 0)
         defer { setup.cleanUp() }
@@ -176,14 +178,16 @@ struct WatchFollowsAccountTests {
         #expect(wiring.transport.acks.isEmpty)
         #expect(await staysTrue { !FileManager.default.fileExists(atPath: setup.folder.url.path) })
 
-        // The Watch hears of it: Today and the change are gone, with a notice, and it takes
-        // no new change.
+        // The Watch hears of it: Today is gone, the dictated task stays on the Watch for no
+        // account (audit G-12), and it takes no new change.
         wiring.deliverLatest(to: watch)
         #expect(watch.phoneAccount == .signedOut)
         #expect(watch.content().isPhoneSignedOut)
         #expect(watch.content().isTodayEmpty)
-        #expect(watch.queue.changes.isEmpty)
-        #expect(watch.discarded?.count == 1)
+        #expect(watch.queue.unassigned.map(\.command.dictatedTitle) == ["Made before the sign-out"])
+        #expect(watch.queue.changes.count == 1)
+        #expect(watch.discarded == nil)
+        #expect(watch.content().assignmentOffer == nil)
         #expect(!watch.addFromDictation("Made while signed out"))
     }
 }

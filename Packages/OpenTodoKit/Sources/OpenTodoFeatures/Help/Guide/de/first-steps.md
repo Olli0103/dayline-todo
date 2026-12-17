@@ -6,7 +6,7 @@ Dayline zeigt und bearbeitet die Aufgaben auf einem OpenTodo-Server, den du oder
 
 ## Mit Beispielaufgaben umsehen
 
-Wähle auf dem Willkommensbildschirm **Demodaten ausprobieren**. Du bekommst erfundene Aufgaben und Projekte, die auf diesem Gerät bleiben. Änderungen daran sind weg, sobald Dayline beendet wird.
+Wähle auf dem Willkommensbildschirm **Demodaten ausprobieren**. Du bekommst Beispielaufgaben und -projekte, die auf diesem Gerät bleiben. Änderungen daran sind weg, sobald Dayline beendet wird.
 
 Für deine eigenen Aufgaben öffnest du **Einstellungen** und wählst **Server verbinden …**. Mehr dazu steht unter [Server verbinden](connect-server.md).
 

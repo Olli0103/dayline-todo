@@ -355,6 +355,9 @@ final class AppAccounts {
         // Only a live account's reminders become notifications, never fixture data; another
         // account or none removes the previous account's notifications first.
         AppReminders.shared.follow(session == nil ? nil : repository, session: session)
+        // Dates that builds before #82 stored in another calendar: repaired once per live
+        // account, after its first sync (finding A-1).
+        AppStoredDateRepair.shared.follow(session?.repository)
         // The widgets show and complete the live account's tasks only (WP-51): fixture data
         // and the fake sign-in never touch the App Group folder.
         // At sign-out the gate has no account any more while the session still names it.
@@ -408,10 +411,16 @@ final class AppAccounts {
     static func make(_ mode: AppLaunchMode = .current) -> AppAccounts {
         switch mode {
         case .fakeSignIn, .fixtures:
+            #if DEBUG
             return AppAccounts(
                 mode: mode, gate: .forApp(), accessLogin: nil, session: nil,
                 onboarding: OnboardingLaunchOptions.current.makeModel(mode: mode, hasStoredAccount: false),
                 fixtureRepository: FixtureScenario.current.makeRepository())
+            #else
+            // ``AppLaunchMode/current`` is always live in a Release build, which contains no
+            // fake sign-in (audit I-14).
+            return make(.live)
+            #endif
         case .live:
             let accessLogin = AccessLoginController()
             let browserLogin = LiveAccounts.makeBrowserLogin(browser: WebAuthenticationBrowser())

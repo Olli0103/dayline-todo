@@ -11,8 +11,9 @@ import Foundation
 ///    `--live` is accepted and changes nothing.
 ///
 /// The first two exist only in builds that allow test modes (the app's Debug builds): a
-/// Release build always runs live, whatever arguments or defaults it finds. Previews and
-/// the DesignLab build their own fixture repositories and never resolve a launch mode.
+/// Release build always runs live, whatever arguments or defaults it finds. The fake sign-in
+/// is not compiled into Release builds at all (audit I-14). Previews and the DesignLab build
+/// their own fixture repositories and never resolve a launch mode.
 public enum AppLaunchMode: Equatable, Sendable {
     case fakeSignIn
     case fixtures
@@ -26,9 +27,11 @@ public enum AppLaunchMode: Equatable, Sendable {
         -> AppLaunchMode
     {
         guard allowsTestModes else { return .live }
+        #if DEBUG
         if SignInScenario.from(arguments: arguments) != nil || arguments.contains("--show-sign-in") {
             return .fakeSignIn
         }
+        #endif
         if arguments.contains("--fixtures") || fixtureScenario != nil { return .fixtures }
         return .live
     }

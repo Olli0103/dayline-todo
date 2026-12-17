@@ -1,6 +1,8 @@
 import XCTest
 
 #if os(iOS)
+import UIKit
+
 /// The sign-in flow on fake auth, reached with `--sign-in-scenario=<name>`
 /// (App/Shared/SignIn/SignInGate.swift). No network, no real hostnames or tokens.
 final class SignInFlowTests: XCTestCase {
@@ -31,6 +33,55 @@ final class SignInFlowTests: XCTestCase {
         if !signIn.isHittable { app.swipeUp() }
         XCTAssertTrue(signIn.isHittable)
         signIn.tap()
+        app.expectSignedIn(connection: "Connected directly")
+    }
+
+    /// TestFlight TF-6 (build 20261213.1146): "After entering the token the sign in button
+    /// does not respond". That build could reach the token step without a connection mode,
+    /// where Sign In returned without a word; #24 fixed it (`SignInModelTests`, "An
+    /// authentication error during the probe cannot open an unconfigured token form"). These
+    /// tests keep the way testers enter the token working: pasted from the pasteboard, as
+    /// they copy it from the OpenTodo web app, and submitted while the keyboard is open.
+    @MainActor
+    func testPastedTokenSubmitsWithReturn() {
+        let app = XCUIApplication.signIn(scenario: "tunnelOnly")
+        app.enterServer()
+        let field = app.pasteAPIToken()
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        field.typeText("\n")
+        app.expectSignedIn(connection: "Connected directly")
+    }
+
+    /// TF-6: the pasted token, submitted with the Sign In button while the keyboard is
+    /// still open.
+    @MainActor
+    func testPastedTokenSubmitsWithSignInButtonWhileKeyboardIsOpen() {
+        let app = XCUIApplication.signIn(scenario: "tunnelOnly")
+        app.enterServer()
+        app.pasteAPIToken()
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        let signIn = app.buttons["signIn.signIn"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10))
+        if !signIn.isHittable { app.swipeUp() }
+        XCTAssertTrue(signIn.isHittable)
+        signIn.tap()
+        app.expectSignedIn(connection: "Connected directly")
+    }
+
+    /// TF-6 after a rejected token: "Paste Token Again" empties the field (the tester's
+    /// screenshot showed it empty with Sign In enabled); the token pasted next signs in
+    /// with Return.
+    @MainActor
+    func testPastedTokenSubmitsAfterPasteTokenAgain() {
+        let app = XCUIApplication.signIn(scenario: "invalidToken")
+        app.enterServer()
+        app.enterAPIToken()
+        XCTAssertTrue(app.descendants(matching: .any)["signIn.error"].waitForExistence(timeout: 10))
+        let again = app.buttons["Paste Token Again"]
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        again.tap()
+        let field = app.pasteAPIToken()
+        field.typeText("\n")
         app.expectSignedIn(connection: "Connected directly")
     }
 
@@ -139,6 +190,30 @@ extension XCUIApplication {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText(token + "\n")
+    }
+
+    /// Puts a made-up API token on the pasteboard and pastes it into the token field with
+    /// the edit menu, without submitting it. The keyboard stays open.
+    @MainActor
+    @discardableResult
+    func pasteAPIToken(_ token: String = "ot_uitest-not-a-token") -> XCUIElement {
+        UIPasteboard.general.string = token
+        let field = secureTextFields["signIn.apiToken"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        // A second tap on the focused field shows the edit menu with Paste.
+        field.tap()
+        let menuItemOrButton = NSPredicate(
+            format: "label == 'Paste' AND (elementType == %d OR elementType == %d)",
+            XCUIElement.ElementType.menuItem.rawValue, XCUIElement.ElementType.button.rawValue)
+        let paste = descendants(matching: .any).matching(menuItemOrButton).firstMatch
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        // A secure field shows one dot per character.
+        let pasted = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value.length == %d", token.count), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [pasted], timeout: 5), .completed, "The token field holds the pasted token")
+        return field
     }
 
     /// Checks the done step.

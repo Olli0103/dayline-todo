@@ -4,9 +4,11 @@ A draft for the maintainer, checked against the code. It is not a submission or 
 
 ## Text for the Notes field
 
-> Dayline is a task app for OpenTodo, a self-hosted task server. It is independent of the OpenTodo project.
+> Dayline is a task app for OpenTodo, a self-hosted task server. It is part of the OpenTodo organisation on GitHub (github.com/OpenTodoApp), where OpenTodo's developer is a co-owner of the Dayline repository.
 >
-> **You don't need a server or an account to review the main app.** On first launch choose Continue, then "Try the Demo Data", then "Get Started". The demo holds invented tasks on the device, sends nothing to a server and starts fresh at every launch. To leave it, open Settings and choose "Connect a Server…".
+> **You don't need a server or an account to review the main app.** On first launch choose Continue, then "Try the Demo Data", then "Get Started". The demo holds sample tasks on the device, sends nothing to a server and starts fresh at every launch. To leave it, open Settings and choose "Connect a Server…".
+>
+> Next to everyday tasks, the demo holds a sample project, "Caschys Blog". Its tasks link to that blog (stadt-bremerhaven.de) and to its pages on social networks; a link opens in the browser only when tapped. Dayline's developer writes for Caschys Blog, and the idea for Dayline came from articles about OpenTodo there.
 >
 > Widgets, the Share extension, Siri and Shortcuts, Spotlight, reminder notifications and the Apple Watch app follow a signed-in account only. On the demo data they show a signed-out or empty state.
 >
@@ -29,9 +31,11 @@ A draft for the maintainer, checked against the code. It is not a submission or 
 | Topic | Check |
 | --- | --- |
 | Hidden features (guideline 2.3.1) | No Labs code, strings or help in any file. [Labs](labs-access.md) exists in Debug builds only. |
+| Test code | No fake sign-in and none of the UI tests' launch arguments (`--show-sign-in`, `--ramble-available`, the reset defaults) in any file. They exist in Debug builds only. |
 | Name | The app, the Watch app, the widgets, the Share extension and the Watch complication are all named Dayline. |
 | Privacy manifests | Every bundle has one and declares no tracking. |
 | Required-reason API | The app, the Watch app and the widgets declare UserDefaults with CA92.1. |
+| Sign-in on the Mac | The Mac app's entitlements declare its Keychain access group, which the App Store Connect export keeps as archived. |
 
 ## Privacy manifests
 
@@ -47,10 +51,26 @@ Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources` on 2
 
 GRDB.swift is the only third-party code that ships. Settings › About › Licences shows its full MIT notice. `LegalInformationTests` fails when the package gains a dependency without a notice or when the text differs from the pinned version's file.
 
+## App privacy answers
+
+What to enter under App Store Connect › App Privacy, checked against the code and the [privacy policy](../website/privacy.html) of 17 December 2026. Apple counts data as collected only when it leaves the device in a way that the developer or a third-party partner can access beyond serving the request in real time. Dayline sends data only to the server the person signs in to, which they or someone they trust runs, so the developer never receives it.
+
+| Question | Answer | Why |
+| --- | --- | --- |
+| Do you or your third-party partners collect data from this app? | **No, we do not collect data from this app** ("Data Not Collected") | No analytics, crash reporter, advertising or tracking SDK, and no server of the developer. |
+| Contact info, user content (tasks, comments, notes) | Not collected | Synced only with the person's own OpenTodo server; the developer has no access. |
+| Location | Not collected | Location reminders compare the position with the reminder's area on the device; the position is never stored or sent. Place search goes to the person's server. |
+| Identifiers | Not collected | The sync device ID is random and goes only to the person's server. No advertising or vendor identifier is read. |
+| Usage data, diagnostics | Not collected | "Copy Diagnostics" only copies to the clipboard. "Report a Problem" opens GitHub's public form in the browser; the person decides what to submit there. TestFlight crash reports and feedback are Apple's, under Apple's terms. |
+| Calendar events | Not collected | Read on the device only, never stored or sent. |
+| Tracking | **No** | No data is linked with other companies' data or shared with data brokers (`NSPrivacyTracking` false in every manifest). |
+
+Update the answers and this table together when a feature starts sending anything to the developer or to a service other than the person's server.
+
 ## Open points for the maintainer
 
 - **Test account.** To let App Review try widgets, Siri, notifications and the Watch, provide a server and an API token in App Store Connect's sign-in fields. Never put them in this repository.
-- **Privacy policy.** The [published policy](../website/privacy.html) doesn't mention location reminders yet, though the app uses the location for them and says so under Settings › Privacy. Review and update it in both languages before submission.
-- **App privacy answers** in App Store Connect must match the policy and the manifests. Only the maintainer can give them.
+- **App privacy answers.** Enter them in App Store Connect as in [App privacy answers](#app-privacy-answers). They must match the [privacy policy](../website/privacy.html) and the manifests. Only the maintainer can give them.
+- **Caschys Blog in the demo (guideline 5.2.1).** Keep the blog operator's written consent to show the blog's name and links ready in case App Review asks.
 - **Export compliance.** The points under [What rests on judgement](release.md#what-rests-on-judgement-and-what-the-owner-confirms) are still the owner's to confirm.
 - **iPad.** The README and the release guide call iPad supported, the [roadmap](roadmap.md) lists an iPad app as later work. Settle this before choosing devices and screenshots.

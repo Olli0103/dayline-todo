@@ -316,10 +316,15 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
     ///   Old unassigned task completions or reopens leave in every state because
     ///   they cannot be shown over any account's task list.
     ///
-    /// The changes the iPhone never confirmed ("Saved on Watch") are counted in
-    /// ``discarded``, so the Watch can say they were not sent. The others reached the
-    /// iPhone, whose sign-out warned about unsent changes. Returns `true` when something
-    /// was dropped.
+    /// A task dictated for the account left that the iPhone never confirmed ("Saved on Watch")
+    /// does not leave: it exists nowhere else, so it becomes one for no account, kept until the
+    /// user adds it to an account or deletes it, like a capture made before any account was
+    /// known (audit G-12). Its IDs stay. Nothing sends it unasked.
+    ///
+    /// Other changes the iPhone never confirmed are counted in ``discarded``, so the Watch can
+    /// say they were not sent: a completion or reopen is about the old account's task. The
+    /// others reached the iPhone, whose sign-out warned about unsent changes. Returns `true`
+    /// when something was dropped or kept for no account.
     @discardableResult
     public mutating func discardChanges(notFor account: WatchPhoneAccount, now: Date) -> Bool {
         let leaves: (Change) -> Bool = { change in
@@ -330,8 +335,15 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
             case let .account(key): return owner != key
             }
         }
+        var kept = false
+        for index in changes.indices where leaves(changes[index]) {
+            let change = changes[index]
+            guard change.command.kind == .createFromDictation, change.state == .savedOnWatch else { continue }
+            changes[index] = Change(command: change.command.assigned(toAccount: nil), state: .savedOnWatch)
+            kept = true
+        }
         let dropped = changes.filter(leaves)
-        guard !dropped.isEmpty else { return false }
+        guard !dropped.isEmpty else { return kept }
         changes.removeAll(where: leaves)
         let unsent = dropped.count { $0.state == .savedOnWatch }
         if unsent > 0 {
@@ -376,11 +388,30 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
 
     // MARK: Recovery
 
-    /// Takes over the changes of a queue stored earlier that could not be read until now:
-    /// before this one's, which came later. A command this queue has already stays as it is.
+    /// Takes over the changes of a queue stored earlier that could not be read until now. They
+    /// go where their time puts them (``WatchCommand/issuedAt``), not simply in front: a copy
+    /// read late may hold changes newer than some made meanwhile, and the order decides which
+    /// change of a task wins and in which order the iPhone applies them (audit G-10). Each
+    /// queue keeps its own order; at the same moment the earlier queue's change goes first. A
+    /// command this queue has already stays as it is.
     mutating func merge(earlier: WatchCommandQueue) {
         let known = Set(changes.map(\.id))
-        changes = earlier.changes.filter { !known.contains($0.id) } + changes
+        let restored = earlier.changes.filter { !known.contains($0.id) }
+        var merged: [Change] = []
+        merged.reserveCapacity(restored.count + changes.count)
+        var next = (restored: restored.startIndex, current: changes.startIndex)
+        while next.restored < restored.endIndex, next.current < changes.endIndex {
+            if changes[next.current].command.issuedAt < restored[next.restored].command.issuedAt {
+                merged.append(changes[next.current])
+                next.current += 1
+            } else {
+                merged.append(restored[next.restored])
+                next.restored += 1
+            }
+        }
+        merged += restored[next.restored...]
+        merged += changes[next.current...]
+        changes = merged
         if let other = earlier.discarded {
             discarded = WatchDiscardedChanges(
                 count: other.count + (discarded?.count ?? 0),
@@ -421,12 +452,12 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
     }
 
     /// Tasks created by dictation on this Watch for an account, oldest first, with the title
-    /// each gets (``WatchCommand/dictatedTitle``: without the words of a recognised date).
-    /// Those for no account yet: ``unassigned``.
-    public var dictated: [(taskID: TaskID, title: String)] {
+    /// each gets (``WatchCommand/dictatedTitle``: without the words of a recognised date) and
+    /// that date (``WatchCommand/recognised``). Those for no account yet: ``unassigned``.
+    public var dictated: [(taskID: TaskID, title: String, due: Due?)] {
         changes.filter { !$0.isUnassigned }.compactMap { change in
             guard case let .dictation(taskID, title) = change.command.payload else { return nil }
-            return (taskID, change.command.dictatedTitle ?? title)
+            return (taskID, change.command.dictatedTitle ?? title, change.command.recognised?.due)
         }
     }
 }

@@ -239,7 +239,18 @@ final class AppReminders {
 /// again. On iPhone, a location notification's Done and Dismiss (WP-46) are performed by
 /// ``LocationReminderCoordinator``; a tap on one opens its task like a time reminder's. A
 /// tap on a follow-up (issue #239), or its Open, opens its task too.
-final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDelegate, Sendable {
+///
+/// **Main actor (TestFlight crash TF-2, issue #49).** The system calls the Objective-C
+/// method with a completion handler, and UIKit's handler for a tap must run on the main
+/// thread. For an `async` witness, Swift runs the work in a task of its own and calls the
+/// handler when that task ends, on the task's executor: a `nonisolated` witness ended on
+/// a thread of the concurrency pool, and UIKit stopped the app when a reminder was tapped.
+/// The main-actor witness's task starts on the main actor and calls the handler there. It
+/// asserts nothing about the thread the system calls it on, and the conformance is
+/// isolated, so nothing else can call it off the main actor. `willPresent` stays
+/// `nonisolated` and answers at once, on the thread it is called on.
+@MainActor
+final class ReminderNotificationDelegate: NSObject, @MainActor UNUserNotificationCenterDelegate {
     private let responses: ReminderResponseHandler
     private let inbox: NotificationInbox
     #if os(iOS)
@@ -257,10 +268,16 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
     }
     #endif
 
+    /// The system may call it on a queue of its own: it reads only the identifier and
+    /// answers before it returns.
     nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        let identifier = notification.request.identifier
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler(Self.presentation(of: notification.request.identifier))
+    }
+
+    nonisolated private static func presentation(of identifier: String) -> UNNotificationPresentationOptions {
         if ReminderFollowUpRequest.isFollowUpIdentifier(identifier) { return [.banner, .list] }
         if TeamNotificationRequest.isTeamIdentifier(identifier) { return [.banner, .list, .sound] }
         return ReminderNotificationRequest.isReminderIdentifier(identifier)
@@ -269,7 +286,7 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
             ? [.banner, .list, .sound] : []
     }
 
-    nonisolated func userNotificationCenter(
+    func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
         let request = response.notification.request
@@ -294,7 +311,7 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
             await responses.openTeamNotification(
                 identifier: request.identifier, taskID: TeamNotificationRequest.taskID(fromUserInfo: userInfo),
                 accountID: TeamNotificationRequest.accountID(fromUserInfo: userInfo))
-            if let opened { await inbox.markRead(opened) }
+            if let opened { inbox.markRead(opened) }
             return
         }
         if LocationNotificationRequest.isLocationIdentifier(request.identifier) {
@@ -336,14 +353,14 @@ final class ReminderNotificationDelegate: NSObject, UNUserNotificationCenterDele
             identifier: request.identifier, action: action,
             request: ReminderNotificationRequest(userInfo: userInfo))
         await responses.handle(reminderResponse)
-        if let opened { await inbox.markRead(opened) }
+        if let opened { inbox.markRead(opened) }
     }
 }
 
 extension View {
-    /// Calls `open` with the task of a tapped reminder notification, once per tap: on iPad
-    /// in the window in use (``SwiftUI/View/tracksRequestWindow()``), on the Mac in the first
-    /// window that is on screen.
+    /// Calls `open` with the task of a tapped reminder notification, once per tap, in the
+    /// window in use (``SwiftUI/View/tracksRequestWindow()``). On the Mac a window opens for
+    /// it when none is on screen (``MacRequestWindowOpener``).
     func opensReminderTasks(_ open: @escaping @MainActor (TaskID) -> Void) -> some View {
         modifier(OpensReminderTasks(router: AppReminders.shared.router, open: open))
     }

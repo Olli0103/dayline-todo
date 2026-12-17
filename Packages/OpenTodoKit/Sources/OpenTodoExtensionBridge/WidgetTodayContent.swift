@@ -14,7 +14,8 @@ import OpenTodoWatchBridge
 ///   to know today's tasks at all.
 /// - **Completed in the widget:** a task with a queued completion stays in its place,
 ///   checked, until the app took the command in and wrote a new state without it, or the
-///   day turned. Until then a tap reopens it (``WidgetCompletion/undo(taskID:drawnFor:state:queued:)``). Tasks
+///   day turned. Until then a tap reopens it
+///   (``WidgetCompletion/reopen(taskID:drawnFor:state:queued:at:id:)``). Tasks
 ///   completed elsewhere are not listed: the widget shows what is left to do.
 /// - **States:** ``Status/signedOut`` while the app says no account is signed in;
 ///   ``Status/notReady`` before the app wrote anything readable (never opened since the
@@ -70,10 +71,14 @@ public struct WidgetTodayContent: Hashable, Sendable {
     public var updatedAt: Date?
     /// Whether the state is of today, of an earlier day but covers today, or too old for it.
     public var freshness: TodaySnapshot.Freshness
+    /// The account's day start from the app's state (``TodaySnapshot/dayStart``): which day
+    /// a due line calls today. Before it, the previous day is still today, as in the app's
+    /// Today list. Midnight unless ``status`` is ready.
+    public var dayStart: DayStart
 
     public init(
         status: Status, account: SharedAccount? = nil, rows: [Row] = [], openCount: Int = 0, updatedAt: Date? = nil,
-        freshness: TodaySnapshot.Freshness = .current
+        freshness: TodaySnapshot.Freshness = .current, dayStart: DayStart = .midnight
     ) {
         self.status = status
         self.account = status == .ready ? account : nil
@@ -81,6 +86,7 @@ public struct WidgetTodayContent: Hashable, Sendable {
         self.openCount = openCount
         self.updatedAt = updatedAt
         self.freshness = freshness
+        self.dayStart = status == .ready ? dayStart : .midnight
     }
 
     /// The content at `now`.
@@ -116,7 +122,13 @@ public struct WidgetTodayContent: Hashable, Sendable {
         let openCount = rows.count { !$0.isCompleted } + snapshot.hiddenCount
         return WidgetTodayContent(
             status: .ready, account: account, rows: rows, openCount: openCount, updatedAt: state.today.generatedAt,
-            freshness: state.today.freshness(now: now, calendar: calendar))
+            freshness: state.today.freshness(now: now, calendar: calendar), dayStart: state.today.dayStart)
+    }
+
+    /// The account's day at `now` (``dayStart``): the day the list is of, which a due line
+    /// on it leaves unsaid.
+    public func today(at now: Date, calendar: Calendar) -> CalendarDay {
+        dayStart.day(of: now, in: calendar)
     }
 
     /// When the app built the state, as shown at `now`: the time, with the date on another day
@@ -195,18 +207,40 @@ public enum WidgetCompletion {
             ExtensionCommand(id: id, accountID: current.id, action: .complete(task), issuedAt: date, source: .widget))
     }
 
-    /// The queued commands to take back for a tap on the checked circle of `taskID`, drawn
-    /// for `account`: the completions the app has not taken in yet. None when the app took
-    /// them in meanwhile (the task is then reopened in the app, under Completed), or when
-    /// another account is signed in now.
-    public static func undo(
-        taskID: String, drawnFor account: String?, state: SharedTodayState?, queued: [ExtensionCommand]
-    ) -> [CommandID] {
-        guard let state, state.version == ExtensionSchema.version, let current = state.account,
-            let account, current.id == account
-        else { return [] }
-        return queued.filter {
-            $0.accountID == account && $0.source == .widget && $0.action == .complete(TaskID(taskID))
+    /// What a tap on the checked circle of a row does (audit G-3).
+    public struct Reopening: Hashable, Sendable {
+        /// Queue it: the app reopens the task if it took a completion of it in meanwhile,
+        /// which the widget cannot know (the row on screen may be of an older timeline
+        /// entry, and the app may be taking the completion in at this very moment).
+        public var command: ExtensionCommand
+        /// The task's completions still queued: remove them, so the app never performs them.
+        public var withdrawn: [CommandID]
+
+        public init(command: ExtensionCommand, withdrawn: [CommandID]) {
+            self.command = command
+            self.withdrawn = withdrawn
+        }
+    }
+
+    /// What to do for a tap on the checked circle of `taskID`, drawn for `account`, with the
+    /// app's state and queue as they are now: take back the completions the app has not
+    /// taken in yet and queue a reopen for the one it may have. Refused like a completion
+    /// when another account is signed in now.
+    public static func reopen(
+        taskID: String, drawnFor account: String?, state: SharedTodayState?, queued: [ExtensionCommand],
+        at date: Date, id: CommandID = .generate()
+    ) -> Result<Reopening, Refusal> {
+        guard let state, state.version == ExtensionSchema.version, let current = state.account else {
+            return .failure(.notReady)
+        }
+        guard let account, SharedAccount.isUsableID(account) else { return .failure(.unowned) }
+        guard current.id == account else { return .failure(.otherAccount) }
+        let task = TaskID(taskID)
+        guard task.isWellFormed else { return .failure(.malformedTask) }
+        let withdrawn = queued.filter {
+            $0.accountID == account && $0.source == .widget && $0.action == .complete(task)
         }.map(\.id)
+        let command = ExtensionCommand(id: id, accountID: account, action: .reopen(task), issuedAt: date, source: .widget)
+        return .success(Reopening(command: command, withdrawn: withdrawn))
     }
 }

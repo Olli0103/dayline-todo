@@ -916,7 +916,7 @@ private struct AboutSettings: View {
             Text("Licences", tableName: "Settings")
         } footer: {
             Text(
-                "An independent client for OpenTodo servers. It contains no code from OpenTodo, which is licensed under the AGPL-3.0.",
+                "Dayline is a client for OpenTodo servers and part of the OpenTodo organisation on GitHub. Some of its logic is adapted from OpenTodo.",
                 tableName: "Settings")
         }
     }

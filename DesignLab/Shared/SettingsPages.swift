@@ -272,7 +272,7 @@ struct SettingsPageContent: View {
         } header: {
             Text(lab: "Licences")
         } footer: {
-            Text(lab: "An independent client for OpenTodo servers. It contains no code from OpenTodo, which is licensed under the AGPL-3.0.")
+            Text(lab: "Dayline is a client for OpenTodo servers and part of the OpenTodo organisation on GitHub. Some of its logic is adapted from OpenTodo.")
         }
     }
 }

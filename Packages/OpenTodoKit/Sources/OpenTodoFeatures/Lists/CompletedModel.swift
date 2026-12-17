@@ -30,6 +30,14 @@ public final class CompletedModel {
     public private(set) var limit = CompletedList.pageSize
     /// `true` once the first snapshot has arrived.
     public private(set) var hasLoaded = false
+    /// Today in the list's calendar, for the day headings (``CompletedSchedule``): the
+    /// account's day, so a task completed at 01:00 with a 04:30 day start is under Today
+    /// until 04:30, like the Watch's completed rows. Read again with every page and at every
+    /// day change (``Repository/dayChanges()``), so the headings move on at the day start
+    /// while the list is open (audit C-8).
+    public private(set) var today: CalendarDay
+    /// The account's day start (``Repository/dayStartMinutes``) as ``today`` last read it.
+    private var dayStartMinutes: Int
 
     public let undo: UndoCoordinator
     public let status: StatusModel
@@ -56,19 +64,14 @@ public final class CompletedModel {
         self.projects = projects
         self.now = now
         self.calendar = calendar
+        dayStartMinutes = repository.dayStartMinutes
+        today = DayStart(minutes: repository.dayStartMinutes).day(of: now(), in: calendar)
     }
 
     /// The tasks of the page by the account's day they were completed (it begins at the
     /// day start, ``Repository/dayStartMinutes``, as in Today), newest day first.
     public var days: [CompletedDay] {
-        CompletedList.days(tasks, calendar: calendar, dayStartMinutes: repository.dayStartMinutes)
-    }
-
-    /// Today in the list's calendar, for the day headings (``CompletedSchedule``): the
-    /// account's day, so a task completed at 01:00 with a 04:30 day start is under Today
-    /// until 04:30, like the Watch's completed rows.
-    public var today: CalendarDay {
-        DayStart(minutes: repository.dayStartMinutes).day(of: now(), in: calendar)
+        CompletedList.days(tasks, calendar: calendar, dayStartMinutes: dayStartMinutes)
     }
 
     /// `true` when the scope holds more completed tasks than the list shows: offer "Show
@@ -83,8 +86,16 @@ public final class CompletedModel {
     }
 
     /// Observes the completed tasks until the calling task is cancelled, asking again
-    /// with every new ``limit``. Only the latest limit is observed.
+    /// with every new ``limit``. Only the latest limit is observed. Moves ``today`` on at
+    /// every day change.
     public func run() async {
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.observePages() }
+            group.addTask { await self.observeDayChanges() }
+        }
+    }
+
+    private func observePages() async {
         let (stream, continuation) = AsyncStream.makeStream(of: Int.self, bufferingPolicy: .bufferingNewest(1))
         let run = UUID()
         activeRun = run
@@ -110,10 +121,27 @@ public final class CompletedModel {
     private func observe(limit: Int) async {
         for await page in repository.completed(scope, limit: limit) {
             guard !Task.isCancelled else { return }
+            refreshToday()
             tasks = page.tasks
             totalCount = page.totalCount
             hasLoaded = true
         }
+    }
+
+    /// The day start passes without a new page (no task was completed or reopened), and
+    /// the headings still say Today for yesterday's completions (audit C-8).
+    private func observeDayChanges() async {
+        for await _ in repository.dayChanges() {
+            refreshToday()
+        }
+    }
+
+    /// Reads the day start the repository applies and today from it.
+    private func refreshToday() {
+        let minutes = repository.dayStartMinutes
+        if dayStartMinutes != minutes { dayStartMinutes = minutes }
+        let day = DayStart(minutes: minutes).day(of: now(), in: calendar)
+        if today != day { today = day }
     }
 
     /// Reopens a completed task with the undo toast ("Marked as not done: …").

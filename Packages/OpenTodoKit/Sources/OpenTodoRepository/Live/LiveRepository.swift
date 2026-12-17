@@ -166,7 +166,9 @@ public actor LiveRepository: Repository {
     /// The calendar now. A write takes one copy, so its ops never mix two time zones.
     nonisolated var calendar: Calendar { calendars.current }
     private let options: Options
-    private let dayChanges: DayChangeSignal
+    /// When "today" may have moved: the given or default timer, time-zone changes and sync
+    /// runs that found a new day or day start (``dayChanges()``).
+    private let dayChangeSignal: DayChangeSignal
 
     private enum AccountList { case current }
     private nonisolated let todayRowsFeed = SharedObservation<AccountList, TodayBuckets>()
@@ -302,13 +304,20 @@ public actor LiveRepository: Repository {
         self.syncEngine = syncEngine
         let dayStart = AccountDayStart()
         self.dayStart = dayStart
-        self.dayChanges = (dayChanges ?? .dayStarts(calendars: calendars, clock: clock) { dayStart.current })
+        self.dayChangeSignal = (dayChanges ?? .dayStarts(calendars: calendars, clock: clock) { dayStart.current })
             .merging(DayChangeSignal(changes: calendars.changes))
             .merging(
                 dayStart.changes(
                     store: store, calendars: calendars, now: clock.now, activity: { syncEngine.activity() }))
-        // Issue #223: after every pull, a series that stands on a recorded date moves on.
-        afterPull.forward { [weak self] in await self?.repairSeriesAfterPull() }
+        // The synced day start is known without an open list too (``dayStartMinutes``: Siri,
+        // Quick Entry and the intents read it): the stored value right away, and the one a
+        // pull brought after every pull.
+        Task { await dayStart.reload(from: store) }
+        afterPull.forward { [weak self] in
+            await dayStart.reload(from: store)
+            // Issue #223: after every pull, a series that stands on a recorded date moves on.
+            await self?.repairSeriesAfterPull()
+        }
     }
 
     /// The account's day start (`user_prefs.day_start`) in minutes after midnight, as
@@ -317,6 +326,13 @@ public actor LiveRepository: Repository {
     /// day; the When picker and Quick Add plan Today and Tomorrow with it.
     public nonisolated var dayStartMinutes: Int { dayStart.currentMinutes }
 
+    /// Every start of the account's day, every time-zone change and every sync run that
+    /// found a new day or day start (audit C-1): the signal that restarts Today, Upcoming and
+    /// the counts, for what names today without depending on their rows.
+    public nonisolated func dayChanges() -> AsyncStream<Void> {
+        dayChangeSignal.changes()
+    }
+
     // MARK: - Reads
 
     /// Starts `query` with the calendar and the account's "now" of the moment, and again on
@@ -324,9 +340,9 @@ public actor LiveRepository: Repository {
     private nonisolated func observing<Element: Sendable>(
         _ query: @escaping @Sendable (any LocalStore, Calendar, @escaping @Sendable () -> Date) -> AsyncStream<Element>
     ) -> @Sendable () -> AsyncStream<Element> {
-        let (store, calendars, now, dayStart, dayChanges) = (store, calendars, clock.now, dayStart, dayChanges)
+        let (store, calendars, now, dayStart, signal) = (store, calendars, clock.now, dayStart, dayChangeSignal)
         return {
-            dayChanges.restarting {
+            signal.restarting {
                 let calendar = calendars.current
                 return query(store, calendar, dayStart.logicalNow(now, calendar: calendar))
             }
@@ -346,11 +362,14 @@ public actor LiveRepository: Repository {
 
     /// ``today()`` as it will be `days` days from now, which holds every task that is in
     /// Today on a day up to then (``TodayAhead``): one query, so the days never disagree.
+    /// Like ``today()``, each restart reads the calendar of the moment, so after a trip the
+    /// days count in the new time zone (audit A-2).
     public nonisolated func todayAhead(days: Int) -> AsyncStream<TodayAhead> {
-        let (store, calendar, now) = (store, calendar, dayStart.logicalNow(clock.now, calendar: calendar))
-        let later: @Sendable () -> Date = { calendar.date(byAdding: .day, value: days, to: now()) ?? now() }
-        return dayChanges.restarting { store.observeToday(calendar: calendar, now: later) }
-            .mapDistinct { TodayAhead(tasks: $0.all, through: CalendarDay(later(), in: calendar)) }
+        observing { store, calendar, now in
+            let later: @Sendable () -> Date = { calendar.date(byAdding: .day, value: days, to: now()) ?? now() }
+            return store.observeToday(calendar: calendar, now: later)
+                .mapDistinct { TodayAhead(tasks: $0.all, through: CalendarDay(later(), in: calendar)) }
+        }().mapDistinct { $0 }
     }
 
     /// Upcoming, re-evaluated after every change and on every day change, like ``today()``.
@@ -730,7 +749,7 @@ public actor LiveRepository: Repository {
     /// 02:00. A changed day start restarts the stream with the new value.
     public nonisolated func completedToday() -> AsyncStream<[TaskItem]> {
         let (store, calendars, now, dayStart) = (store, calendars, clock.now, dayStart)
-        return dayChanges.restarting {
+        return dayChangeSignal.restarting {
             store.observeCompletedToday(calendar: calendars.current, dayStartMinutes: dayStart.currentMinutes, now: now)
         }
     }
@@ -1143,8 +1162,12 @@ public actor LiveRepository: Repository {
 
     /// Runs a full sync (send the outbox and pull every change since the stored cursor)
     /// and waits for it. Failures are reported in ``status()``; nothing local is lost.
-    public func refresh() async {
-        await syncEngine.sync()
+    ///
+    /// - Parameter manual: `true` (the default) when the user asked (pull to refresh, ⌘R,
+    ///   Sync Now); `false` for a run the app starts itself, which waits for the server's
+    ///   `Retry-After` (``SyncEngine/sync(manual:)``).
+    public func refresh(manual: Bool = true) async {
+        await syncEngine.sync(manual: manual)
     }
 
     /// Waits until no sync run is queued, running or debounced.

@@ -5,7 +5,8 @@ import OpenTodoModel
 /// Every failure is already classified into an ``AppError`` (docs/architecture.md,
 /// "Error taxonomy"); ``SignInModel`` only decides what to show and offer. The real
 /// implementation comes with the API client (WP-20) and the Access login web view and
-/// Keychain (WP-21). Until then ``FakeSignInService`` stands in.
+/// Keychain (WP-21). Tests, previews and the Debug launch arguments use the scripted
+/// `FakeSignInService`, which Release builds don't contain.
 public protocol SignInService: Sendable {
     /// Finds out whether the server answers and what protects it.
     ///

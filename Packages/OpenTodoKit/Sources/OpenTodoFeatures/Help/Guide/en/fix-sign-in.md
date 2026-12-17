@@ -1,4 +1,4 @@
-<!-- keywords: login failed, token invalid, sign in again, expired, unreachable, cloudflare blocking, session, 401, certificate, not working -->
+<!-- keywords: login failed, token invalid, sign in again, expired, unreachable, cloudflare blocking, session, 401, certificate, not working, oidc, passkey, identity provider, pocketid -->
 
 # Fix sign-in problems
 
@@ -19,9 +19,13 @@ Copy the token again, without spaces before or after it. If Dayline says **This 
 
 With Cloudflare Access, your login ends after a time that the server's owner sets. Choose **Sign In** in the message and log in once more. Changes you made in the meantime are sent afterwards.
 
+## Passkeys or your own provider don't work
+
+Choose **Continue in Browser**. It works with every sign-in method of your server. Passkeys and Google don't work in the login inside the app, so a provider that signs in with passkeys, such as PocketID, needs the browser. Cloudflare may then ask you in the browser to confirm the sign-in.
+
 ## The browser page is stuck
 
-Reload the page in the browser. You can also cancel and choose **Sign In with Email Code**, which stays inside the app. Google works only in the browser.
+Reload the page in the browser. You can also cancel and choose **Sign In with Email Code**, which stays inside the app. Google and passkeys work only in the browser.
 
 ## Cloudflare blocks the app
 

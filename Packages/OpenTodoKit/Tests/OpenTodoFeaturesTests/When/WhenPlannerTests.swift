@@ -189,10 +189,63 @@ struct WhenPlannerTests {
             planner.edited(task(), choice: .date(day(24)), time: .at(WallTime(hour: 9, minute: 30))).due
                 == .floating(day(24), hour: 9, minute: 30))
         let zoned = task(due: .zoned(day(4), hour: 8, timeZone: TimeZone(identifier: "America/New_York")!))
+        // 10:00 on the viewer's clock in Berlin is 04:00 in New York.
         #expect(
             planner.edited(zoned, choice: .tomorrow, time: .at(WallTime(hour: 10))).due
-                == Due(date: day(8), time: WallTime(hour: 10), timeZoneIdentifier: "America/New_York"),
-            "A zoned due keeps its zone")
+                == Due(date: day(8), time: WallTime(hour: 4), timeZoneIdentifier: "America/New_York"),
+            "A zoned due keeps its zone, at the time the viewer picked")
+    }
+
+    /// A viewer and a task in different zones, and the time the viewer picks.
+    struct ZonedPick: Sendable, CustomTestStringConvertible {
+        var viewer: String
+        var calendar: Calendar.Identifier = .gregorian
+        var task: String
+        var picked: WallTime
+        var testDescription: String { "\(viewer) (\(calendar)) picks \(picked) for a task in \(task)" }
+    }
+
+    @Test(
+        "A time picked for a zoned task is the time on the viewer's clock, stored in the task's zone",
+        arguments: [
+            // The audit's case: 09:00 New York shows as 15:00 in Berlin; 16:00 is picked.
+            ZonedPick(viewer: "Europe/Berlin", task: "America/New_York", picked: WallTime(hour: 16)),
+            // East of the task's zone, early in the day: the task's date is the day before.
+            ZonedPick(viewer: "Asia/Tokyo", task: "America/Los_Angeles", picked: WallTime(hour: 8)),
+            // West of it, late in the day: the task's date is the day after.
+            ZonedPick(viewer: "America/New_York", task: "Asia/Tokyo", picked: WallTime(hour: 22, minute: 30)),
+            // A device that shows another calendar still stores Gregorian days.
+            ZonedPick(viewer: "Asia/Bangkok", calendar: .buddhist, task: "Europe/Berlin", picked: WallTime(hour: 7)),
+        ])
+    func zonedTimeIsViewersWallTime(_ pick: ZonedPick) throws {
+        var viewer = Calendar(identifier: pick.calendar)
+        viewer.timeZone = try #require(TimeZone(identifier: pick.viewer))
+        let taskZone = try #require(TimeZone(identifier: pick.task))
+        let now = try #require(CalendarDay(year: 2026, month: 12, day: 7).instant(at: WallTime(hour: 10), in: viewer))
+        let planner = WhenPlanner(now: now, calendar: viewer)
+        let chosen = day(10)
+        let existing = Due.zoned(day(4), hour: 9, timeZone: taskZone)
+
+        let due = try #require(planner.due(for: .date(chosen), time: .at(pick.picked), existing: existing))
+        #expect(due.timeZoneIdentifier == pick.task, "The task keeps its zone")
+        let shown = due.local(in: viewer)
+        #expect(shown.time == pick.picked, "stored \(due), shown at \(String(describing: shown.time))")
+        #expect(shown.date == chosen, "stored \(due), shown on \(shown.date)")
+        #expect(due.zonedInstant == chosen.instant(at: pick.picked, in: viewer))
+    }
+
+    @Test("A time picked for a floating or all-day task is stored as picked")
+    func floatingPickIsStoredAsPicked() throws {
+        var berlin = Calendar(identifier: .gregorian)
+        berlin.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let now = try #require(day(7).instant(at: WallTime(hour: 10), in: berlin))
+        let planner = WhenPlanner(now: now, calendar: berlin)
+        let picked = WallTime(hour: 16)
+        for existing in [nil, Due.allDay(day(4)), .floating(day(4), hour: 9)] {
+            #expect(
+                planner.due(for: .date(day(10)), time: .at(picked), existing: existing) == .floating(day(10), hour: 16),
+                "existing: \(String(describing: existing))")
+        }
     }
 
     @Test("A zoned due lands on the chosen day as the viewer sees it")

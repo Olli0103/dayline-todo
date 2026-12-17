@@ -161,25 +161,49 @@ struct WidgetDaysAheadTests {
         #expect(tomorrow.openCount == 1)
     }
 
-    @Test("Undo takes back the queued completions of this task, widget and account only")
-    func undo() {
-        let mine = ExtensionCommand(
-            id: "c1", accountID: "account-1", action: .complete("now"), issuedAt: referenceNow, source: .widget)
+    @Test("Reopening takes back the queued completions of this task, widget and account only, and queues a reopen")
+    func reopen() throws {
+        let tapped = referenceNow.addingTimeInterval(60)
         let queued = [
-            mine,
+            ExtensionCommand(
+                id: "c1", accountID: "account-1", action: .complete("now"), issuedAt: referenceNow, source: .widget),
             ExtensionCommand(
                 id: "c2", accountID: "account-1", action: .complete("in-1"), issuedAt: referenceNow, source: .widget),
             ExtensionCommand(
                 id: "c3", accountID: "account-2", action: .complete("now"), issuedAt: referenceNow, source: .widget),
         ]
-        let undo = { (account: String?, state: SharedTodayState?) in
-            WidgetCompletion.undo(taskID: "now", drawnFor: account, state: state, queued: queued)
+        let reopen = { (account: String?, state: SharedTodayState?) in
+            WidgetCompletion.reopen(taskID: "now", drawnFor: account, state: state, queued: queued, at: tapped, id: "r1")
         }
-        #expect(undo("account-1", state) == ["c1"])
-        #expect(undo("account-2", state).isEmpty, "Another account is signed in now")
-        #expect(undo(nil, state).isEmpty)
-        #expect(undo("account-1", .signedOut).isEmpty)
-        #expect(WidgetCompletion.undo(taskID: "now", drawnFor: "account-1", state: state, queued: []).isEmpty)
+        let reopening = try reopen("account-1", state).get()
+        #expect(reopening.withdrawn == ["c1"])
+        #expect(
+            reopening.command
+                == ExtensionCommand(
+                    id: "r1", accountID: "account-1", action: .reopen("now"), issuedAt: tapped, source: .widget))
+        #expect(reopening.command.taskID == "now")
+        // Shown open again at once: the withdrawn completion no longer checks the row.
+        let remaining = queued.filter { !reopening.withdrawn.contains($0.id) } + [reopening.command]
+        #expect(content(state, days: 0, queued: remaining).rows.map(\.isCompleted) == [false])
+
+        #expect(reopen("account-2", state) == .failure(.otherAccount), "Another account is signed in now")
+        #expect(reopen(nil, state) == .failure(.unowned))
+        #expect(reopen("account-1", .signedOut) == .failure(.notReady))
+        #expect(
+            WidgetCompletion.reopen(taskID: "a b", drawnFor: "account-1", state: state, queued: queued, at: tapped)
+                == .failure(.malformedTask))
+    }
+
+    @Test("Reopening after the app took the completion in still queues the reopen (audit G-3)")
+    func reopenAfterIntake() throws {
+        // The entry on screen was drawn while the completion was queued; the app has taken it
+        // in since, so nothing is queued any more.
+        let reopening = try WidgetCompletion.reopen(
+            taskID: "now", drawnFor: "account-1", state: state, queued: [], at: referenceNow, id: "r1"
+        ).get()
+        #expect(reopening.withdrawn.isEmpty)
+        #expect(reopening.command.action == .reopen("now"))
+        #expect(reopening.command.accountID == "account-1")
     }
 }
 

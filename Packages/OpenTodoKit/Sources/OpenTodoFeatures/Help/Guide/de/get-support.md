@@ -21,4 +21,4 @@ Ohne Konto oder für eine private Frage nutze die [Support-Seite](https://daylin
 
 ## Probleme mit dem Server selbst
 
-Dayline ist eine unabhängige App. Bei Fragen zur Installation oder zum Betrieb von OpenTodo wende dich an die Person, die deinen Server betreibt, oder besuche [open-todo.app](https://open-todo.app).
+Dayline gehört zur OpenTodo-Organisation auf GitHub, betreibt aber nicht deinen Server. Bei Fragen zur Installation oder zum Betrieb von OpenTodo wende dich an die Person, die deinen Server betreibt, oder besuche [open-todo.app](https://open-todo.app).
