@@ -27,7 +27,7 @@ final class AppIntentBridge {
     /// Requests from intents and Spotlight; windows observe ``PendingOpenRequests/count``.
     private(set) var openRequests = PendingOpenRequests()
     /// The account's sync triggers (`AppAccounts.connect()`); `nil` on fixture data.
-    @ObservationIgnored var sync: SyncScheduler?
+    @ObservationIgnored var sync: (any IntentSync)?
     @ObservationIgnored private let spotlight = SpotlightTaskIndexer(index: CoreSpotlightTaskIndex())
 
     /// The live account's repository, or `nil` while signed out or on fixture data: Spotlight
@@ -68,6 +68,19 @@ final class AppIntentBridge {
         #endif
     }
 }
+
+/// What ``AppIntentBridge/syncAfterWrite()`` asks of the account's sync: the app's
+/// ``SyncScheduler``, or a test's stand-in.
+@MainActor
+protocol IntentSync: AnyObject {
+    /// Whether an account's repository is attached; otherwise there is nothing to send.
+    var isAttached: Bool { get }
+    /// Sends the changes and fetches the server's. `manual` is the user's own request,
+    /// which does not wait for the server's `Retry-After`.
+    func refresh(manual: Bool) async
+}
+
+extension SyncScheduler: IntentSync {}
 
 #if os(iOS)
 /// The background time the system grants for one sync after an intent.
