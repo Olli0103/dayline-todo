@@ -52,6 +52,13 @@ struct OccurrenceUndo: Sendable {
     var recordID: TaskID? { answer.id == seriesID ? nil : answer.id }
 }
 
+/// An occurrence of a task that a completion is being performed for
+/// (``LiveRepository/takeOccurrence(of:)``, C-3).
+struct CompletingOccurrence: Hashable, Sendable {
+    var taskID: TaskID
+    var date: CalendarDay
+}
+
 /// An occurrence action whose request failed without an answer (issue #223). Retry sends
 /// the same action, for the same date, even when a pull has moved the series since, and
 /// compares with the series as it was before the first attempt.
@@ -133,20 +140,28 @@ extension LiveRepository {
     /// The occurrence action that a `complete` of an open series stands for, or `nil` for
     /// every other command (``perform(_:)`` sends those as field writes).
     ///
-    /// - Throws: ``CommandError/unsupported(_:_:)`` with
+    /// A completion that names an occurrence (``Command/occurrence``) the task as stored no
+    /// longer stands on is dropped (C-3): that occurrence was completed, skipped or moved
+    /// on since, here or on another device, or the series ended. Sending it for the stored
+    /// series would complete the next occurrence, which the user never saw.
+    ///
+    /// - Throws: ``CommandError/occurrenceMoved(_:)`` for such a completion;
+    ///   ``CommandError/unsupported(_:_:)`` with
     ///   ``UnsupportedWrite/recurringCompletion`` for a series without a due date, and for
     ///   a completion made more than a minute ago (a late delivery from the Watch) when
     ///   the series' due date has changed since: it would complete another occurrence.
     func occurrenceAction(for command: Command) async throws -> OccurrenceAction? {
-        guard case let .complete(id, taskID, completedAt) = command else { return nil }
+        guard case let .complete(id, taskID, completedAt, _) = command else { return nil }
         // Retry of a completion that got no answer: the same occurrence, whatever was
         // pulled since (issue #223).
         if let attempt = occurrenceAttempts[id] { return attempt.action }
         let now = clock.now()
         return try await store.write { tx -> OccurrenceAction? in
-            guard let series = try WriteSafety.current(taskID, in: tx), series.isRecurring, !series.isCompleted,
-                !series.isDeleted
-            else { return nil }
+            let current = try WriteSafety.current(taskID, in: tx)
+            if command.missesOccurrence(of: current) { throw CommandError.occurrenceMoved(taskID) }
+            guard let series = current, series.isRecurring, !series.isCompleted, !series.isDeleted else {
+                return nil
+            }
             // A viewer completes nothing in a shared project (issue #159).
             if Team(me: nil, memberships: try TeamDirectory.read(tx)).isReadOnly(series) {
                 throw CommandError.unsupported(taskID, .readOnlyProject)
@@ -165,6 +180,28 @@ extension LiveRepository {
             }
             return OccurrenceAction(id: id, kind: .complete, seriesID: taskID, date: date, at: completedAt)
         }
+    }
+
+    /// Takes the occurrence that `command` completes, when it names one
+    /// (``Command/occurrence``), for as long as ``perform(_:)`` performs it; the caller
+    /// gives it back. Taken before the first suspension, so that of two completions of one
+    /// occurrence that come in at once (two windows, a row and the detail) the second finds
+    /// it taken and is dropped (C-3): until the first one's result is pulled, the series as
+    /// stored still stands on that occurrence, and the second would be sent as well.
+    /// - Returns: The occurrence to give back, or `nil` when nothing was taken: `command`
+    ///   names no occurrence, or it is a repeat of the command that holds it, which
+    ///   ``perform(_:)`` recognises as such.
+    /// - Throws: ``CommandError/occurrenceMoved(_:)`` while another completion of the
+    ///   occurrence is being performed.
+    func takeOccurrence(of command: Command) throws(CommandError) -> CompletingOccurrence? {
+        guard let date = command.occurrence else { return nil }
+        let occurrence = CompletingOccurrence(taskID: command.taskID, date: date)
+        if let holder = completingOccurrences[occurrence] {
+            guard holder == command.id else { throw .occurrenceMoved(command.taskID) }
+            return nil
+        }
+        completingOccurrences[occurrence] = command.id
+        return occurrence
     }
 
     /// Undoes an occurrence action, or redoes one (the undo of its undo).

@@ -198,6 +198,9 @@ public actor LiveRepository: Repository {
     /// Occurrence actions whose request failed without an answer, by the action's ID, for
     /// Retry (issue #223): the first attempt may have been applied.
     var occurrenceAttempts: [CommandID: OccurrenceAttempt] = [:]
+    /// The occurrences that a completion naming them is being performed for, with that
+    /// completion's ID (C-3, ``takeOccurrence(of:)``).
+    var completingOccurrences: [CompletingOccurrence: CommandID] = [:]
     /// Repairs of series that stood on a recorded date (issue #223,
     /// LiveRepository+SeriesRepair.swift).
     var seriesRepairs = SeriesRepairLog()
@@ -985,6 +988,9 @@ public actor LiveRepository: Repository {
         // Issue #334: a move into another sharing scope is a copy plus tombstones, planned
         // and undone like a structure change.
         if structureSteps[command.id] != nil { return command.id }
+        // C-3: one completion of an occurrence at a time, taken before the first suspension.
+        let taken = try takeOccurrence(of: command)
+        defer { if let taken { completingOccurrences[taken] = nil } }
         if case let .move(_, taskID, _, to) = command, try await isMoveAcrossSharing(command) {
             return try await perform(StructureCommand(.moveTaskAcrossScopes(taskID, to: to), id: command.id))
         }

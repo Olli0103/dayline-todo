@@ -283,7 +283,7 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
         let repeating = Set(tasks.filter(\.isRecurring).map(\.id))
         if case let .occurrence(action, _) = operation { return repeating.contains(action.seriesID) }
         return commands.contains { command in
-            guard case let .complete(_, taskID, _) = command else { return false }
+            guard case let .complete(_, taskID, _, _) = command else { return false }
             return repeating.contains(taskID)
         }
     }
