@@ -129,6 +129,11 @@ struct PhoneShell: View {
         // The shell decides before the layout is replaced: the detail on the other side goes
         // on editing the same field.
         .onChange(of: horizontalSizeClass) { continuity.layoutWillChange() }
+        // Signing out forgets the window's last search and where it was: the sign-in
+        // flow replaces the shell, which clears what it stored as it goes.
+        .onDisappear {
+            if let gate, gate.account == nil { storedNavigation = Data() }
+        }
         .onChange(of: navigation) { old, state in
             storedNavigation = state.encoded(for: lists.owner) ?? Data()
             if state.openTask != old.openTask {
@@ -401,6 +406,8 @@ struct PhoneShell: View {
             // (issue #54): another account's object with the same ID is never opened.
             navigation = NavigationState.decoded(from: storedNavigation, for: lists.owner)
         }
+        // Another owner's search text is gone from the window now, not at the next change.
+        storedNavigation = navigation.encoded(for: lists.owner) ?? Data()
         enterWorkspace()
         lists.search.query = navigation.searchQuery
         hasRestored = true

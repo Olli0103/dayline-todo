@@ -66,6 +66,58 @@ final class SearchTests: XCTestCase {
         draftCleanup.draftWasDiscarded()
     }
 
+    /// Signing out forgets the last search: the window doesn't keep it, so whoever signs
+    /// in next doesn't find it in the Search tab. The fixture data stays the same owner
+    /// across the new sign-in, which would otherwise get the window's whole state back.
+    @MainActor
+    func testSignOutForgetsTheSearch() {
+        // What the window stored has to be read again after the new sign-in.
+        let app = XCUIApplication.launchWithFixtures(resetsNavigation: false)
+        openSearchTab(in: app)
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "The Search tab shows its search field")
+        if !hasKeyboardFocus(field) { field.tap() }
+        // A search an earlier run left in this window.
+        if let value = field.value as? String, !value.isEmpty, value != field.placeholderValue {
+            app.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count))
+        }
+        // The Search key closes the keyboard over the tab bar and keeps the search.
+        app.typeText("garden\n")
+        waitForValue("garden", of: field, timeout: 30, "The search field received the query")
+
+        // Sign Out from Settings, confirmed.
+        let today = app.tabBars.buttons["Today"]
+        if today.waitForExistence(timeout: 5) { today.tap() } else { app.buttons["Today"].firstMatch.tap() }
+        let account = app.buttons["account-button"].firstMatch
+        XCTAssertTrue(account.waitForExistence(timeout: 10), "Today has the account button")
+        account.tap()
+        let accountPage = app.buttons["settings-page-account"].firstMatch
+        XCTAssertTrue(accountPage.waitForExistence(timeout: 5))
+        accountPage.tap()
+        let signOut = app.buttons["settings-sign-out"].firstMatch
+        XCTAssertTrue(signOut.waitForExistence(timeout: 5))
+        signOut.tap()
+        let confirm = app.buttons["signOut.confirm"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5), "Signing out asks first")
+        confirm.tap()
+
+        // Signed in again on fake auth (the Access login, as on the test server).
+        app.enterServer()
+        let login = app.buttons["signIn.cloudflareLogin"]
+        XCTAssertTrue(login.waitForExistence(timeout: 10))
+        login.tap()
+        app.enterAPIToken()
+        app.expectSignedIn(connection: "Connected through your Cloudflare Access login")
+        app.buttons["signIn.start"].tap()
+
+        openSearchTab(in: app)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(
+            element("search-go-to", in: app).waitForExistence(timeout: 10),
+            "The search is blank again: it offers Go to")
+        XCTAssertNotEqual(field.value as? String, "garden", "The last search is gone")
+    }
+
     // MARK: - Helpers
 
     /// English fixture data on Today, with no search text or draft from an earlier run.
