@@ -6,6 +6,7 @@ import Synchronization
 
 /// A fixture repository whose writes fail where `fails` says, as if the database could
 /// not be written (or with `error`): for a create, or one subtask of a cascade (issue #37).
+/// `beforeWrite` runs first and can hold a write (two intakes at once, audit VC-2).
 /// Everything else is the fixture's.
 struct FailingWritesRepository: Repository {
     let base: FixtureRepository
@@ -13,17 +14,22 @@ struct FailingWritesRepository: Repository {
     let fails: @Sendable (Command) -> Bool
     /// What a failing command throws: by default as if the database could not be written.
     let error: any Error & Sendable
+    /// Awaited before every write.
+    let beforeWrite: @Sendable (Command) async -> Void
 
     init(
         base: FixtureRepository, error: any Error & Sendable = AppError.offline,
+        beforeWrite: @escaping @Sendable (Command) async -> Void = { _ in },
         fails: @escaping @Sendable (Command) -> Bool
     ) {
         self.base = base
         self.error = error
+        self.beforeWrite = beforeWrite
         self.fails = fails
     }
 
     func perform(_ command: Command) async throws -> CommandID {
+        await beforeWrite(command)
         if fails(command) { throw error }
         return try await base.perform(command)
     }
@@ -83,5 +89,35 @@ func twoSubtasks(of parentID: TaskID, at date: Date) -> [TaskItem] {
         TaskItem(
             id: TaskID(id), title: "Subtask \(index + 1)", projectID: parent?.projectID, parentID: parentID,
             createdAt: date, position: Double(index + 1))
+    }
+}
+
+/// Holds the writes that come to it until the test opens it, and tells the test when the
+/// first one is there: a deterministic point inside a running intake.
+actor WriteGate {
+    private var isOpen = false
+    private var hasArrival = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var watchers: [CheckedContinuation<Void, Never>] = []
+
+    /// Waits here until ``open()``.
+    func pass() async {
+        hasArrival = true
+        for watcher in watchers { watcher.resume() }
+        watchers.removeAll()
+        guard !isOpen else { return }
+        await withCheckedContinuation { held.append($0) }
+    }
+
+    /// Returns once a write is held at the gate (or has passed it).
+    func reached() async {
+        guard !hasArrival else { return }
+        await withCheckedContinuation { watchers.append($0) }
+    }
+
+    func open() {
+        isOpen = true
+        for write in held { write.resume() }
+        held.removeAll()
     }
 }

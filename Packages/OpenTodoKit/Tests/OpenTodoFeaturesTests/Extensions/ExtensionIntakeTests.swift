@@ -47,6 +47,22 @@ private func complete(_ id: TaskID, account: String = account, at date: Date = n
     ExtensionCommand(accountID: account, action: .complete(id), issuedAt: date, source: .widget)
 }
 
+/// What the checked circle of a widget row does (`ReopenTaskWidgetIntent`) for a row drawn
+/// for the signed-in account: takes back the task's queued completions and queues a reopen.
+private func tapReopen(_ id: TaskID, in folders: Folders, at date: Date) throws -> ExtensionCommand {
+    if folders.container.readState()?.account == nil {
+        _ = try folders.container.writeState(
+            SharedTodayState(account: SharedAccount(id: account), today: TodaySnapshot(generatedAt: now, items: [])))
+    }
+    let reopening = try WidgetCompletion.reopen(
+        taskID: id.rawValue, drawnFor: account, state: folders.container.readState(),
+        queued: folders.container.queuedCommands(), at: date
+    ).get()
+    for withdrawn in reopening.withdrawn { folders.container.removeCommand(withdrawn) }
+    try folders.container.enqueue(reopening.command)
+    return reopening.command
+}
+
 private func create(_ title: String, notes: String? = nil, at date: Date = now) -> ExtensionCommand {
     ExtensionCommand(
         accountID: account, action: .create(taskID: .generate(), title: title, notes: notes), issuedAt: date,
@@ -163,7 +179,7 @@ struct ExtensionIntakeTests {
         #expect((await currentValue(of: repository.search("Buy stamps")) ?? []).count == 1)
     }
 
-    @Test("Commands of another account, unknown tasks, repeating tasks and empty titles are dropped")
+    @Test("Commands of another account, unknown tasks, repeating tasks and empty titles are dropped, reopens too")
     func dropped() async throws {
         let folders = Folders()
         defer { folders.cleanUp() }
@@ -178,6 +194,8 @@ struct ExtensionIntakeTests {
             complete("unknown-task"),
             complete("series"),
             create("   "),
+            ExtensionCommand(accountID: account, action: .reopen("unknown-task"), issuedAt: now, source: .widget),
+            ExtensionCommand(accountID: account, action: .reopen("series"), issuedAt: now, source: .widget),
         ]
         for command in commands { try folders.container.enqueue(command) }
 
@@ -363,6 +381,111 @@ struct ExtensionIntakeTests {
         #expect(folders.container.queuedCommands().isEmpty)
         #expect(await base.task("child-a")?.isCompleted == true)
         #expect(await base.task("child-b")?.isCompleted == false)
+    }
+
+    @Test("Reopened in the widget after the app took its completion in: the task is reopened, once (audit G-3)")
+    func reopenAfterIntake() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let repository = makeIntakeRepository()
+        let done = complete(T.longTitle.en)
+        try folders.container.enqueue(done)
+        let app = intake(folders, repository)
+        #expect(await app.takeIn().stored == [done.id])
+        #expect(folders.container.queuedCommands().isEmpty)
+
+        // The row on screen is of a timeline entry drawn while the completion was queued.
+        let reopen = try tapReopen(T.longTitle.en, in: folders, at: now.addingTimeInterval(30))
+        let report = await app.takeIn()
+        #expect(report.stored == [reopen.id])
+        #expect(report.hasChanges, "The app sends it")
+        #expect(await repository.task(T.longTitle.en)?.isCompleted == false)
+        #expect(
+            await repository.task(T.labelBoxes.en)?.isCompleted == true,
+            "Only the task: its subtask completed with it stays completed, as in the lists")
+        #expect(
+            try await repository.commandSyncStateSnapshot(reopen.id) != .unknown, "The reopen carries the queued ID")
+        #expect(folders.container.queuedCommands().isEmpty)
+        #expect(await app.takenInCommandIDs == [done.id, reopen.id])
+
+        // The file comes back after a restart (the app stopped before removing it): the
+        // ledger on disk recognises it, nothing is written twice.
+        let written = await repository.pendingCommands().count
+        try folders.container.enqueue(reopen)
+        let again = await intake(folders, repository).takeIn()
+        #expect(again.alreadyTakenIn == [reopen.id])
+        #expect(await repository.pendingCommands().count == written)
+    }
+
+    @Test("Reopened in the widget before the app took its completion in: nothing is written")
+    func reopenWhileQueued() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let repository = makeIntakeRepository()
+        try folders.container.enqueue(complete(T.callPlumber.en))
+        let reopen = try tapReopen(T.callPlumber.en, in: folders, at: now.addingTimeInterval(30))
+        #expect(folders.container.queuedCommands().map(\.id) == [reopen.id], "The completion is withdrawn")
+
+        let written = await repository.pendingCommands().count
+        let report = await intake(folders, repository).takeIn()
+        #expect(report.alreadyTakenIn == [reopen.id])
+        #expect(!report.hasChanges)
+        #expect(await repository.pendingCommands().count == written)
+        #expect(await repository.task(T.callPlumber.en)?.isCompleted == false)
+        #expect(folders.container.queuedCommands().isEmpty)
+    }
+
+    @Test("A task completed again after the widget's reopen tap stays completed")
+    func reopenOlderThanCompletion() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let repository = makeIntakeRepository()
+        let done = complete(T.callPlumber.en)
+        try folders.container.enqueue(done)
+        #expect(await intake(folders, repository).takeIn().stored == [done.id])
+        let reopen = try tapReopen(T.callPlumber.en, in: folders, at: now.addingTimeInterval(30))
+
+        // Before the app takes the reopen in, the user reopens and completes the task in the app.
+        let completed = try #require(await repository.task(T.callPlumber.en))
+        try await repository.perform(try #require(Command.uncomplete(completed)))
+        let reopened = try #require(await repository.task(T.callPlumber.en))
+        try await repository.perform(.complete(reopened, at: now.addingTimeInterval(60)))
+
+        let report = await intake(folders, repository).takeIn()
+        #expect(report.alreadyTakenIn == [reopen.id])
+        #expect(await repository.task(T.callPlumber.en)?.completedAt == now.addingTimeInterval(60))
+    }
+
+    @Test(
+        "A call while an intake runs returns once its own commands are stored, with the report of both (audit VC-2)",
+        .timeLimit(.minutes(1)))
+    func overlappingIntakes() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let gate = WriteGate()
+        let first = complete(T.callPlumber.en, at: now.addingTimeInterval(-2))
+        let second = complete(T.buyMilk.en, at: now.addingTimeInterval(-1))
+        let base = makeIntakeRepository()
+        let repository = FailingWritesRepository(
+            base: base, beforeWrite: { if $0.id == first.id { await gate.pass() } }, fails: { _ in false })
+        let app = intake(folders, repository)
+        try folders.container.enqueue(first)
+
+        // The app takes in a widget's completion (the queue-changed notification)...
+        let running = Task { await app.takeIn() }
+        await gate.reached()
+        // ...when the widget queues another one and the background flush takes in before it syncs.
+        try folders.container.enqueue(second)
+        let flush = Task { await app.takeIn() }
+        while await !app.hasFollowUpPass { await Task.yield() }
+        await gate.open()
+
+        let flushed = await flush.value
+        #expect(await base.task(T.buyMilk.en)?.isCompleted == true, "Stored before the flush syncs")
+        #expect(flushed.stored == [first.id, second.id])
+        #expect(await running.value == flushed)
+        #expect(folders.container.queuedCommands().isEmpty)
+        #expect(await app.takenInCommandIDs == [first.id, second.id])
     }
 
     @Test("A ledger written before unfinished completions existed still loads")

@@ -47,10 +47,13 @@ struct CompleteTaskWidgetIntent: AppIntent {
     }
 }
 
-/// The checked circle of a Today widget row: takes back a completion made in the widget
-/// that the app has not taken in yet. Once it has, the row is gone from the widget and the
-/// task is reopened in the app. Like the completion, only for the account the row was drawn
-/// for (``WidgetCompletion/undo(taskID:drawnFor:state:queued:)``).
+/// The checked circle of a Today widget row: takes back a completion made in the widget.
+/// The completions the app has not taken in yet are removed from the queue, and a reopen is
+/// queued for the one it may have taken in already (audit G-3): the row on screen can be
+/// of an older timeline entry, and the app can be taking the completion in at this very
+/// moment. The app reopens the task once, and only if it was completed no later than the
+/// tap (`ExtensionCommandIntake`). Like the completion, only for the account the row was
+/// drawn for (``WidgetCompletion/reopen(taskID:drawnFor:state:queued:at:id:)``).
 struct ReopenTaskWidgetIntent: AppIntent {
     static let title = LocalizedStringResource("Mark Task as Not Done", table: "Widgets")
     static let isDiscoverable = false
@@ -70,10 +73,14 @@ struct ReopenTaskWidgetIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
-        guard let container = AppGroup.container else { return .result() }
-        let commands = WidgetCompletion.undo(
-            taskID: taskID, drawnFor: accountID, state: container.readState(), queued: container.queuedCommands())
-        for id in commands { container.removeCommand(id) }
+        guard let container = AppGroup.container,
+            case let .success(reopening) = WidgetCompletion.reopen(
+                taskID: taskID, drawnFor: accountID, state: container.readState(),
+                queued: container.queuedCommands(), at: Date())
+        else { return .result() }
+        for id in reopening.withdrawn { container.removeCommand(id) }
+        try container.enqueue(reopening.command)
+        AppGroup.notifyApp()
         return .result()
     }
 }

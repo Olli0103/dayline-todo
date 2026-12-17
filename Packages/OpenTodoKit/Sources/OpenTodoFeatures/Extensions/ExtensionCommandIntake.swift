@@ -26,9 +26,10 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
 }
 
 /// The app's side of the extensions' queue (WP-51; docs/architecture.md, "Widgets and
-/// extensions"): takes in the commands that the widget (and later the Share extension)
-/// queued in the App Group folder and performs them on the account's repository, so they
-/// are stored, synced and undone like any other change. An extension never sends anything.
+/// extensions"): takes in the commands that the widget (a completion, or the reopen of one,
+/// audit G-3) and the Share extension (a new task) queued in the App Group folder and
+/// performs them on the account's repository, so they are stored, synced and undone like
+/// any other change. An extension never sends anything.
 ///
 /// **Exactly once.** Each queued command becomes a ``Command`` with the queued command's ID
 /// (for a completion, the task's own command; its subtasks' commands get new IDs). The
@@ -37,7 +38,8 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
 /// - a command taken in before is recognised by the ledger and only its file is removed;
 /// - should the app stop between performing and recording, the repository recognises the
 ///   repeated command ID while its ops are queued, a created task by its task ID (generated
-///   in the extension), and a completion by the task being completed already;
+///   in the extension), a completion by the task being completed already, and a reopen
+///   (audit G-3) by the task being open already;
 /// - a command that could not be stored stays queued, and so do the ones after it, so the
 ///   commands are applied in the order they were made;
 /// - a completion whose task was stored but not every subtask stays queued and is marked
@@ -56,6 +58,8 @@ public actor ExtensionCommandIntake {
     private let now: @Sendable () -> Date
     private var isRunning = false
     private var runAgain = false
+    /// The calls that came while an intake ran: they wait for its extra pass and get its report.
+    private var followers: [CheckedContinuation<ExtensionIntakeReport, Never>] = []
 
     /// - Parameters:
     ///   - container: the shared folder.
@@ -77,13 +81,18 @@ public actor ExtensionCommandIntake {
         self.ledger = ledger
     }
 
-    /// Takes in every queued command, oldest first. Concurrent calls are folded into one
-    /// more pass of the running call, which then reports for both.
+    /// Takes in every queued command, oldest first, and returns once they are stored (or the
+    /// intake stopped at one it could not store).
+    ///
+    /// A call while an intake runs is folded into one more pass of the running intake, and
+    /// returns with it, with the report of both (audit VC-2): the background flush, for
+    /// example, syncs right after this returns, so it must not return before the commands
+    /// queued meanwhile are stored.
     @discardableResult
     public func takeIn() async -> ExtensionIntakeReport {
         if isRunning {
             runAgain = true
-            return ExtensionIntakeReport()
+            return await withCheckedContinuation { followers.append($0) }
         }
         isRunning = true
         var report = ExtensionIntakeReport()
@@ -91,12 +100,20 @@ public actor ExtensionCommandIntake {
             runAgain = false
             await pass(into: &report)
         } while runAgain && !report.stoppedEarly
+        // No suspension from the last check of `runAgain` to here: a later call starts a
+        // new intake.
         isRunning = false
+        let waiting = followers
+        followers.removeAll()
+        for follower in waiting { follower.resume(returning: report) }
         return report
     }
 
     /// The IDs of every command taken in, oldest first (tests, diagnostics).
     public var takenInCommandIDs: [CommandID] { ledger.entries.map(\.id) }
+
+    /// A call came while an intake ran: the running intake takes one more pass (tests).
+    var hasFollowUpPass: Bool { runAgain }
 
     private func pass(into report: inout ExtensionIntakeReport) async {
         for command in container.queuedCommands() {
@@ -161,6 +178,8 @@ public actor ExtensionCommandIntake {
         switch command.action {
         case let .complete(taskID):
             return await complete(taskID, commandID: command.id, at: command.issuedAt)
+        case let .reopen(taskID):
+            return await reopen(taskID, commandID: command.id, tappedAt: command.issuedAt)
         case let .create(taskID, title, notes):
             let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             let draft = TaskDraft(title: title, notes: trimmedNotes?.isEmpty == false ? trimmedNotes : nil)
@@ -233,6 +252,33 @@ public actor ExtensionCommandIntake {
             }
         }
         return failed.isEmpty ? .stored : .partiallyStored(failed)
+    }
+
+    /// Reopens a task completed in the widget (audit G-3), also when an earlier intake took
+    /// that completion in: only the task, as unchecking it in a list does
+    /// (``SubtreeCompletion``). The command carries the queued command's ID.
+    ///
+    /// Nothing to do when the task is open (the completion was withdrawn before the app took
+    /// it in, or the task was reopened elsewhere), and when it was completed again after the
+    /// tap (`tappedAt`): that later completion is not the one the user took back. A repeated
+    /// delivery is recognised by the ledger, or else by the task being open already.
+    private func reopen(_ taskID: TaskID, commandID: CommandID, tappedAt: Date) async -> Outcome {
+        let stored: TaskItem?
+        do { stored = try await repository.currentTask(taskID) } catch { return .notStored }
+        guard let task = stored, !task.isDeleted else { return .refused }
+        // The widget completes no series, so it reopens none either.
+        guard !task.isRecurring else { return .refused }
+        guard let completedAt = task.completedAt, completedAt <= tappedAt,
+            let command = Command.uncomplete(task, id: commandID)
+        else { return .nothingToDo }
+        do {
+            try await repository.perform(command)
+            return .stored
+        } catch is CommandError {
+            return .refused
+        } catch {
+            return .notStored
+        }
     }
 
     private func persistLedger() {

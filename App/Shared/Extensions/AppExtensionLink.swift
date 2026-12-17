@@ -10,8 +10,9 @@ import WidgetKit
 /// docs/architecture.md, "Widgets and extensions"). One for the app's lifetime.
 ///
 /// - **Today state:** while a live account is open, its Today list is written to the
-///   folder (``SharedTodayPublisher``) and the widgets reload when it changed. Sign-out
-///   writes the signed-out state and empties the queue.
+///   folder (``SharedTodayPublisher``) and the widgets reload when it changed. Like the
+///   Watch's, it leaves out the tasks assigned to others while the lists do
+///   (``SharedTodayFeed``). Sign-out writes the signed-out state and empties the queue.
 /// - **Queue:** a completion queued by a widget, or a task saved from the share sheet, is
 ///   taken into the account's repository (``ExtensionCommandIntake``), which sends it like
 ///   any other change. Taken in when the account opens, when a scene becomes active, at
@@ -93,7 +94,7 @@ final class AppExtensionLink {
             onChange: { Task { @MainActor in AppExtensionLink.reloadWidgets() } })
         publisher = next
         self.repository = repository
-        let today = repository.todayAhead(days: TodayAhead.sharedDays)
+        let today = SharedTodayFeed.updates(of: repository)
         let started = Task {
             await before?.value
             await previous?.stop()
@@ -148,12 +149,8 @@ final class AppExtensionLink {
     /// budget. Nothing while no account is open: the signed-out state was written when the
     /// account closed.
     func publishNow() async {
-        guard let publisher, let repository else { return }
-        // The stream's first value is the list as stored now.
-        for await ahead in repository.todayAhead(days: TodayAhead.sharedDays) {
-            await publisher.publishNow(ahead)
-            break
-        }
+        guard let publisher, let repository, let ahead = await SharedTodayFeed.current(of: repository) else { return }
+        await publisher.publishNow(ahead)
     }
 
     /// Shows what a tapped widget asks for (`onOpenURL`); `false` for any other URL.
