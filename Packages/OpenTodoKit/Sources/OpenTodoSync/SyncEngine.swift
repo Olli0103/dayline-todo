@@ -21,11 +21,12 @@ import OpenTodoPersistence
 /// **Runs** never overlap. ``sync()`` joins a run that has not started yet, or queues one
 /// after the current run, so a run always starts after the call. ``trigger(_:)`` decides when to run: at once, debounced after a local change, or
 /// skipped for a wake-up the device has already seen. After a transient failure the engine
-/// retries with backoff (``SyncEngineConfiguration/retry``); `offline` waits for
-/// ``SyncTrigger/networkAvailable``.
+/// retries with backoff (``SyncEngineConfiguration/retry``) until the policy gives up;
+/// `offline` waits for ``SyncTrigger/networkAvailable``.
 ///
 /// **The server's `Retry-After`** (issue #31): no automatic run is sent before the time a
-/// `429` named, at most an hour away; one retry is armed for that time. Only the user's own request (``sync()``,
+/// `429` named, at most an hour away; one retry is armed for that time while the retry
+/// policy has attempts left. Only the user's own request (``sync()``,
 /// ``SyncTrigger/manual``, ``resetFailures()``) is sent before it. The wait is measured on
 /// a monotonic clock, so setting the device's clock neither ends nor stretches it, and is
 /// kept for the next launch (`sync_meta`), no longer than the server asked for.
@@ -305,8 +306,11 @@ public actor SyncEngine {
                 holdAutomaticRuns(for: wait, retryAfter: wait)
             }
             scheduleRetry(after: error)
-            // A hint longer than the policy waits for itself still gets its one retry.
-            _ = deferredForServerRetryHint()
+            // A hint longer than the policy waits for itself still gets its one retry, but
+            // not once the policy has given up: the next trigger after the hint runs then.
+            if consecutiveFailures < configuration.retry.maximumAttempts {
+                _ = deferredForServerRetryHint()
+            }
         case .skipped, .localStoreFailure, .credentialsUnavailable, .cancelled:
             broadcast.update { $0.isSyncing = false }
         }

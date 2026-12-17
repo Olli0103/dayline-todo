@@ -7,9 +7,10 @@ import Testing
 @testable import OpenTodoSync
 
 /// A `429` with `Retry-After` (issue #31) holds automatic runs back for the time the server
-/// named and no longer: the engine measures the wait on a monotonic clock, and keeps it
-/// across a restart without letting a changed wall clock stretch it.
-@Suite("SyncEngine: Retry-After outlasts clock changes", .timeLimit(.minutes(2)))
+/// named and no longer: the engine stops retrying once its retry policy gives up, measures
+/// the wait on a monotonic clock, and keeps it across a restart without letting a changed
+/// wall clock stretch it.
+@Suite("SyncEngine: Retry-After ends with the retry policy and outlasts clock changes", .timeLimit(.minutes(2)))
 struct RetryAfterLimitsTests {
     private func engine(
         _ device: Device, _ server: FakeSyncServer, _ sleeper: ManualSleeper,
@@ -20,6 +21,68 @@ struct RetryAfterLimitsTests {
             configuration: SyncEngineConfiguration(
                 automaticSync: true, retry: retry, jitter: { 1 }, timeZone: { TimeZone(identifier: "UTC")! }),
             clock: device.clock.engineClock(sleep: { try await sleeper.sleep($0) }))
+    }
+
+    private func faultsLeft(_ server: FakeSyncServer) -> Int {
+        server.state.withLock { $0.faults.count }
+    }
+
+    // MARK: - The end of the retry policy
+
+    @Test("Once the retry policy gave up, a short Retry-After arms no further automatic retries")
+    func shortRetryAfterEndsWithPolicy() async throws {
+        let faults = 30
+        let server = FakeSyncServer()
+        server.update { $0.faults = Array(repeating: .failure(.rateLimited(retryAfter: 5)), count: faults) }
+        let device = Device("opentodo-apple:device-a")
+        let sleeper = ManualSleeper()
+        let policy = RetryPolicy(maximumAttempts: 3)
+        let engine = engine(device, server, sleeper, retry: policy)
+        try await device.createTask("t", title: "Rate limited")
+
+        await engine.sync()
+        for _ in 0..<8 {
+            await sleeper.waitForSleepers(1)
+            guard sleeper.waiting > 0 else { break }
+            device.clock.advance(by: 5)
+            sleeper.releaseAll()
+            for _ in 0..<1_000 { await Task.yield() }
+            await engine.waitUntilIdle()
+        }
+        let attempts = faults - faultsLeft(server)
+        let stillArmed = sleeper.waiting
+        await engine.cancelScheduledRuns()
+        #expect(
+            attempts <= policy.maximumAttempts,
+            "requests sent: \(attempts) (policy allows \(policy.maximumAttempts)); timers: \(sleeper.durations); armed now: \(stillArmed)"
+        )
+        #expect(stillArmed == 0, "no timer is left once the policy gave up")
+    }
+
+    @Test("Once the retry policy gave up, a trigger in the wait still runs once when it ends, and arms nothing after")
+    func triggerAfterPolicyGaveUp() async throws {
+        let server = FakeSyncServer()
+        server.update { $0.faults = Array(repeating: .failure(.rateLimited(retryAfter: 5)), count: 3) }
+        let device = Device("opentodo-apple:device-a")
+        let sleeper = ManualSleeper()
+        let engine = engine(device, server, sleeper, retry: RetryPolicy(maximumAttempts: 1))
+        try await device.createTask("t", title: "Later")
+
+        await engine.sync()
+        #expect(sleeper.waiting == 0, "a policy of one attempt arms no retry")
+        // The poll within the wait is not lost: it is sent once the 5 s have passed.
+        await engine.trigger(.periodic)
+        await sleeper.waitForSleepers(1)
+        #expect(sleeper.durations == [5])
+        device.clock.advance(by: 5)
+        sleeper.releaseAll()
+        for _ in 0..<1_000 where faultsLeft(server) == 2 { await Task.yield() }
+        await engine.waitUntilIdle()
+        await sleeper.waitForSleepers(1)
+
+        #expect(faultsLeft(server) == 1, "the deferred poll was sent and refused again")
+        #expect(sleeper.waiting == 0, "the refused poll arms no retry of its own")
+        await engine.cancelScheduledRuns()
     }
 
     // MARK: - A changed wall clock
