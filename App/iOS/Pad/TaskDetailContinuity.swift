@@ -40,6 +40,9 @@ final class TaskDetailContinuity {
     /// The sheet over the detail. It belongs to the open task, not to the screen that asked
     /// for it.
     private(set) var sheet: TaskDetailSheet?
+    /// Counts the times the title gave the keyboard back to the list beside it
+    /// (``returnKeyboardToList()``).
+    private(set) var keyboardReturns = 0
     /// The task as it was asked for; the model's own ID can move on to a copy.
     @ObservationIgnored private var openedID: TaskID?
 
@@ -85,6 +88,12 @@ final class TaskDetailContinuity {
     func takeRequestedField() -> TaskDetailScreen.Field? {
         defer { if requestedField != nil { requestedField = nil } }
         return requestedField
+    }
+
+    /// Editing the title ended with Return or Escape: the list beside the detail takes the
+    /// keyboard again, so the arrow keys go on from the open task (audit E-4).
+    func returnKeyboardToList() {
+        keyboardReturns += 1
     }
 
     /// Opens `sheet` over the detail, or closes the open one with `nil`.

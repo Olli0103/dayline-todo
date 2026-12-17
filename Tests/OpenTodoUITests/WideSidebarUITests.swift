@@ -206,6 +206,52 @@ final class WideSidebarUITests: XCTestCase {
         }
     }
 
+    /// After the title, the keyboard goes back to the list (audit E-4): Escape puts back the
+    /// saved title, Return saves it, and either way the arrow keys move on through the list.
+    /// Escape is ⌘. here, as on the Magic Keyboard, which has no Esc key: the simulator
+    /// doesn't pass the Esc key on to a text field.
+    @MainActor
+    func testKeyboardReturnsToTheListAfterTheTitle() throws {
+        let app = try launchWide()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("The list keys of a hardware keyboard are tested on iPad")
+        }
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let title = element("task-title-field", in: app)
+        waitUntil("The detail opens", in: app) { title.exists }
+
+        title.tap()
+        waitUntil("The title has the keyboard", in: app) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+        app.typeText("zz")
+        app.typeKey(".", modifierFlags: .command)
+        waitUntil("Escape puts back the saved title", in: app) {
+            (title.value as? String) == "Pay the electricity bill"
+                && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
+        }
+        app.typeKey(.downArrow, modifierFlags: [])
+        waitUntil("The list has the keyboard: the next task opens", in: app) {
+            (title.value as? String)?.contains("passport") == true
+        }
+
+        title.tap()
+        waitUntil("The title has the keyboard", in: app) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+        app.typeText("zz\n")
+        waitUntil("Return saves the title", in: app) {
+            (title.value as? String)?.contains("zz") == true
+                && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
+        }
+        app.typeKey(.upArrow, modifierFlags: [])
+        waitUntil("The list has the keyboard: the task above opens", in: app) {
+            (title.value as? String)?.contains("electricity") == true
+        }
+    }
+
     /// Select mode beside the sidebar shows one bar: the Add Task bar under the list steps
     /// aside until Done (audit E-15/H-6).
     @MainActor

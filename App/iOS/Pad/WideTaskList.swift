@@ -16,6 +16,9 @@ import UIKit
 protocol WideTaskListActions: TaskDetailCloser, Observable {
     /// The task in the inspector.
     var openTask: TaskID? { get }
+    /// Changes when the detail gives the keyboard back to the list
+    /// (``TaskDetailContinuity/returnKeyboardToList()``).
+    var keyboardReturns: Int { get }
     func open(_ task: TaskID)
     /// Space, Return and Delete on the selected row.
     func completeOpenTask()
@@ -64,6 +67,10 @@ struct SelectableTaskList<Content: View>: View {
                 // After a tap on a row the arrow keys go on from it, unless the user is typing.
                 .onChange(of: wide.openTask) { _, task in
                     if isOnScreen, task != nil, !FirstResponder.isEditingText { hasKeyboard = true }
+                }
+                // And after the title, unless another field has taken the keyboard meanwhile.
+                .onChange(of: wide.keyboardReturns) {
+                    if isOnScreen, wide.openTask != nil, !FirstResponder.isEditingText { hasKeyboard = true }
                 }
         } else {
             List(content: content)

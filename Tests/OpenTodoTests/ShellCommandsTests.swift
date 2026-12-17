@@ -28,7 +28,11 @@ struct ShellCommandsTests {
 
         /// Restored, in the sidebar's layout unless `isRegular` is `false`.
         func restore(isRegular: Bool = true, newTaskContext: QuickAddContext? = .inbox) {
-            let navigation = Binding { self.navigation } set: { self.navigation = $0 }
+            let navigation = Binding {
+                self.navigation
+            } set: { navigation in
+                self.navigation = navigation
+            }
             commands.attach(navigation: navigation, openWindow: nil)
             commands.update(ShellCommands.Shown(isActive: true, isRegular: isRegular, newTaskContext: newTaskContext))
         }

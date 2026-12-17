@@ -144,6 +144,9 @@ struct TaskDetailScreen: View {
         .onChange(of: focusedField) { old, new in
             continuity?.edited(new)
             commit(old)
+            // Return or Escape: the list beside the detail takes the keyboard back. A field
+            // that took the keyboard instead keeps it (``SelectableTaskList``).
+            if old == .title, new == nil { continuity?.returnKeyboardToList() }
         }
         .onAppear { continuity?.opened(openedID, model: model) }
         // Edit Title, and the field that was edited before the window changed its layout.
@@ -236,13 +239,16 @@ struct TaskDetailScreen: View {
                             .font(.title3.weight(.semibold))
                             .accessibilityIdentifier("task-title-encrypted")
                     } else {
-                        TaskDetailTitleField(text: $model.titleDraft, isFocused: focusedField == .title) { editing in
-                            if editing {
-                                focusedField = .title
-                            } else if focusedField == .title {
-                                focusedField = nil
-                            }
-                        }
+                        TaskDetailTitleField(
+                            text: $model.titleDraft, isFocused: focusedField == .title,
+                            onFocusChange: { editing in
+                                if editing {
+                                    focusedField = .title
+                                } else if focusedField == .title {
+                                    focusedField = nil
+                                }
+                            },
+                            onEscape: cancelTitle)
                         .focused($focusedField, equals: .title)
                         .onChange(of: model.titleDraft) { _, text in
                             // A title is one line: Return ends editing and saves.
@@ -452,6 +458,13 @@ struct TaskDetailScreen: View {
             }
             .padding(.leading, inset)
         }
+    }
+
+    /// Escape in the title puts back the saved title and ends editing, as on the Mac (audit
+    /// E-4).
+    private func cancelTitle() {
+        if let title = model.task?.editableTitle { model.titleDraft = title }
+        focusedField = nil
     }
 
     /// Deletes the task with its subtree and goes back to the list, where Undo is offered.

@@ -128,6 +128,8 @@ extension ShellCommands: PadWindowCommands {
 }
 
 extension ShellCommands: WideTaskListActions {
+    var keyboardReturns: Int { task.continuity.keyboardReturns }
+
     func open(_ task: TaskID) {
         inspect(task)
     }
