@@ -59,4 +59,68 @@ struct LiveDayContextTests {
         #expect(moved?.dayStartMinutes == 240)
         #expect(moved?.nextDayStart == Self.calendar.date(byAdding: .hour, value: 2, to: Self.night))
     }
+
+    @Test("Upcoming's today and day start follow a synced day start while the list is open")
+    @MainActor
+    func upcoming() async throws {
+        let changes = ManualDayChanges()
+        let h = try await Harness(.sqlite, dayChanges: changes.signal)
+        let lists = TaskLists(repository: h.repository, now: { Self.night }, calendar: Self.calendar)
+        let model = lists.upcoming
+        let run = Task { await model.run() }
+        defer { run.cancel() }
+        #expect(await eventually { model.hasLoaded })
+        #expect(model.today == Self.thursday)
+        #expect(model.dayStartMinutes == 0)
+        // Upcoming's rows and the model's day context.
+        #expect(await eventually { changes.activeSubscriberCount >= 2 })
+
+        try await syncDayStart(h)
+
+        #expect(await eventually { model.today == Self.wednesday }, "Upcoming's today: \(model.today)")
+        #expect(model.dayStartMinutes == 240)
+        #expect(model.stripDays.first?.day == Self.thursday)
+    }
+
+    @Test("The Completed headings follow a synced day start while the list is open")
+    @MainActor
+    func completed() async throws {
+        let changes = ManualDayChanges()
+        // Completed at 01:00 on Thursday: Today with midnight, Today as well with 04:00 (it
+        // is still Wednesday then), but under Wednesday's heading.
+        var done = TaskItem(id: "done", title: "Synthetic done task", createdAt: Fixtures.referenceDate)
+        done.completedAt = Self.night.addingTimeInterval(-60 * 60)
+        let h = try await Harness(.sqlite, tasks: [done], dayChanges: changes.signal)
+        let lists = TaskLists(repository: h.repository, now: { Self.night }, calendar: Self.calendar)
+        let model = lists.completedModel()
+        let run = Task { await model.run() }
+        defer { run.cancel() }
+        #expect(await eventually { model.hasLoaded && changes.activeSubscriberCount >= 1 })
+        #expect(model.today == Self.thursday)
+        #expect(model.days.map(\.day) == [Self.thursday])
+
+        try await syncDayStart(h)
+
+        #expect(await eventually { model.today == Self.wednesday }, "Completed's today: \(model.today)")
+        #expect(model.days.map(\.day) == [Self.wednesday])
+        #expect(model.days.first.map { CompletedSchedule.title(for: $0.day, today: model.today) } == .today)
+    }
+
+    @Test("Reporting's periods follow a synced day start")
+    @MainActor
+    func reporting() async throws {
+        let h = try await Harness(.sqlite)
+        let lists = TaskLists(repository: h.repository, now: { Self.night }, calendar: Self.calendar)
+        let model = lists.reportingModel(calendar: Self.calendar)
+        #expect(model.today == Self.thursday)
+
+        try await syncDayStart(h)
+
+        #expect(model.today == Self.wednesday)
+        model.period = .today
+        // The period is Wednesday by the account's day: from 04:00 on Wednesday to 04:00 on
+        // Thursday, both by the same day start.
+        #expect(model.query.from == Self.calendar.date(byAdding: .hour, value: -22, to: Self.night))
+        #expect(model.query.until == Self.calendar.date(byAdding: .hour, value: 2, to: Self.night))
+    }
 }

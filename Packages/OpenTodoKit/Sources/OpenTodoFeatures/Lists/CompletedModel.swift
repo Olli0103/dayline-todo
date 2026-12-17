@@ -33,8 +33,8 @@ public final class CompletedModel {
     /// Today in the list's calendar, for the day headings (``CompletedSchedule``): the
     /// account's day, so a task completed at 01:00 with a 04:30 day start is under Today
     /// until 04:30, like the Watch's completed rows. Read again with every page and at every
-    /// day change (``Repository/dayChanges()``), so the headings move on at the day start
-    /// while the list is open (audit C-8).
+    /// day change (``Repository/dayContexts(calendars:now:)``), so the headings move on at
+    /// the day start while the list is open (audit C-8).
     public private(set) var today: CalendarDay
     /// The account's day start (``Repository/dayStartMinutes``) as ``today`` last read it.
     private var dayStartMinutes: Int
@@ -44,7 +44,8 @@ public final class CompletedModel {
     public let projects: ProjectsModel
     @ObservationIgnored private let repository: any Repository
     @ObservationIgnored private let calendar: Calendar
-    @ObservationIgnored private let now: @Sendable () -> Date
+    /// The account's day (``DayContext``) on the model's clock and calendar.
+    @ObservationIgnored private let dayContexts: DayContextSource
     @ObservationIgnored private var limits: AsyncStream<Int>.Continuation?
     @ObservationIgnored private var activeRun: UUID?
 
@@ -62,10 +63,11 @@ public final class CompletedModel {
         self.undo = undo
         self.status = status
         self.projects = projects
-        self.now = now
         self.calendar = calendar
-        dayStartMinutes = repository.dayStartMinutes
-        today = DayStart(minutes: repository.dayStartMinutes).day(of: now(), in: calendar)
+        dayContexts = repository.dayContexts(calendars: .fixed(calendar), now: now)
+        let context = dayContexts.current
+        dayStartMinutes = context.dayStartMinutes
+        today = context.today
     }
 
     /// The tasks of the page by the account's day they were completed (it begins at the
@@ -131,17 +133,20 @@ public final class CompletedModel {
     /// The day start passes without a new page (no task was completed or reopened), and
     /// the headings still say Today for yesterday's completions (audit C-8).
     private func observeDayChanges() async {
-        for await _ in repository.dayChanges() {
-            refreshToday()
+        for await context in dayContexts.updates() {
+            apply(context)
         }
     }
 
-    /// Reads the day start the repository applies and today from it.
+    /// Reads the account's day now: the day start the repository applies, and today from it.
     private func refreshToday() {
-        let minutes = repository.dayStartMinutes
-        if dayStartMinutes != minutes { dayStartMinutes = minutes }
-        let day = DayStart(minutes: minutes).day(of: now(), in: calendar)
-        if today != day { today = day }
+        apply(dayContexts.current)
+    }
+
+    /// Takes the day start and today of `context`, setting only what changed.
+    private func apply(_ context: DayContext) {
+        if dayStartMinutes != context.dayStartMinutes { dayStartMinutes = context.dayStartMinutes }
+        if today != context.today { today = context.today }
     }
 
     /// Reopens a completed task with the undo toast ("Marked as not done: …").

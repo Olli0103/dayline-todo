@@ -138,8 +138,9 @@ public final class UpcomingModel {
     public private(set) var weekStart = WeekStart.system
     /// `true` once the first snapshot has arrived.
     public private(set) var hasLoaded = false
-    /// Today in the user's calendar, as of the latest snapshot: the account's day, which
-    /// begins at its day start (``dayStartMinutes``), as the repository's lists count it.
+    /// Today in the user's calendar, as of the latest snapshot or day change: the account's
+    /// day, which begins at its day start (``dayStartMinutes``), as the repository's lists
+    /// count it (``Repository/dayContexts(calendars:now:)``).
     public private(set) var today: CalendarDay
     /// The account's day start (``Repository/dayStartMinutes``) as of the latest snapshot,
     /// in minutes after midnight. The app hands it to task rows and due labels
@@ -160,8 +161,9 @@ public final class UpcomingModel {
     /// The account's team, for the tasks assigned to others; `nil` shows every task.
     public let team: TeamModel?
     @ObservationIgnored private let repository: any Repository
-    @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let calendars: CalendarProvider
+    /// The account's day (``DayContext``) on the model's clock and calendar.
+    @ObservationIgnored private let dayContexts: DayContextSource
     /// The current calendar for list sections and drops on a day.
     var calendar: Calendar { calendars.current }
     /// `true` while the account has day parts on (`user_prefs.day_parts`).
@@ -196,10 +198,11 @@ public final class UpcomingModel {
         self.status = status
         self.projects = projects
         self.team = team
-        self.now = now
         self.calendars = calendar.map { .fixed($0) } ?? calendars
-        dayStartMinutes = repository.dayStartMinutes
-        today = DayStart(minutes: repository.dayStartMinutes).day(of: now(), in: self.calendars.current)
+        dayContexts = repository.dayContexts(calendars: self.calendars, now: now)
+        let context = dayContexts.current
+        dayStartMinutes = context.dayStartMinutes
+        today = context.today
     }
 
     /// Placeholders, unavailable, empty (no upcoming and no planned task at all) or
@@ -271,26 +274,20 @@ public final class UpcomingModel {
             group.addTask { await self.observeWeekStart() }
             group.addTask { await self.observePlanned() }
             group.addTask { await self.observeUpcoming() }
-            group.addTask { await self.observeCalendar() }
             group.addTask { await self.observeDayChanges() }
         }
     }
 
-    /// The day start passes without any change to the rows (audit C-1): the repository's
-    /// lists then send nothing new, so ``today`` follows the repository's day-change signal.
-    /// With it move the week strip, the planned groups, the Due today filter, the Today
-    /// screen's calendar events and the sun of a finished day, which all read it.
+    /// The day start passes, or the device moves to another time zone, without any change
+    /// to the rows (audit C-1): the repository's lists then send nothing new, so ``today``
+    /// follows the account's day (``Repository/dayContexts(calendars:now:)``: the
+    /// repository's day-change signal and the calendar's changes). With it move the week
+    /// strip, the planned groups, the Due today filter, the Today screen's calendar events
+    /// and the sun of a finished day, which all read it; another zone also changes the
+    /// order by part of the day.
     private func observeDayChanges() async {
-        for await _ in repository.dayChanges() {
-            refreshToday()
-        }
-    }
-
-    /// Another time zone can move today, and the order by part of the day, without changing
-    /// the tasks, which the repository then does not send again.
-    private func observeCalendar() async {
-        for await _ in calendars.changes() {
-            refreshToday()
+        for await context in dayContexts.updates() {
+            apply(context)
             show()
         }
     }
@@ -333,12 +330,16 @@ public final class UpcomingModel {
         }
     }
 
-    /// Reads the day start the repository's lists apply and today from it.
+    /// Reads the account's day now: the day start the repository's lists apply, and today
+    /// from it.
     private func refreshToday() {
-        let minutes = repository.dayStartMinutes
-        if dayStartMinutes != minutes { dayStartMinutes = minutes }
-        let day = DayStart(minutes: minutes).day(of: now(), in: calendar)
-        if today != day { today = day }
+        apply(dayContexts.current)
+    }
+
+    /// Takes the day start and today of `context`, setting only what changed.
+    private func apply(_ context: DayContext) {
+        if dayStartMinutes != context.dayStartMinutes { dayStartMinutes = context.dayStartMinutes }
+        if today != context.today { today = context.today }
     }
 
     /// Everything the screen derives from the rows. A body reads several of these, some of
@@ -471,8 +472,10 @@ public final class UpcomingModel {
     /// - Returns: `true` when the change was stored (or there was nothing to change).
     @discardableResult
     public func doToday(_ task: TaskItem) async -> Bool {
+        let instant = dayContexts.now()
+        let context = dayContexts.context(at: instant)
         let planner = WhenPlanner(
-            now: now(), calendar: calendar, weekStart: weekStart, dayStartMinutes: repository.dayStartMinutes)
+            now: instant, calendar: context.calendar, weekStart: weekStart, dayStartMinutes: context.dayStartMinutes)
         guard let command = planner.command(for: task, choice: .today) else { return true }
         return await undo.perform(command, action: .dueChanged)
     }
