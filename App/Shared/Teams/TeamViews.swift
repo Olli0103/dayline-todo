@@ -183,6 +183,7 @@ struct AssigneeChoices: View {
         let title = title()
         let detail = detail()
         let avatar = avatar()
+        let nameInset = avatarSize + 8
         return Button {
             onChoose(id)
         } label: {
@@ -199,10 +200,6 @@ struct AssigneeChoices: View {
                             .foregroundStyle(.secondaryText)
                     }
                 }
-                // Every row's separator starts at the name. Left to the list it starts
-                // at the row's first text: the name under Unassigned's symbol, but the
-                // initial inside a member's circle (issue #428).
-                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 Spacer(minLength: 8)
                 if isCurrent {
                     Image(systemName: "checkmark")
@@ -210,6 +207,11 @@ struct AssigneeChoices: View {
                         .accessibilityHidden(true)
                 }
             }
+            // Every row's separator starts at the name, after the avatar and the spacing. Left
+            // to the list it starts at the row's first text: the name under Unassigned's
+            // symbol, but the initial inside a member's circle (issue #428). On the row, not on
+            // the names: the stack around them didn't pass a guide of theirs on (issue #3).
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + nameInset }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
