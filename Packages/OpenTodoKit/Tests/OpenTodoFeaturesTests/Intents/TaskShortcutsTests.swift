@@ -173,6 +173,20 @@ struct CompleteTaskActionTests {
         #expect(await repeating.pendingCommands().isEmpty)
     }
 
+    @Test("A repeating task whose occurrence another completion took first counts as completed already (C-3)")
+    func repeatingOccurrenceTaken() async {
+        let (series, dates) = Fixtures.repeatingSeries(.english)
+        let base = FixtureRepository(tasks: [series], calendar: Fixtures.referenceCalendar, now: { now })
+        await base.setOccurrenceDates(dates, of: series.id)
+        let repository = FailingWritesRepository(base: base, error: CommandError.occurrenceMoved(series.id)) { _ in
+            true
+        }
+        #expect(
+            await CompleteTaskAction.complete(series.id, in: repository, at: now)
+                == .alreadyCompleted(title: series.title))
+        #expect(await base.task(series.id)?.due == series.due)
+    }
+
     @Test("A repeating task completes its occurrence through the server; offline it needs a connection (#221)")
     func repeatingTask() async throws {
         let (series, dates) = Fixtures.repeatingSeries(.english)

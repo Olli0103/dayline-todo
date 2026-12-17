@@ -488,6 +488,8 @@ public final class ReminderResponseHandler {
             } catch {
                 guard index == 0 else { continue }
                 if case CommandError.unsupported = error { return .ignored(.cannotComplete) }
+                // The occurrence was completed or moved on while the button ran (C-3).
+                if case CommandError.occurrenceMoved = error { return .ignored(.occurrenceMoved) }
                 if task.isRecurring {
                     if let error = error as? AppError, error.isTransient { return .ignored(.needsConnection) }
                     // The server's series stood on a later date already (another device).

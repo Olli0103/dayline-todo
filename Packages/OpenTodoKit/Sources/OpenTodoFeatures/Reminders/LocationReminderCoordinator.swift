@@ -434,6 +434,8 @@ public final class LocationReminderCoordinator {
                 // The task itself was not stored: nothing happened. A subtask that could
                 // not be stored stays open, as in the lists.
                 guard stored == 0 else { continue }
+                // The occurrence was completed or moved on while Done ran (C-3).
+                if case CommandError.occurrenceMoved = error { return .occurrenceMoved }
                 if task.isRecurring {
                     if case CommandError.unsupported = error { return .repeats }
                     if let error = error as? AppError, error.isTransient { return .needsConnection }

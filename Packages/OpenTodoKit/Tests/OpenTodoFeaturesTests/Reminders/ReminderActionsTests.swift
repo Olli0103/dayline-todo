@@ -349,6 +349,21 @@ struct ReminderResponseHandlerTests {
         #expect(steps.all.isEmpty)
     }
 
+    @Test("Complete whose occurrence another completion took first is an occurrence that moved on (C-3)")
+    func repeatingOccurrenceTaken() async {
+        let request = notification(task: "series")
+        let base = await seriesRepository(reminderAt: request.fireAt)
+        let repository = FailingWritesRepository(base: base, error: CommandError.occurrenceMoved("series")) { _ in
+            true
+        }
+        let steps = Steps()
+        let handler = makeHandler(repository, steps: steps)
+
+        #expect(await handler.handle(response(.complete, request)) == .ignored(.occurrenceMoved))
+        #expect(await base.task("series")?.due == .allDay(reminderToday))
+        #expect(steps.all.isEmpty)
+    }
+
     @Test("Another account's notification neither opens nor completes anything")
     func otherAccount() async {
         let repository = repository()
