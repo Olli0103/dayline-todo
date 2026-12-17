@@ -426,7 +426,8 @@ struct TaskEditDraftTests {
         let detailRun = Task { await detail.run() }
         defer { detailRun.cancel() }
         let commentsRun = Task { await comments.run() }
-        try #require(await eventually { detail.phase == .loaded && comments.canCompose && lists.team.team.sharesProjects })
+        try #require(
+            await eventually { detail.phase == .loaded && comments.canCompose && lists.team.team.sharesProjects })
         comments.draft = "Who has the key"
 
         // Into a shared project: a copy takes the task's place, the detail follows it, and

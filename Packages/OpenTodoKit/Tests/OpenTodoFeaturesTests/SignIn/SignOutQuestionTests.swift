@@ -90,6 +90,7 @@ struct SignOutQuestionTests {
             SignInModel(service: FakeSignInService(scenario: .tunnelOnly), defaultServer: "opentodo.example.com")
         }
         gate.unsavedEditCount = { store.unsavedEditCount }
-        #expect(gate.signOutQuestion(unsentChangeCount: 2) == Question(unsentChangeCount: 2, unsentChangesAreUnknown: true))
+        let question = gate.signOutQuestion(unsentChangeCount: 2)
+        #expect(question == Question(unsentChangeCount: 2, unsentChangesAreUnknown: true))
     }
 }
