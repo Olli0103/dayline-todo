@@ -9,8 +9,8 @@ import OpenTodoModel
 /// - **Snapshot.** The latest ``TodaySnapshot`` from the iPhone, kept on disk, so a
 ///   restarted Watch shows the last Today at once (before WatchConnectivity has
 ///   activated, and also while the iPhone is unreachable or its app not running).
-///   Older snapshots are ignored, by the iPhone's running number, not by its clock
-///   (``TodaySnapshot/supersedes(_:)``). ``TodaySnapshot/none`` until the first one arrives
+///   Older snapshots are ignored, by the iPhone's running number, not by its clock; one of
+///   another series only when it is older by the clock (``TodaySnapshot/supersedes(_:now:)``). ``TodaySnapshot/none`` until the first one arrives
 ///   ("Waiting for iPhone"). It covers the next days too; when it is of an earlier day, or
 ///   old, the Watch asks for a new one (``takeSnapshotRequest(isPhoneReachable:)``).
 /// - **Changes.** The Watch's own commands in a ``WatchCommandOutbox`` (on disk),
@@ -163,7 +163,7 @@ public final class WatchTodayStore {
     /// delayed delivery) are ignored. One of another account, or "signed out", drops the
     /// changes kept for the previous account (issue #149).
     private func accept(_ newSnapshot: TodaySnapshot) -> Bool {
-        guard newSnapshot.supersedes(snapshot) else { return false }
+        guard newSnapshot.supersedes(snapshot, now: now()) else { return false }
         snapshot = newSnapshot
         isSnapshotPersisted = snapshotStorage.saveValue(newSnapshot)
         outbox.discardChanges(notFor: newSnapshot.phoneAccount)

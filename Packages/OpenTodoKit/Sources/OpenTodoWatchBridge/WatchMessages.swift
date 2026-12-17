@@ -30,7 +30,7 @@ import OpenTodoModel
 /// run. Past that day it can only say how old it is (``freshness(now:calendar:)``).
 ///
 /// Which of two snapshots is newer is decided by ``order``, not by the iPhone's clock, which
-/// can be corrected backwards (``supersedes(_:)``).
+/// can be corrected backwards; across two series by the clock (``supersedes(_:now:)``).
 ///
 /// The account (issue #149): ``accountKey`` names the account the snapshot is from, and a
 /// snapshot with ``signedOut`` says the iPhone app is signed out (``signedOut(at:)``). The
@@ -268,16 +268,29 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
             && signedOut == other.signedOut && ahead == other.ahead && coveredThrough == other.coveredThrough
     }
 
-    /// Whether this snapshot replaces `current` on the Watch.
+    /// How far a snapshot's build time may lie ahead of the Watch's clock before the Watch
+    /// takes it for a time the iPhone's clock was wrong (``supersedes(_:now:)``).
+    public static let clockTolerance: TimeInterval = 5 * 60
+
+    /// Whether this snapshot replaces `current` on the Watch at `now` (the Watch's clock).
     ///
-    /// Within one ``Order/series`` the higher number is the newer one, whatever the iPhone's
-    /// clock said when each was built. A snapshot of another series, or the first one with
-    /// an order, comes from an iPhone app that starts counting: it is taken. Without an order
-    /// (an older iPhone app) the time of building decides, as before.
-    public func supersedes(_ current: TodaySnapshot) -> Bool {
-        guard let order else { return generatedAt >= current.generatedAt && self != current }
-        guard let held = current.order, held.series == order.series else { return true }
-        return order.number > held.number
+    /// - Within one ``Order/series`` the higher number is the newer one, whatever the
+    ///   iPhone's clock said when each was built.
+    /// - Numbers of different series cannot be compared: the iPhone starts a new series when
+    ///   it could not continue its count, and a series it left can still deliver late (a
+    ///   queued message, the application context replayed at activation). Such a snapshot,
+    ///   the first one with an order (an iPhone app that starts counting) and one without
+    ///   (an older iPhone app) are taken only when built no earlier than `current` by the
+    ///   iPhone's clock, so the Watch never falls back to an older Today (audit G-6).
+    /// - One exception for a numbered snapshot: `current` was built more than
+    ///   ``clockTolerance`` after `now`. The iPhone's clock was ahead then and has been
+    ///   corrected since; waiting for it to catch up would keep the Watch on that snapshot.
+    public func supersedes(_ current: TodaySnapshot, now: Date) -> Bool {
+        if let order, let held = current.order, held.series == order.series {
+            return order.number > held.number
+        }
+        if generatedAt >= current.generatedAt { return self != current }
+        return order != nil && current.generatedAt.timeIntervalSince(now) > Self.clockTolerance
     }
 
     /// How far a snapshot can be trusted at a later time.

@@ -307,7 +307,7 @@ struct PhoneWatchAccountLinkTests {
         await link.receive(commandsEnvelope(.complete(Tasks.today.id, id: "a1", accountKey: accountA)))
         #expect(portA.performedIDs.isEmpty)
         #expect(transport.snapshots.map(\.phoneAccount) == [.signedOut])
-        #expect(transport.snapshots.last?.supersedes(first) == true, "Each has a number of its own")
+        #expect(transport.snapshots.last?.supersedes(first, now: Times.now) == true, "Each has a number of its own")
         #expect(transport.acks().isEmpty)
 
         // Send Today Now while signed out: the signed-out state again.

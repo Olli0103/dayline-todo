@@ -200,15 +200,17 @@ struct SnapshotOrderTests {
         #expect(store.snapshot == corrected)
     }
 
-    @Test("A new series (a new installation) and an updated or older iPhone app are taken")
+    @Test("A new series (a new installation) and an updated or older iPhone app are taken when not older")
     func series() {
         let held = snapshot(order: order(900))
-        #expect(snapshot(at: Times.at(-60), order: order(1, "other")).supersedes(held))
-        #expect(snapshot(order: order(1)).supersedes(snapshot()))
+        #expect(snapshot(at: Times.at(60), order: order(1, "other")).supersedes(held, now: Times.now))
+        // Audit G-6: numbers of two series say nothing, so an older one is not taken.
+        #expect(!snapshot(at: Times.at(-60), order: order(1, "other")).supersedes(held, now: Times.now))
+        #expect(snapshot(order: order(1)).supersedes(snapshot(), now: Times.now))
         // Without a number, by time as before.
-        #expect(snapshot(at: Times.at(60)).supersedes(held))
-        #expect(!snapshot(at: Times.at(-60)).supersedes(held))
-        #expect(snapshot(order: order(1)).supersedes(.none))
+        #expect(snapshot(at: Times.at(60)).supersedes(held, now: Times.now))
+        #expect(!snapshot(at: Times.at(-60)).supersedes(held, now: Times.now))
+        #expect(snapshot(order: order(1)).supersedes(.none, now: Times.now))
     }
 
     @Test("Numbers grow over restarts; a lost or unwritable count starts a new series")
