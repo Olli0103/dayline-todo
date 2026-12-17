@@ -29,31 +29,65 @@ final class OpenTaskActions {
 
     var isCovered: Bool { scheduling != nil || moving != nil }
 
-    /// The menu's commands; `nil` without an open task.
-    /// - Parameters:
-    ///   - openInWindow: `nil` where the task has its window already.
-    ///   - close: Closes the detail of a deleted task.
-    func commands(openInWindow: ((TaskID) -> Void)?, close: @escaping () -> Void) -> PadTaskCommands? {
+    /// What the Task menu shows for the open task; `nil` without one.
+    var state: PadTaskState? {
         guard let model = continuity.model, let task = model.task else { return nil }
         let canEdit = !model.isReadOnly
         let canComplete = task.isCompleted ? model.team?.reopenDecision(for: task).isAllowed ?? true : true
-        let isTyping = continuity.editedField != nil
-        return PadTaskCommands(
+        return PadTaskState(
             isCompleted: task.isCompleted,
             isSkipped: task.isSkippedOccurrence,
             priority: task.priority,
-            toggleCompletion: canEdit && canComplete ? { self.toggleCompletion(model) } : nil,
-            skip: canEdit && task.canActOnOccurrence ? { Task { await model.skipOccurrence() } } : nil,
-            when: canEdit ? { self.scheduling = Target(model: model) } : nil,
-            move: canEdit ? { self.moving = Target(model: model) } : nil,
-            setPriority: canEdit ? { level in Task { await model.setPriority(level) } } : nil,
-            editTitle: canEdit && task.canEditTitle ? { self.continuity.edit(.title) } : nil,
-            openInWindow: openInWindow.map { open in { open(model.taskID) } },
+            canToggleCompletion: canEdit && canComplete,
+            canSkip: canEdit && task.canActOnOccurrence,
+            canEdit: canEdit,
+            canEditTitle: canEdit && task.canEditTitle,
             // ⌘⌫ deletes text while the keyboard is in a field, as on the Mac (issue #422).
-            delete: canEdit && task.canDelete && !isTyping ? { self.delete(model, close: close) } : nil)
+            canDelete: canEdit && task.canDelete && continuity.editedField == nil)
     }
 
-    func toggleCompletion(_ model: TaskDetailModel) {
+    // MARK: - The Task menu's commands, on the open task. Each does nothing when it can't run.
+
+    func toggleCompletion() {
+        guard state?.canToggleCompletion == true, let model = continuity.model else { return }
+        toggleCompletion(model)
+    }
+
+    func skip() {
+        guard state?.canSkip == true, let model = continuity.model else { return }
+        Task { await model.skipOccurrence() }
+    }
+
+    /// When….
+    func schedule() {
+        guard state?.canEdit == true, let model = continuity.model else { return }
+        scheduling = Target(model: model)
+    }
+
+    /// Move to Project….
+    func move() {
+        guard state?.canEdit == true, let model = continuity.model else { return }
+        moving = Target(model: model)
+    }
+
+    func setPriority(_ level: Int) {
+        guard state?.canEdit == true, let model = continuity.model else { return }
+        Task { await model.setPriority(level) }
+    }
+
+    func editTitle() {
+        guard state?.canEditTitle == true else { return }
+        continuity.edit(.title)
+    }
+
+    /// - Parameter close: Closes the detail once the task is deleted, unless the next row of
+    ///   the list opens in its place.
+    func delete(close: @escaping @MainActor () -> Void) {
+        guard state?.canDelete == true, let model = continuity.model else { return }
+        delete(model, close: close)
+    }
+
+    private func toggleCompletion(_ model: TaskDetailModel) {
         let wasCompleted = model.task?.isCompleted
         handOver.expectRemoval(of: model.taskID)
         Task {
@@ -64,7 +98,7 @@ final class OpenTaskActions {
         }
     }
 
-    func delete(_ model: TaskDetailModel, close: @escaping () -> Void) {
+    private func delete(_ model: TaskDetailModel, close: @escaping @MainActor () -> Void) {
         let route = SelectionCommandRoute.delete(
             isEditingText: FirstResponder.isEditingText, isCovered: isCovered || WindowCover.isPresented)
         guard route == .selection else { return }
@@ -84,6 +118,21 @@ final class OpenTaskActions {
         handOver.expectRemoval(of: model.taskID)
         Task { await model.moveToProject(project) }
     }
+}
+
+/// What the Task menu shows for the open task (``OpenTaskActions/state``), compared by value.
+struct PadTaskState: Equatable {
+    /// Complete reads Mark as Not Done.
+    var isCompleted: Bool
+    var isSkipped: Bool
+    /// 1 (highest) to 4 (none).
+    var priority: Int
+    var canToggleCompletion: Bool
+    var canSkip: Bool
+    /// When…, Move to Project… and Priority.
+    var canEdit: Bool
+    var canEditTitle: Bool
+    var canDelete: Bool
 }
 
 extension View {

@@ -8,24 +8,28 @@ import UIKit
 /// What a task list does in the regular-width layout, where the open task stands beside it:
 /// the open task is the list's selection, so the arrow keys move through the tasks, and its
 /// rows open a task in the inspector instead of pushing it.
+///
+/// The shell keeps one for the window's life (``ShellCommands``). Every row reads it, and
+/// redraws only when the open task changes; with a new value of closures on every update of
+/// the shell, every row redrew each time (audit VU-2).
 @MainActor
-struct WideTaskListActions {
+protocol WideTaskListActions: TaskDetailCloser, Observable {
     /// The task in the inspector.
-    let openTask: TaskID?
-    let open: (TaskID?) -> Void
+    var openTask: TaskID? { get }
+    func open(_ task: TaskID)
     /// Space, Return and Delete on the selected row.
-    let complete: () -> Void
-    let edit: () -> Void
-    let delete: () -> Void
+    func completeOpenTask()
+    func editOpenTaskTitle()
+    func deleteOpenTask()
     /// Reports the rows of the list on screen, for the task that opens after one was
     /// completed or deleted (``OpenTaskHandOver``).
-    let listAppeared: ([TaskID]) -> Void
-    let rowsChanged: ([TaskID]) -> Void
+    func listAppeared(with rows: [TaskID])
+    func rowsChanged(to rows: [TaskID])
 }
 
 extension EnvironmentValues {
     /// The regular-width layout's task list; `nil` in the tab bar's layout, whose rows push.
-    @Entry var wideTaskList: WideTaskListActions? = nil
+    @Entry var wideTaskList: (any WideTaskListActions)?
 }
 
 /// A `List` of tasks. At regular width its selection is the open task and it takes the
@@ -51,11 +55,11 @@ struct SelectableTaskList<Content: View>: View {
                 }
                 .onAppear {
                     isOnScreen = true
-                    wide.listAppeared(tasks)
+                    wide.listAppeared(with: tasks)
                 }
                 .onDisappear { isOnScreen = false }
                 .onChange(of: tasks) { _, tasks in
-                    if isOnScreen { wide.rowsChanged(tasks) }
+                    if isOnScreen { wide.rowsChanged(to: tasks) }
                 }
                 // After a tap on a row the arrow keys go on from it, unless the user is typing.
                 .onChange(of: wide.openTask) { _, task in
@@ -66,7 +70,7 @@ struct SelectableTaskList<Content: View>: View {
         }
     }
 
-    private func selection(_ wide: WideTaskListActions) -> Binding<TaskID?> {
+    private func selection(_ wide: any WideTaskListActions) -> Binding<TaskID?> {
         Binding {
             wide.openTask
         } set: { task in
@@ -76,15 +80,15 @@ struct SelectableTaskList<Content: View>: View {
         }
     }
 
-    private func handle(_ press: KeyPress, _ wide: WideTaskListActions) -> KeyPress.Result {
+    private func handle(_ press: KeyPress, _ wide: any WideTaskListActions) -> KeyPress.Result {
         // A field inside the list (a section's inline Add Task) keeps its keys.
         guard batch?.isActive != true, press.modifiers.isEmpty, let task = wide.openTask, tasks.contains(task),
             !FirstResponder.isEditingText
         else { return .ignored }
         switch press.key {
-        case .space: wide.complete()
-        case .return: wide.edit()
-        case .delete: wide.delete()
+        case .space: wide.completeOpenTask()
+        case .return: wide.editOpenTaskTitle()
+        case .delete: wide.deleteOpenTask()
         default: return .ignored
         }
         return .handled

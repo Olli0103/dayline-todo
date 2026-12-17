@@ -47,7 +47,8 @@ private struct TaskWindowContent: View {
     @State private var nativeUndo: NativeUndoRegistrar
     @State private var continuity: TaskDetailContinuity
     @State private var actions: OpenTaskActions
-    @State private var presentations = PresentationTracker()
+    @State private var presentations: PresentationTracker
+    @State private var commands: TaskWindowCommands
 
     @Environment(\.undoManager) private var undoManager
     @Environment(\.dismissWindow) private var dismissWindow
@@ -65,7 +66,13 @@ private struct TaskWindowContent: View {
         _nativeUndo = State(initialValue: NativeUndoRegistrar(scope: undoScope ?? RepositoryUndoScope()))
         let continuity = TaskDetailContinuity()
         _continuity = State(initialValue: continuity)
-        _actions = State(initialValue: OpenTaskActions(continuity: continuity))
+        let actions = OpenTaskActions(continuity: continuity)
+        _actions = State(initialValue: actions)
+        let presentations = PresentationTracker()
+        _presentations = State(initialValue: presentations)
+        _commands = State(
+            initialValue: TaskWindowCommands(
+                task: actions, presentations: presentations, ref: TaskRef(taskID, owner: owner)))
     }
 
     var body: some View {
@@ -80,7 +87,7 @@ private struct TaskWindowContent: View {
         .environment(\.teamModel, lists.team)
         .ownAvatar(from: lists.team)
         .environment(\.phoneUndo, nativeUndo)
-        .environment(\.closeTaskDetail, close)
+        .environment(\.closeTaskDetail, CloseTaskDetailAction(commands))
         .background {
             if undoManager == nil {
                 PhoneUndoWindow(registrar: nativeUndo)
@@ -90,21 +97,16 @@ private struct TaskWindowContent: View {
         .onChange(of: undoManager, initial: true) { _, manager in
             if let manager { nativeUndo.undoManager = manager }
         }
-        .onAppear { lists.undo.registerSteps(with: nativeUndo) }
+        .onAppear {
+            lists.undo.registerSteps(with: nativeUndo)
+            commands.attach(dismissWindow: dismissWindow)
+        }
         .taskFeedback(lists)
         .openTaskSheets(actions, lists: lists)
         .taskDetailSheets(continuity, lists: lists)
-        .focusedSceneValue(
-            \.padWindow,
-            PadWindowCommands(
-                task: actions.isCovered || presentations.isCovered
-                    ? nil : actions.commands(openInWindow: nil, close: close)))
+        .focusedSceneValue(\.padWindow, commands)
         .modifier(PassesRequestsOn(owner: owner))
         .environment(\.presentationTracker, presentations)
-    }
-
-    private func close() {
-        dismissWindow(id: AppWindow.task, value: TaskRef(taskID, owner: owner))
     }
 }
 
@@ -168,6 +170,41 @@ struct OpenTaskInWindowButton: View {
             }
             .accessibilityIdentifier("row-action-open-window")
         }
+    }
+}
+/// A task's own window's commands: the Task menu, and closing the window once its task is
+/// deleted. It has no lists, so the window's other commands are off. The window keeps it for
+/// its life (``PadWindowCommands``).
+@Observable
+@MainActor
+final class TaskWindowCommands: PadWindowCommands, TaskDetailCloser {
+    let task: OpenTaskActions
+    private let presentations: PresentationTracker
+    private let ref: TaskRef
+    @ObservationIgnored private var dismissWindow: DismissWindowAction?
+
+    init(task: OpenTaskActions, presentations: PresentationTracker, ref: TaskRef) {
+        self.task = task
+        self.presentations = presentations
+        self.ref = ref
+    }
+
+    func attach(dismissWindow: DismissWindowAction) {
+        self.dismissWindow = dismissWindow
+    }
+
+    var isCovered: Bool { task.isCovered || presentations.isCovered }
+
+    func canPerform(_ command: PadWindowCommand) -> Bool { false }
+
+    func perform(_ command: PadWindowCommand) {}
+
+    func closeDeletedTask() {
+        closeTaskDetail()
+    }
+
+    func closeTaskDetail() {
+        dismissWindow?(id: AppWindow.task, value: ref)
     }
 }
 #endif

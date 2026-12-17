@@ -25,7 +25,7 @@ enum TaskDetailSheet: Hashable, Identifiable {
 /// (``SwiftUI/View/taskDetailSheets(_:lists:)``): presented above the layout switch, a sheet
 /// stays open while the screen under it is replaced (audit E-2).
 ///
-/// The menu commands read the open task from here too (``PadTaskCommands``), because the
+/// The menu commands read the open task from here too (``OpenTaskActions/state``), because the
 /// detail's model follows every task, whichever list it was opened from.
 @Observable
 @MainActor
@@ -94,9 +94,36 @@ final class TaskDetailContinuity {
     }
 }
 
+/// What closes a task detail where `dismiss` can't: the shell, for its inspector, which has
+/// no screen under it (``ShellCommands``), and a task's own window (``TaskWindowCommands``).
+@MainActor
+protocol TaskDetailCloser: AnyObject, Sendable {
+    func closeTaskDetail()
+}
+
+/// Closes the task detail where `dismiss` can't. It holds the closer, which lives as long as
+/// the window, and compares it by identity: the detail no longer redraws on every update of
+/// the window, as it did with a closure (audit VU-2).
+struct CloseTaskDetailAction: Equatable {
+    private let closer: any TaskDetailCloser
+
+    init(_ closer: any TaskDetailCloser) {
+        self.closer = closer
+    }
+
+    @MainActor
+    func callAsFunction() {
+        closer.closeTaskDetail()
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.closer === rhs.closer
+    }
+}
+
 extension EnvironmentValues {
-    /// Closes the task detail where `dismiss` can't: in the inspector, which has no screen
-    /// under it, and in a window of its own. `nil` on a navigation stack.
-    @Entry var closeTaskDetail: (@MainActor () -> Void)? = nil
+    /// Closes the task detail in the inspector and in a window of its own; `nil` on a
+    /// navigation stack.
+    @Entry var closeTaskDetail: CloseTaskDetailAction?
 }
 #endif

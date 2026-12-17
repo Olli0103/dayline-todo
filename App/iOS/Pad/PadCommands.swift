@@ -3,38 +3,52 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
-/// What the menu bar can do in the window in use. An action that is `nil` can't be done right
-/// now and its menu item is disabled.
-struct PadWindowCommands {
-    var newTask: (() -> Void)?
-    var find: (() -> Void)?
-    var show: ((WideSidebarItem) -> Void)?
+/// A command of the menu bar that acts on the window rather than on the open task.
+enum PadWindowCommand: Hashable {
+    case newTask
+    case find
+    /// ⌘1 to ⌘5.
+    case show(WideSidebarItem)
     /// Closes the task beside its list.
-    var closeTask: (() -> Void)?
-    /// Actions on the open task; `nil` without one.
-    var task: PadTaskCommands?
+    case closeTask
+    case openInWindow
 }
 
-/// The Task menu's actions on the open task (``OpenTaskActions``).
-struct PadTaskCommands {
-    /// Complete reads Mark as Not Done.
-    var isCompleted: Bool
-    var isSkipped: Bool
-    /// 1 (highest) to 4 (none).
-    var priority: Int
-    var toggleCompletion: (() -> Void)?
-    var skip: (() -> Void)?
-    var when: (() -> Void)?
-    var move: (() -> Void)?
-    var setPriority: ((Int) -> Void)?
-    var editTitle: (() -> Void)?
-    var openInWindow: (() -> Void)?
-    var delete: (() -> Void)?
+/// What the menu bar shows and does in the window in use: the shell (``ShellCommands``) or a
+/// task's own window (``TaskWindowCommands``).
+///
+/// Each window keeps one for its whole life and publishes it as a focused value, so the menus
+/// compare the same reference and redraw only when what they read changes. They used to get a
+/// new value of closures on every update of the window, which SwiftUI can't compare (audit
+/// VU-3).
+@MainActor
+protocol PadWindowCommands: AnyObject, Observable {
+    /// The open task's actions: the Task menu.
+    var task: OpenTaskActions { get }
+    /// A sheet, a dialog or Quick Add covers the window, so every command is off (audit E-1).
+    var isCovered: Bool { get }
+    /// Whether `command` can run now; its menu item is dimmed otherwise.
+    func canPerform(_ command: PadWindowCommand) -> Bool
+    /// Runs `command`; nothing happens when it can't run.
+    func perform(_ command: PadWindowCommand)
+    /// Closes the detail of a task that was deleted.
+    func closeDeletedTask()
+}
+
+extension PadWindowCommands {
+    /// What the Task menu shows for the open task; `nil` without one, or while something
+    /// covers the window.
+    var taskState: PadTaskState? { isCovered ? nil : task.state }
+
+    func deleteOpenTask() {
+        guard taskState?.canDelete == true else { return }
+        task.delete { [weak self] in self?.closeDeletedTask() }
+    }
 }
 
 extension FocusedValues {
     /// The commands of the window in use.
-    @Entry var padWindow: PadWindowCommands?
+    @Entry var padWindow: (any PadWindowCommands)?
 }
 
 /// The menu bar of iPadOS, and the list of shortcuts that appears while ⌘ is held. The
@@ -53,7 +67,7 @@ struct PadCommands: Commands {
         SidebarCommands()
 
         CommandGroup(replacing: .newItem) {
-            item(Text("New Task", tableName: "Mac"), window?.newTask)
+            PadWindowItem(Text("New Task", tableName: "Mac"), .newTask, in: window)
                 .keyboardShortcut("n")
 
             Button {
@@ -65,61 +79,73 @@ struct PadCommands: Commands {
         }
 
         CommandGroup(before: .sidebar) {
-            item(Text("Find…", tableName: "Mac"), window?.find)
+            PadWindowItem(Text("Find…", tableName: "Mac"), .find, in: window)
                 .keyboardShortcut("f")
 
-            list(Text("Inbox", tableName: "Mac"), .inbox)
+            PadWindowItem(Text("Inbox", tableName: "Mac"), .show(.inbox), in: window)
                 .keyboardShortcut("1")
-            list(Text("Today", tableName: "Mac"), .today)
+            PadWindowItem(Text("Today", tableName: "Mac"), .show(.today), in: window)
                 .keyboardShortcut("2")
-            list(Text("Upcoming", tableName: "Mac"), .upcoming)
+            PadWindowItem(Text("Upcoming", tableName: "Mac"), .show(.upcoming), in: window)
                 .keyboardShortcut("3")
-            list(Text("Completed", tableName: "Mac"), .completed)
+            PadWindowItem(Text("Completed", tableName: "Mac"), .show(.completed), in: window)
                 .keyboardShortcut("4")
-            list(Text("Projects", tableName: "Mac"), .projects)
+            PadWindowItem(Text("Projects", tableName: "Mac"), .show(.projects), in: window)
                 .keyboardShortcut("5")
 
             Divider()
 
-            item(Text("Close Task", tableName: "Pad"), window?.closeTask)
+            PadWindowItem(Text("Close Task", tableName: "Pad"), .closeTask, in: window)
                 .keyboardShortcut("i", modifiers: [.command, .option])
 
             Divider()
         }
 
         CommandMenu(Text("Task", tableName: "Mac")) {
-            PadTaskMenu(task: window?.task)
+            PadTaskMenu(window: window)
         }
     }
+}
 
-    private func item(_ title: Text, _ action: (() -> Void)?) -> some View {
+/// A menu item of a window command. It is a view of its own, so SwiftUI tracks what it reads
+/// of the window's commands.
+private struct PadWindowItem: View {
+    let title: Text
+    let command: PadWindowCommand
+    let window: (any PadWindowCommands)?
+
+    init(_ title: Text, _ command: PadWindowCommand, in window: (any PadWindowCommands)?) {
+        self.title = title
+        self.command = command
+        self.window = window
+    }
+
+    var body: some View {
         Button {
-            action?()
+            window?.perform(command)
         } label: {
             title
         }
-        .disabled(action == nil)
-    }
-
-    private func list(_ title: Text, _ list: WideSidebarItem) -> some View {
-        item(title, window?.show.map { show in { show(list) } })
+        .disabled(window?.canPerform(command) != true)
     }
 }
 
 /// The Task menu's items.
 private struct PadTaskMenu: View {
-    let task: PadTaskCommands?
+    let window: (any PadWindowCommands)?
 
     var body: some View {
-        item(completeTitle, task?.toggleCompletion)
+        let task = window?.taskState
+        let actions = window?.task
+        item(completeTitle(task), isEnabled: task?.canToggleCompletion) { actions?.toggleCompletion() }
             .keyboardShortcut("d", modifiers: .command)
-        item(Text("Skip", tableName: "Mac"), task?.skip)
+        item(Text("Skip", tableName: "Mac"), isEnabled: task?.canSkip) { actions?.skip() }
 
         Divider()
 
-        item(Text("When…", tableName: "When"), task?.when)
+        item(Text("When…", tableName: "When"), isEnabled: task?.canEdit) { actions?.schedule() }
             .keyboardShortcut("s")
-        item(Text("Move to Project…", tableName: "Mac"), task?.move)
+        item(Text("Move to Project…", tableName: "Mac"), isEnabled: task?.canEdit) { actions?.move() }
             .keyboardShortcut("m", modifiers: [.command, .shift])
         Menu {
             ForEach(1...TaskItem.defaultPriority, id: \.self) { level in
@@ -127,7 +153,7 @@ private struct PadTaskMenu: View {
                     isOn: Binding {
                         task?.priority == level
                     } set: { _ in
-                        task?.setPriority?(level)
+                        actions?.setPriority(level)
                     }
                 ) {
                     if level == TaskItem.defaultPriority {
@@ -141,37 +167,40 @@ private struct PadTaskMenu: View {
         } label: {
             Text("Priority", tableName: "Mac")
         }
-        .disabled(task?.setPriority == nil)
-        item(Text("Edit Title", tableName: "Mac"), task?.editTitle)
+        .disabled(task?.canEdit != true)
+        item(Text("Edit Title", tableName: "Mac"), isEnabled: task?.canEditTitle) { actions?.editTitle() }
 
         Divider()
 
-        item(Text("Open in New Window", tableName: "Pad"), task?.openInWindow)
+        item(
+            Text("Open in New Window", tableName: "Pad"),
+            isEnabled: task != nil && window?.canPerform(.openInWindow) == true
+        ) {
+            window?.perform(.openInWindow)
+        }
 
         Divider()
 
         Button(role: .destructive) {
-            task?.delete?()
+            window?.deleteOpenTask()
         } label: {
             Text("Delete", tableName: "TaskTrees")
         }
         .keyboardShortcut(.delete, modifiers: .command)
-        .disabled(task?.delete == nil)
+        .disabled(task?.canDelete != true)
     }
 
-    private var completeTitle: Text {
+    private func completeTitle(_ task: PadTaskState?) -> Text {
         if task?.isSkipped == true { return Text("Undo Skip", tableName: "Mac") }
         if task?.isCompleted == true { return Text("Mark as Not Done", tableName: "Mac") }
         return Text("Complete", tableName: "Mac")
     }
 
-    private func item(_ title: Text, _ action: (() -> Void)?) -> some View {
-        Button {
-            action?()
-        } label: {
+    private func item(_ title: Text, isEnabled: Bool?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             title
         }
-        .disabled(action == nil)
+        .disabled(isEnabled != true)
     }
 }
 #endif

@@ -28,6 +28,8 @@ struct WideSidebarLayout: View {
     /// The window's remembered sidebar choice (the shell's scene storage).
     @Binding private var prefersSidebar: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The shell's list actions, which close the inspector too.
+    @Environment(\.wideTaskList) private var wide
     @State private var model: ProjectsOverviewModel
     @State private var visibility: WideSidebarVisibility
     @State private var height: CGFloat = 0
@@ -502,7 +504,7 @@ struct WideSidebarLayout: View {
             }
         }
         .id(task)
-        .environment(\.closeTaskDetail) { navigation.inspectWideTask(nil) }
+        .environment(\.closeTaskDetail, wide.map { CloseTaskDetailAction($0) })
     }
 }
 

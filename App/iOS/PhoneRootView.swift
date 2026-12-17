@@ -52,9 +52,11 @@ struct PhoneShell: View {
     @State private var continuity: TaskDetailContinuity
     /// The Task menu's actions on the open task.
     @State private var taskActions: OpenTaskActions
-    @State private var searchField = SearchFieldRequest()
+    @State private var searchField: SearchFieldRequest
     /// The sheets and dialogs over the window, which dim the menu bar's commands (audit E-1).
-    @State private var presentations = PresentationTracker()
+    @State private var presentations: PresentationTracker
+    /// What the lists beside the open task and the menu bar do.
+    @State private var commands: ShellCommands
     @SceneStorage("phone.navigation") private var storedNavigation = Data()
     /// The user's choice to show the sidebar, per window.
     @SceneStorage("phone.sidebar") private var prefersSidebar = true
@@ -76,10 +78,20 @@ struct PhoneShell: View {
             toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _nativeUndo = State(initialValue: NativeUndoRegistrar(scope: undoScope ?? RepositoryUndoScope()))
-        _quickAdd = State(initialValue: .forApp(lists: lists))
         let continuity = TaskDetailContinuity()
         _continuity = State(initialValue: continuity)
-        _taskActions = State(initialValue: OpenTaskActions(continuity: continuity))
+        let taskActions = OpenTaskActions(continuity: continuity)
+        _taskActions = State(initialValue: taskActions)
+        let quickAdd = QuickAddModel.forApp(lists: lists)
+        _quickAdd = State(initialValue: quickAdd)
+        let searchField = SearchFieldRequest()
+        _searchField = State(initialValue: searchField)
+        let presentations = PresentationTracker()
+        _presentations = State(initialValue: presentations)
+        _commands = State(
+            initialValue: ShellCommands(
+                task: taskActions, owner: owner, quickAdd: quickAdd, searchField: searchField,
+                presentations: presentations))
     }
 
     var body: some View {
@@ -129,6 +141,7 @@ struct PhoneShell: View {
         .openTaskSheets(taskActions, lists: lists)
         .taskDetailSheets(continuity, lists: lists)
         .focusedSceneValue(\.padWindow, commands)
+        .onChange(of: shownToCommands, initial: true) { _, shown in commands.update(shown) }
         // The shell decides before the layout is replaced: the detail on the other side goes
         // on editing the same field.
         .onChange(of: horizontalSizeClass) { continuity.layoutWillChange() }
@@ -140,6 +153,7 @@ struct PhoneShell: View {
         .onChange(of: navigation) { old, state in
             storedNavigation = state.encoded(for: lists.owner) ?? Data()
             if state.openTask != old.openTask {
+                commands.openTaskChanged(to: state.openTask)
                 continuity.follow(state.openTask)
                 taskActions.handOver.cancel()
             }
@@ -214,7 +228,7 @@ struct PhoneShell: View {
                 ) {
                     isShowingSettings = true
                 }
-                .environment(\.wideTaskList, wideTaskList)
+                .environment(\.wideTaskList, commands)
             } else {
                 PhoneTabs(
                     lists: lists, navigation: $navigation, account: gate?.account,
@@ -279,61 +293,13 @@ struct PhoneShell: View {
 
     // MARK: - The regular-width layout and the menu bar
 
-    /// What the lists do beside the open task (``WideTaskListActions``).
-    private var wideTaskList: WideTaskListActions {
-        WideTaskListActions(
-            openTask: navigation.openTask,
-            open: { task in navigation.inspectWideTask(task) },
-            complete: { openTaskCommands?.toggleCompletion?() },
-            edit: { openTaskCommands?.editTitle?() },
-            delete: { openTaskCommands?.delete?() },
-            listAppeared: { rows in taskActions.handOver.listAppeared(with: rows) },
-            rowsChanged: { rows in
-                guard let next = taskActions.handOver.rowsChanged(to: rows) else { return }
-                navigation.inspectWideTask(next)
-            })
-    }
-
-    private var openTaskCommands: PadTaskCommands? {
-        var openInWindow: ((TaskID) -> Void)?
-        if supportsMultipleWindows {
-            openInWindow = { task in openWindow(id: AppWindow.task, value: TaskRef(task, owner: lists.owner)) }
-        }
-        return taskActions.commands(openInWindow: openInWindow, close: closeTask)
-    }
-
-    /// Back from a pushed detail, or the inspector closes.
-    private func closeTask() {
-        if horizontalSizeClass == .regular {
-            navigation.inspectWideTask(nil)
-        } else if navigation.openTask != nil {
-            navigation.setPath(navigation.path(for: navigation.selection).dropLast(), for: navigation.selection)
-        }
-    }
-
-    /// The menu bar's commands for this window; none while something covers its lists.
-    private var commands: PadWindowCommands {
-        guard hasRestored, !isShowingSettings, !quickAdd.isPresented, !taskActions.isCovered, !presentations.isCovered
-        else {
-            return PadWindowCommands()
-        }
-        var commands = PadWindowCommands()
-        if showsAccessory {
-            let context = quickAddContext(navigation.selection)
-            commands.newTask = { quickAdd.present(in: context, from: QuickAddAccessoryButton.sourceID) }
-        }
-        commands.find = {
-            show(.search)
-            searchField.request()
-        }
-        commands.show = { list in show(list) }
-        if navigation.openTask != nil { commands.closeTask = { closeTask() } }
-        commands.task = openTaskCommands
-        return commands
-    }
-
-    private func show(_ list: WideSidebarItem) {
-        navigation = navigation.selectingWideSidebarItem(list)
+    /// What the lists and the menu bar's commands depend on (``ShellCommands``).
+    private var shownToCommands: ShellCommands.Shown {
+        ShellCommands.Shown(
+            isActive: hasRestored && !isShowingSettings,
+            isRegular: horizontalSizeClass == .regular,
+            newTaskContext: showsAccessory ? quickAddContext(navigation.selection) : nil,
+            supportsMultipleWindows: supportsMultipleWindows)
     }
 
     // MARK: - Settings
@@ -416,6 +382,7 @@ struct PhoneShell: View {
         storedNavigation = navigation.encoded(for: lists.owner) ?? Data()
         enterWorkspace()
         lists.search.query = navigation.searchQuery
+        commands.attach(navigation: $navigation, openWindow: openWindow)
         hasRestored = true
     }
 }
