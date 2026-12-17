@@ -70,13 +70,45 @@ struct ReminderCoordinatorTests {
         #expect(changes == [ReminderPreferences(isEnabled: false, showsTitles: true)])
     }
 
-    @Test("UserDefaults store: defaults when nothing is stored, then what was saved")
+    /// A new install shows titles (TestFlight feedback TF-2b): iOS and macOS hide a
+    /// notification's preview on a locked device by themselves ("Show Previews: When
+    /// Unlocked"). Reminders stay off until the user turns them on.
+    @Test("UserDefaults store: a new install shows titles, then what was saved")
     func userDefaultsStore() throws {
-        let defaults = try #require(UserDefaults(suiteName: "reminder-tests-\(UUID().uuidString)"))
-        let store = UserDefaultsReminderPreferencesStore(defaults: defaults)
-        #expect(store.load() == ReminderPreferences())
-        store.save(ReminderPreferences(isEnabled: true, showsTitles: true))
-        #expect(store.load() == ReminderPreferences(isEnabled: true, showsTitles: true))
+        try withDefaults { defaults in
+            let store = UserDefaultsReminderPreferencesStore(defaults: defaults)
+            #expect(store.load() == ReminderPreferences(isEnabled: false, showsTitles: true))
+            store.save(ReminderPreferences(isEnabled: true, showsTitles: false))
+            #expect(store.load() == ReminderPreferences(isEnabled: true, showsTitles: false))
+        }
+    }
+
+    /// An install that was used before (its onboarding is finished) and never changed the
+    /// switch keeps what it had: titles off.
+    @Test("UserDefaults store: an install used before keeps titles off")
+    func existingInstallKeepsTitlesOff() throws {
+        try withDefaults { defaults in
+            defaults.set(true, forKey: UserDefaultsOnboardingStorage.completedKey)
+            #expect(UserDefaultsReminderPreferencesStore(defaults: defaults).load() == ReminderPreferences())
+        }
+    }
+
+    /// The default is decided once, at the first launch, and kept: finishing the
+    /// onboarding afterwards does not turn titles off again.
+    @Test("UserDefaults store: the first launch's default is kept")
+    func firstDefaultIsKept() throws {
+        try withDefaults { defaults in
+            #expect(UserDefaultsReminderPreferencesStore(defaults: defaults).load().showsTitles)
+            defaults.set(true, forKey: UserDefaultsOnboardingStorage.completedKey)
+            #expect(UserDefaultsReminderPreferencesStore(defaults: defaults).load().showsTitles)
+        }
+    }
+
+    private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
+        let name = "reminder-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        try body(defaults)
     }
 
     // MARK: - Coordinator

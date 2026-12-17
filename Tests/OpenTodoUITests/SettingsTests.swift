@@ -220,8 +220,10 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(reminders.value as? String, "0", "Reminders are off by default")
         let titles = element("settings-reminder-titles", in: app)
         XCTAssertTrue(titles.exists)
-        XCTAssertEqual(titles.value as? String, "0", "Task titles are off by default")
-        // Titles also apply to shared-task and location notifications (December 2026 audit).
+        // Task titles start on for a new install and as they were for one used before
+        // (TestFlight feedback TF-2b, tested in OpenTodoFeatures): the simulator's history
+        // decides, so their value is not checked here. Titles also apply to shared-task and
+        // location notifications (December 2026 audit).
         XCTAssertTrue(titles.isEnabled, "Task titles can be changed with reminders off")
     }
 

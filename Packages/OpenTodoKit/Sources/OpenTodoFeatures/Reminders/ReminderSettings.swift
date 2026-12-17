@@ -4,7 +4,9 @@ import Synchronization
 
 /// This device's reminder settings (Settings › Notifications; issue #156). Off by default:
 /// "Ask for notification permission only when the user turns reminders on" (issue #26).
-/// Titles are off by default, so the lock screen shows "OpenTodo reminder" and no task.
+/// Titles are off in this type's defaults, so the lock screen shows "Dayline reminder" and
+/// no task; a new install starts with them on (``UserDefaultsReminderPreferencesStore``,
+/// TestFlight feedback TF-2b).
 ///
 /// Upstream's iPhone app has the same two switches on the device: "**Settings →
 /// Notifications** in the app turns them off, and turns the task names off" (docs/ios-app.md
@@ -28,6 +30,13 @@ public protocol ReminderPreferencesStore: Sendable {
 }
 
 /// Keeps the preferences in `UserDefaults` (no secrets, nothing per account).
+///
+/// What a device starts with is decided at its first launch and saved at once
+/// (TestFlight feedback TF-2b): a new install shows titles, because iOS and macOS hide a
+/// notification's preview on a locked device by themselves ("Show Previews: When
+/// Unlocked"), and the switch stays for anyone who wants no titles at all. An install that
+/// was used before (its onboarding is finished, ``UserDefaultsOnboardingStorage``) and never
+/// changed the switch keeps what it had: titles off. Saved preferences are never changed.
 public struct UserDefaultsReminderPreferencesStore: ReminderPreferencesStore, @unchecked Sendable {
     // UserDefaults is thread-safe; it is not marked Sendable on every platform.
     private let defaults: UserDefaults
@@ -39,10 +48,13 @@ public struct UserDefaultsReminderPreferencesStore: ReminderPreferencesStore, @u
     }
 
     public func load() -> ReminderPreferences {
-        guard let data = defaults.data(forKey: key),
-            let preferences = try? JSONDecoder().decode(ReminderPreferences.self, from: data)
-        else { return ReminderPreferences() }
-        return preferences
+        guard let data = defaults.data(forKey: key) else {
+            let isNewInstall = !defaults.bool(forKey: UserDefaultsOnboardingStorage.completedKey)
+            let preferences = ReminderPreferences(showsTitles: isNewInstall)
+            save(preferences)
+            return preferences
+        }
+        return (try? JSONDecoder().decode(ReminderPreferences.self, from: data)) ?? ReminderPreferences()
     }
 
     public func save(_ preferences: ReminderPreferences) {
