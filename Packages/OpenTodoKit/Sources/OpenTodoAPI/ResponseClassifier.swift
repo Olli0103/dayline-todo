@@ -148,6 +148,11 @@ public enum ResponseClassifier {
             .cannotDecodeContentData, .zeroByteResource, .httpTooManyRedirects, .redirectToNonExistentLocation,
             .userAuthenticationRequired, .userCancelledAuthentication:
             return .contract()
+        case .dataLengthExceedsMaximum:
+            // An answer larger than the route allows (`URLSessionTransport`): the server was
+            // reached, so it is not `offline`, which would wait for a network path that
+            // never changes.
+            return .contract()
         case .secureConnectionFailed, .serverCertificateHasBadDate, .serverCertificateUntrusted,
             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected,
             .clientCertificateRequired:

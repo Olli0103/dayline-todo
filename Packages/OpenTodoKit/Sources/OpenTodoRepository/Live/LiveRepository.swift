@@ -1162,8 +1162,12 @@ public actor LiveRepository: Repository {
 
     /// Runs a full sync (send the outbox and pull every change since the stored cursor)
     /// and waits for it. Failures are reported in ``status()``; nothing local is lost.
-    public func refresh() async {
-        await syncEngine.sync()
+    ///
+    /// - Parameter manual: `true` (the default) when the user asked (pull to refresh, ⌘R,
+    ///   Sync Now); `false` for a run the app starts itself, which waits for the server's
+    ///   `Retry-After` (``SyncEngine/sync(manual:)``).
+    public func refresh(manual: Bool = true) async {
+        await syncEngine.sync(manual: manual)
     }
 
     /// Waits until no sync run is queued, running or debounced.

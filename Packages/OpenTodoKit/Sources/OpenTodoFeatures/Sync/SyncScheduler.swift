@@ -7,14 +7,16 @@ import OpenTodoSync
 package struct SyncTarget: Sendable {
     /// Reports a reason to sync (``SyncEngine/trigger(_:)``); returns at once.
     package var trigger: @Sendable (SyncTrigger) async -> Void
-    /// Runs a full sync now and waits for it (pull to refresh, ⌘R).
-    package var refresh: @Sendable () async -> Void
+    /// Runs a full sync now and waits for it: `true` for the user's own request (pull to
+    /// refresh, ⌘R), `false` for a run the app starts itself, which waits for the server's
+    /// `Retry-After` (``SyncEngine/sync(manual:)``).
+    package var refresh: @Sendable (_ manual: Bool) async -> Void
     /// Stops the engine's pending debounce and retry timers (sign-out).
     package var cancelScheduledRuns: @Sendable () async -> Void
 
     package init(
         trigger: @escaping @Sendable (SyncTrigger) async -> Void,
-        refresh: @escaping @Sendable () async -> Void,
+        refresh: @escaping @Sendable (_ manual: Bool) async -> Void,
         cancelScheduledRuns: @escaping @Sendable () async -> Void
     ) {
         self.trigger = trigger
@@ -26,7 +28,7 @@ package struct SyncTarget: Sendable {
     package static func live(_ repository: LiveRepository) -> SyncTarget {
         SyncTarget(
             trigger: { await repository.syncEngine.trigger($0) },
-            refresh: { await repository.refresh() },
+            refresh: { await repository.refresh(manual: $0) },
             cancelScheduledRuns: { await repository.syncEngine.cancelScheduledRuns() })
     }
 }
@@ -67,7 +69,9 @@ public struct SyncSchedulerClock: Sendable {
 ///   (``LiveUpdates``): an `ops` event, or a (re)connection with no cursor.
 /// - ``backgroundPoll()``: `.periodic` from the Mac's 5 min timer while no scene is
 ///   active (issue #377); ``systemDidWake()``: `.networkAvailable` after sleep.
-/// - ``refresh()``: a full sync the caller waits for (pull to refresh, ⌘R).
+/// - ``refresh(manual:)``: a full sync the caller waits for: the user's own (pull to
+///   refresh, ⌘R), or one the app starts itself (the background flush and refresh, Siri,
+///   a notification's action), which waits for the server's `Retry-After`.
 /// - ``setPaused(_:)``: no triggers, no poll and no refresh while the account needs a new
 ///   sign-in ("Sign in again", issue #139). Its transport is paused then, so every run
 ///   would only fail on the device; signing in again resumes the poll.
@@ -208,9 +212,16 @@ public final class SyncScheduler {
 
     /// Runs a full sync and waits for it; returns at once without a target or while
     /// paused.
-    public func refresh() async {
+    ///
+    /// - Parameter manual: `true` (the default) for the user's own request: pull to
+    ///   refresh, ⌘R, Sync Now. A run the app starts itself passes `false`: the background
+    ///   flush and refresh, a change from Siri, a Shortcut or a widget, a notification's
+    ///   action. It sends nothing before the server's `Retry-After` has passed; the retry
+    ///   the engine armed for that time sends the changes (docs/architecture.md, "Error
+    ///   taxonomy").
+    public func refresh(manual: Bool = true) async {
         guard let target, !isPaused else { return }
-        await target.refresh()
+        await target.refresh(manual)
     }
 
     /// Waits until every trigger sent so far has reached the target.

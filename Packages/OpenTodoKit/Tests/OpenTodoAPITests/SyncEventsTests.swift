@@ -174,7 +174,8 @@ struct SyncEventsClientTests {
             }
         ])
         let error = await caught { _ = try await makeStreamingClient(transport).syncEvents(device: "d") }
-        #expect(error as? AppError == .offline)
+        // The server was reached: a reply over the limit is not `offline`.
+        #expect(error as? AppError == .contract())
     }
 
     @Test("A 503 from Cloudflare (not OpenTodo) is the tunnel, not busy")

@@ -58,16 +58,26 @@ final class ManualSleeper: Sendable {
 
 /// What a ``SyncTarget`` received.
 final class TargetLog: Sendable {
-    private let state = Mutex<(triggers: [SyncTrigger], refreshes: Int, cancels: Int)>(([], 0, 0))
+    /// Whose request a refresh was (``SyncScheduler/refresh(manual:)``).
+    enum Refresh: Hashable, Sendable {
+        /// The user's own: pull to refresh, ⌘R, Sync Now.
+        case manual
+        /// One the app started itself: it waits for the server's `Retry-After`.
+        case automatic
+    }
+
+    private let state = Mutex<(triggers: [SyncTrigger], refreshes: [Refresh], cancels: Int)>(([], [], 0))
 
     var triggers: [SyncTrigger] { state.withLock { $0.triggers } }
-    var refreshes: Int { state.withLock { $0.refreshes } }
+    var refreshes: Int { state.withLock { $0.refreshes.count } }
+    /// Every refresh, in order.
+    var refreshKinds: [Refresh] { state.withLock { $0.refreshes } }
     var cancels: Int { state.withLock { $0.cancels } }
 
     var target: SyncTarget {
         SyncTarget(
             trigger: { [self] trigger in state.withLock { $0.triggers.append(trigger) } },
-            refresh: { [self] in state.withLock { $0.refreshes += 1 } },
+            refresh: { [self] manual in state.withLock { $0.refreshes.append(manual ? .manual : .automatic) } },
             cancelScheduledRuns: { [self] in state.withLock { $0.cancels += 1 } })
     }
 }
@@ -167,14 +177,16 @@ struct SyncSchedulerTests {
         #expect(log.triggers == [.launch, .networkAvailable])
     }
 
-    @Test("Refresh waits for the target's full sync; without a target it returns at once")
+    @Test("Refresh waits for the target's full sync and passes on whose request it is; without a target it returns at once")
     func refresh() async {
         let scheduler = scheduler()
         await scheduler.refresh()
         #expect(log.refreshes == 0)
         scheduler.attach(log.target)
         await scheduler.refresh()
-        #expect(log.refreshes == 1)
+        #expect(log.refreshKinds == [.manual], "pull to refresh and ⌘R are the user's own request")
+        await scheduler.refresh(manual: false)
+        #expect(log.refreshKinds == [.manual, .automatic])
     }
 
     @Test("Detaching stops the triggers and the poll and hands back the target")
