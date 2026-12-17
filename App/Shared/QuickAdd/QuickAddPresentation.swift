@@ -50,7 +50,8 @@ enum QuickAddLaunchOptions {
 /// Every window's Quick Add shares one `CoalescingQuickAddDraftStore` around the account's
 /// store, and the Mac's Quick Entry panel has one of its own (`QuickAddDraftSlot`), so
 /// typing writes the file at most twice a second, not on every keystroke (WP-61, issue #32;
-/// issue #253), and every window reads the same unwritten text. `flush()` writes both at
+/// issue #253). Each window's Quick Add keeps a draft of its own on it
+/// (`QuickAddWindowDrafts`, audit E-8). `flush()` writes both at
 /// once: when the app leaves the foreground or resigns active (`AppAccounts.scenePhaseChanged`,
 /// `OpenTodoApp`) and before it terminates (`OpenTodoApp`). The Quick Entry panel, which
 /// takes typing while the app stays inactive, also writes its draft when it closes or

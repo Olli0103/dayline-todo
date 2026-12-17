@@ -287,14 +287,18 @@ struct QuickAddModelTests {
 
     @Test("A new model restores the stored draft, IDs included, and shows it again")
     func restoresDraft() async {
-        let (first, _, run) = makeModel()
-        first.present(in: .project(P.home.en))
-        first.title = "Fix the gate"
-        first.setDueDay(first.tomorrow)
-        let stored = first.draft
-        run.cancel()
+        let stored: QuickAddDraft
+        do {
+            let (first, _, run) = makeModel()
+            first.present(in: .project(P.home.en))
+            first.title = "Fix the gate"
+            first.setDueDay(first.tomorrow)
+            stored = first.draft
+            run.cancel()
+        }
 
-        // The app was terminated; a new launch makes a new model on the same store.
+        // The app was terminated, and its model with it; a new launch makes a new model on
+        // the same store.
         let (second, _, run2) = makeModel()
         defer { run2.cancel() }
         #expect(second.draft == stored)

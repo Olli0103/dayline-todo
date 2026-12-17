@@ -64,30 +64,35 @@ struct DraftThroughSignInTests {
         let opened = AccountScopeTests.Opened()
         let session = session(opened: opened)
         let slot = QuickAddDraftSlot(delay: .seconds(3600), sleep: { _ in try await Task.sleep(for: .seconds(3600)) })
-        let (model, run) = try quickAdd(session, slot: slot)
-        defer { run.cancel() }
-        model.present(in: .inbox)
-        model.title = "Call the dentist"
-        model.priority = 2
-        let typed = model.draft
+        let typed: QuickAddDraft
+        do {
+            let (model, run) = try quickAdd(session, slot: slot)
+            defer { run.cancel() }
+            model.present(in: .inbox)
+            model.title = "Call the dentist"
+            model.priority = 2
+            typed = model.draft
 
-        // Sync finds the token rejected while the user is still typing.
-        let repository = try #require(opened.repositories.first)
-        await repository.setFailure(.failingSync(.expired))
-        _ = try await repository.perform(
-            .create(id: .generate(), task: TaskItem(id: "t1", title: "Another change", createdAt: testNow)))
-        try await waitUntil { session.gate.signInAgainReason == .tokenRejected }
-        #expect(model.draft == typed, "Nothing was taken from the open capture")
+            // Sync finds the token rejected while the user is still typing.
+            let repository = try #require(opened.repositories.first)
+            await repository.setFailure(.failingSync(.expired))
+            _ = try await repository.perform(
+                .create(id: .generate(), task: TaskItem(id: "t1", title: "Another change", createdAt: testNow)))
+            try await waitUntil { session.gate.signInAgainReason == .tokenRejected }
+            #expect(model.draft == typed, "Nothing was taken from the open capture")
 
-        // The app leaves the foreground for the sign-in (or is quit): the draft is on disk.
-        slot.flush()
-        let folder = try #require(session.dataFolder)
-        #expect(FileQuickAddDraftStore(url: folder.quickAddDraft).load() == typed)
+            // The app leaves the foreground for the sign-in (or is quit): the draft is on disk.
+            slot.flush()
+            let folder = try #require(session.dataFolder)
+            #expect(FileQuickAddDraftStore(url: folder.quickAddDraft).load() == typed)
 
-        // The same user signs in again: the same account, the same draft.
-        try await signInAgain(session, as: "user-1")
-        #expect(session.gate.signInAgainReason == nil)
-        #expect(opened.accounts.count == 1, "The account's repository stays open")
+            // The same user signs in again: the same account, the same draft.
+            try await signInAgain(session, as: "user-1")
+            #expect(session.gate.signInAgainReason == nil)
+            #expect(opened.accounts.count == 1, "The account's repository stays open")
+            #expect(model.draft == typed, "The open capture keeps it")
+        }
+        // A capture built once that one is gone (its window built anew) is offered it too.
         let (again, secondRun) = try quickAdd(session, slot: slot)
         defer { secondRun.cancel() }
         #expect(again.draft == typed, "Offered again, with its options")
