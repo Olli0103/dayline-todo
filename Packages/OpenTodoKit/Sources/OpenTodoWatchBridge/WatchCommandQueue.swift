@@ -316,10 +316,15 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
     ///   Old unassigned task completions or reopens leave in every state because
     ///   they cannot be shown over any account's task list.
     ///
-    /// The changes the iPhone never confirmed ("Saved on Watch") are counted in
-    /// ``discarded``, so the Watch can say they were not sent. The others reached the
-    /// iPhone, whose sign-out warned about unsent changes. Returns `true` when something
-    /// was dropped.
+    /// A task dictated for the account left that the iPhone never confirmed ("Saved on Watch")
+    /// does not leave: it exists nowhere else, so it becomes one for no account, kept until the
+    /// user adds it to an account or deletes it, like a capture made before any account was
+    /// known (audit G-12). Its IDs stay. Nothing sends it unasked.
+    ///
+    /// Other changes the iPhone never confirmed are counted in ``discarded``, so the Watch can
+    /// say they were not sent: a completion or reopen is about the old account's task. The
+    /// others reached the iPhone, whose sign-out warned about unsent changes. Returns `true`
+    /// when something was dropped or kept for no account.
     @discardableResult
     public mutating func discardChanges(notFor account: WatchPhoneAccount, now: Date) -> Bool {
         let leaves: (Change) -> Bool = { change in
@@ -330,8 +335,15 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
             case let .account(key): return owner != key
             }
         }
+        var kept = false
+        for index in changes.indices where leaves(changes[index]) {
+            let change = changes[index]
+            guard change.command.kind == .createFromDictation, change.state == .savedOnWatch else { continue }
+            changes[index] = Change(command: change.command.assigned(toAccount: nil), state: .savedOnWatch)
+            kept = true
+        }
         let dropped = changes.filter(leaves)
-        guard !dropped.isEmpty else { return false }
+        guard !dropped.isEmpty else { return kept }
         changes.removeAll(where: leaves)
         let unsent = dropped.count { $0.state == .savedOnWatch }
         if unsent > 0 {

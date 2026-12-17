@@ -238,20 +238,23 @@ public final class WatchTodayStore {
 
     /// Queues a reviewed dictation for the Inbox, or says why it cannot be.
     ///
-    /// - Parameter account: ``phoneAccount`` when the user began. A task begun before the
-    ///   Watch knew an account is for none yet, also when one became known meanwhile: the
-    ///   user is asked (``WatchTodayContent/assignmentOffer``). One begun for another
-    ///   account than the one open now is refused.
+    /// - Parameter account: ``phoneAccount`` when the user began. The task is for that account
+    ///   only while it is still the one open. Otherwise it is for none yet and stays on the
+    ///   Watch until the user adds it to an account (``WatchTodayContent/assignmentOffer``) or
+    ///   deletes it: begun before the Watch knew an account, or for an account the iPhone left
+    ///   meanwhile, by a sign-out or a switch (audit G-12; words spoken are never dropped).
+    ///   Refused only when there was no account from start to end: begun and saved while
+    ///   the iPhone app is signed out.
     public func capture(_ dictation: WatchDictation, startedFor account: WatchPhoneAccount) -> WatchCaptureRefusal? {
         recoverQueue()
-        guard acceptsChanges else { return .signedOut }
-        if case let .account(key) = account, key != phoneAccount.key { return .otherAccount }
+        if account == .signedOut, !acceptsChanges { return .signedOut }
         let draft = TaskDraft(title: dictation.line)
         guard draft.canSave else { return .blank }
         guard WatchSchema.permitsTitle(draft.trimmedTitle) else { return .tooLong }
+        let key = account.key.flatMap { $0 == phoneAccount.key ? $0 : nil }
         outbox.submit(
             .createFromDictation(
-                title: draft.trimmedTitle, issuedAt: now(), accountKey: account.key, recognised: dictation.recognised))
+                title: draft.trimmedTitle, issuedAt: now(), accountKey: key, recognised: dictation.recognised))
         return nil
     }
 
@@ -378,8 +381,7 @@ public enum WatchCaptureRefusal: Hashable, Sendable {
     case blank
     /// Longer than a title can be on its way to the iPhone (``WatchSchema/permitsTitle(_:)``).
     case tooLong
-    /// The iPhone app is signed out: there is no account to add it to.
+    /// The iPhone app was signed out when the user began and still is: there is no account
+    /// to add it to.
     case signedOut
-    /// The iPhone app opened another account since the user began.
-    case otherAccount
 }

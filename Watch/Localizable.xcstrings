@@ -129,22 +129,6 @@
         }
       }
     },
-    "Another account is open on your iPhone now." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auf deinem iPhone ist jetzt ein anderes Konto geöffnet."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Another account is open on your iPhone now."
-          }
-        }
-      }
-    },
     "As of %@" : {
       "localizations" : {
         "de" : {
@@ -537,22 +521,6 @@
         }
       }
     },
-    "Saved before this Watch knew your account. Add them to the account that's open on your iPhone?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gesichert, bevor diese Watch dein Konto kannte. Zum Konto hinzufügen, das auf deinem iPhone geöffnet ist?"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saved before this Watch knew your account. Add them to the account that's open on your iPhone?"
-          }
-        }
-      }
-    },
     "Saved changes can't be read" : {
       "localizations" : {
         "de" : {
@@ -597,6 +565,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Saved on this Watch only. You can add them once an account is open on your iPhone."
+          }
+        }
+      }
+    },
+    "Saved on this Watch, not in any account yet. Add them to the account that's open on your iPhone?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dieser Watch gesichert, noch in keinem Konto. Zum Konto hinzufügen, das auf deinem iPhone geöffnet ist?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved on this Watch, not in any account yet. Add them to the account that's open on your iPhone?"
           }
         }
       }

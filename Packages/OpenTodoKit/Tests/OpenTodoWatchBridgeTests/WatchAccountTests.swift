@@ -125,7 +125,7 @@ struct WatchStoreAccountTests {
         #expect(makeStore().queue.changes.first?.id == local)
     }
 
-    @Test("Signed out: Today and every change go, no new change is taken, the notice survives a restart")
+    @Test("Signed out: Today and changes go, unsent dictation stays, nothing new is taken, the notice lasts")
     func signedOut() {
         let store = makeStore()
         store.receive(.snapshot(snapshot(accountA)))
@@ -137,9 +137,11 @@ struct WatchStoreAccountTests {
         let content = store.content()
         #expect(content.isPhoneSignedOut)
         #expect(!content.isWaitingForPhone)
-        #expect(content.allRows.isEmpty, "Nothing of the previous account")
-        #expect(store.queue.changes.isEmpty)
-        #expect(content.discarded?.count == 2)
+        #expect(content.isTodayEmpty && content.addedToInbox.isEmpty, "Nothing of the account")
+        // Audit G-12: the words dictated on the Watch stay on it, for no account, until the user decides.
+        #expect(content.unassigned.map(\.item.title) == ["Task x"])
+        #expect(store.queue.changes.map(\.command.accountKey) == [nil])
+        #expect(content.discarded?.count == 1, "The completion")
         #expect(!store.acceptsChanges)
         #expect(!store.complete(Tasks.today.id))
         #expect(!store.addFromDictation("Task y"))
@@ -147,7 +149,7 @@ struct WatchStoreAccountTests {
 
         let restarted = makeStore()
         #expect(restarted.content().isPhoneSignedOut)
-        #expect(restarted.discarded?.count == 2)
+        #expect(restarted.discarded?.count == 1)
         restarted.dismissDiscarded()
         #expect(makeStore().discarded == nil)
     }
@@ -444,7 +446,7 @@ final class AccountDevices {
 struct WatchAccountScenarioTests {
     let devices = AccountDevices()
 
-    @Test("Sign-out: the Watch drops Today and its unsent changes; the next account never gets them")
+    @Test("Sign-out: Today and unsent changes go, a dictated task stays; the next account gets it only if asked")
     func signOutThenAnotherAccount() async {
         await devices.signIn(accountA)
         devices.deliverToWatch()
@@ -457,8 +459,10 @@ struct WatchAccountScenarioTests {
         devices.signOut()
         devices.deliverToWatch()
         #expect(devices.watch.content().isPhoneSignedOut)
-        #expect(devices.watch.content().allRows.isEmpty)
-        #expect(devices.watch.discarded?.count == 2)
+        // Audit G-12: the dictated task stays on the Watch for no account; the completion goes.
+        #expect(devices.watch.content().allRows.map(\.item.title) == ["Task for A"])
+        #expect(devices.watch.content().unassigned.count == 1)
+        #expect(devices.watch.discarded?.count == 1)
         #expect(!devices.watch.addFromDictation("While signed out"))
 
         // The Watch's queued transfer still reaches the iPhone, and then B signs in.
@@ -469,13 +473,15 @@ struct WatchAccountScenarioTests {
         #expect(devices.performed.values.allSatisfy { $0.isEmpty }, "No account performed A's changes")
         #expect(devices.watch.phoneAccount == .account(accountB))
         #expect(devices.watch.content().today.map(\.id) == [Tasks.today.id, Tasks.timed.id])
+        #expect(devices.watch.content().assignmentOffer?.accountKey == accountB, "B gets it only if the user agrees")
 
         // B's own changes sync as usual.
         devices.watch.complete(Tasks.timed.id)
         await devices.watchSends(reachable: true)
         devices.deliverToWatch()
         #expect(devices.performed[accountB]?.count == 1)
-        #expect(devices.watch.queue.changes.map(\.state) == [.sentToPhone])
+        #expect(devices.watch.queue.changes.filter { !$0.isUnassigned }.map(\.state) == [.sentToPhone])
+        #expect(devices.watch.queue.unassigned.count == 1, "Still waiting for the user's word")
     }
 
     @Test("Switch while the Watch is away: A's queued changes reach B's iPhone first and are refused, then dropped")

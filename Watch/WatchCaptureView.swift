@@ -14,7 +14,8 @@ struct WatchCaptureView: View {
     var read: @MainActor (String) -> WatchDictation = { WatchDictation(line: $0) }
     /// The account's day start, for "Today" and "Tomorrow" on the review page.
     var dayStartMinutes = 0
-    /// The Watch knows no account yet: the task waits on it ("Not assigned yet").
+    /// The task is for no account: the Watch knows none yet, or the iPhone left the one open
+    /// when the capture began. It waits on the Watch ("Not assigned yet").
     var isUnassigned = false
     /// Queues the task, or says why not. Then the page stays, with the words and the reason.
     let onAdd: @MainActor (WatchDictation) -> WatchCaptureRefusal?
@@ -62,7 +63,6 @@ struct WatchCaptureView: View {
         case .blank: "The title is empty."
         case .tooLong: "The text is too long for a title. Dictate a shorter one."
         case .signedOut: "Signed out on iPhone"
-        case .otherAccount: "Another account is open on your iPhone now."
         }
     }
 }

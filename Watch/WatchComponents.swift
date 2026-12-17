@@ -242,7 +242,8 @@ struct WatchDiscardedNoticeView: View {
 }
 
 /// What "Not assigned yet" means, above the tasks: they wait for an account, or for the
-/// user's word that they go into the one open on the iPhone.
+/// user's word that they go into the one open on the iPhone. They were saved before the Watch
+/// knew an account, or for one the iPhone left before they reached it (audit G-12).
 struct WatchUnassignedNoticeView: View {
     /// Whether the iPhone app has an account open to add them to.
     let canAssign: Bool
@@ -250,7 +251,7 @@ struct WatchUnassignedNoticeView: View {
     var body: some View {
         Group {
             if canAssign {
-                WatchText("Saved before this Watch knew your account. Add them to the account that's open on your iPhone?")
+                WatchText("Saved on this Watch, not in any account yet. Add them to the account that's open on your iPhone?")
             } else {
                 WatchText("Saved on this Watch only. You can add them once an account is open on your iPhone.")
             }

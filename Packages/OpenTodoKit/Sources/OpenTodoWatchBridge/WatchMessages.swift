@@ -587,8 +587,9 @@ public struct WatchCommand: Hashable, Sendable, Codable, Identifiable {
 
     /// The same change for the account `key`: the IDs stay, so it is still applied once. Only
     /// for a change nobody owned, after the user said which account it is for
-    /// (``WatchTodayStore/assign(_:)``).
-    func assigned(toAccount key: String) -> WatchCommand {
+    /// (``WatchTodayStore/assign(_:)``), and, with `nil`, for an unsent dictation whose
+    /// account the iPhone left (``WatchCommandQueue/discardChanges(notFor:now:)``).
+    func assigned(toAccount key: String?) -> WatchCommand {
         WatchCommand(
             id: id, kind: kind, payload: payload, issuedAt: issuedAt, accountKey: key, recognised: recognised)
     }

@@ -118,11 +118,59 @@ struct WatchUnassignedTests {
         #expect(store.capture(WatchDictation(line: "  "), startedFor: account) == .blank)
         let long = String(repeating: "word ", count: 5_000)
         #expect(store.capture(WatchDictation(line: long), startedFor: account) == .tooLong)
-        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
-        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: account) == .otherAccount)
         store.receive(.snapshot(.signedOut(at: Times.at(120))))
-        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: account) == .signedOut)
+        // Begun while signed out: there never was an account to add it to.
+        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: store.phoneAccount) == .signedOut)
         #expect(store.queue.changes.isEmpty)
+    }
+
+    @Test("Begun for one account, saved after another opened: kept for no account, the user decides (audit G-12)")
+    func captureAcrossAccountSwitch() throws {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        let began = store.phoneAccount
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: began) == nil)
+        #expect(store.content().unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(store.content().assignmentOffer?.accountKey == "account-b")
+        #expect(store.delivery(isPhoneReachable: true, force: true) == nil, "Never sent to B unasked")
+        #expect(makeStore().content().unassigned.count == 1, "Kept on disk")
+    }
+
+    @Test("Begun for an account, saved after the iPhone signed out: kept on the Watch (audit G-12)")
+    func captureAcrossSignOut() {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        let began = store.phoneAccount
+        store.receive(.snapshot(.signedOut(at: Times.at(60))))
+        #expect(store.capture(WatchDictation(line: "Buy stamps"), startedFor: began) == nil)
+        #expect(store.content().unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(store.content().assignmentOffer == nil, "No account to add it to yet")
+        #expect(!store.acceptsChanges, "Still nothing new while signed out")
+    }
+
+    @Test("A dictated task the iPhone never received stays at a switch; other unsent changes go (audit G-12)")
+    func unsentCaptureSurvivesSwitch() throws {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        let dictation = WatchDictation("Buy stamps tomorrow", now: Times.now, calendar: Times.calendar)
+        #expect(store.addFromDictation(dictation))
+        #expect(store.addFromDictation("Call the plumber"))
+        #expect(store.complete(Tasks.today.id))
+        let received = try #require(store.queue.changes.last { $0.command.kind == .createFromDictation }?.id)
+        #expect(store.receive(.ack(.received(received))), "The plumber reached A's iPhone")
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+
+        #expect(store.content().unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(store.discarded?.count == 1, "Only the completion was dropped unsent")
+        #expect(store.delivery(isPhoneReachable: true, force: true) == nil, "Never sent to B unasked")
+        let kept = try #require(store.queue.unassigned.first)
+        #expect(kept.command.recognised == dictation.recognised, "With the date its words named")
+
+        #expect(store.assign(try #require(store.content().assignmentOffer)))
+        let delivery = try #require(store.delivery(isPhoneReachable: true, force: true))
+        #expect(delivery.commands.map(\.id) == [kept.id], "The same command, created once")
+        #expect(delivery.commands.first?.accountKey == "account-b")
     }
 }
 
@@ -227,9 +275,11 @@ struct WatchUnreadableQueueTests {
         #expect(storage.setAsideNames().isEmpty)
     }
 
-    @Test("Recovered changes of another account are dropped, never sent")
+    @Test("Recovered changes of another account are never sent: a dictated task waits for the user, the rest go")
     func otherAccount() {
-        makeOutbox().submit(command("c1"))
+        let outbox = makeOutbox()
+        outbox.submit(command("c1"))
+        outbox.submit(.complete(Tasks.today.id, id: "c2", issuedAt: Times.now, accountKey: fixtureAccountKey))
         storage.setLoadFailure(TestFailure.diskFull)
         let store = WatchTodayStore(
             outbox: makeOutbox(), snapshotStorage: InMemoryWatchBridgeStorage(), calendar: Times.calendar,
@@ -237,8 +287,10 @@ struct WatchUnreadableQueueTests {
         store.receive(.snapshot(snapshot("another-account")))
         storage.setLoadFailure(nil)
         #expect(store.refreshDay())
-        #expect(store.queue.changes.isEmpty)
-        #expect(store.discarded?.count == 1)
+        #expect(store.queue.unassigned.map(\.id) == ["c1"])
+        #expect(store.queue.changes.count == 1)
+        #expect(store.discarded?.count == 1, "The completion")
+        #expect(store.delivery(isPhoneReachable: true, force: true) == nil)
     }
 
     @Test("Files: a copy next to the queue, found again at the next launch")

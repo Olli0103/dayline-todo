@@ -251,12 +251,21 @@ struct WatchTodayModelTests {
         #expect(model.content.unassigned.isEmpty)
     }
 
-    @Test("Signed out on the iPhone: a capture says why it was not added")
-    func captureRefused() {
+    @Test("Signed out on the iPhone while the user dictated: the task is kept on the Watch, not lost (audit G-12)")
+    func captureAcrossSignOut() {
         let (model, link) = makeModel()
         let account = model.phoneAccount
         link.receive(.snapshot(.signedOut(at: referenceNow.addingTimeInterval(60))))
-        #expect(model.capture(WatchDictation(line: "Buy stamps"), startedFor: account) == .signedOut)
+        #expect(model.capture(WatchDictation(line: "Buy stamps"), startedFor: account) == nil)
+        #expect(model.content.unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(link.deliveries.isEmpty, "Never sent unasked")
+    }
+
+    @Test("Signed out on the iPhone from the start: a capture says why it was not added")
+    func captureRefused() {
+        let (model, link) = makeModel()
+        link.receive(.snapshot(.signedOut(at: referenceNow.addingTimeInterval(60))))
+        #expect(model.capture(WatchDictation(line: "Buy stamps"), startedFor: model.phoneAccount) == .signedOut)
         #expect(link.deliveries.isEmpty)
     }
 
