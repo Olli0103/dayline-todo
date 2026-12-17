@@ -31,9 +31,11 @@ A draft for the maintainer, checked against the code. It is not a submission or 
 | Topic | Check |
 | --- | --- |
 | Hidden features (guideline 2.3.1) | No Labs code, strings or help in any file. [Labs](labs-access.md) exists in Debug builds only. |
+| Test code | No fake sign-in and none of the UI tests' launch arguments (`--show-sign-in`, `--ramble-available`, the reset defaults) in any file. They exist in Debug builds only. |
 | Name | The app, the Watch app, the widgets, the Share extension and the Watch complication are all named Dayline. |
 | Privacy manifests | Every bundle has one and declares no tracking. |
 | Required-reason API | The app, the Watch app and the widgets declare UserDefaults with CA92.1. |
+| Sign-in on the Mac | The Mac app's entitlements declare its Keychain access group, which the App Store Connect export keeps as archived. |
 
 ## Privacy manifests
 

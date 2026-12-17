@@ -10,6 +10,9 @@ Called by scripts/release/archive.sh after each `xcodebuild archive`, and again 
   server's host) appears in any file of the app;
 - the Labs experiments, which belong to Debug builds only (docs/labs-access.md), left a trace in
   any file of the app: their code, their strings or their help;
+- test code, which belongs to Debug builds only, left a trace in any file of the app: the fake
+  sign-in service or the launch arguments and defaults the UI tests start the app with (audit
+  I-14);
 - the app, the Watch app or an extension is not named Dayline (`CFBundleDisplayName`);
 - a privacy manifest is missing, declares tracking, or, for the app, the Watch app and the widget
   extension, does not declare UserDefaults with reason CA92.1 (they link OpenTodoDesignSystem);
@@ -36,6 +39,11 @@ Called by scripts/release/archive.sh after each `xcodebuild archive`, and again 
   not sandboxed or cannot make outgoing connections, a configured Keychain access group is
   missing from `keychain-access-groups`, or the App Group is missing from
   `com.apple.security.application-groups`;
+- given the Mac app's signed entitlements: they declare no Keychain access group at all
+  (`keychain-access-groups`, App/OpenTodo-Mac.entitlements in Release). The App Store Connect
+  export signs the app again but keeps the archive's entitlements, adding only the application
+  identifier, so an archive without the group ships without it, whatever the export method and
+  whether or not a profile is embedded (TestFlight build 20261213.904, audit I-2);
 - the Mac app's signed entitlements hold neither an application identifier nor a Keychain
   access group (its Keychain would not work, security review S10) although this signature is
   the one that ships. That is the case when the archive embeds a provisioning profile, or when
@@ -84,8 +92,18 @@ EXPORT_COMPLIANCE_HINT = (
 DISPLAY_NAME = "Dayline"
 # Labs (docs/labs-access.md) must not ship: type names and identifiers in the binaries, and the
 # files its String Catalogs and help articles become.
+# Release builds name the Keychain service Labs stored its credentials under, "Dayline Labs
+# multi-server credentials", on purpose: they remove those items once (RetiredLabsCredentials,
+# audit I-10). It matches none of these markers.
 LABS_MARKERS = (b"LabsAccess", b"MultiServerLab", b"LabSidebar", b"labs-multi-server")
 LABS_FILES = re.compile(r"(Labs|LabsAccess|MultiServer)\.(strings|stringsdict|loctable)|labs(-servers)?\.md")
+# Test code must not ship either (audit I-14): the fake sign-in service, and the launch arguments
+# and defaults the UI tests start the app with, which Release builds ignore (`#if DEBUG`).
+TEST_MARKERS = (
+    b"FakeSignInService", b"--sign-in-scenario", b"--show-sign-in", b"--ramble-available",
+    b"--fixture-database-retry", b"OpenTodoResetSettings", b"OpenTodoResetQuickAddDraft",
+    b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted",
+)
 USER_DEFAULTS_API = "NSPrivacyAccessedAPICategoryUserDefaults"
 USER_DEFAULTS_REASON = "CA92.1"
 FORBIDDEN_TEXT_ENV = "OPENTODO_RELEASE_FORBIDDEN_TEXT"
@@ -189,6 +207,14 @@ def check_no_labs(report: Report, app: Path, platform: str) -> None:
         "found in " + ", ".join(str(path) for path in sorted(hits)) + " (docs/labs-access.md)")
 
 
+def check_no_test_code(report: Report, app: Path, platform: str) -> None:
+    hits = files_containing(app, list(TEST_MARKERS))
+    report.check(
+        not hits, f"{platform}: test code is not in the app",
+        "found in " + ", ".join(str(path) for path in hits)
+        + " (Debug builds only: fake sign-in, UI test launch arguments)")
+
+
 def check_display_name(report: Report, info: dict, label: str) -> None:
     name = info.get("CFBundleDisplayName")
     report.check(name == DISPLAY_NAME, f"{label} is named {DISPLAY_NAME}", f"CFBundleDisplayName is {name!r}")
@@ -214,13 +240,16 @@ def check_privacy_manifest(report: Report, path: Path, label: str, *, uses_defau
 
 def check_entitlements(
     report: Report, path: Path | None, label: str, *, is_mac: bool, keychain_group: str, app_group: str = "",
-    requires_app_identifier: bool | None = None,
+    requires_app_identifier: bool | None = None, requires_keychain_group: bool = False,
 ) -> None:
     """Checks a bundle's signed entitlements.
 
     `requires_app_identifier` is for the Mac app only: True fails entitlements without an
     application identifier or Keychain access group, False reports that check as left to the
     App Store Connect export (see `mac_signature_ships`), None leaves it out.
+    `requires_keychain_group`, also for the Mac app only, fails entitlements that declare no
+    Keychain access group (`check_mac_keychain_group`). Unlike the application identifier, no
+    export adds one, so it is checked on every archive.
     """
     if path is None:
         return
@@ -248,6 +277,8 @@ def check_entitlements(
             f"{label} is signed with an application identifier (data protection keychain)",
             "the archive has no provisioning profile; the App Store Connect export signs the app "
             "again with one, and that package is not checked here")
+    if requires_keychain_group:
+        check_mac_keychain_group(report, entitlements, label)
     if keychain_group:
         groups = entitlements.get("keychain-access-groups") or []
         report.check(
@@ -287,13 +318,14 @@ def verify_signed_app(entitlements_path: Path) -> int:
 
 
 def check_mac_keychain_group(report: Report, entitlements: dict, label: str) -> None:
-    """Fails a distributed Mac app that declares no Keychain access group.
+    """Fails a Mac app, archived or distributed, that declares no Keychain access group.
 
     TestFlight build 20261213.904 was signed with the application identifier and an App Store
     profile that allows `<TEAM>.*`, yet its data protection keychain refused every call with
     `errSecMissingEntitlement` (-34018): the app showed "This version can't save your sign-in".
     The Mac app therefore lists its own group in `keychain-access-groups`
-    (App/OpenTodo-Mac.entitlements, Release only), which is also its default group.
+    (App/OpenTodo-Mac.entitlements, Release only), which is also its default group. The export
+    keeps the archive's entitlements, so the archive check runs this too (audit I-2).
     """
     groups = entitlements.get("keychain-access-groups") or []
     report.check(
@@ -453,6 +485,7 @@ def verify(
     if platform == "ios":
         check_universal_ios(report, info, "app")
     check_no_labs(report, app, platform)
+    check_no_test_code(report, app, platform)
     check_local_networking(report, info, platform)
 
     server = info.get("OpenTodoDefaultServerURL", "")
@@ -496,7 +529,8 @@ def verify(
     check_entitlements(
         report, app_entitlements, f"{platform}: app", is_mac=is_mac, keychain_group=keychain_group,
         app_group=app_group,
-        requires_app_identifier=mac_signature_ships(contents, export_method) if is_mac else None)
+        requires_app_identifier=mac_signature_ships(contents, export_method) if is_mac else None,
+        requires_keychain_group=is_mac)
     # The extensions embedded in the app (WP-51): they share the app's App Group and hold no
     # credentials.
     for name, label, kind, point, suffix, extension_entitlements in (

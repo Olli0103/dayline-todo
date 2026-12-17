@@ -54,7 +54,8 @@ class XcodeCloudPostBuildTests(unittest.TestCase):
             tool.write_text(text)
             tool.chmod(0o755)
 
-        # A Mac archive signed for development: no provisioning profile, no application identifier.
+        # A Mac archive signed for development: no provisioning profile, no application identifier,
+        # but the app's own Keychain access group (App/OpenTodo-Mac.entitlements, Release).
         self.archive = self.root / "OpenTodo.xcarchive"
         self.app = self.archive / "Products" / "Applications" / "Dayline.app"
         info = fixtures.mac_info()
@@ -64,7 +65,7 @@ class XcodeCloudPostBuildTests(unittest.TestCase):
         (contents / "MacOS").mkdir(parents=True)
         (contents / "MacOS" / "Dayline").write_bytes(b"\x00binary\x00")
         group = {fixtures.GROUPS: [fixtures.MAC_GROUP]}
-        self.sign(self.app, {**SANDBOX, **group})
+        self.sign(self.app, {**SANDBOX, **group, "keychain-access-groups": [IDENTIFIER]})
         for name, extension_info in (
             ("OpenTodoWidgets.appex", fixtures.widgets_info(info)), ("OpenTodoShare.appex", fixtures.share_info(info)),
         ):
@@ -109,6 +110,18 @@ class XcodeCloudPostBuildTests(unittest.TestCase):
         result = self.run_script()
         self.assert_passes(result)
         self.assertIn(f"{SKIP} (data protection keychain): CI_APP_STORE_SIGNED_APP_PATH is not set", result.stdout)
+
+    def test_an_archive_without_a_keychain_access_group_fails_even_when_the_distributed_app_is_not_found(self) -> None:
+        # Audit I-2: the export keeps the archive's entitlements, so the archive check fails the
+        # action itself; it does not depend on finding the distributed app.
+        self.sign(self.app, {**SANDBOX, fixtures.GROUPS: [fixtures.MAC_GROUP]})
+        for signed in (None, self.root / "missing"):
+            with self.subTest(signed=signed):
+                result = self.run_script(signed)
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn("FAIL  macos: app declares a Keychain access group", result.stdout)
+                self.assertIn("failed its release checks", result.stdout + result.stderr)
+                self.assertNotIn(IDENTIFIER, result.stdout + result.stderr)
 
     def test_a_path_that_does_not_exist_or_holds_no_app_is_reported_as_skipped(self) -> None:
         result = self.run_script(self.root / "missing")
