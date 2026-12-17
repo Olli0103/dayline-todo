@@ -105,7 +105,7 @@ LABS_FILES = re.compile(r"(Labs|LabsAccess|MultiServer)\.(strings|stringsdict|lo
 TEST_MARKERS = (
     b"FakeSignInService", b"--sign-in-scenario", b"--show-sign-in", b"--ramble-available",
     b"--fixture-database-retry", b"OpenTodoResetSettings", b"OpenTodoResetQuickAddDraft",
-    b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted",
+    b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted", b"OpenTodoResetNavigation",
 )
 USER_DEFAULTS_API = "NSPrivacyAccessedAPICategoryUserDefaults"
 USER_DEFAULTS_REASON = "CA92.1"
