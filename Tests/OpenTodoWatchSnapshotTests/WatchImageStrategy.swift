@@ -3,13 +3,15 @@ import SwiftUI
 import Testing
 import UIKit
 
+/// The smallest and the largest display the Watch app runs on (audit G-16): 40 mm (Apple
+/// Watch SE) and 46 mm (Series 10 and later), in points.
 enum WatchDisplay: String, CaseIterable {
-    case small = "41mm"
+    case small = "40mm"
     case large = "46mm"
 
     var size: CGSize {
         switch self {
-        case .small: CGSize(width: 176, height: 215)
+        case .small: CGSize(width: 162, height: 197)
         case .large: CGSize(width: 208, height: 248)
         }
     }

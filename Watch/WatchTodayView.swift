@@ -250,17 +250,15 @@ struct WatchTodayView: View {
             }
         }
         ForEach(content.unassigned) { row in
-            NavigationLink(value: row.id) {
-                WatchTaskRow(row: row, today: model.day)
-            }
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    delete(row)
-                } label: {
-                    Label("Delete", systemImage: "trash")
+            taskLink(row)
+                .swipeActions(edge: .trailing) {
+                    Button(role: .destructive) {
+                        delete(row)
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
                 }
-            }
-            .accessibilityAction(named: Text("Delete")) { delete(row) }
+                .accessibilityAction(named: Text("Delete")) { delete(row) }
         }
     }
 
@@ -268,18 +266,30 @@ struct WatchTodayView: View {
         if let id = row.unassignedCommandID { model.deleteUnassigned(id) }
     }
 
+    /// A row that opens its task: a button that pushes it on the navigation path, as a
+    /// value-based `NavigationLink` would. A link outside the `NavigationStack` (the snapshot
+    /// tests draw the sections without one) looks disabled and would hide how rows look
+    /// (audit G-16).
+    private func taskLink(_ row: WatchTodayContent.Row) -> some View {
+        Button {
+            path.append(row.id)
+        } label: {
+            WatchTaskRow(row: row, today: model.day)
+                // The text of a row, not of a control: never in the accent.
+                .foregroundStyle(Color.primary)
+        }
+    }
+
     private func rows(_ rows: [WatchTodayContent.Row]) -> some View {
         ForEach(rows) { row in
-            NavigationLink(value: row.id) {
-                WatchTaskRow(row: row, today: model.day)
-            }
-            .accessibilityAction(named: row.isCompleted ? Text("Mark as not done") : Text("Complete")) {
-                if row.isCompleted {
-                    model.uncomplete(row.id)
-                } else {
-                    model.complete(row.id)
+            taskLink(row)
+                .accessibilityAction(named: row.isCompleted ? Text("Mark as not done") : Text("Complete")) {
+                    if row.isCompleted {
+                        model.uncomplete(row.id)
+                    } else {
+                        model.complete(row.id)
+                    }
                 }
-            }
         }
     }
 }
