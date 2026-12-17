@@ -176,7 +176,7 @@ struct SignInAccessChoiceStep: View {
                     Text("Sign In with Cloudflare", tableName: "SignIn")
                 } detail: {
                     Text(
-                        "Sign in with your own account on a login page inside the app; you sign in again when the session ends.",
+                        "Sign in with your own account, in your browser or inside the app; you sign in again when the session ends.",
                         tableName: "SignIn")
                 }
             }
@@ -198,8 +198,19 @@ struct SignInAccessChoiceStep: View {
 }
 
 /// Mode B: explanation and the Access login. Where the system browser is offered (issue
-/// #115), Google and GitHub go there ("Continue with Google or GitHub", the primary action)
-/// and the login inside the app stays for the email code, and for GitHub too (owner, Q7).
+/// #115), "Continue in Browser" is the primary action and the login inside the app stays
+/// for the email code, and for GitHub too (owner, Q7).
+///
+/// **Any identity provider in the browser (TF-1).** The browser shows the Access
+/// application's own login page with every login method it has: Google, GitHub, a generic
+/// OIDC provider such as PocketID, Authentik or Keycloak, SAML, the one-time PIN. The app
+/// never sees which one is chosen; the token comes from Cloudflare's relay either way
+/// (docs/cloudflare.md, "Any identity provider"). The app's `WKWebView` can't use passkeys
+/// for another domain: "Your app can't use passkeys to authenticate for services that you
+/// haven't configured as the app's associated domains" (Apple, Supporting passkeys). So the
+/// primary button names no provider, and its footer names passkeys and the user's own
+/// provider next to Google and GitHub.
+///
 /// The live app opens the browser through ``BrowserAccessLogin`` and the web view through
 /// ``AccessLoginSheet``; fake auth answers at once.
 struct SignInAccessLoginStep: View {
@@ -213,7 +224,7 @@ struct SignInAccessLoginStep: View {
             } detail: {
                 if model.offersBrowserLogin {
                     Text(
-                        "Sign in with the account your server's owner gave access to. Google and GitHub open in your browser, where you may already be signed in. Dayline never reads your browser's data.",
+                        "Sign in with the account your server's owner gave access to. Dayline never reads your browser's data.",
                         tableName: "SignIn")
                 } else {
                     Text(
@@ -229,11 +240,11 @@ struct SignInAccessLoginStep: View {
             ) {
                 await model.signInWithCloudflare(route: .systemBrowser)
             } label: {
-                Label {
-                    Text("Continue with Google or GitHub", tableName: "SignIn")
-                } icon: {
-                    Image(systemName: "safari")
-                }
+                SignInBrowserLoginLabel()
+            } footer: {
+                Text(
+                    "Works with every sign-in method of your server, such as Google, GitHub, passkeys or your own identity provider. You may already be signed in there.",
+                    tableName: "SignIn")
             }
             if model.isWorking, model.accessLoginRoute == .systemBrowser, BrowserLoginControls.isShown {
                 Section {
@@ -253,7 +264,7 @@ struct SignInAccessLoginStep: View {
                 Text("Sign In with Email Code", tableName: "SignIn")
             } footer: {
                 Text(
-                    "Opens the login page inside the app: for a one-time PIN by email, or GitHub. Google works only in the browser.",
+                    "Opens the login page inside the app, for a one-time PIN by email or GitHub. Google and passkeys work only in the browser.",
                     tableName: "SignIn")
             }
         } else {
@@ -272,6 +283,24 @@ struct SignInAccessLoginStep: View {
                 }
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("signIn.switchToServiceToken")
+            }
+        }
+    }
+}
+
+/// "Continue in Browser" with the Safari symbol. At accessibility text sizes the symbol is
+/// left out: beside it, "Continue" got less width than it needs and was clipped.
+private struct SignInBrowserLoginLabel: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            Text("Continue in Browser", tableName: "SignIn")
+        } else {
+            Label {
+                Text("Continue in Browser", tableName: "SignIn")
+            } icon: {
+                Image(systemName: "safari")
             }
         }
     }
@@ -535,8 +564,9 @@ struct SignInDoneStep: View {
 
 // MARK: - Building blocks
 
-/// The step's main action: full width, Return on the Mac, progress while it runs.
-struct SignInPrimaryButton<Label: View>: View {
+/// The step's main action: full width, Return on the Mac, progress while it runs, and an
+/// optional footer that explains it.
+struct SignInPrimaryButton<Label: View, Footer: View>: View {
     let model: SignInModel
     /// The activity this button starts; shows progress while it runs.
     let busyWith: SignInModel.Activity?
@@ -545,6 +575,7 @@ struct SignInPrimaryButton<Label: View>: View {
     let identifier: String
     let action: @MainActor () async -> Void
     @ViewBuilder let label: () -> Label
+    @ViewBuilder let footer: () -> Footer
 
     init(
         model: SignInModel,
@@ -552,7 +583,8 @@ struct SignInPrimaryButton<Label: View>: View {
         busyRoute: AccessLoginRoute? = nil,
         identifier: String,
         action: @escaping @MainActor () async -> Void,
-        @ViewBuilder label: @escaping () -> Label
+        @ViewBuilder label: @escaping () -> Label,
+        @ViewBuilder footer: @escaping () -> Footer
     ) {
         self.model = model
         self.busyWith = busyWith
@@ -560,6 +592,7 @@ struct SignInPrimaryButton<Label: View>: View {
         self.identifier = identifier
         self.action = action
         self.label = label
+        self.footer = footer
     }
 
     private var isBusy: Bool {
@@ -589,9 +622,28 @@ struct SignInPrimaryButton<Label: View>: View {
             .keyboardShortcut(.defaultAction)
             .disabled(model.isWorking)
             .accessibilityIdentifier(identifier)
+        } footer: {
+            footer()
         }
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
+    }
+}
+
+extension SignInPrimaryButton where Footer == EmptyView {
+    /// Without a footer: the same `Section<EmptyView, _, EmptyView>` as a section built
+    /// without one, so the steps that don't explain their button look as before.
+    init(
+        model: SignInModel,
+        busyWith: SignInModel.Activity?,
+        busyRoute: AccessLoginRoute? = nil,
+        identifier: String,
+        action: @escaping @MainActor () async -> Void,
+        @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.init(
+            model: model, busyWith: busyWith, busyRoute: busyRoute, identifier: identifier, action: action,
+            label: label, footer: { EmptyView() })
     }
 }
 
