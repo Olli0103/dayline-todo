@@ -50,7 +50,8 @@ final class AppIntentBridge {
     }
 
     /// Sends the account's changes now, with background time on iPhone, after an intent
-    /// wrote without the app on screen. Returns at once.
+    /// wrote without the app on screen. Returns at once. Not the user's sync request: it
+    /// waits for the server's `Retry-After` (``SyncScheduler/refresh(manual:)``).
     func syncAfterWrite() {
         guard let sync, sync.isAttached else { return }
         #if os(iOS)
@@ -59,11 +60,11 @@ final class AppIntentBridge {
             MainActor.assumeIsolated { time.end() }
         }
         Task {
-            await sync.refresh()
+            await sync.refresh(manual: false)
             time.end()
         }
         #else
-        Task { await sync.refresh() }
+        Task { await sync.refresh(manual: false) }
         #endif
     }
 }

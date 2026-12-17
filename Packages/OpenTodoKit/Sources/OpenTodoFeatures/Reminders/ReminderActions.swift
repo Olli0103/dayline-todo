@@ -507,7 +507,9 @@ extension ReminderResponseHandler {
         follow(repository, account: account) { @MainActor in
             guard BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
             else { return }
-            await session.sync.refresh()
+            // A notification's action is not the user's sync request: it waits for the
+            // server's Retry-After.
+            await session.sync.refresh(manual: false)
         }
     }
 }

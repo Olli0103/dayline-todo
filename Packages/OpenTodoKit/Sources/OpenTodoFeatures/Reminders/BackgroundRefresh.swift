@@ -160,7 +160,8 @@ extension BackgroundRefreshSteps {
                 else { return }
                 await beforeSync()
                 guard !Task.isCancelled else { return }
-                await session.sync.refresh()
+                // Not the user's request: it waits for the server's Retry-After.
+                await session.sync.refresh(manual: false)
                 guard kind == .processing, !Task.isCancelled else { return }
                 await live?.waitUntilIdle()
                 // The first run may have found that the account needs a new sign-in.
@@ -168,7 +169,7 @@ extension BackgroundRefreshSteps {
                     (session.repository as? LiveRepository) === live,
                     BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
                 else { return }
-                await session.sync.refresh()
+                await session.sync.refresh(manual: false)
             },
             cancelSync: { @MainActor in
                 await opened.live?.syncEngine.cancelScheduledRuns()

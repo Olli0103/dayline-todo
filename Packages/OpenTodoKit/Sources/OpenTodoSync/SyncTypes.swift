@@ -58,7 +58,7 @@ public struct SyncEngineConfiguration: Sendable {
     /// A stream of edits still syncs at least this often.
     public var localChangeMaximumDelay: TimeInterval
     /// Run on ``SyncTrigger/localChange`` and retry transient failures with ``retry``.
-    /// Off: only ``SyncEngine/sync()`` and the other triggers run (tests, previews).
+    /// Off: only ``SyncEngine/sync(manual:)`` and the other triggers run (tests, previews).
     public var automaticSync: Bool
     /// Backoff between automatic runs after a transient failure (1 s doubling to 30 s).
     /// `offline` waits for ``SyncTrigger/networkAvailable``; a `Retry-After` is honoured.
@@ -170,7 +170,9 @@ public struct SyncRunReport: Hashable, Sendable {
     public enum Outcome: Hashable, Sendable {
         /// The server had nothing more and nothing sendable was left.
         case completed
-        /// A ``SyncTrigger/pushHint(cursor:)`` for a cursor already reached.
+        /// A ``SyncTrigger/pushHint(cursor:)`` for a cursor already reached, or an
+        /// automatic run before the server's `Retry-After` has passed (the retry armed for
+        /// that time sends the changes).
         case skipped
         /// Stopped with this failure; sendable ops stay queued (transient) or were
         /// marked failed (sign-in, access, challenge, contract). Those a blocked request

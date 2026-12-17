@@ -18,15 +18,16 @@ import OpenTodoPersistence
 /// the ops in the outbox with their IDs; the next run resends them and the server counts
 /// them as duplicates, and pulls again from the stored cursor, which is idempotent.
 ///
-/// **Runs** never overlap. ``sync()`` joins a run that has not started yet, or queues one
-/// after the current run, so a run always starts after the call. ``trigger(_:)`` decides when to run: at once, debounced after a local change, or
+/// **Runs** never overlap. ``sync(manual:)`` joins a run that has not started yet, or
+/// queues one after the current run, so a run always starts after the call.
+/// ``trigger(_:)`` decides when to run: at once, debounced after a local change, or
 /// skipped for a wake-up the device has already seen. After a transient failure the engine
 /// retries with backoff (``SyncEngineConfiguration/retry``) until the policy gives up;
 /// `offline` waits for ``SyncTrigger/networkAvailable``.
 ///
 /// **The server's `Retry-After`** (issue #31): no automatic run is sent before the time a
 /// `429` named, at most an hour away; one retry is armed for that time while the retry
-/// policy has attempts left. Only the user's own request (``sync()``,
+/// policy has attempts left. Only the user's own request (``sync(manual:)`` with `true`,
 /// ``SyncTrigger/manual``, ``resetFailures()``) is sent before it. The wait is measured on
 /// a monotonic clock, so setting the device's clock neither ends nor stretches it, and is
 /// kept for the next launch (`sync_meta`), no longer than the server asked for.
@@ -65,8 +66,8 @@ public actor SyncEngine {
     private var blockedReleases = 0
     private var releaseNotBefore: ContinuousClock.Instant?
     /// The server's `Retry-After` while it lasts (issue #31). Automatic triggers before it
-    /// wait for the scheduled retry instead of sending; ``sync()``, `.manual` and
-    /// ``resetFailures()`` are the user's own request.
+    /// wait for the scheduled retry instead of sending; ``sync(manual:)`` with `true`,
+    /// `.manual` and ``resetFailures()`` are the user's own request.
     private var serverRetryHint: ServerRetryHint?
     /// Changes whenever ``serverRetryHint`` is set or cleared, so a stored hint read
     /// meanwhile is not applied over a newer answer or Retry.
@@ -85,9 +86,9 @@ public actor SyncEngine {
 
     /// - Parameter afterPull: called at the end of every run that pulled ops of other
     ///   devices, after they were stored and the activity was updated, before the run
-    ///   counts as finished: ``sync()`` returns after it. `LiveRepository` repairs a series
+    ///   counts as finished: ``sync(manual:)`` returns after it. `LiveRepository` repairs a series
     ///   that stands on a recorded date there (issue #223). It may write to the store and
-    ///   call ``trigger(_:)``, but must not wait for a run (``sync()``,
+    ///   call ``trigger(_:)``, but must not wait for a run (``sync(manual:)``,
     ///   ``waitUntilIdle()``): that run would wait for this one.
     public init(
         store: any LocalStore,
@@ -137,9 +138,17 @@ public actor SyncEngine {
 
     /// Runs the client loop and returns its report. Joins a run that has not started yet;
     /// otherwise queues a run after the current one.
+    ///
+    /// - Parameter manual: `true` (the default) for the user's own request (pull to refresh,
+    ///   ⌘R, Sync Now, Retry): it is sent even before the server's `Retry-After` has passed.
+    ///   A run the app starts itself passes `false` (the background flush and refresh, a
+    ///   change from Siri, a Shortcut or a widget, a notification's action, docs/architecture.md,
+    ///   "Error taxonomy"): before the server's time it sends nothing and reports
+    ///   ``SyncRunReport/Outcome/skipped``, and the retry armed for that time sends the
+    ///   changes.
     @discardableResult
-    public func sync() async -> SyncRunReport {
-        await enqueueRun(cursorHint: nil, manual: true).value
+    public func sync(manual: Bool = true) async -> SyncRunReport {
+        await enqueueRun(cursorHint: nil, manual: manual).value
     }
 
     /// Reports a reason to sync; returns at once.
@@ -162,7 +171,7 @@ public actor SyncEngine {
     }
 
     /// Clears the last error, the backoff and the server's `Retry-After`, also the one kept
-    /// for the next launch (the "Retry" action, before ``sync()``).
+    /// for the next launch (the "Retry" action, before ``sync(manual:)``).
     public func resetFailures() async {
         consecutiveFailures = 0
         blockedReleases = 0
