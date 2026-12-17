@@ -163,6 +163,22 @@ struct WatchComplicationTimelineTests {
         #expect(early.day == Times.today.adding(days: 1))
     }
 
+    @Test("A snapshot with a new day start from the iPhone moves the timeline and the night with it")
+    func dayStartChange() throws {
+        let night = berlin(day: 12, hour: 2)
+        let before = complication(snapshot())
+        #expect(before.entries(now: Times.now, calendar: Times.calendar)[1].date == berlin(day: 12, hour: 0))
+        let thursday = try #require(shownDay(before.display(at: night, calendar: Times.calendar)))
+        #expect(thursday.day == Times.today.adding(days: 1))
+
+        // The iPhone synced a 04:00 day start and sent the same Today with it.
+        let after = complication(snapshot(dayStartMinutes: 4 * 60))
+        #expect(after.dayStartMinutes == 4 * 60)
+        #expect(after.entries(now: Times.now, calendar: Times.calendar)[1].date == berlin(day: 12, hour: 4))
+        let wednesday = try #require(shownDay(after.display(at: night, calendar: Times.calendar)))
+        #expect(wednesday.day == Times.today)
+    }
+
     @Test("Without a day start from the iPhone the day turns at midnight")
     func midnight() {
         let entries = complication(snapshot()).entries(now: Times.now, calendar: Times.calendar)

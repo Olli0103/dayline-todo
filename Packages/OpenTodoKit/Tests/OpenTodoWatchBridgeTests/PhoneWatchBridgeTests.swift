@@ -494,6 +494,43 @@ struct PhoneSnapshotTests {
         #expect(snapshot.hiddenCount == 79 - 49)
         #expect(try WatchEnvelope.snapshot(snapshot).body.count < 20_000)
     }
+
+    @Test("A new day start from the repository reaches the next snapshot: its Today and the day start it carries")
+    func dayStartChange() async throws {
+        let dayStart = DayStartBox()
+        // 02:00 on Thursday the 12th in Berlin.
+        let night = Times.at(15 * 3_600)
+        let port = PhoneWatchBridge.Port(
+            perform: { $0.id }, progress: { _, _ in nil }, dayStartMinutes: { dayStart.minutes })
+        let bridge = PhoneWatchBridge(
+            transport: transport, storage: InMemoryWatchBridgeStorage(), port: port, accountKey: fixtureAccountKey,
+            calendar: Times.calendar, timing: .immediate, now: { night })
+        let ahead = TodayAhead(tasks: [Tasks.tomorrow], through: Times.today.adding(days: TodayAhead.sharedDays))
+
+        await bridge.todayChanged(ahead)
+        let midnight = try #require(transport.snapshots.last)
+        #expect(midnight.dayStartMinutes == nil)
+        #expect(midnight.items.map(\.id) == [Tasks.tomorrow.id], "Thursday has begun at midnight")
+
+        // The repository synced a 04:00 day start: at 02:00 it is still Wednesday.
+        dayStart.minutes = 4 * 60
+        await bridge.todayChanged(ahead)
+        let atFour = try #require(transport.snapshots.last)
+        #expect(atFour.dayStartMinutes == 4 * 60)
+        #expect(atFour.items.isEmpty)
+        #expect(atFour.ahead?.map(\.day) == [Times.today.adding(days: 1)])
+        #expect(atFour.ahead?.first?.items.map(\.id) == [Tasks.tomorrow.id])
+    }
+}
+
+/// The account's day start as the repository applies it, changed by the test.
+private final class DayStartBox: Sendable {
+    private let value = Mutex<Int?>(nil)
+
+    var minutes: Int? {
+        get { value.withLock { $0 } }
+        set { value.withLock { $0 = newValue } }
+    }
 }
 
 /// Sleeps that end when the test says so.

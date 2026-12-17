@@ -169,13 +169,14 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
     private static func days(
         of snapshot: TodaySnapshot, queue: WatchCommandQueue, now: Date, calendar: Calendar
     ) -> [Day] {
-        let today = snapshot.accountDay(now, in: calendar)
-        let covered = snapshot.coveredThrough ?? snapshot.accountDay(snapshot.generatedAt, in: calendar)
+        let context = snapshot.dayContext(at: now, in: calendar)
+        let today = context.today
+        let covered = snapshot.coveredThrough ?? context.day(of: snapshot.generatedAt)
         let last = min(covered, today.adding(days: maximumDayCount - 1))
         guard today <= last else { return [] }
         return (0...today.days(until: last)).compactMap { offset -> Day? in
             let day = today.adding(days: offset)
-            guard let moment = offset == 0 ? now : snapshot.start(of: day, in: calendar) else { return nil }
+            guard let moment = offset == 0 ? now : context.start(of: day) else { return nil }
             let content = WatchTodayContent(
                 snapshot: snapshot.rebucketed(now: moment, calendar: calendar), queue: queue, now: moment,
                 calendar: calendar)
@@ -195,8 +196,10 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
 
     // MARK: - Reading
 
-    /// The account's day start.
-    private var dayStart: DayStart { DayStart(minutes: dayStartMinutes ?? 0) }
+    /// The account's day at `date` in `calendar` by the day start the snapshot carries.
+    public func dayContext(at date: Date, in calendar: Calendar) -> DayContext {
+        DayContext(at: date, calendar: calendar, dayStartMinutes: dayStartMinutes ?? 0)
+    }
 
     /// What a complication shows at `date` on the Watch's clock.
     public func display(at date: Date, calendar: Calendar) -> Display {
@@ -206,7 +209,7 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
         case .ready: break
         }
         guard let first = days.first else { return .openPhone }
-        let day = dayStart.day(of: date, in: calendar)
+        let day = dayContext(at: date, in: calendar).today
         // A clock set back before the day it was made on: that day is the best there is.
         if day < first.day { return .day(first) }
         return days.first { $0.day == day }.map(Display.day) ?? .openPhone
@@ -218,12 +221,13 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
     public func entries(now: Date, calendar: Calendar) -> [Entry] {
         let current = Entry(date: now, display: display(at: now, calendar: calendar))
         guard status == .ready, case let .day(shown) = current.display, let last = days.last else { return [current] }
+        let context = dayContext(at: now, in: calendar)
         var entries = [current]
         for day in days where day.day > shown.day {
-            guard let start = dayStart.start(of: day.day, in: calendar), start > now else { continue }
+            guard let start = context.start(of: day.day), start > now else { continue }
             entries.append(Entry(date: start, display: .day(day)))
         }
-        if let end = dayStart.start(of: last.day.adding(days: 1), in: calendar), end > now {
+        if let end = context.start(of: last.day.adding(days: 1)), end > now {
             entries.append(Entry(date: end, display: .openPhone))
         }
         return entries
