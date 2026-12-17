@@ -358,9 +358,9 @@ final class ReminderNotificationDelegate: NSObject, @MainActor UNUserNotificatio
 }
 
 extension View {
-    /// Calls `open` with the task of a tapped reminder notification, once per tap: on iPad
-    /// in the window in use (``SwiftUI/View/tracksRequestWindow()``), on the Mac in the first
-    /// window that is on screen.
+    /// Calls `open` with the task of a tapped reminder notification, once per tap, in the
+    /// window in use (``SwiftUI/View/tracksRequestWindow()``). On the Mac a window opens for
+    /// it when none is on screen (``MacRequestWindowOpener``).
     func opensReminderTasks(_ open: @escaping @MainActor (TaskID) -> Void) -> some View {
         modifier(OpensReminderTasks(router: AppReminders.shared.router, open: open))
     }
