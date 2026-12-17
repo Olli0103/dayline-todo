@@ -309,7 +309,11 @@ final class AccessLoginCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate
         request.dataStore.httpCookieStore.add(self)
     }
 
+    /// The web view is gone (the sheet closed, or "Sign in with another account" built a new
+    /// one): a cookie check or a failed load still under way never ends the login, which
+    /// may by now be a newer one (audit VM-2).
     func detach() {
+        finished = true
         request.dataStore.httpCookieStore.remove(self)
         webView?.stopLoading()
         webView?.navigationDelegate = nil

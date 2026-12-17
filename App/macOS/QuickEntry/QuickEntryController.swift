@@ -45,7 +45,9 @@ import SwiftUI
 ///   OpenTodo as owner is what `screencapture -l <window id>` and UI tests find
 ///   (ux-concept §8, F5). Panels hide when their app deactivates unless told otherwise
 ///   (`NSWindow.hidesOnDeactivate`: "the default value for NSPanel is true"), so it is
-///   switched off: the panel is shown while another app is active.
+///   switched off: the panel is shown while another app is active. Hiding the app (⌘H)
+///   hides every window that can hide (`NSWindow.canHide`), and the shortcut would then
+///   show nothing until OpenTodo is unhidden; the panel doesn't hide (audit F-7).
 @MainActor
 final class QuickEntryController {
     static let shared = QuickEntryController()
@@ -85,7 +87,6 @@ final class QuickEntryController {
     private var resignKeyObserver: (any NSObjectProtocol)?
     private let bridge: QuickAddIntentBridge
     private let draftStore: @MainActor () -> any QuickAddDraftStore
-    private let repositoryAttempts: Int
     private var openedFrom: Source?
     private var openedAt = Date.distantPast
     private let activation = ActivationTracker()
@@ -95,16 +96,13 @@ final class QuickEntryController {
     ///   - bridge: Says which repository is open, and when it changes.
     ///   - draftStore: The open account's Quick Entry draft, read when a session starts.
     ///   - shortcut: The global shortcut's model.
-    ///   - repositoryAttempts: How many times, a tenth of a second apart, the panel looks for
-    ///     a repository before it asks to sign in.
     init(
         bridge: QuickAddIntentBridge, draftStore: @escaping @MainActor () -> any QuickAddDraftStore,
-        shortcut: QuickEntryShortcutModel, repositoryAttempts: Int = 30
+        shortcut: QuickEntryShortcutModel
     ) {
         self.bridge = bridge
         self.draftStore = draftStore
         self.shortcut = shortcut
-        self.repositoryAttempts = repositoryAttempts
         bridge.onRepositoryChange = { [weak self] in self?.repositoryDidChange() }
     }
 
@@ -130,9 +128,10 @@ final class QuickEntryController {
 
     /// ``show(from:)``, until the panel is on screen.
     func present(from source: Source) async {
-        // Without a repository (signed out, or no window yet) the panel says so and
-        // offers to open the app, rather than saving into a placeholder.
-        await waitForRepository()
+        // Without a repository (signed out) the panel says so and offers to open the app,
+        // rather than saving into a placeholder. A database that is still opening is not
+        // "signed out": the panel waits for it.
+        await bridge.waitForAccount?()
         let content: Content
         // Read after the suspension so an intervening account switch wins.
         if let repository = bridge.repository {
@@ -283,6 +282,7 @@ final class QuickEntryController {
         panel.level = .floating
         panel.becomesKeyOnlyIfNeeded = false
         panel.hidesOnDeactivate = false
+        panel.canHide = false
         panel.isRestorable = false
         panel.isReleasedWhenClosed = false
         panel.isMovableByWindowBackground = true
@@ -317,14 +317,6 @@ final class QuickEntryController {
     }
 
     // MARK: - Repository and session
-
-    /// An App Shortcut can launch the app before the repository is ready.
-    private func waitForRepository() async {
-        for _ in 0..<repositoryAttempts {
-            if bridge.repository != nil { return }
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-    }
 
     /// One session per repository: ``repositoryDidChange()`` ends it before another one can
     /// start.
