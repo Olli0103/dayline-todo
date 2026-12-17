@@ -116,13 +116,24 @@ public struct WhenPlanner: Sendable {
     /// With ``WhenTime/keep``, a timed due keeps its time; a zoned one keeps the wall time
     /// the viewer sees, moved to the new day in the viewer's zone, and is written back in
     /// its own zone, so it lands on that day for the viewer.
+    ///
+    /// With ``WhenTime/at(_:)`` the time is the one the viewer picked on their own clock:
+    /// the picker shows a zoned due in the viewer's zone (``Due/local(in:)``). A zoned due
+    /// gets the instant of that day and time in the viewer's zone, written in its own zone
+    /// (finding C-2: 16:00 picked in Berlin for a New York task is 10:00 New York, not
+    /// 16:00). A floating or new due stores the picked time as it is.
     public func due(for choice: WhenChoice, time: WhenTime = .keep, existing: Due?) -> Due? {
         guard let day = day(for: choice) else { return nil }
         switch time {
         case .allDay:
             return .allDay(day)
         case let .at(wallTime):
-            return Due(date: day, time: wallTime, timeZoneIdentifier: existing?.timeZoneIdentifier)
+            guard let existing, existing.isZoned, let zone = existing.timeZone,
+                let instant = day.instant(at: wallTime, in: calendar)
+            else {
+                return Due(date: day, time: wallTime, timeZoneIdentifier: existing?.timeZoneIdentifier)
+            }
+            return Self.due(at: instant, in: zone, identifier: existing.timeZoneIdentifier, fallback: (day, wallTime))
         case .keep:
             guard let existing, let wallTime = existing.time else { return .allDay(day) }
             guard let instant = existing.zonedInstant, let zone = existing.timeZone else {
@@ -134,14 +145,23 @@ public struct WhenPlanner: Sendable {
             guard let moved = gregorian.date(byAdding: .day, value: localDay.days(until: day), to: instant) else {
                 return Due(date: day, time: wallTime, timeZoneIdentifier: existing.timeZoneIdentifier)
             }
-            var zoned = gregorian
-            zoned.timeZone = zone
-            let c = zoned.dateComponents([.year, .month, .day, .hour, .minute], from: moved)
-            return Due(
-                date: CalendarDay(year: c.year ?? day.year, month: c.month ?? day.month, day: c.day ?? day.day),
-                time: WallTime(hour: c.hour ?? wallTime.hour, minute: c.minute ?? wallTime.minute),
-                timeZoneIdentifier: existing.timeZoneIdentifier)
+            return Self.due(at: moved, in: zone, identifier: existing.timeZoneIdentifier, fallback: (day, wallTime))
         }
+    }
+
+    /// The zoned due of `instant`: its Gregorian date and wall time in `zone`, which
+    /// `identifier` names. `fallback` fills a field Foundation does not return.
+    private static func due(
+        at instant: Date, in zone: TimeZone, identifier: String?, fallback: (day: CalendarDay, time: WallTime)
+    ) -> Due {
+        var zoned = Calendar(identifier: .gregorian)
+        zoned.timeZone = zone
+        let c = zoned.dateComponents([.year, .month, .day, .hour, .minute], from: instant)
+        return Due(
+            date: CalendarDay(
+                year: c.year ?? fallback.day.year, month: c.month ?? fallback.day.month, day: c.day ?? fallback.day.day),
+            time: WallTime(hour: c.hour ?? fallback.time.hour, minute: c.minute ?? fallback.time.minute),
+            timeZoneIdentifier: identifier)
     }
 
     /// `task` as `choice` leaves it (see ``WhenChoice`` for the fields).
