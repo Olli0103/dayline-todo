@@ -11,11 +11,13 @@ import AppKit
 /// `ASWebAuthenticationSession`. On iPhone it is "a secure, embedded web view"; on the Mac
 /// it is the user's default browser if that supports web authentication sessions, and
 /// Safari otherwise (Apple, `ASWebAuthenticationSession`). Google accepts it where it
-/// refuses the app's `WKWebView` (docs/research/access-system-browser.md › 2).
+/// refuses the app's `WKWebView`, and the passkeys of the user's own identity provider are
+/// offered there, which the app's web view can't do (docs/cloudflare.md, "Any identity
+/// provider"; the owner's device test is still open).
 ///
 /// **Shared session.** `prefersEphemeralWebBrowserSession` is off for a normal login (owner
 /// decision 2026-12-08, #115, Q4: "Shared browser session (not private)"), so the user's
-/// Google or GitHub session in the browser is reused. It is on only for "Sign in with
+/// session with their identity provider in the browser is reused. It is on only for "Sign in with
 /// another account". Either way the app reads nothing of the browser: no cookie, no page.
 /// The token comes from Cloudflare's relay (``BrowserAccessLogin``), never from here.
 ///
