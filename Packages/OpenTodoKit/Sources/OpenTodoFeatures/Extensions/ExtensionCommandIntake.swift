@@ -56,6 +56,8 @@ public actor ExtensionCommandIntake {
     private let now: @Sendable () -> Date
     private var isRunning = false
     private var runAgain = false
+    /// The calls that came while an intake ran: they wait for its extra pass and get its report.
+    private var followers: [CheckedContinuation<ExtensionIntakeReport, Never>] = []
 
     /// - Parameters:
     ///   - container: the shared folder.
@@ -77,13 +79,18 @@ public actor ExtensionCommandIntake {
         self.ledger = ledger
     }
 
-    /// Takes in every queued command, oldest first. Concurrent calls are folded into one
-    /// more pass of the running call, which then reports for both.
+    /// Takes in every queued command, oldest first, and returns once they are stored (or the
+    /// intake stopped at one it could not store).
+    ///
+    /// A call while an intake runs is folded into one more pass of the running intake, and
+    /// returns with it, with the report of both (audit VC-2): the background flush, for
+    /// example, syncs right after this returns, so it must not return before the commands
+    /// queued meanwhile are stored.
     @discardableResult
     public func takeIn() async -> ExtensionIntakeReport {
         if isRunning {
             runAgain = true
-            return ExtensionIntakeReport()
+            return await withCheckedContinuation { followers.append($0) }
         }
         isRunning = true
         var report = ExtensionIntakeReport()
@@ -91,12 +98,20 @@ public actor ExtensionCommandIntake {
             runAgain = false
             await pass(into: &report)
         } while runAgain && !report.stoppedEarly
+        // No suspension from the last check of `runAgain` to here: a later call starts a
+        // new intake.
         isRunning = false
+        let waiting = followers
+        followers.removeAll()
+        for follower in waiting { follower.resume(returning: report) }
         return report
     }
 
     /// The IDs of every command taken in, oldest first (tests, diagnostics).
     public var takenInCommandIDs: [CommandID] { ledger.entries.map(\.id) }
+
+    /// A call came while an intake ran: the running intake takes one more pass (tests).
+    var hasFollowUpPass: Bool { runAgain }
 
     private func pass(into report: inout ExtensionIntakeReport) async {
         for command in container.queuedCommands() {

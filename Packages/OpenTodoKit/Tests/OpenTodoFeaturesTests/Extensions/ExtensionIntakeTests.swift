@@ -365,6 +365,38 @@ struct ExtensionIntakeTests {
         #expect(await base.task("child-b")?.isCompleted == false)
     }
 
+    @Test(
+        "A call while an intake runs returns once its own commands are stored, with the report of both (audit VC-2)",
+        .timeLimit(.minutes(1)))
+    func overlappingIntakes() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let gate = WriteGate()
+        let first = complete(T.callPlumber.en, at: now.addingTimeInterval(-2))
+        let second = complete(T.buyMilk.en, at: now.addingTimeInterval(-1))
+        let base = makeIntakeRepository()
+        let repository = FailingWritesRepository(
+            base: base, beforeWrite: { if $0.id == first.id { await gate.pass() } }, fails: { _ in false })
+        let app = intake(folders, repository)
+        try folders.container.enqueue(first)
+
+        // The app takes in a widget's completion (the queue-changed notification)...
+        let running = Task { await app.takeIn() }
+        await gate.reached()
+        // ...when the widget queues another one and the background flush takes in before it syncs.
+        try folders.container.enqueue(second)
+        let flush = Task { await app.takeIn() }
+        while await !app.hasFollowUpPass { await Task.yield() }
+        await gate.open()
+
+        let flushed = await flush.value
+        #expect(await base.task(T.buyMilk.en)?.isCompleted == true, "Stored before the flush syncs")
+        #expect(flushed.stored == [first.id, second.id])
+        #expect(await running.value == flushed)
+        #expect(folders.container.queuedCommands().isEmpty)
+        #expect(await app.takenInCommandIDs == [first.id, second.id])
+    }
+
     @Test("A ledger written before unfinished completions existed still loads")
     func oldLedgerLoads() throws {
         let folders = Folders()
