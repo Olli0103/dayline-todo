@@ -30,8 +30,13 @@ struct PhoneRootView: View {
 }
 
 /// Launch argument for UI tests: start from Today with empty paths instead of the
-/// stored navigation (`-OpenTodoResetNavigation YES`).
+/// stored navigation (`-OpenTodoResetNavigation YES`). Debug builds only: in Release the
+/// stored navigation always comes back, whatever the launch arguments (audit I-14).
+#if DEBUG
 private let resetsNavigation = UserDefaults.standard.bool(forKey: "OpenTodoResetNavigation")
+#else
+private let resetsNavigation = false
+#endif
 
 struct PhoneShell: View {
     @State private var lists: TaskLists
