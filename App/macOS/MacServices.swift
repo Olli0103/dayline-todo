@@ -16,10 +16,10 @@ import OpenTodoFeatures
 /// - **Receiving:** "New Task in Dayline", in other apps' Services menus for selected text
 ///   (`NSServices` in `Config/OpenTodo-Info.plist`, its title in `ServicesMenu.xcstrings`),
 ///   opens Quick Entry over that app, as the Share extension's "Save as Task" on iPhone and
-///   iPad: the first line is the title, and the whole text, line breaks included, goes into
-///   the task's notes (``ServiceTaskDraft``). Quick Entry says so under the title and offers
-///   to leave the notes out; the task is checked before it is added, as everything Quick Add
-///   captures.
+///   iPad: the first line is the title, and the rest of the text, line breaks included, goes
+///   into the task's notes (``ServiceTaskDraft``). Quick Entry says so under the title and
+///   offers to leave the notes out; the task is checked before it is added, as everything
+///   Quick Add captures.
 @MainActor
 final class MacServices: NSObject, NSServicesMenuRequestor {
     static let shared = MacServices()
@@ -66,15 +66,15 @@ final class MacServiceProvider: NSObject {
         QuickEntryController.shared.show(from: .service, title: title, notes: notes)
     }
 
-    /// Shows Quick Entry with a title and notes.
-    private let openQuickEntry: @MainActor (_ title: String, _ notes: QuickAddNotes) -> Void
+    /// Shows Quick Entry with a title and, when the text had more than its first line, notes.
+    private let openQuickEntry: @MainActor (_ title: String, _ notes: QuickAddNotes?) -> Void
 
-    init(openQuickEntry: @escaping @MainActor (_ title: String, _ notes: QuickAddNotes) -> Void) {
+    init(openQuickEntry: @escaping @MainActor (_ title: String, _ notes: QuickAddNotes?) -> Void) {
         self.openQuickEntry = openQuickEntry
     }
 
-    /// Opens Quick Entry with the sent text's first line as the title and the whole text
-    /// attached as the task's notes; blank text opens nothing and says so.
+    /// Opens Quick Entry with the sent text's first line as the title and the rest attached
+    /// as the task's notes (``ServiceTaskDraft``); blank text opens nothing and says so.
     @objc func newTask(
         _ pboard: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>
     ) {
@@ -82,7 +82,7 @@ final class MacServiceProvider: NSObject {
             error.pointee = String(localized: "There is no text to make a task of.", table: "Mac") as NSString
             return
         }
-        openQuickEntry(draft.title, QuickAddNotes(draft.notes, wasShortened: draft.notesWereShortened))
+        openQuickEntry(draft.title, draft.notes.map { QuickAddNotes($0, wasShortened: draft.notesWereShortened) })
     }
 }
 

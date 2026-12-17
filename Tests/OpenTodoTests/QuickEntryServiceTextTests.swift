@@ -17,7 +17,7 @@ struct QuickEntryServiceTextTests {
     private let draft = InMemoryQuickAddDraftStore()
     private let controller: QuickEntryController
 
-    private static let sent = "Call Anna\nabout the offer\n\n- price\n- date"
+    private static let sent = "about the offer\n\n- price\n- date"
 
     init() {
         let draft = draft
@@ -62,10 +62,10 @@ struct QuickEntryServiceTextTests {
     @Test("Text sent again adds to the title and to the notes")
     func sentAgain() async throws {
         defer { controller.close() }
-        _ = try await openFromServices(title: "Call Anna", notes: "Call Anna")
-        let model = try await openFromServices(title: "Book a table", notes: "Book a table\nfor four")
+        _ = try await openFromServices(title: "Call Anna", notes: "about the offer")
+        let model = try await openFromServices(title: "Book a table", notes: "for four\non Friday")
         #expect(model.title == "Call Anna Book a table")
-        #expect(model.attachedNotes?.text == "Call Anna\n\nBook a table\nfor four")
+        #expect(model.attachedNotes?.text == "about the offer\n\nfor four\non Friday")
     }
 
     @Test("Another account drops the notes with the session; signed out nothing takes them")

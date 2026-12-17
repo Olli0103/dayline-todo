@@ -166,7 +166,7 @@ struct MacPrintAndServicesTests {
         #expect(QuickEntryController.title(typed, adding: sent) == title)
     }
 
-    @Test("New Task in Dayline opens Quick Entry with the first line as the title, the whole text as notes")
+    @Test("New Task in Dayline opens Quick Entry with the first line as the title, the rest as notes")
     func newTaskFromText() {
         let opened = OpenedQuickEntries()
         let provider = MacServiceProvider(openQuickEntry: opened.open)
@@ -179,7 +179,23 @@ struct MacPrintAndServicesTests {
         provider.newTask(pasteboard, userData: nil, error: &message)
         #expect(message == "")
         #expect(opened.titles == ["Call Anna"])
-        #expect(opened.notes == [QuickAddNotes("Call Anna\nabout the offer\n\n- price")])
+        #expect(opened.notes == [QuickAddNotes("about the offer\n\n- price")])
+    }
+
+    @Test("One line is the title only: Quick Entry opens without notes")
+    func newTaskFromOneLine() {
+        let opened = OpenedQuickEntries()
+        let provider = MacServiceProvider(openQuickEntry: opened.open)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        pasteboard.clearContents()
+        pasteboard.setString(" Call Anna about the offer \r\n", forType: .string)
+        var message: NSString = ""
+
+        provider.newTask(pasteboard, userData: nil, error: &message)
+        #expect(message == "")
+        #expect(opened.titles == ["Call Anna about the offer"])
+        #expect(opened.notes == [nil])
     }
 
     @Test("Text longer than a note can be opens Quick Entry with the notes cut, marked as cut")
@@ -193,9 +209,9 @@ struct MacPrintAndServicesTests {
         var message: NSString = ""
 
         provider.newTask(pasteboard, userData: nil, error: &message)
-        let notes = try #require(opened.notes.first)
+        let notes = try #require(opened.notes.first ?? nil)
         #expect(notes.wasShortened)
-        #expect(notes.text.hasPrefix("Read the report\naaa"))
+        #expect(notes.text.hasPrefix("aaa"))
         #expect(opened.titles == ["Read the report"])
     }
 
@@ -227,9 +243,9 @@ private final class ServicesSelection {
 @MainActor
 private final class OpenedQuickEntries {
     private(set) var titles: [String] = []
-    private(set) var notes: [QuickAddNotes] = []
+    private(set) var notes: [QuickAddNotes?] = []
 
-    func open(title: String, notes: QuickAddNotes) {
+    func open(title: String, notes: QuickAddNotes?) {
         titles.append(title)
         self.notes.append(notes)
     }

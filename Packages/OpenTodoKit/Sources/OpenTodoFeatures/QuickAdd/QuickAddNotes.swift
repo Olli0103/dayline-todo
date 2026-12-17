@@ -2,8 +2,8 @@ import Foundation
 import OpenTodoExtensionBridge
 
 /// Text for the notes of the task being captured, which Quick Add has no field for: on the
-/// Mac, the whole text Services › New Task in Dayline sends (audit F-20, ``ServiceTaskDraft``),
-/// line breaks included. Quick Add says that it is attached and offers to remove it
+/// Mac, the text Services › New Task in Dayline sends after its first line (audit F-20,
+/// ``ServiceTaskDraft``), line breaks included. Quick Add says that it is attached and offers to remove it
 /// (``QuickAddModel/attachedNotes``).
 public struct QuickAddNotes: Hashable, Sendable {
     /// At most ``SharedTaskDraft/maximumNotesBytes``, the server's note size.

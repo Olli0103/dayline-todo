@@ -6,7 +6,7 @@ import OpenTodoModel
 import OpenTodoRepository
 import Testing
 
-/// Notes that go with the task being captured: the whole text Services › New Task in Dayline
+/// Notes that go with the task being captured: the text Services › New Task in Dayline
 /// sends on the Mac (audit F-20), which Quick Add has no field for. Invented data only.
 @Suite("Quick Add: attached notes")
 @MainActor

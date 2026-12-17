@@ -32,8 +32,8 @@ import SwiftUI
 ///   activation covers it; quitting does, however OpenTodo is quit (⌘Q, the Dock, logging
 ///   out), since the app writes the drafts before it terminates.
 /// - **Services** › New Task in Dayline (audit F-20, ``MacServiceProvider``) opens the panel
-///   with the selected text's first line added to the title and the whole text attached as
-///   the task's notes (``QuickAddModel/attachedNotes``). Those notes are never written to
+///   with the selected text's first line added to the title and the rest attached as the
+///   task's notes (``QuickAddModel/attachedNotes``). Those notes are never written to
 ///   the draft's file. They go when the task is saved, when the panel closes or is
 ///   cancelled, and with the session when the account changes.
 /// - **Undo** (issue #106): every saved task is handed to a window (``undoHandoff``);
