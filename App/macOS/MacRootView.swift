@@ -52,6 +52,8 @@ struct MacShell: View {
     @State private var lists: TaskLists
     @State private var counts: ProjectCountsModel
     @State private var undoRegistrar: MacUndoRegistrar
+    /// The menu bar's commands for this window, published while it is the key window.
+    @State private var commands: MacWindowCommands
     /// The open project's list, while a project is selected.
     @State private var project: ProjectSectionsModel?
     /// The Completed list, while it is selected (#89).
@@ -107,7 +109,9 @@ struct MacShell: View {
             toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _counts = State(initialValue: ProjectCountsModel(repository: repository))
-        _undoRegistrar = State(initialValue: MacUndoRegistrar(coordinator: lists.undo, scope: undoScope ?? RepositoryUndoScope()))
+        let registrar = MacUndoRegistrar(coordinator: lists.undo, scope: undoScope ?? RepositoryUndoScope())
+        _undoRegistrar = State(initialValue: registrar)
+        _commands = State(initialValue: MacWindowCommands(undo: registrar.menu))
         _quickAdd = State(initialValue: .forApp(lists: lists))
     }
 
@@ -239,7 +243,20 @@ struct MacShell: View {
         }
         // Open Today, Open Inbox and a task picked in Spotlight (WP-50).
         .takesOpenRequests(handle)
-        .focusedSceneValue(\.macWindow, windowCommands)
+        // The menus hear only of what they show; a command is worked out when it runs.
+        .focusedSceneValue(\.macWindow, commands)
+        .onChange(of: windowMenu, initial: true) { _, menu in
+            commands.update(menu, perform: perform)
+        }
+        // The calendar the Schedule commands plan with.
+        .onChange(of: calendar) {
+            commands.update(windowMenu, perform: perform)
+        }
+        .onAppear {
+            commands.update(windowMenu, undo: undoRegistrar.menu, perform: perform)
+        }
+        // A closed window's commands keep nothing of it.
+        .onDisappear { commands.detach() }
     }
 
     // MARK: - Toolbar
@@ -599,59 +616,87 @@ struct MacShell: View {
         )
     }
 
-    private var windowCommands: MacWindowCommands {
-        let failedChanges = lists.status.status?.failedChangeCount ?? 0
-        return MacWindowCommands(
-            newTask: newTaskAction,
-            newTaskWithRamble: newTaskWithRambleAction,
-            focusSearch: { searchFocused = true },
-            show: { item in
-                // View › Inbox / Today / Upcoming / Completed: show the list and put the
-                // keyboard in it.
-                select(item)
-                Task {
-                    await Task.yield()
-                    focus = .list
-                }
-            },
+    /// What the menu bar shows for this window (``MacWindowCommands``).
+    private var windowMenu: MacWindowMenu {
+        MacWindowMenu(
+            offersNewTask: true,
+            offersRamble: newTaskWithRambleAction != nil,
+            isCovered: isCovered,
             showsCompleted: selectedProjectID.map { completedVisibility.showsCompleted(in: $0) },
-            toggleShowsCompleted: {
-                guard let id = selectedProjectID else { return }
-                // Completed rows leave the list with the switch: no selection is left on one.
-                let leavesSelection = completedVisibility.showsCompleted(in: id) && selectedTask?.isCompleted == true
-                completedVisibility.toggle(in: id)
-                if leavesSelection, !isSearching { selection = [] }
-            },
             isInspectorShown: showsInspector,
-            toggleInspector: { showsInspector.toggle() },
-            undo: undoRegistrar.menu.state,
-            performUndo: { [menu = undoRegistrar.menu] in menu.perform($0) },
-            selection: menuSelection.map { tasks in
-                var commands = selectionCommands(for: tasks)
-                if tasks.count == 1, !isSearching {
-                    commands.reorder = .mac(
-                        tasks[0], in: sidebarSelection, projectRows: project?.tasks ?? [], lists: lists)
-                }
-                // Task › Delete (⌘⌫) acts on the selection wherever the keyboard focus is in
-                // the window (issue #422), except where ⌘⌫ deletes text: in a field with
-                // the insertion point, and under a sheet or Quick Add. What this view knows
-                // (the title, the notes, the search field, its own sheets) dims the item, so
-                // the key goes to the field; the fields it doesn't know (a comment, a new
-                // subtask) are asked about when the command runs (``MacSelectionKeys``).
-                if isEditingKnownTextField || isCovered {
-                    commands.delete = nil
-                } else if let deleteSelection = commands.delete {
-                    commands.delete = { MacSelectionKeys.delete(deleteSelection) }
-                }
-                // The sheets and popovers this view doesn't know, such as the When popover,
-                // are asked about when a command runs.
-                return commands.ifListIsInFront
-            },
-            project: isCovered ? nil : projectCommands,
-            retrySync: failedChanges > 0 ? { Task { await lists.status.retryFailedChanges() } } : nil,
-            newProject: { structureEditor = .newProject(parent: nil) },
-            manageLabels: { showsLabels = true }
-        )
+            offersInspector: offersInspector,
+            selection: taskMenuCommands.map(MacSelectionMenu.init),
+            project: isCovered ? nil : projectCommands.map(MacProjectMenu.init),
+            canRetrySync: (lists.status.status?.failedChangeCount ?? 0) > 0)
+    }
+
+    /// Runs a command of the menu bar, worked out from the window's state at this moment.
+    /// A sheet or popover this view doesn't know, such as the When popover, is asked about
+    /// when it runs (``MacSelectionKeys``).
+    private func perform(_ command: MacWindowCommand) {
+        switch command {
+        case .newTask:
+            MacSelectionKeys.perform { newTaskAction?() }
+        case .newTaskWithRamble:
+            MacSelectionKeys.perform { newTaskWithRambleAction?() }
+        case .newProject:
+            MacSelectionKeys.perform { structureEditor = .newProject(parent: nil) }
+        case .manageLabels:
+            MacSelectionKeys.perform { showsLabels = true }
+        case .focusSearch:
+            MacSelectionKeys.perform { searchFocused = true }
+        case let .show(item):
+            // View › Inbox / Today / Upcoming / Completed: show the list and put the
+            // keyboard in it.
+            MacSelectionKeys.perform {
+                select(item)
+                focusList()
+            }
+        case .toggleShowsCompleted:
+            MacSelectionKeys.perform(toggleShowsCompleted)
+        case .toggleInspector:
+            MacSelectionKeys.perform { showsInspector.toggle() }
+        case .retrySync:
+            Task { await lists.status.retryFailedChanges() }
+        case let .task(command):
+            taskMenuCommands?.run(command)
+        case let .project(command):
+            if !isCovered { projectCommands?.run(command) }
+        }
+    }
+
+    /// View › Show Completed of the selected project (#168).
+    private func toggleShowsCompleted() {
+        guard let id = selectedProjectID else { return }
+        // Completed rows leave the list with the switch: no selection is left on one.
+        let leavesSelection = completedVisibility.showsCompleted(in: id) && selectedTask?.isCompleted == true
+        completedVisibility.toggle(in: id)
+        if leavesSelection, !isSearching { selection = [] }
+    }
+
+    /// The Task menu's actions on the selection; `nil` without one.
+    private var taskMenuCommands: MacSelectionCommands? {
+        menuSelection.map { tasks in
+            var commands = selectionCommands(for: tasks)
+            if tasks.count == 1, !isSearching {
+                commands.reorder = .mac(
+                    tasks[0], in: sidebarSelection, projectRows: project?.tasks ?? [], lists: lists)
+            }
+            // Task › Delete (⌘⌫) acts on the selection wherever the keyboard focus is in
+            // the window (issue #422), except where ⌘⌫ deletes text: in a field with
+            // the insertion point, and under a sheet or Quick Add. What this view knows
+            // (the title, the notes, the search field, its own sheets) dims the item, so
+            // the key goes to the field; the fields it doesn't know (a comment, a new
+            // subtask) are asked about when the command runs (``MacSelectionKeys``).
+            if isEditingKnownTextField || isCovered {
+                commands.delete = nil
+            } else if let deleteSelection = commands.delete {
+                commands.delete = { MacSelectionKeys.delete(deleteSelection) }
+            }
+            // The sheets and popovers this view doesn't know, such as the When popover,
+            // are asked about when a command runs.
+            return commands.ifListIsInFront
+        }
     }
 
     /// The Project menu's actions on the project selected in the sidebar, as far as the
