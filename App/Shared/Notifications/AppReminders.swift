@@ -64,9 +64,11 @@ final class AppReminders {
         let teamStore = UserDefaultsTeamNotificationStore()
         let inbox = NotificationInbox()
         self.inbox = inbox
+        // Shared-task notifications follow Show task titles like reminders.
         team = TeamNotificationCoordinator(
             settings: TeamNotificationSettingsModel(store: teamStore, center: center),
-            poster: UserNotificationTeamPoster(), logs: teamStore, inbox: inbox)
+            poster: UserNotificationTeamPoster(showsTitles: { settings.preferences.showsTitles }),
+            logs: teamStore, inbox: inbox)
         #if os(iOS)
         let access = CoreLocationAccess()
         let regions = CoreLocationRegionMonitor()

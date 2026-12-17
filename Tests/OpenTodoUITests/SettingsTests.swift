@@ -221,7 +221,8 @@ final class SettingsTests: XCTestCase {
         let titles = element("settings-reminder-titles", in: app)
         XCTAssertTrue(titles.exists)
         XCTAssertEqual(titles.value as? String, "0", "Task titles are off by default")
-        XCTAssertFalse(titles.isEnabled, "Task titles wait for reminders to be on")
+        // Titles also apply to shared-task and location notifications (December 2026 audit).
+        XCTAssertTrue(titles.isEnabled, "Task titles can be changed with reminders off")
     }
 
     /// Location reminders (WP-46): off by default; turning them on explains first and asks

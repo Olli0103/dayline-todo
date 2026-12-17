@@ -4,7 +4,9 @@ import SwiftUI
 /// The Settings page Notifications (issue #156; ``SettingsPageContent``, the iPhone sheet
 /// and the Mac window): reminders on or off (off by default; turning them on asks for
 /// permission the first time) and whether notifications show task titles (off by default:
-/// the lock screen says "Dayline reminder"). Per device, on ``AppReminders/settings``. Then
+/// the lock screen says "Dayline reminder"). Titles apply to every notification of the app,
+/// reminders, shared tasks and location reminders, so that switch works with reminders off
+/// too. Per device, on ``AppReminders/settings``. Then
 /// the count on the app icon (``AppBadgeSettingsSection``, issue #308), and on iPhone
 /// Location Reminders (``LocationReminderSettingsSection``, WP-46).
 struct ReminderSettingsSection: View {
@@ -17,17 +19,17 @@ struct ReminderSettingsSection: View {
             }
             .disabled(settings.isRequestingPermission)
             .accessibilityIdentifier("settings-reminders")
+            // Also for shared-task and location notifications, so it works with reminders off.
             Toggle(isOn: showsTitles) {
                 Text("Show task titles", tableName: "Reminders")
             }
-            .disabled(!settings.preferences.isEnabled)
             .accessibilityIdentifier("settings-reminder-titles")
         } footer: {
             if settings.authorization == .denied {
                 Text("Notifications for Dayline are off in the system Settings.", tableName: "Reminders")
             } else {
                 Text(
-                    "Reminders of the next 7 days arrive as notifications once this device has synced. Without titles, they say only “Dayline reminder” and the due time.",
+                    "Reminders of the next 7 days arrive as notifications once this device has synced. Without titles, they say only “Dayline reminder” and the due time, and notifications about shared tasks say only “A shared task”.",
                     tableName: "Reminders")
             }
         }
