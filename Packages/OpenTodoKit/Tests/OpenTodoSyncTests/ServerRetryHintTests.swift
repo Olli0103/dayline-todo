@@ -15,7 +15,7 @@ struct ServerRetryHintTests {
     private func engine(_ device: Device, _ server: FakeSyncServer, _ sleeper: ManualSleeper) -> SyncEngine {
         device.engine(
             server, configuration: configuration,
-            clock: SyncEngineClock(now: { device.clock.now }, sleep: { try await sleeper.sleep($0) }))
+            clock: device.clock.engineClock(sleep: { try await sleeper.sleep($0) }))
     }
 
     @Test(

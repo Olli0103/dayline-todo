@@ -103,15 +103,23 @@ public struct SyncEngineConfiguration: Sendable {
     }
 }
 
-/// Wall-clock time and sleeping, injected so tests control both.
+/// Wall-clock time, monotonic time and sleeping, injected so tests control all three.
 public struct SyncEngineClock: Sendable {
+    /// The wall clock: the times stored with changes and sent to the server.
     public var now: @Sendable () -> Date
+    /// The clock for the waits the engine measures itself (the server's `Retry-After`, the
+    /// wait before held changes are sent again). It keeps running while the device sleeps
+    /// and does not move when the user or a time server sets the device's clock.
+    public var monotonicNow: @Sendable () -> ContinuousClock.Instant
     public var sleep: @Sendable (TimeInterval) async throws -> Void
 
     public init(
-        now: @escaping @Sendable () -> Date, sleep: @escaping @Sendable (TimeInterval) async throws -> Void
+        now: @escaping @Sendable () -> Date,
+        monotonicNow: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void
     ) {
         self.now = now
+        self.monotonicNow = monotonicNow
         self.sleep = sleep
     }
 

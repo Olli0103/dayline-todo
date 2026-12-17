@@ -19,11 +19,16 @@ import OpenTodoPersistence
 /// them as duplicates, and pulls again from the stored cursor, which is idempotent.
 ///
 /// **Runs** never overlap. ``sync()`` joins a run that has not started yet, or queues one
-/// after the current run, so a run always starts after the call. ``trigger(_:)`` decides
-/// when to run: at once, debounced after a local change, or skipped for a wake-up the
-/// device has already seen. After a transient failure the engine retries with backoff
-/// (``SyncEngineConfiguration/retry``); `offline` waits for
+/// after the current run, so a run always starts after the call. ``trigger(_:)`` decides when to run: at once, debounced after a local change, or
+/// skipped for a wake-up the device has already seen. After a transient failure the engine
+/// retries with backoff (``SyncEngineConfiguration/retry``); `offline` waits for
 /// ``SyncTrigger/networkAvailable``.
+///
+/// **The server's `Retry-After`** (issue #31): no automatic run is sent before the time a
+/// `429` named, at most an hour away; one retry is armed for that time. Only the user's own request (``sync()``,
+/// ``SyncTrigger/manual``, ``resetFailures()``) is sent before it. The wait is measured on
+/// a monotonic clock, so setting the device's clock neither ends nor stretches it, and is
+/// kept for the next launch (`sync_meta`), no longer than the server asked for.
 ///
 /// **A blocked request** (issues #31 and #14): a failure that is neither transient nor a
 /// verdict of OpenTodo on the ops (a Cloudflare challenge, an HTML or proxy answer, a server
@@ -57,11 +62,22 @@ public actor SyncEngine {
     /// Held ops that were sent again and blocked again, in a row; and the earliest time of
     /// the next release (`HeldOps`).
     private var blockedReleases = 0
-    private var releaseNotBefore: Date?
-    /// The earliest time the server asked for the next request (`429` with `Retry-After`,
-    /// issue #31). Automatic triggers before it wait for the scheduled retry instead of
-    /// sending; ``sync()``, `.manual` and ``resetFailures()`` are the user's own request.
-    private var serverRetryNotBefore: Date?
+    private var releaseNotBefore: ContinuousClock.Instant?
+    /// The server's `Retry-After` while it lasts (issue #31). Automatic triggers before it
+    /// wait for the scheduled retry instead of sending; ``sync()``, `.manual` and
+    /// ``resetFailures()`` are the user's own request.
+    private var serverRetryHint: ServerRetryHint?
+    /// Changes whenever ``serverRetryHint`` is set or cleared, so a stored hint read
+    /// meanwhile is not applied over a newer answer or Retry.
+    private var serverRetryHintVersion = 0
+    /// Whether the hint an earlier launch stored was read (or replaced) yet.
+    private var restoredServerRetryHint = false
+    /// What the store holds under ``serverRetryHintKey``, once known.
+    private var storedServerRetryHint: StoredServerRetryHint?
+    private var storedServerRetryHintIsKnown = false
+    /// The write of the stored hint in progress. Writes follow one another, so the store
+    /// ends with the latest hint.
+    private var serverRetryHintWrite: Task<Void, Never>?
     private var recentDiagnostics: [SyncDiagnostic] = []
     /// Called at the end of every run that pulled ops of other devices (``afterPull``).
     private let afterPull: (@Sendable (SyncRunReport) async -> Void)?
@@ -144,12 +160,15 @@ public actor SyncEngine {
         }
     }
 
-    /// Clears the last error and the backoff (the "Retry" action, before ``sync()``).
-    public func resetFailures() {
+    /// Clears the last error, the backoff and the server's `Retry-After`, also the one kept
+    /// for the next launch (the "Retry" action, before ``sync()``).
+    public func resetFailures() async {
         consecutiveFailures = 0
         blockedReleases = 0
         releaseNotBefore = nil
-        serverRetryNotBefore = nil
+        // Retry is the user's answer to the hint, wherever it was read from.
+        restoredServerRetryHint = true
+        clearServerRetryHint()
         retryTask?.cancel()
         retryTask = nil
         broadcast.update { activity in
@@ -157,6 +176,7 @@ public actor SyncEngine {
             activity.lastRefusal = nil
             activity.isOffline = false
         }
+        await storeServerRetryHint()
     }
 
     /// Waits until no run is queued or running and no debounced run is pending. Backoff
@@ -228,6 +248,7 @@ public actor SyncEngine {
     }
 
     private func performRun(_ id: UUID) async -> SyncRunReport {
+        await restoreServerRetryHint()
         var hint: Int64?
         if queued?.id == id {
             hint = queued?.cursorHint
@@ -242,6 +263,7 @@ public actor SyncEngine {
         broadcast.update { $0.isSyncing = true }
         let (report, refusal) = await runLoop()
         record(report, refusal: refusal)
+        await storeServerRetryHint()
         if report.opsPulled > 0, let afterPull { await afterPull(report) }
         return report
     }
@@ -264,7 +286,7 @@ public actor SyncEngine {
         switch report.outcome {
         case .completed:
             consecutiveFailures = 0
-            serverRetryNotBefore = nil
+            clearServerRetryHint()
             retryTask?.cancel()
             retryTask = nil
             broadcast.update { activity in
@@ -279,7 +301,8 @@ public actor SyncEngine {
                 activity.lastRefusal = refusal
             }
             if case let .rateLimited(retryAfter?) = error {
-                serverRetryNotBefore = clock.now().addingTimeInterval(min(retryAfter, Self.maximumServerRetryHint))
+                let wait = min(retryAfter, Self.maximumServerRetryHint)
+                holdAutomaticRuns(for: wait, retryAfter: wait)
             }
             scheduleRetry(after: error)
             // A hint longer than the policy waits for itself still gets its one retry.
@@ -321,15 +344,18 @@ public actor SyncEngine {
     /// hint (a misconfigured proxy) must not stop sync for the whole session.
     static let maximumServerRetryHint: TimeInterval = 3_600
 
+    /// The key of the hint kept for the next launch in `sync_meta`.
+    static let serverRetryHintKey = "server_retry_hint"
+
     /// `true` while the server's `Retry-After` has not passed (issue #31): the poll, a
     /// wake-up, the network path or a local change would only be refused again and could
     /// prolong the limit. The trigger is not lost: a retry is armed for the time the server
     /// named, unless one is already waiting. The ops stay pending with their IDs.
     private func deferredForServerRetryHint() -> Bool {
-        guard let notBefore = serverRetryNotBefore else { return false }
-        let wait = notBefore.timeIntervalSince(clock.now())
+        guard let hint = serverRetryHint else { return false }
+        let wait = Self.seconds(hint.deadline - clock.monotonicNow())
         guard wait > 0 else {
-            serverRetryNotBefore = nil
+            clearServerRetryHint()
             return false
         }
         guard configuration.automaticSync, retryTask == nil else { return true }
@@ -344,6 +370,81 @@ public actor SyncEngine {
             self.retryNow()
         }
         return true
+    }
+
+    /// Holds automatic runs back for `wait` seconds of the server's `retryAfter`.
+    private func holdAutomaticRuns(for wait: TimeInterval, retryAfter: TimeInterval) {
+        serverRetryHintVersion += 1
+        serverRetryHint = ServerRetryHint(
+            deadline: clock.monotonicNow().advanced(by: .seconds(wait)),
+            stored: StoredServerRetryHint(notBefore: clock.now().addingTimeInterval(wait), retryAfter: retryAfter))
+    }
+
+    private func clearServerRetryHint() {
+        serverRetryHintVersion += 1
+        serverRetryHint = nil
+    }
+
+    /// Reads the hint an earlier launch stored, once per engine. The wait left is what the
+    /// wall clock says, but never more than the server's `Retry-After`: a clock set back
+    /// since then does not stretch it (and the hint is stored again with that end, so a
+    /// second launch does not start it over).
+    private func restoreServerRetryHint() async {
+        guard !restoredServerRetryHint else { return }
+        restoredServerRetryHint = true
+        let version = serverRetryHintVersion
+        let key = Self.serverRetryHintKey
+        let data: Data?
+        do {
+            data = try await store.read { tx in try tx.syncMetadata(key) }
+        } catch {
+            return
+        }
+        let stored = data.flatMap { try? JSONDecoder().decode(StoredServerRetryHint.self, from: $0) }
+        // A newer answer or Retry took its place meanwhile.
+        guard serverRetryHintVersion == version else { return }
+        storedServerRetryHint = stored
+        // A value that does not decode is replaced by the next write.
+        storedServerRetryHintIsKnown = data == nil || stored != nil
+        guard let stored else { return }
+        let wait = min(max(0, stored.notBefore.timeIntervalSince(clock.now())), stored.retryAfter)
+        guard wait > 0 else { return }
+        holdAutomaticRuns(for: wait, retryAfter: stored.retryAfter)
+        await storeServerRetryHint()
+    }
+
+    /// Keeps ``serverRetryHint`` for the next launch, after the writes before it.
+    private func storeServerRetryHint() async {
+        let previous = serverRetryHintWrite
+        if previous == nil, storedServerRetryHintIsKnown, serverRetryHint?.stored == storedServerRetryHint { return }
+        let write = Task {
+            await previous?.value
+            await self.writeServerRetryHint()
+        }
+        serverRetryHintWrite = write
+        await write.value
+        if serverRetryHintWrite == write { serverRetryHintWrite = nil }
+    }
+
+    private func writeServerRetryHint() async {
+        let hint = serverRetryHint?.stored
+        guard !storedServerRetryHintIsKnown || hint != storedServerRetryHint else { return }
+        storedServerRetryHint = hint
+        storedServerRetryHintIsKnown = true
+        let key = Self.serverRetryHintKey
+        let data = hint.flatMap { try? JSONEncoder().encode($0) }
+        do {
+            try await store.write { tx in try tx.setSyncMetadata(data, for: key) }
+        } catch {
+            // Only the next launch misses it; the next write tries again.
+            storedServerRetryHintIsKnown = false
+        }
+    }
+
+    /// A duration in seconds.
+    private static func seconds(_ duration: Duration) -> TimeInterval {
+        let (seconds, attoseconds) = duration.components
+        return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
     }
 
     /// Offline for the status: the server cannot be reached at all.
@@ -361,7 +462,7 @@ public actor SyncEngine {
         var opLimit = configuration.opsPerRequest
         var restampRounds = 0
         // Held ops are released once per run, so a block that is still there stops it.
-        var mayRelease = releaseNotBefore.map { clock.now() >= $0 } ?? true
+        var mayRelease = releaseNotBefore.map { clock.monotonicNow() >= $0 } ?? true
         var released = false
         for _ in 0..<configuration.maximumExchangesPerRun {
             if Task.isCancelled {
@@ -517,7 +618,7 @@ public actor SyncEngine {
         let delay = min(
             configuration.heldRetryMaximumDelay,
             configuration.heldRetryDelay * pow(2, Double(min(blockedReleases - 1, 20))))
-        releaseNotBefore = clock.now().addingTimeInterval(delay)
+        releaseNotBefore = clock.monotonicNow().advanced(by: .seconds(delay))
         return true
     }
 
@@ -545,4 +646,23 @@ public actor SyncEngine {
         default: return .contract()
         }
     }
+}
+
+/// The server's `Retry-After` while it lasts (``SyncEngine``).
+private struct ServerRetryHint {
+    /// When automatic runs may be sent again, on the monotonic clock.
+    var deadline: ContinuousClock.Instant
+    /// What the next launch reads back.
+    var stored: StoredServerRetryHint
+}
+
+/// The server's `Retry-After` as kept for the next launch (`sync_meta`): the monotonic
+/// clock does not survive a restart of the device, so its end is kept on the wall clock,
+/// beside the wait the server asked for, which caps it.
+struct StoredServerRetryHint: Codable, Hashable, Sendable {
+    /// When the wait ends on the wall clock.
+    var notBefore: Date
+    /// The wait the server asked for (at most an hour): the longest a launch waits,
+    /// whatever the wall clock says.
+    var retryAfter: TimeInterval
 }
