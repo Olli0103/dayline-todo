@@ -16,13 +16,22 @@ import Synchronization
 /// as the previous day.
 ///
 /// The value is read with ``UserPreferences/dayStartMinutes(in:)`` from the synced
-/// registers: when a stream starts and after every sync run. Midnight (0) until a value
-/// has been synced.
+/// registers: when the repository opens, after every pull, and while a list is open after
+/// every sync run. Midnight (0) until a value has been synced.
 final class AccountDayStart: Sendable {
-    private let minutes = Mutex(0)
+    private struct State {
+        var minutes = 0
+        /// Reads started, and the latest one whose answer is applied: reads can overlap
+        /// (the repository opening, a pull, every open list), and an earlier read must not
+        /// overwrite what a later one found.
+        var started = 0
+        var applied = 0
+    }
+
+    private let state = Mutex(State())
 
     /// The current day start, in minutes after midnight (0…360).
-    var currentMinutes: Int { minutes.withLock { $0 } }
+    var currentMinutes: Int { state.withLock { $0.minutes } }
 
     /// The current day start as the shared rule.
     var current: DayStart { DayStart(minutes: currentMinutes) }
@@ -40,10 +49,19 @@ final class AccountDayStart: Sendable {
         current.day(of: now(), in: calendars.current)
     }
 
-    /// Reads the synced value from `store`; keeps the current one when the read fails.
+    /// Reads the synced value from `store`; keeps the current one when the read fails or a
+    /// read started later has already answered.
     func reload(from store: any LocalStore) async {
+        let read = state.withLock { state in
+            state.started += 1
+            return state.started
+        }
         guard let value = try? await UserPreferences.dayStartMinutes(in: store) else { return }
-        minutes.withLock { $0 = value }
+        state.withLock { state in
+            guard read > state.applied else { return }
+            state.minutes = value
+            state.applied = read
+        }
     }
 
     /// Signals when "today" may have moved although no task changed: after a sync run, the

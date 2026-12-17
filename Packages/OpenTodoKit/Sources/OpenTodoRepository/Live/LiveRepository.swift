@@ -309,8 +309,15 @@ public actor LiveRepository: Repository {
             .merging(
                 dayStart.changes(
                     store: store, calendars: calendars, now: clock.now, activity: { syncEngine.activity() }))
-        // Issue #223: after every pull, a series that stands on a recorded date moves on.
-        afterPull.forward { [weak self] in await self?.repairSeriesAfterPull() }
+        // The synced day start is known without an open list too (``dayStartMinutes``: Siri,
+        // Quick Entry and the intents read it): the stored value right away, and the one a
+        // pull brought after every pull.
+        Task { await dayStart.reload(from: store) }
+        afterPull.forward { [weak self] in
+            await dayStart.reload(from: store)
+            // Issue #223: after every pull, a series that stands on a recorded date moves on.
+            await self?.repairSeriesAfterPull()
+        }
     }
 
     /// The account's day start (`user_prefs.day_start`) in minutes after midnight, as

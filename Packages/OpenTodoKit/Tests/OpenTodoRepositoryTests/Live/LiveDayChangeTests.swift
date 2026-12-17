@@ -138,6 +138,33 @@ struct LiveDayChangeTests {
         #expect(todayMoved != nil, "today() follows the zone")
     }
 
+    // MARK: - The synced day start without an open list
+
+    @Test("The synced day start is known after a sync run even while no list is open")
+    func dayStartWithoutOpenList() async throws {
+        let h = try await Harness()
+        h.server.write("user_prefs", "me", "day_start", .string("04:00"), ts: 5)
+        await h.repository.refresh()
+        for _ in 0..<1_000 where h.repository.dayStartMinutes != 240 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(
+            h.repository.dayStartMinutes == 240,
+            "dayStartMinutes after the run: \(h.repository.dayStartMinutes) (Siri, Quick Entry, intents read it)")
+    }
+
+    @Test("A relaunch knows the synced day start before any list opens or sync runs")
+    func dayStartOnRelaunch() async throws {
+        let h = try await Harness(.sqlite)
+        h.server.write("user_prefs", "me", "day_start", .string("04:00"), ts: 5)
+        await h.repository.refresh()
+
+        // The next launch on the same database: no list, no sync run.
+        let relaunched = LiveRepository(
+            store: h.store, client: h.client, clock: h.clock.clock, calendar: Fixtures.referenceCalendar,
+            options: LiveRepository.Options(autoSync: false, jitter: { 0.5 }), dayChanges: .never)
+        for _ in 0..<1_000 where relaunched.dayStartMinutes != 240 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(relaunched.dayStartMinutes == 240, "dayStartMinutes after the relaunch: \(relaunched.dayStartMinutes)")
+    }
+
     // MARK: - The signal
 
     @Test("dayChanges() yields at the day start, after a trip and after a sync run that brought a day start")
