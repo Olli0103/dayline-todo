@@ -79,13 +79,20 @@ struct TodayProvider: TimelineProvider {
 }
 
 extension WidgetTodayContent {
-    /// The gallery's and the system's placeholder: invented rows, drawn redacted.
+    /// The gallery's and the system's placeholder (the system draws it redacted): invented
+    /// rows in the widget's language (December 2026 audit, G-4), the first two with a
+    /// priority, as the circles show it.
     static var placeholder: WidgetTodayContent {
-        let titles = ["Plan the week", "Call the plumber", "Buy milk", "Water the plants"]
-        let rows = titles.enumerated().map { index, title in
+        let samples: [(title: String, priority: Int)] = [
+            (String(localized: "Plan the week", table: "Widgets", comment: "An invented task in the widget gallery."), 1),
+            (String(localized: "Call the plumber", table: "Widgets", comment: "An invented task in the widget gallery."), 2),
+            (String(localized: "Buy milk", table: "Widgets", comment: "An invented task in the widget gallery."), TaskItem.defaultPriority),
+            (String(localized: "Water the plants", table: "Widgets", comment: "An invented task in the widget gallery."), TaskItem.defaultPriority),
+        ]
+        let rows = samples.enumerated().map { index, sample in
             Row(
-                id: TaskID("placeholder-\(index)"), title: title, due: nil, deadline: nil, isOverdue: false,
-                isEvening: false, priority: TaskItem.defaultPriority, isCompleted: false, canComplete: true)
+                id: TaskID("placeholder-\(index)"), title: sample.title, due: nil, deadline: nil, isOverdue: false,
+                isEvening: false, priority: sample.priority, isCompleted: false, canComplete: true)
         }
         return WidgetTodayContent(status: .ready, rows: rows, openCount: rows.count, updatedAt: nil)
     }
