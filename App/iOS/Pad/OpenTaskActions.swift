@@ -185,10 +185,14 @@ private struct OpenTaskSheets: ViewModifier {
 @MainActor
 enum WindowCover {
     static var isPresented: Bool {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first { $0.activationState == .foregroundActive && $0.keyWindow != nil }?
-            .keyWindow?.rootViewController?.presentedViewController != nil
+        isPresented(in: UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows))
+    }
+
+    /// The window in use is the key window, which has the keyboard. Several windows can be in
+    /// the foreground side by side, and the app's scenes are a set without an order: the
+    /// first active one was any of them (audit E-5).
+    static func isPresented(in windows: [UIWindow]) -> Bool {
+        windows.first(where: \.isKeyWindow)?.rootViewController?.presentedViewController != nil
     }
 }
 #endif
