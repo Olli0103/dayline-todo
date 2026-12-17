@@ -1,0 +1,234 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "%lld open tasks today" : {
+      "comment" : "VoiceOver label of the Today complication: how many tasks are open today.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld offene Aufgabe heute"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld offene Aufgaben heute"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld open task today"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld open tasks today"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Due %@" : {
+      "comment" : "Smart Stack card of a task due at a time; the placeholder is the time, e.g. 15:00.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fällig um %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due %@"
+          }
+        }
+      }
+    },
+    "New Task" : {
+      "comment" : "Name of the Watch's New Task control's action.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Aufgabe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New Task"
+          }
+        }
+      }
+    },
+    "No open tasks today" : {
+      "comment" : "VoiceOver label of the Today complication when nothing is left today.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute keine offenen Aufgaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No open tasks today"
+          }
+        }
+      }
+    },
+    "Nothing open" : {
+      "comment" : "Rectangular complication, under the header Today, when nothing is left today.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts offen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing open"
+          }
+        }
+      }
+    },
+    "Open Dayline on iPhone" : {
+      "comment" : "Complication before the iPhone sent Today, or when the Today it sent is too old.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline auf dem iPhone öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Dayline on iPhone"
+          }
+        }
+      }
+    },
+    "Opens Dayline on your Apple Watch to dictate a task." : {
+      "comment" : "Description of the Watch's New Task control's action.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet Dayline auf deiner Apple Watch, um eine Aufgabe zu diktieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens Dayline on your Apple Watch to dictate a task."
+          }
+        }
+      }
+    },
+    "Overdue: %@" : {
+      "comment" : "VoiceOver label of an overdue task in the rectangular complication; the placeholder is its title.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überfällig: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overdue: %@"
+          }
+        }
+      }
+    },
+    "Sign in on iPhone" : {
+      "comment" : "Complication while the iPhone app is signed out or shows its sample data.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf dem iPhone anmelden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in on iPhone"
+          }
+        }
+      }
+    },
+    "Today" : {
+      "comment" : "Header of the rectangular complication and label of the corner complication.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
+          }
+        }
+      }
+    },
+    "Today: %lld open" : {
+      "comment" : "Inline complication: how many tasks are open today.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute: %lld offen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today: %lld open"
+          }
+        }
+      }
+    },
+    "Today: nothing open" : {
+      "comment" : "Inline complication when nothing is left today.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute: nichts offen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today: nothing open"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

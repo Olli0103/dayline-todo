@@ -131,11 +131,21 @@ targets:
     sources:
       - path: Watch
         type: syncedFolder
+      # Code shared with the complication (audit G-20): the Watch's App Group, the
+      # complications' views (drawn by the Watch snapshot tests) and the New Task control's
+      # intent, which opens the app.
+      - path: Extensions/WatchShared
+        type: syncedFolder
     settings:
       base:
         PRODUCT_NAME: OpenTodoWatch
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WATCH)
         GENERATE_INFOPLIST_FILE: YES
+        # The Watch's App Group (OpenTodoAppGroup), shared with the complication (audit G-20).
+        INFOPLIST_FILE: Config/OpenTodoWatch-Info.plist
+        # The App Group only (Config/OpenTodoWatch.entitlements). Signed like the app
+        # (docs/release.md).
+        CODE_SIGN_ENTITLEMENTS: Config/OpenTodoWatch.entitlements
         INFOPLIST_KEY_CFBundleDisplayName: Dayline
         INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(PRODUCT_BUNDLE_IDENTIFIER_APP)
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
@@ -152,10 +162,12 @@ targets:
         product: OpenTodoDesignSystem
       - package: OpenTodoKit
         product: OpenTodoWatchBridge
-      # The New Task complication's link into the app (ExtensionLink, WP-51).
+      # The New Task complication's link into the app (ExtensionLink, WP-51) and the Watch's
+      # App Group folder (SharedContainer, audit G-20).
       - package: OpenTodoKit
         product: OpenTodoExtensionBridge
-      # The New Task complication (WP-51), embedded in the Watch app (PlugIns).
+      # The complications, the Smart Stack card and the New Task control (WP-51, audit G-20),
+      # embedded in the Watch app (PlugIns).
       - target: OpenTodoWatchComplication
 
   # Widgets and the Quick Add control (WP-51; docs/architecture.md, "Widgets and
@@ -237,13 +249,17 @@ targets:
       - package: OpenTodoKit
         product: OpenTodoExtensionBridge
 
-  # The New Task complication on the Watch (WP-51): opens the Watch app's dictation screen.
-  # Shows no data: no App Group, no network, no credentials.
+  # The Watch's complications, Smart Stack card and New Task control (WP-51, audit G-20):
+  # New Task opens the Watch app's dictation screen; Today shows the open count and the next
+  # tasks, read from the Watch's App Group folder, where the Watch app writes them. No
+  # network, no credentials, no change queue.
   OpenTodoWatchComplication:
     type: app-extension
     platform: watchOS
     sources:
       - path: Extensions/WatchComplication
+        type: syncedFolder
+      - path: Extensions/WatchShared
         type: syncedFolder
     settings:
       base:
@@ -252,10 +268,17 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoWatchComplication-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Dayline
+        # The Watch's App Group only (Extensions/OpenTodoWatchComplication.entitlements).
+        CODE_SIGN_ENTITLEMENTS: Extensions/OpenTodoWatchComplication.entitlements
         SKIP_INSTALL: YES
-        # Looked up by key in the WatchComplication table.
+        # Looked up by key in the WatchComplication and WatchShared tables.
         STRING_CATALOG_GENERATE_SYMBOLS: NO
     dependencies:
+      - package: OpenTodoKit
+        product: OpenTodoModel
+      # What the Watch app wrote for the complications (WatchComplicationSnapshot).
+      - package: OpenTodoKit
+        product: OpenTodoWatchBridge
       - package: OpenTodoKit
         product: OpenTodoExtensionBridge
 

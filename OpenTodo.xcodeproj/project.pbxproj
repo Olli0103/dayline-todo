@@ -8,7 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		02A7FBBA4BDFD8BD3C368820 /* OpenTodoFixtures in Frameworks */ = {isa = PBXBuildFile; productRef = 9F9915BFD7BDB9C575B3FA19 /* OpenTodoFixtures */; };
-		0F98DEBB73EFDFA947AA5689 /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 89AA69CA5E68F4738E7E2989 /* OpenTodoExtensionBridge */; };
+		0F98DEBB73EFDFA947AA5689 /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = A2C4E309B40EF744E0A7A727 /* OpenTodoModel */; };
 		0FBD1AEE0F16F11E20194E0A /* OpenTodoDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 636FD72029983AD81446509F /* OpenTodoDesignSystem */; };
 		1999FDAB06724AD83BB6F98B /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = BE212712D456F2BCB8D34627 /* OpenTodoModel */; };
 		1F1DCE1E24F7A831E7C9614A /* OpenTodoDesignSystem in Frameworks */ = {isa = PBXBuildFile; productRef = 90BCE512A0F48B0C035FA503 /* OpenTodoDesignSystem */; };
@@ -31,10 +31,12 @@
 		A8594CE73E0FAEAF72FBA733 /* OpenTodoWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 839E8C719F0068DACF63F900 /* OpenTodoWatch.app */; platformFilters = (ios, ); settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		BF3658306E98C0582F7D2FAF /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = FEF5641E83B0040BED6E7E19 /* OpenTodoExtensionBridge */; };
 		BF7D7EA46FC97F4C773D4284 /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 4B26C28A7E4BA8C061B49477 /* OpenTodoExtensionBridge */; };
+		C0EC85DEAEBF88CF2A5270E8 /* OpenTodoWatchBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 07CFEDE2BFDA6FE3AB88875A /* OpenTodoWatchBridge */; };
 		C955F354E793507CB6729C1E /* OpenTodoRepository in Frameworks */ = {isa = PBXBuildFile; productRef = 22F2A97BBE76E9BAF83E5A82 /* OpenTodoRepository */; };
 		F2D9D56A3D15D6137B64EFF4 /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = 7C66D5DB051249290DFF7B2A /* OpenTodoModel */; };
 		F35AD6CF93C711E7CE2A89FC /* OpenTodoModel in Frameworks */ = {isa = PBXBuildFile; productRef = EB4A63CB631B6632914E8C0D /* OpenTodoModel */; };
 		F5191A0E8249CEE610DA9512 /* OpenTodoShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 6D58C5588CD05D765202A22F /* OpenTodoShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		F92463EFC1192FBFF0CBCEFA /* OpenTodoExtensionBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 89AA69CA5E68F4738E7E2989 /* OpenTodoExtensionBridge */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -214,6 +216,15 @@
 			path = Tests/OpenTodoSnapshotTests;
 			sourceTree = "<group>";
 		};
+		59B98BD99ED189FBEA443624 /* Extensions/WatchShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Extensions/WatchShared;
+			sourceTree = "<group>";
+		};
 		8A451839F9C00B00CD7B2F06 /* App/macOS */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			explicitFileTypes = {
@@ -325,7 +336,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				0F98DEBB73EFDFA947AA5689 /* OpenTodoExtensionBridge in Frameworks */,
+				0F98DEBB73EFDFA947AA5689 /* OpenTodoModel in Frameworks */,
+				C0EC85DEAEBF88CF2A5270E8 /* OpenTodoWatchBridge in Frameworks */,
+				F92463EFC1192FBFF0CBCEFA /* OpenTodoExtensionBridge in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -429,6 +442,7 @@
 				F2FFEECC4D298E1C5BC89CF5 /* Extensions/Share */,
 				F2963A4BA6ED6A3253D48534 /* Extensions/Shared */,
 				369E3CF18D13D772756E5A42 /* Extensions/WatchComplication */,
+				59B98BD99ED189FBEA443624 /* Extensions/WatchShared */,
 				AB7E3E9973BD236156A86A7C /* Extensions/Widgets */,
 				541A3A4F2B6FCB4C4E965A97 /* Packages */,
 				569C73EB745B0A304D4A979A /* Tests/OpenTodoSnapshotTests */,
@@ -460,6 +474,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				B89DD1A4E7A6BE609F0C0937 /* Watch */,
+				59B98BD99ED189FBEA443624 /* Extensions/WatchShared */,
 			);
 			name = OpenTodoWatch;
 			packageProductDependencies = (
@@ -644,9 +659,12 @@
 			);
 			fileSystemSynchronizedGroups = (
 				369E3CF18D13D772756E5A42 /* Extensions/WatchComplication */,
+				59B98BD99ED189FBEA443624 /* Extensions/WatchShared */,
 			);
 			name = OpenTodoWatchComplication;
 			packageProductDependencies = (
+				A2C4E309B40EF744E0A7A727 /* OpenTodoModel */,
+				07CFEDE2BFDA6FE3AB88875A /* OpenTodoWatchBridge */,
 				89AA69CA5E68F4738E7E2989 /* OpenTodoExtensionBridge */,
 			);
 			productName = OpenTodoWatchComplication;
@@ -1281,6 +1299,7 @@
 		8456F53FB0F7A65E4CCEBDBF /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Extensions/OpenTodoWatchComplication.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodoWatchComplication-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
@@ -1337,7 +1356,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/OpenTodoWatch.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodoWatch-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)";
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
@@ -1474,6 +1495,7 @@
 		C5EC41F743D5F522A46DBC17 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Extensions/OpenTodoWatchComplication.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Config/OpenTodoWatchComplication-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
@@ -1553,7 +1575,9 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/OpenTodoWatch.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/OpenTodoWatch-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Dayline;
 				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "$(PRODUCT_BUNDLE_IDENTIFIER_APP)";
 				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = NO;
@@ -1811,6 +1835,10 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		07CFEDE2BFDA6FE3AB88875A /* OpenTodoWatchBridge */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoWatchBridge;
+		};
 		22F2A97BBE76E9BAF83E5A82 /* OpenTodoRepository */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OpenTodoRepository;
@@ -1872,6 +1900,10 @@
 		9F9915BFD7BDB9C575B3FA19 /* OpenTodoFixtures */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OpenTodoFixtures;
+		};
+		A2C4E309B40EF744E0A7A727 /* OpenTodoModel */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OpenTodoModel;
 		};
 		A6BB701AC33E703F548FD863 /* OpenTodoDesignSystem */ = {
 			isa = XCSwiftPackageProductDependency;

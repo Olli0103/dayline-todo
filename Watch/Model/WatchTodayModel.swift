@@ -12,6 +12,10 @@ import OpenTodoWatchBridge
 /// or the iPhone reachable, and after every new change; ``refresh()`` sends what the
 /// resend policy says is due and notices the day change (at the account's day start). Each
 /// time, a snapshot that has grown old is asked for again.
+///
+/// Complications: at launch and whenever the snapshot, the queue or the day changes, the
+/// ``WatchComplicationWriter`` brings what the complications and the Smart Stack card show
+/// up to date (audit G-20).
 @Observable
 @MainActor
 final class WatchTodayModel {
@@ -29,13 +33,16 @@ final class WatchTodayModel {
     @ObservationIgnored private let store: WatchTodayStore
     @ObservationIgnored private let link: any WatchPhoneLink
     @ObservationIgnored private let announce: @MainActor (ActionAnnouncement) -> Void
+    /// `nil` without the Watch's App Group, and in previews and the prototype.
+    @ObservationIgnored private let complications: WatchComplicationWriter?
 
     init(
-        store: WatchTodayStore, link: any WatchPhoneLink,
+        store: WatchTodayStore, link: any WatchPhoneLink, complications: WatchComplicationWriter? = nil,
         announce: @escaping @MainActor (ActionAnnouncement) -> Void = { $0.post() }
     ) {
         self.store = store
         self.link = link
+        self.complications = complications
         self.announce = announce
         snapshot = store.snapshot
         queue = store.queue
@@ -50,6 +57,7 @@ final class WatchTodayModel {
         // Anything still unconfirmed (restored from disk) is sent again; the iPhone drops
         // duplicates by command ID.
         send(force: true)
+        updateComplications()
     }
 
     /// A model on an in-memory store (previews, the prototype).
@@ -200,11 +208,27 @@ final class WatchTodayModel {
         publish()
     }
 
-    /// Copies the store's state into the observed properties (only what changed).
+    /// Copies the store's state into the observed properties (only what changed), and brings
+    /// the complications up to date when what they show may have changed.
     private func publish() {
-        if snapshot != store.snapshot { snapshot = store.snapshot }
-        if queue != store.queue { queue = store.queue }
+        var changed = false
+        if snapshot != store.snapshot {
+            snapshot = store.snapshot
+            changed = true
+        }
+        if queue != store.queue {
+            queue = store.queue
+            changed = true
+        }
         if updateNotice != store.updateNotice { updateNotice = store.updateNotice }
-        if day != store.day { day = store.day }
+        if day != store.day {
+            day = store.day
+            changed = true
+        }
+        if changed { updateComplications() }
+    }
+
+    private func updateComplications() {
+        complications?.update(snapshot: store.snapshot, queue: store.queue, calendar: store.calendar)
     }
 }
