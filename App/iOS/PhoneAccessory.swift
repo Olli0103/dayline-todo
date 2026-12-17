@@ -33,7 +33,7 @@ struct PhoneAccessory: View {
                     if phoneUndo?.undo() != true { Task { await undo.undo() } }
                 }
                 .accessibilityIdentifier("accessory-undo-status")
-                .transition(.blurReplace)
+                .transition(stateTransition)
             } else if let quickAdd, let saved = quickAdd.lastSaved {
                 AccessoryStatus(
                     message: QuickAddStatusText.text(for: saved, in: quickAdd),
@@ -42,17 +42,28 @@ struct PhoneAccessory: View {
                     if phoneUndo?.undo() != true { Task { await quickAdd.undoLastSave() } }
                 }
                 .accessibilityIdentifier("quick-add-confirmation")
-                .transition(.blurReplace)
+                .transition(stateTransition)
             } else {
                 QuickAddAccessoryButton(context: context)
-                    .transition(.blurReplace)
+                    .transition(stateTransition)
             }
         }
-        .animation(reduceMotion ? nil : .snappy, value: undo.toast)
-        .animation(reduceMotion ? nil : .snappy, value: quickAdd?.lastSaved)
+        .animation(stateAnimation, value: undo.toast)
+        .animation(stateAnimation, value: quickAdd?.lastSaved)
         // Like the tab bar, the accessory stops growing at the largest standard size;
         // its buttons show in the large content viewer at accessibility sizes.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// Add task and the status replace each other with a blur; with Reduce Motion they
+    /// cross-fade, without scaling (docs/design.md: "With Reduce Motion the same changes happen
+    /// as cross-fades").
+    private var stateTransition: AnyTransition {
+        reduceMotion ? .opacity : AnyTransition(.blurReplace)
+    }
+
+    private var stateAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .snappy
     }
 }
 
