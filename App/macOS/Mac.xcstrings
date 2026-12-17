@@ -1893,6 +1893,74 @@
           }
         }
       }
+    },
+    "Page Setup…" : {
+      "comment" : "File menu: paper size and orientation for printing (audit F-20).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Papierformat …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page Setup…"
+          }
+        }
+      }
+    },
+    "Print…" : {
+      "comment" : "File menu: prints the window's list (audit F-20).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drucken …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Print…"
+          }
+        }
+      }
+    },
+    "No tasks" : {
+      "comment" : "A printed list without tasks (File › Print, audit F-20).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Aufgaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tasks"
+          }
+        }
+      }
+    },
+    "There is no text to make a task of." : {
+      "comment" : "Services › New Task in Dayline was chosen without text (audit F-20).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es gibt keinen Text, aus dem eine Aufgabe werden kann."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no text to make a task of."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
@@ -107,6 +108,8 @@ struct MacShell: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.fixedNow) private var fixedNow
     @Environment(\.locale) private var locale
+    /// Key or main: Services sends this window's selection then (``MacServices``).
+    @Environment(\.appearsActive) private var appearsActive
 
     init(
         repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil,
@@ -270,6 +273,11 @@ struct MacShell: View {
         .focusedSceneValue(\.macWindow, commands)
         .onChange(of: windowMenu, initial: true) { _, menu in
             commands.update(menu, perform: perform)
+            commands.provideServicesText(servicesText)
+        }
+        // Services (audit F-20): the selected tasks of the window that appears active.
+        .onChange(of: appearsActive, initial: true) { _, active in
+            MacServices.shared.window(commands, appearsActive: active)
         }
         // The calendar the Schedule commands plan with.
         .onChange(of: calendar) {
@@ -659,6 +667,7 @@ struct MacShell: View {
             showsCompleted: selectedProjectID.map { completedVisibility.showsCompleted(in: $0) },
             isInspectorShown: showsInspector,
             offersInspector: offersInspector,
+            canPrint: MacListPrintout.isPrintable(sidebarSelection, isSearching: isSearching),
             selection: taskMenuCommands.map(MacSelectionMenu.init),
             project: isCovered ? nil : projectCommands.map(MacProjectMenu.init),
             canRetrySync: (lists.status.status?.failedChangeCount ?? 0) > 0)
@@ -690,6 +699,8 @@ struct MacShell: View {
             MacSelectionKeys.perform(toggleShowsCompleted)
         case .toggleInspector:
             MacSelectionKeys.perform { showsInspector.toggle() }
+        case .print:
+            MacSelectionKeys.perform(printList)
         case .retrySync:
             Task { await lists.status.retryFailedChanges() }
         case let .task(command):
@@ -697,6 +708,24 @@ struct MacShell: View {
         case let .project(command):
             if !isCovered { projectCommands?.run(command) }
         }
+    }
+
+    /// File › Print… (audit F-20): the list as it stands now, in the print panel over this window.
+    private func printList() {
+        let source = MacListPrintout(
+            lists: lists, item: sidebarSelection, isSearching: isSearching, project: project,
+            projectCompleted: shownProjectCompleted, completed: completed, filterRows: shownTasks.filterRows,
+            now: fixedNow ?? Date(), calendar: calendar, locale: locale)
+        guard let printout = source.printout() else { return }
+        MacListPrinter.print(printout, in: NSApp.keyWindow)
+    }
+
+    /// What Services sends (audit F-20): the selected tasks the Task menu would act on, read
+    /// only ones included, as text; `nil` without any, and under Quick Add or a sheet.
+    private func servicesText() -> String? {
+        guard !isCovered else { return nil }
+        let tasks = BulkSelection(selection, in: shownTasks.menuRows(visibleTasks, selection: selection)).tasks
+        return tasks.isEmpty ? nil : TaskPrintout.servicesText(tasks, locale: locale)
     }
 
     /// View › Show Completed of the selected project (#168).

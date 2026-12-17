@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
@@ -22,6 +23,9 @@ final class MacWindowCommands {
     /// Runs a command in the window; `nil` once the window closed, so a closed window's
     /// commands keep nothing of it alive.
     @ObservationIgnored private var perform: (@MainActor (MacWindowCommand) -> Void)?
+    /// The selected tasks as text for the Services menu (``MacServices``); `nil` once the
+    /// window closed.
+    @ObservationIgnored private var selectionText: (@MainActor () -> String?)?
 
     init(undo: MacUndoMenu) {
         self.undo = undo
@@ -44,9 +48,21 @@ final class MacWindowCommands {
         perform?(command)
     }
 
+    /// What Services sends from this window is worked out by `text` when it is asked for
+    /// (audit F-20).
+    func provideServicesText(_ text: @escaping @MainActor () -> String?) {
+        selectionText = text
+    }
+
+    /// The selected tasks as text for the Services menu, worked out now; `nil` without any.
+    func servicesText() -> String? {
+        selectionText?()
+    }
+
     /// The window closed: its commands are dimmed and do nothing.
     func detach() {
         perform = nil
+        selectionText = nil
         undo = nil
         menu = MacWindowMenu()
     }
@@ -68,6 +84,8 @@ enum MacWindowCommand: Hashable {
     case show(SidebarItem)
     /// View › Show Completed of the selected project (#168).
     case toggleShowsCompleted
+    /// File › Print… (⌘P): the list the window shows (audit F-20).
+    case print
     /// View › Show Inspector or Hide Inspector.
     case toggleInspector
     /// Task › Retry Sync.
@@ -119,6 +137,9 @@ struct MacWindowMenu: Equatable {
     var isInspectorShown = false
     /// The list has an inspector: not the Trash or the project overview (audit F-10).
     var offersInspector = false
+    /// File › Print…: the list has tasks to print, not Reporting, the project overview or the
+    /// Trash (``MacListPrintout``).
+    var canPrint = false
     /// The Task menu; `nil` without a selection, and under a sheet.
     var selection: MacSelectionMenu?
     /// The Project menu; `nil` without a selected project, and under a sheet.
@@ -134,6 +155,7 @@ struct MacWindowMenu: Equatable {
         case .newProject, .manageLabels, .focusSearch, .show: !isCovered
         case .toggleShowsCompleted: showsCompleted != nil && !isCovered
         case .toggleInspector: offersInspector && !isCovered
+        case .print: canPrint && !isCovered
         case .retrySync: canRetrySync
         case let .task(command): selection?.allows(command) ?? false
         case let .project(command): project?.allows(command) ?? false
@@ -399,6 +421,7 @@ extension FocusedValues {
 ///   (only while Ramble is available), New Window ⇧⌘N, Quick Entry (the floating
 ///   panel, ``QuickEntryController``) and Show Quick Entry in Menu Bar (off by default).
 ///   New Project… and Labels… (issue #320) add a project and open the labels sheet.
+///   Page Setup… ⇧⌘P and Print… ⌘P print the window's list (``MacListPrinter``, audit F-20).
 /// - Edit: Undo ⌘Z and Redo ⇧⌘Z name the action ("Undo Complete"): every command is
 ///   registered with the window's `UndoManager` (``MacUndoRegistrar``), and the two
 ///   items take their titles from ``MacUndoMenu`` and act on the undo stack they name:
@@ -503,6 +526,25 @@ struct MacCommands: Commands {
             }
 
             Divider()
+        }
+
+        // File › Page Setup… and Print… (audit F-20): the list the window shows, laid out for
+        // paper (``MacListPrinter``), not a picture of the window.
+        CommandGroup(replacing: .printItem) {
+            Button {
+                NSApp.runPageLayout(nil)
+            } label: {
+                Text("Page Setup…", tableName: "Mac")
+            }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+
+            Button {
+                window?.run(.print)
+            } label: {
+                Text("Print…", tableName: "Mac")
+            }
+            .keyboardShortcut("p")
+            .disabled(!allows(.print))
         }
 
         CommandGroup(replacing: .undoRedo) {

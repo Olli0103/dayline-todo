@@ -64,6 +64,9 @@ final class QuickEntryController {
         case dockMenu
         /// The global keyboard shortcut from Settings (issue #309), pressed in any app.
         case globalShortcut
+        /// Services › New Task in Dayline, chosen in another app with text selected (audit
+        /// F-20, ``MacServices``).
+        case service
     }
 
     /// The panel's identifier, for UI tests and the accessibility tree.
@@ -119,15 +122,22 @@ final class QuickEntryController {
     }
 
     /// Shows the panel with the title focused, or brings it back if it is already
-    /// shown.
-    func show(from source: Source) {
-        Task { await present(from: source) }
+    /// shown. `title` goes into the title, after anything already typed there (Services).
+    func show(from source: Source, title: String? = nil) {
+        Task { await present(from: source, title: title) }
+    }
+
+    /// The panel's title once `text` is added to `typed`: the draft is never replaced, the
+    /// text follows it after a space.
+    static func title(_ typed: String, adding text: String) -> String {
+        let kept = typed.trimmingCharacters(in: .whitespaces)
+        return kept.isEmpty ? text : kept + " " + text
     }
 
     // MARK: - Showing and closing
 
-    /// ``show(from:)``, until the panel is on screen.
-    func present(from source: Source) async {
+    /// ``show(from:title:)``, until the panel is on screen.
+    func present(from source: Source, title: String? = nil) async {
         // Without a repository (signed out) the panel says so and offers to open the app,
         // rather than saving into a placeholder. A database that is still opening is not
         // "signed out": the panel waits for it.
@@ -137,6 +147,7 @@ final class QuickEntryController {
         if let repository = bridge.repository {
             let session = session ?? makeSession(on: repository)
             session.model.present(in: .inbox)
+            if let title { session.model.title = Self.title(session.model.title, adding: title) }
             content = .form
         } else {
             content = .signIn
@@ -168,7 +179,8 @@ final class QuickEntryController {
         guard let panel, panel.isVisible else { return }
         session?.flushDraft()
         removeContent(from: panel)
-        if returningFocus, openedFrom == .shortcut || openedFrom == .globalShortcut, NSApp.isActive,
+        if returningFocus, openedFrom == .shortcut || openedFrom == .globalShortcut || openedFrom == .service,
+            NSApp.isActive,
             let previous = activation.appActiveBeforeOpenTodo(activatedAround: openedAt)
         {
             NSApp.yieldActivation(to: previous)

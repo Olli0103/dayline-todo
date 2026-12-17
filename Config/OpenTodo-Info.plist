@@ -69,6 +69,30 @@
 	<!-- Calendar events in Today and Upcoming (issue #322): asked for only when the user turns
 	     on Settings › Today & Upcoming › Show Calendar Events. Read only, on the device.
 	     German text in App/Shared/InfoPlist.xcstrings. -->
+	<!-- Services › New Task in Dayline on the Mac (audit F-20): text selected in another app
+	     opens Quick Entry with it as the title (MacServices, MacServiceProvider.newTask). The
+	     empty NSRequiredContext makes the item show without being switched on in System
+	     Settings first. German title in App/macOS/ServicesMenu.xcstrings. iOS ignores this key. -->
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>New Task in Dayline</string>
+			</dict>
+			<key>NSMessage</key>
+			<string>newTask</string>
+			<key>NSPortName</key>
+			<string>Dayline</string>
+			<key>NSRequiredContext</key>
+			<dict/>
+			<key>NSSendTypes</key>
+			<array>
+				<string>public.utf8-plain-text</string>
+			</array>
+		</dict>
+	</array>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Dayline shows your calendars' events above your tasks in Today and Upcoming. It only reads them, on this device, and never sends them anywhere.</string>
 </dict>

@@ -35,6 +35,23 @@ struct TaskTreeTests {
         #expect(tree.rows(today).map(\.id) == expanded.map(\.id))
     }
 
+    /// File › Print on the Mac prints every open subtask, whichever the window shows (audit
+    /// F-20), without changing what the window shows.
+    @Test func printingExpandsEveryBranchAndKeepsTheWindowsOutline() {
+        let tree = TaskTree()
+        let parent = task("p")
+        let child = task("c", parent: "p")
+        let grandchild = task("g", parent: "c")
+        var done = task("d", parent: "p")
+        done.completedAt = Fixtures.referenceDate
+        tree.update([child, done, grandchild])
+        let today = [parent, task("other")]
+        let all = tree.rows(today, expandingAll: true)
+        #expect(all.map(\.id) == ["p", "c", "g", "other"])
+        #expect(all.map(\.depth) == [0, 1, 2, 0])
+        #expect(tree.rows(today).map(\.id) == ["p", "other"])
+    }
+
     @Test func missingParentsAndSeparateDays() {
         let tree = TaskTree()
         let parent = task("p")
