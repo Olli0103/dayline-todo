@@ -95,6 +95,8 @@ struct MacShell: View {
 
     @FocusState private var focus: MacFocus?
     @FocusState private var searchFocused: Bool
+    /// The search field's text, kept in step with the lists' search query.
+    @State private var searchText = ""
     @Environment(\.undoManager) private var undoManager
     @Environment(\.calendar) private var calendar
     @Environment(\.fixedNow) private var fixedNow
@@ -158,7 +160,11 @@ struct MacShell: View {
             .navigationTitle(title)
             .navigationSubtitle(subtitle)
             .frame(minWidth: 260)
-            .inspector(isPresented: inspectorPresentation) {
+            // The scene storage's own binding, not one made of closures: SwiftUI keeps the
+            // inspector's binding with the split view's columns, which can outlive the
+            // window's views, and a closure binding keeps the whole window (its lists, undo
+            // stack and repository) with them (rest of audit VM-1).
+            .inspector(isPresented: offersInspector ? $showsInspector : .constant(false)) {
                 MacInspector(
                     lists: lists,
                     taskID: selectedTaskID,
@@ -188,7 +194,14 @@ struct MacShell: View {
         }
         .structureDeletion($structureDeletion, structure: lists.structure)
         .structureFailureAlert($structureFailure)
-        .searchable(text: searchQuery, placement: .toolbar, prompt: Text("Search", tableName: "Mac"))
+        // The field gets a state's own binding, not one made of closures: SwiftUI keeps the
+        // search field's binding after its window closed, and a closure binding kept the
+        // whole window (its lists, undo stack and repository) with it (rest of audit VM-1).
+        .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search", tableName: "Mac"))
+        .onChange(of: searchText) { _, text in search(text) }
+        .onChange(of: lists.search.query) { _, query in
+            if searchText != query { searchText = query }
+        }
         // The store is searched once typing pauses; Return doesn't wait (#251).
         .onSubmit(of: .search) { lists.search.submit() }
         .searchFocused($searchFocused)
@@ -319,14 +332,6 @@ struct MacShell: View {
         return sidebarSelection == .today || sidebarSelection == .upcoming
     }
 
-    private var inspectorPresentation: Binding<Bool> {
-        Binding {
-            showsInspector && offersInspector
-        } set: { shown in
-            if offersInspector { showsInspector = shown }
-        }
-    }
-
     /// The Trash and the project overview list no task to inspect; search results do.
     private var offersInspector: Bool {
         isSearching || sidebarSelection?.hasInspector != false
@@ -453,14 +458,12 @@ struct MacShell: View {
         }
     }
 
-    private var searchQuery: Binding<String> {
-        Binding {
-            lists.search.query
-        } set: { query in
-            let wasSearching = isSearching
-            lists.search.query = query
-            if wasSearching != isSearching { selection = [] }
-        }
+    /// Searches for what the field says; starting or ending a search clears the selection.
+    private func search(_ text: String) {
+        guard lists.search.query != text else { return }
+        let wasSearching = isSearching
+        lists.search.query = text
+        if wasSearching != isSearching { selection = [] }
     }
 
     private func select(_ item: SidebarItem?) {
