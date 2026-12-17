@@ -602,10 +602,11 @@ private struct SidebarLabelIcon: View {
 /// The Add Task and Undo bar of the regular-width layout's list column (issue #382).
 ///
 /// It sits in the bottom bar slot (`safeAreaBar`) of each list of the column, the root
-/// and the pushed ones, like the selection toolbar and "Complete the parent too?": the
-/// list's content ends above it, so the last row scrolls clear of the bar, and rows that
-/// scroll under it get the scroll edge effect instead of showing through the glass. The
-/// bar is one Liquid Glass capsule.
+/// and the pushed ones, like "Complete the parent too?": the list's content ends above it,
+/// so the last row scrolls clear of the bar, and rows that scroll under it get the scroll
+/// edge effect instead of showing through the glass. The bar is one Liquid Glass capsule.
+/// In Select mode the selection toolbar takes its place in the same glass container, and
+/// the capsule morphs into the toolbar's buttons (``SelectionBarSlot``, WP-18).
 struct WideCaptureBar {
     /// The bar's content, or `nil` where the bar is off (a task detail, Trash).
     let accessory: PhoneAccessory?
@@ -626,22 +627,35 @@ extension View {
 
 private struct WideCaptureBarHost: ViewModifier {
     let bar: WideCaptureBar
-    /// Select mode has a bar of its own, and the two would stack (audit E-15/H-6).
-    @State private var isSelecting = false
+    /// Select mode's bar, which takes the Add Task capsule's place so the two don't stack
+    /// (audit E-15/H-6): the list hands it over instead of drawing it itself.
+    @State private var selectionBar = SelectionBarSlot()
+    @Namespace private var glass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
+        let motion = SelectionBarMotion(reduceMotion: reduceMotion)
         content
+            .environment(\.selectionBarSlot, selectionBar)
             .safeAreaBar(edge: .bottom) {
-                if let accessory = bar.accessory, !isSelecting {
-                    accessory
-                        .frame(maxWidth: 520, minHeight: 48)
-                        // Opaque with Reduce Transparency, outlined with Increase Contrast (#413).
-                        .controlSurface(in: .capsule, isInteractive: true)
-                        .padding(.horizontal, Spacing.l)
-                        .padding(.vertical, Spacing.s)
+                // One container: the capsule's glass turns into the selection bar's buttons
+                // and back (WP-18); with Reduce Motion the two fade.
+                GlassEffectContainer(spacing: 8) {
+                    if let selection = selectionBar.active {
+                        selection.toolbar(glass: SelectionGlass(namespace: glass, transition: motion.glassTransition))
+                    } else if let accessory = bar.accessory {
+                        accessory
+                            .frame(maxWidth: 520, minHeight: 48)
+                            // Opaque with Reduce Transparency, outlined with Increase Contrast (#413).
+                            .controlSurface(in: .capsule, isInteractive: true)
+                            .glassEffectID(motion.captureGlassID, in: glass)
+                            .glassEffectTransition(motion.glassTransition)
+                            .padding(.horizontal, Spacing.l)
+                            .padding(.vertical, Spacing.s)
+                    }
                 }
+                .animation(motion.animation, value: selectionBar.active == nil)
             }
-            .onPreferenceChange(TaskSelectionActiveKey.self) { isActive in isSelecting = isActive }
     }
 }
 #endif
