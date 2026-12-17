@@ -151,6 +151,8 @@ struct ProjectOverviewScreen: View {
                 Image(systemName: "plus")
             }
         }
+        // A symbol only in the toolbar: the pointer's tooltip names it (audit F-20).
+        .help(Text("Add Project", tableName: "Structure"))
         .accessibilityIdentifier("project-overview-add")
     }
 
@@ -227,6 +229,7 @@ struct ProjectOverviewScreen: View {
             }
             .menuIndicator(.hidden)
             .buttonStyle(.borderless)
+            .help(Text("Manage \(item.project.name)", tableName: "ProjectOverview"))
             .fixedSize()
             // A project the user may not manage keeps the column, so the bars line up.
             .opacity(isManaged ? 1 : 0)

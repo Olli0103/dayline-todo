@@ -57,6 +57,8 @@ struct SectionsEditorSheet: View {
                             .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.borderless)
+                        // A symbol only: the pointer's tooltip names it (audit F-20).
+                        .help(Text("Add Section", tableName: "Structure"))
                         .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityIdentifier("sections-add")
                     }
@@ -146,6 +148,8 @@ struct SectionsEditorSheet: View {
                 .labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
+            // Symbols only: the pointer's tooltips name them (audit F-20).
+            .help(Text("Rename", tableName: "Structure"))
             .accessibilityIdentifier("sections-rename-\(section.id.rawValue)")
             Button(role: .destructive) {
                 deletion = .section(section)
@@ -158,6 +162,7 @@ struct SectionsEditorSheet: View {
                 .labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
+            .help(Text("Delete", tableName: "Structure"))
             .accessibilityIdentifier("sections-delete-\(section.id.rawValue)")
         }
     }

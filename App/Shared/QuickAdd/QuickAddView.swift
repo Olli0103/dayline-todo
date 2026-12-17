@@ -493,6 +493,8 @@ struct QuickAddView: View {
                 .controlSize(.large)
                 .tint(Color.primary)
                 .modifier(BarGlyphSize())
+                // A symbol only (iPad pointer): the tooltip names it (audit F-20).
+                .help(Text("Cancel", tableName: "QuickAdd"))
         case .popover, .inline:
             button
                 .labelStyle(.titleOnly)
@@ -529,6 +531,7 @@ struct QuickAddView: View {
                 .buttonBorderShape(.circle)
                 .controlSize(.large)
                 .modifier(BarGlyphSize())
+                .help(Text("Add", tableName: "QuickAdd"))
         case .popover, .inline:
             button
                 .labelStyle(.titleOnly)

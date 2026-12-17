@@ -158,6 +158,8 @@ private struct ChipClearButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(clear.label)
+        // A symbol only: the pointer's tooltip names it, as VoiceOver does (audit F-20).
+        .help(clear.label)
         .accessibilityIdentifier(clear.identifier)
     }
 }
