@@ -265,6 +265,8 @@ struct MacTaskListColumn: View {
             rows(waiting ? group.waiting : group.tasks, context: .planned(group.group))
             if !group.waiting.isEmpty {
                 Button {
+                    // The tasks the switch hides leave the selection.
+                    selection = Self.selection(selection, hiding: waiting ? group.waiting : group.tasks)
                     if waiting {
                         showsWaiting.remove(group.group)
                     } else {
@@ -289,6 +291,12 @@ struct MacTaskListColumn: View {
         } header: {
             MacPlannedHeading(group: group.group, count: group.tasks.count)
         }
+    }
+
+    /// The selection after a planned group stopped showing `hidden`: without them, so the
+    /// Task menu never acts on a task that isn't shown (audit F-3).
+    static func selection(_ selection: Set<TaskID>, hiding hidden: [TaskItem]) -> Set<TaskID> {
+        selection.subtracting(hidden.map(\.id))
     }
 
     /// Assigned to me (issue #159, owner decision Q3): the open tasks assigned to the user

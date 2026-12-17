@@ -11,12 +11,13 @@ import OpenTodoFeatures
 /// point, such as a new comment, the command asks here and hands the key on.
 @MainActor
 enum MacSelectionKeys {
-    /// Runs `deleteSelection`, or deletes text when a field has the insertion point, or
-    /// does nothing under a sheet or a popover (``SelectionCommandRoute``).
+    /// Runs `deleteSelection`, or deletes text when ⌘⌫ was pressed in a field with the
+    /// insertion point, or does nothing under a sheet or a popover (``deleteRoute(isEditingText:isCovered:isKeyEquivalent:)``).
     static func delete(_ deleteSelection: () -> Void) {
         let keyWindow = NSApp.keyWindow
-        let route = SelectionCommandRoute.delete(
-            isEditingText: keyWindow?.firstResponder is NSText, isCovered: isCovered)
+        let route = deleteRoute(
+            isEditingText: keyWindow?.firstResponder is NSText, isCovered: isCovered,
+            isKeyEquivalent: NSApp.currentEvent?.type == .keyDown)
         switch route {
         case .selection:
             deleteSelection()
@@ -32,6 +33,15 @@ enum MacSelectionKeys {
     static func perform(_ command: () -> Void) {
         guard SelectionCommandRoute.command(isCovered: isCovered) == .selection else { return }
         command()
+    }
+
+    /// Where Delete goes. Only ⌘⌫ itself belongs to a text field with the insertion point:
+    /// Task › Delete chosen with the pointer means the selected tasks (audit F-13).
+    ///
+    /// - Parameter isKeyEquivalent: The command came from its key (⌘⌫), not from a click
+    ///   on the menu item.
+    static func deleteRoute(isEditingText: Bool, isCovered: Bool, isKeyEquivalent: Bool) -> SelectionCommandRoute {
+        SelectionCommandRoute.delete(isEditingText: isEditingText && isKeyEquivalent, isCovered: isCovered)
     }
 
     /// A sheet or a popover is the key window instead of the window it belongs to.
