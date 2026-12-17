@@ -1,4 +1,4 @@
-<!-- keywords: anmeldung fehlgeschlagen, login, token ungültig, erneut anmelden, abgelaufen, nicht erreichbar, cloudflare blockiert, sitzung, 401, geht nicht -->
+<!-- keywords: anmeldung fehlgeschlagen, login, token ungültig, erneut anmelden, abgelaufen, nicht erreichbar, cloudflare blockiert, sitzung, 401, geht nicht, oidc, passkey, identitätsanbieter, pocketid -->
 
 # Probleme bei der Anmeldung lösen
 
@@ -19,9 +19,13 @@ Kopiere das Token noch einmal, ohne Leerzeichen davor oder danach. Sagt Dayline 
 
 Mit Cloudflare Access endet deine Anmeldung nach einer Zeit, die der Betreiber des Servers festlegt. Wähle in der Meldung **Anmelden** und melde dich neu an. Was du inzwischen geändert hast, wird danach gesendet.
 
+## Passkeys oder dein eigener Anbieter funktionieren nicht
+
+Wähle **Im Browser fortfahren**. Das klappt mit jeder Anmeldeart deines Servers. Passkeys und Google funktionieren in der Anmeldung in der App nicht, ein Anbieter mit Passkeys wie PocketID braucht also den Browser. Danach fragt Cloudflare dich im Browser vielleicht, ob du die Anmeldung bestätigst.
+
 ## Die Seite im Browser hängt
 
-Lade die Seite im Browser neu. Du kannst auch abbrechen und **Mit E-Mail-Code anmelden** wählen, das in der App bleibt. Google funktioniert nur im Browser.
+Lade die Seite im Browser neu. Du kannst auch abbrechen und **Mit E-Mail-Code anmelden** wählen, das in der App bleibt. Google und Passkeys funktionieren nur im Browser.
 
 ## Cloudflare blockiert die App
 
