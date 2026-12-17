@@ -109,8 +109,8 @@ struct MacPrintAndServicesTests {
         let services = MacServices()
         let first = Self.commands()
         let second = Self.commands()
-        var selection: String? = "Buy milk"
-        first.provideServicesText { selection }
+        let selection = ServicesSelection("Buy milk")
+        first.provideServicesText { selection.text }
         second.provideServicesText { "Other window" }
 
         // No active window: nothing to send, so the text services are dimmed.
@@ -122,7 +122,7 @@ struct MacPrintAndServicesTests {
         #expect(services.requestor(sendType: .fileURL, returnType: nil) == nil)
         #expect(services.requestor(sendType: .string, returnType: .string) == nil)
 
-        selection = "Buy milk\n  2 litres"
+        selection.text = "Buy milk\n  2 litres"
         let pasteboard = NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         #expect(services.writeSelection(to: pasteboard, types: [.string]))
@@ -135,7 +135,7 @@ struct MacPrintAndServicesTests {
         #expect(pasteboard.string(forType: .string) == "Other window")
 
         // Without a selection there is nothing to send.
-        selection = nil
+        selection.text = nil
         services.window(first, appearsActive: true)
         #expect(services.requestor(sendType: .string, returnType: nil) == nil)
         #expect(!services.writeSelection(to: pasteboard, types: [.string]))
@@ -213,6 +213,14 @@ struct MacPrintAndServicesTests {
         #expect(message.length > 0)
         #expect(opened.titles.isEmpty)
     }
+}
+
+/// The first window's selected tasks as text, changed while the test runs.
+@MainActor
+private final class ServicesSelection {
+    var text: String?
+
+    init(_ text: String?) { self.text = text }
 }
 
 /// What ``MacServiceProvider`` asked Quick Entry to open.
