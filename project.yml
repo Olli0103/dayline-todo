@@ -67,6 +67,11 @@ targets:
       base:
         PRODUCT_NAME: Dayline
         PRODUCT_MODULE_NAME: OpenTodo
+        # A warning fails the build of every shipped target: the app, its extensions, the
+        # Watch app and its complication (WP-16; docs/workflow.md, "CI"). The package's own
+        # targets are held to it by the full matrix's package tests on macOS
+        # (swift test -Xswiftc -warnings-as-errors).
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_APP)
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodo-Info.plist
@@ -140,6 +145,7 @@ targets:
       base:
         PRODUCT_NAME: OpenTodoWatch
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WATCH)
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         GENERATE_INFOPLIST_FILE: YES
         # The Watch's App Group (OpenTodoAppGroup), shared with the complication (audit G-20).
         INFOPLIST_FILE: Config/OpenTodoWatch-Info.plist
@@ -185,6 +191,7 @@ targets:
       base:
         PRODUCT_NAME: OpenTodoWidgets
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WIDGETS)
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoWidgets-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Dayline
@@ -230,6 +237,7 @@ targets:
       base:
         PRODUCT_NAME: OpenTodoShare
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_SHARE)
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoShare-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Dayline
@@ -265,6 +273,7 @@ targets:
       base:
         PRODUCT_NAME: OpenTodoWatchComplication
         PRODUCT_BUNDLE_IDENTIFIER: $(PRODUCT_BUNDLE_IDENTIFIER_WATCH_COMPLICATION)
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_FILE: Config/OpenTodoWatchComplication-Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Dayline
