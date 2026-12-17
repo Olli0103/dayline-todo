@@ -26,19 +26,20 @@ struct TaskOutlineRow<Content: View>: View {
         }
     }
 
-    /// What VoiceOver reads for the subtasks' toggle: "1/3, Expanded".
+    /// What VoiceOver reads for the subtasks' toggle: "1 of 3 done, Expanded", not "1/3",
+    /// which it reads as a fraction (audit H-11).
     static func disclosureValue(done: Int, total: Int, isExpanded: Bool, locale: Locale) -> String {
         let state = Bundle.main.localizedString(
             forKey: isExpanded ? "Expanded" : "Collapsed", value: nil, table: "QuickAdd",
             localizations: [locale.language])
-        return "\(done)/\(total), \(state)"
+        return "\(SubtaskProgress.spokenText(done: done, total: total, locale: locale)), \(state)"
     }
 
     private var outline: some View {
         HStack(spacing: 6) {
             content()
             if entry.total > 0 {
-                let count = Text(verbatim: "\(entry.done)/\(entry.total)")
+                let count = Text(verbatim: SubtaskProgress.text(done: entry.done, total: entry.total))
                 let progress =
                     count
                     .font(.subheadline.monospacedDigit())
@@ -76,7 +77,10 @@ struct TaskOutlineRow<Content: View>: View {
                 } else {
                     progress.foregroundStyle(.secondaryText)
                         .accessibilityLabel(Text("Subtasks", tableName: "TaskDetail"))
-                        .accessibilityValue(count)
+                        .accessibilityValue(
+                            Text(
+                                verbatim: SubtaskProgress.spokenText(
+                                    done: entry.done, total: entry.total, locale: locale)))
                 }
             }
         }

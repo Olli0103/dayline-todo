@@ -50,6 +50,9 @@ enum DesignString: String, CaseIterable, Sendable {
     case overdueGroupSince = "Since %@"
     /// A project's progress ring for VoiceOver. The argument is a formatted percentage.
     case projectProgress = "%@ complete"
+    /// A parent's subtasks for VoiceOver, shown as "1/3" (audit H-11). The arguments are
+    /// the done subtasks and all of them.
+    case subtaskProgress = "%lld of %lld done"
     /// The short form of "Overdue since yesterday", for a row too narrow for the full
     /// text (``DuePresentation/shortText``).
     case overdueShortOneDay = "1 day overdue"
