@@ -338,8 +338,7 @@ struct TaskRowAnatomyTests {
     }
 }
 
-/// Status text keeps 4.5:1 in light mode (issue #54). Dark mode uses the system
-/// colours, measured in the snapshot references.
+/// Status text keeps 4.5:1 in light mode (issue #54) and in dark mode (audit H-1).
 @Suite("Status text contrast")
 struct StatusPaletteTests {
     static let white = SRGBColor(hex: 0xFFFFFF)
@@ -358,6 +357,46 @@ struct StatusPaletteTests {
             let standard = StatusPalette.light(role, increasedContrast: false)
             let increased = StatusPalette.light(role, increasedContrast: true)
             #expect(increased.contrastRatio(with: Self.white) > standard.contrastRatio(with: Self.white))
+        }
+    }
+
+    /// The red family in dark mode (audit H-1): system red (#FF4245) reaches 4.5:1 only
+    /// on #1C1C1E, not on the secondary and tertiary backgrounds of sheets and forms or on
+    /// the Mac's #323232.
+    @Test("Dark red reaches 4.5:1 on every dark background, with and without Increase Contrast")
+    func darkRed() throws {
+        let systemRed = SRGBColor(hex: 0xFF4245)
+        #expect(systemRed.contrastRatio(with: SRGBColor(hex: 0x3A3A3C)) < 4.5, "the reason for the tint")
+        for background in [0x2C2C2E, 0x3A3A3C, 0x323232].map(SRGBColor.init(hex:)) {
+            #expect(StatusPalette.darkBackgrounds.contains(background), "\(background)")
+        }
+        for role in [StatusRole.overdue, .error] {
+            for increased in [false, true] {
+                let tint = try #require(StatusPalette.dark(role, increasedContrast: increased))
+                for background in StatusPalette.darkBackgrounds {
+                    let ratio = tint.contrastRatio(with: background)
+                    #expect(ratio >= 4.5, "\(role) increased=\(increased) \(tint) on \(background): \(ratio)")
+                }
+            }
+            // Increase Contrast is never weaker than standard.
+            let standard = try #require(StatusPalette.dark(role, increasedContrast: false))
+            let increased = try #require(StatusPalette.dark(role, increasedContrast: true))
+            let tertiary = SRGBColor(hex: 0x3A3A3C)
+            #expect(increased.contrastRatio(with: tertiary) > standard.contrastRatio(with: tertiary))
+        }
+    }
+
+    /// The orange family keeps the system colour in dark mode: as iOS 26 and later and the
+    /// Mac draw it, it already reaches 4.5:1 on every dark background.
+    @Test("Dark mode keeps system orange, which reaches 4.5:1 already")
+    func darkOrange() {
+        #expect(StatusPalette.dark(.attention, increasedContrast: false) == nil)
+        #expect(StatusPalette.dark(.attention, increasedContrast: true) == nil)
+        for orange in [SRGBColor(hex: 0xFF9230), PriorityPalette.orangeDark] {
+            for background in StatusPalette.darkBackgrounds {
+                let ratio = orange.contrastRatio(with: background)
+                #expect(ratio >= 4.5, "\(orange) on \(background): \(ratio)")
+            }
         }
     }
 

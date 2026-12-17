@@ -6,9 +6,12 @@ import SwiftUI
 /// (``StatusRole/error``), with a contrast of at
 /// least 4.5:1 in light and dark mode, with and without Increase Contrast.
 ///
-/// Dark mode uses system red and orange, which already reach that and adapt to
-/// Increase Contrast. Light mode uses the darker tints of ``StatusPalette``, chosen
-/// per contrast setting. Colour only adds to text that says the same thing.
+/// Light mode uses the darker tints of ``StatusPalette``, chosen per contrast setting.
+/// Dark mode uses its lighter red, also per contrast setting: system red reaches 4.5:1
+/// only on `#1C1C1E`, not on the backgrounds of sheets and forms or on the Mac (audit
+/// H-1). The orange family stays system orange there, which reaches 4.5:1 on every dark
+/// background and adapts to Increase Contrast by itself. Colour only adds to text that
+/// says the same thing.
 ///
 /// ```swift
 /// Text("Overdue since yesterday").foregroundStyle(StatusTint(.overdue))
@@ -21,10 +24,15 @@ public struct StatusTint: ShapeStyle {
     }
 
     public func resolve(in environment: EnvironmentValues) -> Color {
-        guard environment.colorScheme == .light else {
-            return role == .attention ? Color.orange : Color.red
+        let increasedContrast = environment.colorSchemeContrast == .increased
+        let tint: SRGBColor
+        if environment.colorScheme == .light {
+            tint = StatusPalette.light(role, increasedContrast: increasedContrast)
+        } else if let dark = StatusPalette.dark(role, increasedContrast: increasedContrast) {
+            tint = dark
+        } else {
+            return Color.orange
         }
-        let tint = StatusPalette.light(role, increasedContrast: environment.colorSchemeContrast == .increased)
         return Color(.sRGB, red: tint.red, green: tint.green, blue: tint.blue)
     }
 }

@@ -154,12 +154,18 @@ private struct ShareForm: View {
     }
 }
 
-/// An error in red at 4.5:1 or more in light mode, where system red is 3.6:1 on white: the
-/// design system's `StatusTint(.error)`, which this extension does not link.
+/// An error in red at 4.5:1 or more in light and dark mode, where system red is 3.6:1 on
+/// white and 4.06:1 on the sheet's dark rows (#2C2C2E): the design system's
+/// `StatusTint(.error)` (`StatusPalette`), which this extension does not link.
 private struct ErrorText: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
-        guard environment.colorScheme == .light else { return .red }
-        return environment.colorSchemeContrast == .increased
+        let increased = environment.colorSchemeContrast == .increased
+        guard environment.colorScheme == .light else {
+            return increased
+                ? Color(.sRGB, red: 1, green: 0x99 / 255, blue: 0x99 / 255)
+                : Color(.sRGB, red: 1, green: 0x80 / 255, blue: 0x80 / 255)
+        }
+        return increased
             ? Color(.sRGB, red: 0xB0 / 255, green: 0, blue: 0x0D / 255)
             : Color(.sRGB, red: 0xD7 / 255, green: 0, blue: 0x15 / 255)
     }
