@@ -7,12 +7,34 @@ import OpenTodoModel
 /// Rules: a migration that shipped is never edited; changes go into a new migration
 /// appended at the end (`v2`, `v3`, …) with a test that migrates a database created
 /// by the previous version.
+///
+/// A migration that only adds indexes is named with ``indexOnlySuffix`` (`v20-index`), so
+/// that a version without it still opens the database it wrote (audit A-6): a TestFlight
+/// build rolled back keeps working, and SQLite keeps the index up to date while the older
+/// version writes. Such a migration runs nothing but `CREATE INDEX`, and each index is not
+/// unique, indexes columns only (no expression) and uses SQLite's own collations: an older
+/// version cannot write a row that breaks it (`IndexOnlyMigrationTests`). Everything else,
+/// a unique index included, is a plain migration, which locks out the versions before it.
+/// The versions up to `v19` refuse every migration they do not know, `-index` ones too.
 enum SQLiteSchema {
     /// Every migration, in order.
     static let migrationIdentifiers = [
         "v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9", "v10", "v11", "v12",
         "v13", "v14", "v15", "v16", "v17", "v18", "v19",
     ]
+
+    /// The end of the identifier of a migration that only adds indexes (`v20-index`).
+    static let indexOnlySuffix = "-index"
+
+    /// `true` when `identifier` names a migration that only adds indexes.
+    static func isIndexOnly(_ identifier: String) -> Bool { identifier.hasSuffix(indexOnlySuffix) }
+
+    /// `true` when the database names a migration of a newer version that this version
+    /// cannot work with: one it does not know that adds more than indexes.
+    static func isSuperseded(_ db: Database, by migrator: DatabaseMigrator) throws -> Bool {
+        let known = Set(migrator.migrations)
+        return try migrator.appliedIdentifiers(db).contains { !known.contains($0) && !isIndexOnly($0) }
+    }
 
     static func migrator(deviceID: @escaping @Sendable () -> String) -> DatabaseMigrator {
         var migrator = DatabaseMigrator()

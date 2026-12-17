@@ -111,7 +111,9 @@ public final class SQLiteLocalStore: LocalStore {
     /// - the applied migrations cannot be read: ``DatabaseProblem/openFailed``;
     /// - the database names a migration this version does not know, so a newer version
     ///   wrote it: ``DatabaseProblem/newerSchema``, checked before any migration runs
-    ///   (GRDB itself would ignore the unknown names and go on);
+    ///   (GRDB itself would ignore the unknown names and go on). A newer migration that only
+    ///   adds indexes (``SQLiteSchema/indexOnlySuffix``) is no reason: this version reads
+    ///   and writes the database as before, and SQLite keeps the index (audit A-6);
     /// - a migration fails: ``DatabaseProblem/migrationFailed``. Each migration runs in its
     ///   own transaction, so the failed one is rolled back and the earlier ones stay. The
     ///   unsent changes are then counted in the outbox, which every schema since `v1` has.
@@ -119,7 +121,7 @@ public final class SQLiteLocalStore: LocalStore {
         let migrator = SQLiteSchema.migrator(deviceID: { SyncCheckpoint.makeDeviceID() })
         let isNewer: Bool
         do {
-            isNewer = try writer.read { db in try migrator.hasBeenSuperseded(db) }
+            isNewer = try writer.read { db in try SQLiteSchema.isSuperseded(db, by: migrator) }
         } catch {
             throw DatabaseUnavailable(.openFailed)
         }

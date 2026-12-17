@@ -13,8 +13,8 @@ public enum DatabaseProblem: String, Hashable, Sendable, CaseIterable {
     /// failed was rolled back, so the database is as the last version left it.
     case migrationFailed
     /// The database was written by a newer version of the app: it names schema migrations
-    /// this version does not know. This version runs no migration on it and writes to none
-    /// of its tables.
+    /// this version does not know, other than ones that only add indexes. This version runs
+    /// no migration on it and writes to none of its tables.
     case newerSchema
 }
 
