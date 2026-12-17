@@ -690,44 +690,55 @@ struct ScreenSnapshotTests {
         try await todayWidget(.large, variant)
     }
 
+    // The tinted and clear Home Screens draw a widget in the accented rendering mode: the
+    // system removes its background and draws its content in one colour, keeping only its
+    // opacity (the circles, "Today" and Add as the accent group in the tint, the rest in
+    // white). The view is drawn with `widgetRenderingMode` set to `.accented`, as WidgetKit
+    // sets it, and the system's drawing is approximated (``TodayWidgetHomeScreen``): the
+    // content as a mask filled with one colour, on a stand-in for the Home Screen's glass.
+    // No circle keeps its priority colour, so the priority must be in words, "P1" and "P2"
+    // beside the circles (December 2026 audit, H-9).
+
+    @Test("Large Today widget on a tinted Home Screen")
+    func todayWidgetTinted() async throws {
+        try await todayWidget(.large, .dark, appearance: .tinted)
+    }
+
+    @Test("Large Today widget on a clear Home Screen")
+    func todayWidgetClear() async throws {
+        try await todayWidget(.large, .dark, appearance: .clear)
+    }
+
+    /// How the Home Screen draws the widget (``todayWidgetTinted()``).
+    enum TodayWidgetAppearance {
+        case fullColor, tinted, clear
+    }
+
     private func todayWidget(
-        _ size: TodayWidgetSize, _ variant: ScreenVariant, testName: String = #function
+        _ size: TodayWidgetSize, _ variant: ScreenVariant, appearance: TodayWidgetAppearance = .fullColor,
+        testName: String = #function
     ) async throws {
         let fixture = ScreenFixture()
-        let plugIns = try #require(Bundle.main.builtInPlugInsURL)
-        let strings = try #require(Bundle(url: plugIns.appendingPathComponent("OpenTodoWidgets.appex")))
+        let strings = try ScreenFixture.widgetStrings()
         // Twelve rows, the long title among the first, and 112 open tasks in all.
-        let keys: [Fixtures.SampleTask] = [
-            .expenseReport, .renewPassport, .longTitle, .callPlumber, .standUpNotes, .tokyoCall, .buyMilk,
-            .labelBoxes, .onboardingGuide, .weekendIdeas, .electricityBill, .prepareSlides,
-        ]
-        let rows = keys.enumerated().map { index, key in
-            let task = fixture.task(key)
-            return WidgetTodayContent.Row(
-                id: task.id, title: task.title, due: task.due, deadline: task.deadline, isOverdue: index < 2,
-                isEvening: false, priority: task.priority, isCompleted: false, canComplete: index != 4)
-        }
         let content = WidgetTodayContent(
-            status: .ready, rows: rows, openCount: 112, updatedAt: Fixtures.referenceDate)
-        let frame =
-            switch size {
-            case .small: CGSize(width: 170, height: 170)
-            case .medium: CGSize(width: 364, height: 170)
-            case .large: CGSize(width: 364, height: 382)
-            }
+            status: .ready, rows: fixture.todayWidgetRows(), openCount: 112, updatedAt: Fixtures.referenceDate)
+        let frame = size.widgetFrame
         let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         let widget = TodayWidgetContentView(
             content: content, date: Fixtures.referenceDate, size: size, bundle: strings, calendar: fixture.calendar
         ) { _, circle in
             circle
         }
-        .padding(16)
+        .padding(TodayWidgetSize.margin)
+        .environment(\.widgetRenderingMode, appearance == .fullColor ? .fullColor : .accented)
+        .modifier(TodayWidgetHomeScreen(appearance: appearance))
         .frame(width: frame.width, height: frame.height)
-        .background(Color(uiColor: .secondarySystemBackground))
+        .background { TodayWidgetHomeScreen.background(appearance) }
         .clipShape(shape)
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(uiColor: .systemBackground))
+        .background { TodayWidgetHomeScreen.wallpaper(appearance) }
         try await snapshot(widget, fixture, variant, staticLayout: true, testName: testName)
     }
 

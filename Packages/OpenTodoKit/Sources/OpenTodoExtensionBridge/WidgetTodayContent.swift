@@ -71,10 +71,14 @@ public struct WidgetTodayContent: Hashable, Sendable {
     public var updatedAt: Date?
     /// Whether the state is of today, of an earlier day but covers today, or too old for it.
     public var freshness: TodaySnapshot.Freshness
+    /// The account's day start from the app's state (``TodaySnapshot/dayStart``): which day
+    /// a due line calls today. Before it, the previous day is still today, as in the app's
+    /// Today list. Midnight unless ``status`` is ready.
+    public var dayStart: DayStart
 
     public init(
         status: Status, account: SharedAccount? = nil, rows: [Row] = [], openCount: Int = 0, updatedAt: Date? = nil,
-        freshness: TodaySnapshot.Freshness = .current
+        freshness: TodaySnapshot.Freshness = .current, dayStart: DayStart = .midnight
     ) {
         self.status = status
         self.account = status == .ready ? account : nil
@@ -82,6 +86,7 @@ public struct WidgetTodayContent: Hashable, Sendable {
         self.openCount = openCount
         self.updatedAt = updatedAt
         self.freshness = freshness
+        self.dayStart = status == .ready ? dayStart : .midnight
     }
 
     /// The content at `now`.
@@ -117,7 +122,13 @@ public struct WidgetTodayContent: Hashable, Sendable {
         let openCount = rows.count { !$0.isCompleted } + snapshot.hiddenCount
         return WidgetTodayContent(
             status: .ready, account: account, rows: rows, openCount: openCount, updatedAt: state.today.generatedAt,
-            freshness: state.today.freshness(now: now, calendar: calendar))
+            freshness: state.today.freshness(now: now, calendar: calendar), dayStart: state.today.dayStart)
+    }
+
+    /// The account's day at `now` (``dayStart``): the day the list is of, which a due line
+    /// on it leaves unsaid.
+    public func today(at now: Date, calendar: Calendar) -> CalendarDay {
+        dayStart.day(of: now, in: calendar)
     }
 
     /// When the app built the state, as shown at `now`: the time, with the date on another day
