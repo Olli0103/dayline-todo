@@ -114,6 +114,28 @@ struct BlockedRequestRecoveryTests {
         #expect(server.values("task", "held")["completed_at"] == .number(1_773_223_300_000))
     }
 
+    @Test("A clock set back does not hold the changes of a blocked request back for a day")
+    func clockSetBackKeepsReleaseWait() async throws {
+        let server = FakeSyncServer()
+        let blocks = Mutex(true)
+        // A proxy that answers every request carrying ops with an HTML page, for a while.
+        let transport = BlockingTransport(server: server) { request in
+            blocks.withLock { $0 } && !request.ops.isEmpty ? .contract() : nil
+        }
+        let device = Device("opentodo-apple:device-a")
+        let engine = device.engine(transport)
+        try await device.createTask("t", title: "Held")
+        #expect(await engine.sync().outcome == .stopped(.contract()))
+
+        // The block is gone, the clock is set back by a day, and the 20 s wait passes.
+        blocks.withLock { $0 = false }
+        device.clock.adjustWallClock(by: -86_400)
+        device.clock.advance(by: 20)
+        #expect(await engine.sync().outcome == .completed)
+        #expect(try await device.store.pendingOps(.all, limit: nil).isEmpty)
+        #expect(server.values("task", "t")["title"] == .string("Held"))
+    }
+
     @Test("A block that stays is probed without ops: nothing is resent and no run loops")
     func persistentBlock() async throws {
         let server = FakeSyncServer()

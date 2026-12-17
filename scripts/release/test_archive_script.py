@@ -138,7 +138,7 @@ sys.exit(64)
 '''
 
 FAKE_CODESIGN = r'''
-import plistlib, sys
+import os, plistlib, sys
 from pathlib import Path
 
 bundle = Path(sys.argv[-1])
@@ -153,7 +153,11 @@ if is_mac:
         entitlements["com.apple.security.network.client"] = True
         # No application identifier: like a real archive made with automatic signing, the app is
         # signed for development without a provisioning profile. The App Store Connect export
-        # signs it again with a distribution profile, which adds the identifier.
+        # signs it again with a distribution profile, which adds the identifier. The app's own
+        # Keychain access group is there already (App/OpenTodo-Mac.entitlements, Release): no
+        # export adds it (audit I-2). FAKE_NO_KEYCHAIN_GROUP=1 leaves it out.
+        if os.environ.get("FAKE_NO_KEYCHAIN_GROUP") != "1":
+            entitlements["keychain-access-groups"] = ["ABCDE12345." + info["CFBundleIdentifier"]]
 sys.stdout.buffer.write(plistlib.dumps(entitlements))
 '''
 
@@ -262,10 +266,22 @@ class ArchiveScriptTests(unittest.TestCase):
         values = plistlib.loads(options.read_bytes())
         self.assertEqual(values["method"], "app-store-connect")
         options.write_bytes(plistlib.dumps({**values, "method": "developer-id"}))
-        result = self.run_script("--build-number", BUILD, "--platform", "macos")
+        # Neither an application identifier nor a Keychain access group, which would count too.
+        result = self.run_script("--build-number", BUILD, "--platform", "macos", FAKE_NO_KEYCHAIN_GROUP="1")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("FAIL  macos: app is signed with an application identifier", result.stdout)
         self.assertEqual(self.xcodebuild_calls("-exportArchive"), [])
+
+    def test_mac_archive_without_a_keychain_access_group_fails_before_the_export(self) -> None:
+        # Audit I-2: with the App Store Connect export (the default) the archive's missing
+        # application identifier is left to the export, but its missing Keychain access group is
+        # not: the export keeps the archive's entitlements. Nothing is exported or uploaded.
+        result = self.run_script("--build-number", BUILD, "--platform", "macos", FAKE_NO_KEYCHAIN_GROUP="1")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("skip  macos: app is signed with an application identifier", result.stdout)
+        self.assertIn("FAIL  macos: app declares a Keychain access group", result.stdout)
+        self.assertEqual(self.xcodebuild_calls("-exportArchive"), [])
+        self.assert_signing_values_hidden(result)
 
     def test_without_an_expected_bundle_id_the_comparison_is_reported_as_skipped(self) -> None:
         result = self.run_script("--build-number", BUILD, "--platform", "macos")

@@ -68,6 +68,7 @@ struct OpenTodoWatchApp: App {
     var body: some Scene {
         WindowGroup {
             todayView
+                .watchAppearance()
                 .sensoryFeedback(.success, trigger: model.savedFeedback)
                 .sensoryFeedback(.error, trigger: model.failureFeedback)
                 .task {

@@ -39,11 +39,10 @@ public struct LocalQuickAddParser: QuickAddDeviceReading {
 
     public func parse(_ line: String) async throws -> QuickAddParseResult? {
         try Task.checkCancellation()
-        // Due dates use Gregorian components. Keep the device's zone even if it displays another calendar.
-        let calendar = calendar.storage
-        let now = now()
-        let dayStart = DayStart(minutes: dayStartMinutes())
-        let today = dayStart.day(of: now, in: calendar)
+        // The same today as the server is sent (``DayStart/quickAddMoment(at:in:)``). Due
+        // dates use Gregorian components in the device's zone, whatever calendar it displays.
+        let moment = DayStart(minutes: dayStartMinutes()).quickAddMoment(at: now(), in: calendar)
+        let (calendar, now, dayStart, today) = (moment.calendar, moment.now, moment.dayStart, moment.today)
         let grammar = LocalQuickAddGrammar(line: line, today: today, now: now, calendar: calendar)
         var phrases = grammar.phrases()
 

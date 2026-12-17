@@ -265,7 +265,7 @@ extension AccountCoordinator {
         try AccountManager.excludeFromBackupOnDisk(directory)
         let network = URLSessionTransport()
         #if canImport(Security)
-        let credentials = KeychainCredentialStore(service: "Dayline Labs multi-server credentials")
+        let credentials = KeychainCredentialStore(service: RetiredLabsCredentials.service)
         let manager = AccountManager(
             registry: LiveAccounts.registry(in: directory), credentials: credentials, presenter: presenter,
             transport: network, dataDirectory: directory.appendingPathComponent("Accounts", isDirectory: true),

@@ -560,19 +560,19 @@
         }
       }
     },
-    "Dayline shows invented tasks and projects. They stay on this device, and changes to them aren't kept when Dayline quits.": {
+    "Dayline shows sample tasks and projects. They stay on this device, and changes to them aren't kept when Dayline quits.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dayline zeigt erfundene Aufgaben und Projekte. Sie bleiben auf diesem Gerät, und Änderungen daran gehen verloren, wenn Dayline beendet wird."
+            "value": "Dayline zeigt Beispielaufgaben und -projekte. Sie bleiben auf diesem Gerät, und Änderungen daran gehen verloren, wenn Dayline beendet wird."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dayline shows invented tasks and projects. They stay on this device, and changes to them aren't kept when Dayline quits."
+            "value": "Dayline shows sample tasks and projects. They stay on this device, and changes to them aren't kept when Dayline quits."
           }
         }
       }
@@ -866,19 +866,19 @@
         }
       }
     },
-    "Invented tasks on this device only. Nothing is sent anywhere.": {
+    "Sample tasks on this device only. Nothing is sent anywhere.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Erfundene Aufgaben, nur auf diesem Gerät. Nichts wird irgendwohin gesendet."
+            "value": "Beispielaufgaben, nur auf diesem Gerät. Nichts wird irgendwohin gesendet."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Invented tasks on this device only. Nothing is sent anywhere."
+            "value": "Sample tasks on this device only. Nothing is sent anywhere."
           }
         }
       }

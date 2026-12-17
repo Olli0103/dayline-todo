@@ -9,7 +9,8 @@ import Synchronization
 /// the series and the highest number it may have used; numbers are reserved in blocks, so
 /// the file is not written for every snapshot, and a restart skips the rest of a block.
 /// When the stored count is missing, unreadable or cannot be saved, a new random series
-/// starts, which the Watch accepts at once (``TodaySnapshot/supersedes(_:)``); that is
+/// starts, which the Watch takes from its first snapshot on, as long as it is not older by
+/// the clock than the one the Watch shows (``TodaySnapshot/supersedes(_:now:)``); that is
 /// always safe, so the file needs no backup and is best kept out of one: a count restored
 /// from an old backup would run behind the Watch's.
 public final class WatchSnapshotSequence: Sendable {

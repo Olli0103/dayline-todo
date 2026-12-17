@@ -24,8 +24,9 @@ struct URLSessionResponseLimitTests {
 
         let error = await caught { _ = try await client.send(endpoint) }
         #expect(decodes.withLock { $0 } == 0)
-        #expect(error as? AppError == .offline)
-        #expect((error as? AppError)?.isTransient == true)
+        // The server was reached: a reply over the limit is not `offline`.
+        #expect(error as? AppError == .contract())
+        #expect((error as? AppError)?.isTransient == false)
 
         let recovery = Endpoint(
             method: .get, path: "/api/v1/health", query: [QueryItem("bytes", "1048576")], decode: decode)

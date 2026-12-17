@@ -8,22 +8,46 @@ import Synchronization
 @testable import OpenTodoSync
 
 /// A clock the test moves by hand; sleeping returns at once unless a ``ManualSleeper``
-/// is used.
+/// is used. It has a wall clock and a monotonic clock: time that passes moves both, a
+/// user or a time server that sets the device's clock moves only the wall clock.
 final class TestClock: Sendable {
-    private let date: Mutex<Date>
-
-    init(_ date: Date = Fixtures.referenceDate) {
-        self.date = Mutex(date)
+    private struct Time {
+        var date: Date
+        var elapsed: Duration
     }
 
-    var now: Date { date.withLock { $0 } }
+    private let time: Mutex<Time>
+    /// Where the monotonic clock starts.
+    private let origin = ContinuousClock.now
 
+    init(_ date: Date = Fixtures.referenceDate) {
+        self.time = Mutex(Time(date: date, elapsed: .zero))
+    }
+
+    var now: Date { time.withLock { $0.date } }
+    var monotonicNow: ContinuousClock.Instant { origin.advanced(by: time.withLock { $0.elapsed }) }
+
+    /// Time passes: both clocks move. Time never runs backwards, so a negative value only
+    /// sets the wall clock back, as ``adjustWallClock(by:)`` does.
     func advance(by seconds: TimeInterval) {
-        date.withLock { $0 = $0.addingTimeInterval(seconds) }
+        time.withLock { time in
+            time.date = time.date.addingTimeInterval(seconds)
+            time.elapsed += .seconds(max(0, seconds))
+        }
+    }
+
+    /// The user or a time server sets the device's clock: the monotonic clock stays.
+    func adjustWallClock(by seconds: TimeInterval) {
+        time.withLock { $0.date = $0.date.addingTimeInterval(seconds) }
     }
 
     var engineClock: SyncEngineClock {
-        SyncEngineClock(now: { self.now }, sleep: { _ in })
+        engineClock(sleep: { _ in })
+    }
+
+    /// Both clocks of this one, sleeping with `sleep` (a ``ManualSleeper``'s).
+    func engineClock(sleep: @escaping @Sendable (TimeInterval) async throws -> Void) -> SyncEngineClock {
+        SyncEngineClock(now: { self.now }, monotonicNow: { self.monotonicNow }, sleep: sleep)
     }
 }
 

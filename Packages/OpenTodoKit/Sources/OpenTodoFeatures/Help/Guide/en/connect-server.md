@@ -1,4 +1,4 @@
-<!-- keywords: login, sign in, api token, cloudflare, url, account, http, https, service token, sign out -->
+<!-- keywords: login, sign in, api token, cloudflare, url, account, http, https, service token, sign out, oidc, passkey, identity provider, pocketid, keycloak, authentik -->
 
 # Connect your server
 
@@ -20,7 +20,7 @@ Dayline then loads a copy of your tasks onto this device. Repeat these steps on 
 
 ## If Cloudflare Access protects your server
 
-Dayline notices the protection and asks how to get past it. **Sign In with Cloudflare** opens your browser, for example for Google or GitHub. **Sign In with Email Code** opens the login inside the app. With a service token from the server's owner, choose **Use Service Token**. You still need your OpenTodo token afterwards.
+Dayline notices the protection and asks how to get past it. **Continue in Browser** opens the login in your browser. It works with every sign-in method of your server, such as Google, GitHub, passkeys or your own identity provider like PocketID, Authentik or Keycloak. **Sign In with Email Code** opens the login inside the app, for a one-time PIN by email. With a service token from the server's owner, choose **Use Service Token**. You still need your OpenTodo token afterwards.
 
 > [!IMPORTANT]
 > Addresses that start with `http://` work only for servers in your local network. That connection isn't encrypted, so use it only in a network you trust.

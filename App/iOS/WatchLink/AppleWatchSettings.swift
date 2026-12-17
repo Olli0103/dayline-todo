@@ -84,9 +84,13 @@ struct AppleWatchSettings: View {
     private func sendToday() async {
         isSending = true
         defer { isSending = false }
-        await link.sendTodayNow()
-        AccessibilityNotification.Announcement(String(localized: "Today sent to Apple Watch", table: "Settings"))
-            .post()
+        // "Sent" only for what WatchConnectivity took (audit G-9); otherwise it goes out later.
+        let isSent = await link.sendTodayNow()
+        let message =
+            isSent
+            ? String(localized: "Today sent to Apple Watch", table: "Settings")
+            : String(localized: "Waiting to send", table: "Settings")
+        AccessibilityNotification.Announcement(message).post()
     }
 }
 #endif

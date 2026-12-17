@@ -245,6 +245,7 @@ public final class WorkspaceScopedRepository: Repository {
     }
     public func weekStart() -> AsyncStream<WeekStart> { base.weekStart() }
     public var dayStartMinutes: Int { base.dayStartMinutes }
+    public func dayChanges() -> AsyncStream<Void> { base.dayChanges() }
 
     // MARK: Writes
 

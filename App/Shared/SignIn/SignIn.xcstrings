@@ -329,18 +329,18 @@
         }
       }
     },
-    "Continue with Google or GitHub": {
+    "Continue in Browser": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mit Google oder GitHub fortfahren"
+            "value": "Im Browser fortfahren"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Continue with Google or GitHub"
+            "value": "Continue in Browser"
           }
         }
       }
@@ -457,6 +457,22 @@
         }
       }
     },
+    "Works with every sign-in method of your server, such as Google, GitHub, passkeys or your own identity provider. You may already be signed in there.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funktioniert mit jeder Anmeldeart deines Servers, etwa Google, GitHub, Passkeys oder einem eigenen Identitätsanbieter. Vielleicht bist du dort schon angemeldet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works with every sign-in method of your server, such as Google, GitHub, passkeys or your own identity provider. You may already be signed in there."
+          }
+        }
+      }
+    },
     "You can also cancel and choose “Sign In with Email Code” to sign in inside the app.": {
       "localizations": {
         "de": {
@@ -569,18 +585,18 @@
         }
       }
     },
-    "Opens the login page inside the app: for a one-time PIN by email, or GitHub. Google works only in the browser.": {
+    "Opens the login page inside the app, for a one-time PIN by email or GitHub. Google and passkeys work only in the browser.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Öffnet die Anmeldeseite in der App. Melde dich mit einer Einmal-PIN per E-Mail oder mit GitHub an. Google funktioniert nur im Browser."
+            "value": "Öffnet die Anmeldeseite in der App, für eine Einmal-PIN per E-Mail oder für GitHub. Google und Passkeys funktionieren nur im Browser."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opens the login page inside the app: for a one-time PIN by email, or GitHub. Google works only in the browser."
+            "value": "Opens the login page inside the app, for a one-time PIN by email or GitHub. Google and passkeys work only in the browser."
           }
         }
       }
@@ -761,18 +777,18 @@
         }
       }
     },
-    "Sign in with the account your server's owner gave access to. Google and GitHub open in your browser, where you may already be signed in. Dayline never reads your browser's data.": {
+    "Sign in with the account your server's owner gave access to. Dayline never reads your browser's data.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Melde dich mit dem Konto an, dem der Betreiber deines Servers Zugriff gegeben hat. Google und GitHub öffnen sich in deinem Browser, wo du vielleicht schon angemeldet bist. Dayline liest nie die Daten deines Browsers."
+            "value": "Melde dich mit dem Konto an, dem der Betreiber deines Servers Zugriff gegeben hat. Dayline liest nie die Daten deines Browsers."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in with the account your server's owner gave access to. Google and GitHub open in your browser, where you may already be signed in. Dayline never reads your browser's data."
+            "value": "Sign in with the account your server's owner gave access to. Dayline never reads your browser's data."
           }
         }
       }
@@ -793,18 +809,18 @@
         }
       }
     },
-    "Sign in with your own account on a login page inside the app; you sign in again when the session ends.": {
+    "Sign in with your own account, in your browser or inside the app; you sign in again when the session ends.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Melde dich mit deinem eigenen Konto auf einer Anmeldeseite in der App an. Wenn die Sitzung endet, meldest du dich erneut an."
+            "value": "Melde dich mit deinem eigenen Konto an, im Browser oder in der App. Wenn die Sitzung endet, meldest du dich erneut an."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in with your own account on a login page inside the app; you sign in again when the session ends."
+            "value": "Sign in with your own account, in your browser or inside the app; you sign in again when the session ends."
           }
         }
       }

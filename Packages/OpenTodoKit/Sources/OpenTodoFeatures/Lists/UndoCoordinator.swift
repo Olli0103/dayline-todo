@@ -329,6 +329,15 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
 /// ``UndoAction/completedOccurrence(_:)``, which names the occurrence and the next one:
 /// the server plans that date, so it is read from the series once the completion's
 /// result is stored. When it can't be read, the toast is the plain "Completed: …".
+///
+/// **A double tap** (C-3). A completion, reopening or skip of a task while another one of
+/// the same task is still being stored is dropped: it returns `false` at once and keeps no
+/// failure. A completion or skip is also dropped when the task as stored no longer stands
+/// where the screen showed it: already completed, or a repeating task on another
+/// occurrence. Otherwise a second tap, the Mac's Space key pressed twice or a row and the
+/// detail at once would send another change made from the same, outdated value: the
+/// server would complete or skip the next occurrence too, or refuse the change, and the
+/// failure banner would blame the user for a change that was made.
 @Observable
 @MainActor
 public final class UndoCoordinator {
@@ -380,6 +389,9 @@ public final class UndoCoordinator {
     /// The occurrence a completion being stored completes, by the ID of its first command,
     /// until the completion is offered (also after a Retry).
     @ObservationIgnored private var occurrences: [CommandID: CompletedOccurrence] = [:]
+    /// The tasks whose completion, reopening or skip is being stored (``exclusively(_:_:)``,
+    /// "A double tap" in the type's notes).
+    @ObservationIgnored private var changingCompletion: Set<TaskID> = []
     @ObservationIgnored private let coalescingWindow: Duration
 
     /// How soon after a completion the next one still joins its undo step (issue #410):
@@ -666,17 +678,22 @@ public final class UndoCoordinator {
     }
 
     /// Completes an open task with its open subtasks (``complete(_:at:playsFeedback:)``)
-    /// or reopens a completed one (only that task).
-    /// - Parameter playsFeedback: Trigger the list's completion haptic
-    ///   (``completionFeedbackCount``). Detail screens keep the checkmark on screen,
-    ///   which plays its own.
+    /// or reopens a completed one (only that task). Does nothing while a completion,
+    /// reopening or skip of the task is still being stored ("A double tap" in the type's
+    /// notes).
+    /// - Parameters:
+    ///   - task: The task as the screen showed it.
+    ///   - playsFeedback: Trigger the list's completion haptic
+    ///     (``completionFeedbackCount``). Detail screens keep the checkmark on screen,
+    ///     which plays its own.
+    /// - Returns: `true` when the change was stored; `false` also when it was dropped.
     @discardableResult
     public func toggleCompletion(
         of task: TaskItem, playsFeedback: Bool, onCompleted: ((Set<TaskID>) -> Void)? = nil
     ) async -> Bool {
         if task.isCompleted {
             guard let command = Command.uncomplete(task) else { return false }
-            return await perform(command, action: .reopened(title: task.title))
+            return await exclusively(task.id) { await perform(command, action: .reopened(title: task.title)) }
         }
         let stored = await complete(task, at: now(), playsFeedback: playsFeedback, onCompleted: onCompleted)
         if stored { await onCompletedFromList?(task) }
@@ -689,14 +706,46 @@ public final class UndoCoordinator {
     /// toast; Undo reopens exactly the tasks this completion wrote. Never asks. The toast
     /// of a repeating task names the occurrence and the next one, and completions in a
     /// row share one toast (see the type's notes).
-    /// - Returns: `true` when every completion was stored.
+    ///
+    /// Nothing is written, and no failure kept, while a completion, reopening or skip of
+    /// the task is still being stored, or when the task as stored is already completed or
+    /// a repeating task stands on another occurrence than `task` ("A double tap" in the
+    /// type's notes).
+    /// - Parameter task: The task as the screen showed it.
+    /// - Returns: `true` when every completion was stored; `false` also when it was dropped.
     @discardableResult
     public func complete(
         _ task: TaskItem, at date: Date, playsFeedback: Bool = false, onCompleted: ((Set<TaskID>) -> Void)? = nil
     ) async -> Bool {
-        await perform(
-            .complete(task, at: date), action: .completed(title: task.title), playsCompletionFeedback: playsFeedback
-        ) { commands in onCompleted?(Set(commands.map(\.taskID))) }
+        await exclusively(task.id) {
+            guard await standsAsShown(task, completing: true) else { return false }
+            return await perform(
+                .complete(task, at: date), action: .completed(title: task.title), playsCompletionFeedback: playsFeedback
+            ) { commands in onCompleted?(Set(commands.map(\.taskID))) }
+        }
+    }
+
+    /// Runs `change`, a completion, reopening or skip of the task `id`, unless one of them
+    /// is still being stored: then returns `false` at once, without a failure (C-3). The
+    /// task's ID is taken before the first suspension, so a second call that comes in
+    /// while the first one waits for the store or the server finds it.
+    private func exclusively(_ id: TaskID, _ change: @MainActor () async -> Bool) async -> Bool {
+        guard changingCompletion.insert(id).inserted else { return false }
+        defer { changingCompletion.remove(id) }
+        return await change()
+    }
+
+    /// `false` when the task as stored no longer stands where `shown`, the task as the
+    /// screen showed it, did: completed meanwhile (when `completing`), or a repeating
+    /// task on another occurrence or ended. A completion or skip made from `shown` is then
+    /// dropped (C-3): the change it asked for was made, here or elsewhere, and the screen
+    /// will show it. Acting on the stored task instead would complete or skip an
+    /// occurrence the user never saw. A task that is gone, deleted or can't be read is
+    /// left to the write, which reports that.
+    private func standsAsShown(_ shown: TaskItem, completing: Bool) async -> Bool {
+        guard let stored = try? await repository.currentTask(shown.id), !stored.isDeleted else { return true }
+        if completing, stored.isCompleted { return false }
+        return stored.standsOnOccurrence(of: shown)
     }
 
     /// Performs a change of a task and, with it, of its subtree as stored now, as one undo
@@ -738,12 +787,20 @@ public final class UndoCoordinator {
     /// Skips the current occurrence of a repeating task through the server (issue #221,
     /// ``Repository/actOnOccurrence(_:)``) and offers to undo it ("Skipped: …"). Needs a
     /// connection; a failure is kept for Retry like any write.
+    ///
+    /// Like a completion, it is dropped while a completion, reopening or skip of the task is
+    /// still being stored, or when the task as stored stands on another occurrence than
+    /// `task` ("A double tap" in the type's notes).
+    /// - Parameter task: The task as the screen showed it.
     /// - Returns: `true` when the server stored it; `false` also for a task without a
-    ///   current occurrence (``TaskItem/canActOnOccurrence``).
+    ///   current occurrence (``TaskItem/canActOnOccurrence``), and when it was dropped.
     @discardableResult
     public func skip(_ task: TaskItem) async -> Bool {
         guard let action = OccurrenceAction.skip(task, at: now()) else { return false }
-        return await act(action, action: .skipped(title: task.title))
+        return await exclusively(task.id) {
+            guard await standsAsShown(task, completing: false) else { return false }
+            return await act(action, action: .skipped(title: task.title))
+        }
     }
 
     /// Sends an occurrence action and offers to undo it, like ``perform(_:action:playsCompletionFeedback:)``.
@@ -1138,5 +1195,15 @@ public final class UndoCoordinator {
 
     private static func reason(for error: any Error) -> WriteFailure.Reason {
         WriteFailure.Reason(error)
+    }
+}
+
+extension TaskItem {
+    /// `true` unless `shown`, this task as a screen showed it, stood on an occurrence of a
+    /// repeating task that this value no longer stands on: completed or skipped since, or
+    /// moved on or ended elsewhere. A tap made on `shown` acts on that occurrence or not at
+    /// all, never on the next one (C-3).
+    func standsOnOccurrence(of shown: TaskItem) -> Bool {
+        shown.currentOccurrence == nil || currentOccurrence == shown.currentOccurrence
     }
 }

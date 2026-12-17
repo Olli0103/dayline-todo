@@ -65,6 +65,40 @@
         }
       }
     },
+    "Buy milk" : {
+      "comment" : "An invented task in the widget gallery.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Milch kaufen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buy milk"
+          }
+        }
+      }
+    },
+    "Call the plumber" : {
+      "comment" : "An invented task in the widget gallery.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klempner anrufen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Call the plumber"
+          }
+        }
+      }
+    },
     "Complete Task" : {
       "localizations" : {
         "de" : {
@@ -225,6 +259,23 @@
         }
       }
     },
+    "Plan the week" : {
+      "comment" : "An invented task in the widget gallery.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Woche planen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan the week"
+          }
+        }
+      }
+    },
     "Repeats" : {
       "localizations" : {
         "de" : {
@@ -301,6 +352,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today"
+          }
+        }
+      }
+    },
+    "Water the plants" : {
+      "comment" : "An invented task in the widget gallery.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pflanzen gießen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Water the plants"
           }
         }
       }

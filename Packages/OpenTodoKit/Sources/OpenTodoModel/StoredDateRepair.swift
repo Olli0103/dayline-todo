@@ -5,14 +5,16 @@ import Foundation
 ///
 /// Earlier builds had that fault: on a device with a non-Gregorian calendar, choosing Today on
 /// 2026-12-16 wrote 2569-12-16 (Buddhist), 0008-12-16 (Japanese) or 1448-07-07 (Islamic).
-/// New dates are right since ``Foundation/Calendar/storage``; the stored ones stay as they
-/// are until someone decides about them.
+/// New dates are right since ``Foundation/Calendar/storage``. A stored one that only one
+/// date can mean is repaired once; the others stay as they are until someone decides
+/// about them.
 ///
-/// **This type only reads.** There is no migration: ``findings(in:now:)`` reports, and
-/// ``command(applying:to:id:)`` builds the ordinary, undoable ``Command`` for what the user
-/// confirmed. Nothing is written unless that command is performed. The whole plan, with
-/// what it can't find, is in docs/architecture.md, "Repairing dates stored in another
-/// calendar".
+/// **This type only reads.** ``findings(in:now:)`` reports, and ``command(applying:to:id:)``
+/// builds the ordinary ``Command`` for the dates chosen. Nothing is written unless that
+/// command is performed. The account's repository performs it once per account for every
+/// finding with exactly one candidate (``Finding/proposal``) and leaves the others as they
+/// are (finding A-1, `LiveRepository.repairStoredDatesOnce()`). The whole plan, with what
+/// it can't find, is in docs/architecture.md, "Repairing dates stored in another calendar".
 public enum StoredDateRepair {
     /// The years a stored date is believed in. Every calendar an iPhone or a Mac offers
     /// writes 2026 outside of them, except Ethiopic (2019), which can't be told from a real
@@ -72,8 +74,14 @@ public enum StoredDateRepair {
     public static func command(
         applying choices: [Finding: CalendarDay], to task: TaskItem, id: CommandID = .generate()
     ) -> Command? {
-        guard !choices.isEmpty, !task.isCompleted, !task.isDeleted, !task.isRecurring, !task.isOccurrence
-        else { return nil }
+        guard let repaired = repaired(task, applying: choices) else { return nil }
+        return .update(task, to: repaired, id: id)
+    }
+
+    /// `task` with the dates the user confirmed (see ``command(applying:to:id:)``); `nil`
+    /// when nothing may be written.
+    public static func repaired(_ task: TaskItem, applying choices: [Finding: CalendarDay]) -> TaskItem? {
+        guard !choices.isEmpty, mayRepair(task) else { return nil }
         var repaired = task
         for (finding, day) in choices {
             guard finding.taskID == task.id, finding.candidates.contains(where: { $0.day == day }),
@@ -86,7 +94,43 @@ public enum StoredDateRepair {
             case .sector, .repeatEnd: return nil
             }
         }
-        return .update(task, to: repaired, id: id)
+        return repaired
+    }
+
+    /// `true` when the dates of `task` may be repaired: it is open, and neither a repeating
+    /// series nor an occurrence of one (their dates belong together with the server's
+    /// records).
+    public static func mayRepair(_ task: TaskItem) -> Bool {
+        !task.isCompleted && !task.isDeleted && !task.isRecurring && !task.isOccurrence
+    }
+
+    /// A stored `"YYYY-MM-DD"` as written, also when the Gregorian calendar has no such day
+    /// (``CalendarDay/init(_:)`` refuses those): the Persian 1405-02-31 is the 31st day of
+    /// the second month of 1405. `nil` for any other text, a month outside 1…13 (some
+    /// calendars have 13) or a day outside 1…31.
+    public static func storedDay(_ text: String) -> CalendarDay? {
+        let parts = text.split(separator: "-", omittingEmptySubsequences: false)
+        guard text.utf8.count == 10, parts.count == 3, parts[0].count == 4, parts[1].count == 2, parts[2].count == 2,
+            parts.allSatisfy({ $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) }),
+            let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
+            (1...13).contains(month), (1...31).contains(day)
+        else { return nil }
+        return CalendarDay(year: year, month: month, day: day)
+    }
+
+    /// The finding for a value of a due date, deadline or start date that is stored as
+    /// `stored` but could not be read into the task (a day the Gregorian calendar does not
+    /// have, so ``findings(in:now:)`` can't see it); `createdAt` is the task's creation
+    /// time. `nil` when `stored` is no day or its year is plausible.
+    public static func finding(
+        taskID: TaskID, field: Field, stored: String, createdAt: Date, now: Date
+    ) -> Finding? {
+        guard field == .due || field == .deadline || field == .start, let day = storedDay(stored),
+            !plausibleYears.contains(day.year)
+        else { return nil }
+        return Finding(
+            taskID: taskID, field: field, stored: stored,
+            candidates: candidates(for: day, createdAt: createdAt, now: now))
     }
 
     // MARK: - Private

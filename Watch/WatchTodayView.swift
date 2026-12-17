@@ -14,7 +14,11 @@ import SwiftUI
 /// last Today it has. While the iPhone app is signed out it says "Signed out on iPhone"
 /// and offers no capture; changes dropped at a sign-out or account switch are counted
 /// ("2 changes not sent") until dismissed (issue #149). A list of an earlier day says so on
-/// top, and tasks dictated before an account was known wait under "Not assigned yet".
+/// top, and tasks dictated for no account wait under "Not assigned yet": begun before an
+/// account was known, or for one the iPhone left meanwhile (audit G-12).
+///
+/// In Always On the system dims the screen and the task titles are redacted
+/// (`watchAppearance()`, audit G-5); the list adds no dimming of its own.
 ///
 /// System components only, so watchOS draws them with Liquid Glass: list sections
 /// with title-case headers and a section footer, a standard toolbar placement for "+".
@@ -31,7 +35,8 @@ struct WatchTodayView: View {
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var isCapturing = false
     /// Which account was open on the iPhone when the capture began: a task begun before one
-    /// was known never goes into one that appeared meanwhile.
+    /// was known never goes into one that appeared meanwhile, and one begun for an account
+    /// the iPhone left meanwhile is kept for no account (the draft stays open, audit G-12).
     @State private var captureAccount = WatchPhoneAccount.unknown
     @State private var path: [TaskID] = []
 
@@ -74,7 +79,6 @@ struct WatchTodayView: View {
             // Headers as written, in title case (docs/design.md "Lists"), never
             // uppercased by the system.
             .textCase(nil)
-            .opacity(isLuminanceReduced ? 0.6 : 1)
             .transaction { transaction in
                 if isLuminanceReduced {
                     transaction.animation = nil
@@ -89,10 +93,6 @@ struct WatchTodayView: View {
                 // The task of a tapped reminder notification, on top of Today.
                 guard pending != nil, let taskID = reminders?.take() else { return }
                 path = [taskID]
-            }
-            .onChange(of: model.snapshot.phoneAccount) { previous, current in
-                // A draft being reviewed belongs to the account that opened capture.
-                if current == .signedOut || previous != .unknown { isCapturing = false }
             }
             .toolbar {
                 // No capture while the iPhone app is signed out: there is no account to
@@ -118,7 +118,7 @@ struct WatchTodayView: View {
             .sheet(isPresented: $isCapturing) {
                 WatchCaptureView(
                     read: { model.dictation($0) }, dayStartMinutes: model.snapshot.dayStartMinutes ?? 0,
-                    isUnassigned: captureAccount == .unknown,
+                    isUnassigned: captureAccount.key == nil || captureAccount != model.phoneAccount,
                     onAdd: { model.capture($0, startedFor: captureAccount) })
             }
         }
@@ -250,17 +250,15 @@ struct WatchTodayView: View {
             }
         }
         ForEach(content.unassigned) { row in
-            NavigationLink(value: row.id) {
-                WatchTaskRow(row: row, today: model.day)
-            }
-            .swipeActions(edge: .trailing) {
-                Button(role: .destructive) {
-                    delete(row)
-                } label: {
-                    Label("Delete", systemImage: "trash")
+            taskLink(row)
+                .swipeActions(edge: .trailing) {
+                    Button(role: .destructive) {
+                        delete(row)
+                    } label: {
+                        Label("Delete", systemImage: "trash")
+                    }
                 }
-            }
-            .accessibilityAction(named: Text("Delete")) { delete(row) }
+                .accessibilityAction(named: Text("Delete")) { delete(row) }
         }
     }
 
@@ -268,18 +266,30 @@ struct WatchTodayView: View {
         if let id = row.unassignedCommandID { model.deleteUnassigned(id) }
     }
 
+    /// A row that opens its task: a button that pushes it on the navigation path, as a
+    /// value-based `NavigationLink` would. A link outside the `NavigationStack` (the snapshot
+    /// tests draw the sections without one) looks disabled and would hide how rows look
+    /// (audit G-16).
+    private func taskLink(_ row: WatchTodayContent.Row) -> some View {
+        Button {
+            path.append(row.id)
+        } label: {
+            WatchTaskRow(row: row, today: model.day)
+                // The text of a row, not of a control: never in the accent.
+                .foregroundStyle(Color.primary)
+        }
+    }
+
     private func rows(_ rows: [WatchTodayContent.Row]) -> some View {
         ForEach(rows) { row in
-            NavigationLink(value: row.id) {
-                WatchTaskRow(row: row, today: model.day)
-            }
-            .accessibilityAction(named: row.isCompleted ? Text("Mark as not done") : Text("Complete")) {
-                if row.isCompleted {
-                    model.uncomplete(row.id)
-                } else {
-                    model.complete(row.id)
+            taskLink(row)
+                .accessibilityAction(named: row.isCompleted ? Text("Mark as not done") : Text("Complete")) {
+                    if row.isCompleted {
+                        model.uncomplete(row.id)
+                    } else {
+                        model.complete(row.id)
+                    }
                 }
-            }
         }
     }
 }

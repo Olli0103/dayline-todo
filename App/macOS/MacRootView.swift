@@ -452,9 +452,6 @@ struct MacShell: View {
     private func restore() {
         guard !hasRestored else { return }
         hasRestored = true
-        lists.undo.onPerform = { [undoRegistrar] performed in
-            undoRegistrar.register(performed)
-        }
         if resetsNavigation {
             showsInspector = true
             storedSidebar = SidebarItem.today.rawValue

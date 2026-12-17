@@ -15,7 +15,7 @@ struct ServerRetryHintTests {
     private func engine(_ device: Device, _ server: FakeSyncServer, _ sleeper: ManualSleeper) -> SyncEngine {
         device.engine(
             server, configuration: configuration,
-            clock: SyncEngineClock(now: { device.clock.now }, sleep: { try await sleeper.sleep($0) }))
+            clock: device.clock.engineClock(sleep: { try await sleeper.sleep($0) }))
     }
 
     @Test(
@@ -94,6 +94,33 @@ struct ServerRetryHintTests {
 
         #expect(server.requests.count == 1)
         #expect(try await device.store.pendingOps(.all, limit: nil).isEmpty)
+    }
+
+    @Test("A run the app starts itself waits for Retry-After; the user's own sync is sent")
+    func automaticSyncWaits() async throws {
+        let server = FakeSyncServer()
+        server.update { $0.faults = Array(repeating: .failure(.rateLimited(retryAfter: 120)), count: 2) }
+        let device = Device("opentodo-apple:device-a")
+        let sleeper = ManualSleeper()
+        let engine = engine(device, server, sleeper)
+        try await device.createTask("t", title: "From the background")
+
+        await engine.sync()
+        await sleeper.waitForSleepers(1)
+        device.clock.advance(by: 60)
+
+        // The background flush and refresh, Siri and a notification's action.
+        let automatic = await engine.sync(manual: false)
+        #expect(automatic.outcome == .skipped)
+        #expect(server.state.withLock { $0.faults.count } == 1, "nothing was sent")
+        #expect(sleeper.waiting == 1, "the armed retry is kept and sends the changes")
+        #expect(try await device.store.pendingOps(.all, limit: nil).allSatisfy { $0.status == .pending })
+
+        // Pull to refresh, ⌘R and Sync Now.
+        let manual = await engine.sync(manual: true)
+        #expect(manual.outcome == .stopped(.rateLimited(retryAfter: 120)), "the user's own request is sent")
+        #expect(server.state.withLock { $0.faults.isEmpty })
+        await engine.cancelScheduledRuns()
     }
 
     @Test("Retry and a manual sync are the user's request and are not held back")

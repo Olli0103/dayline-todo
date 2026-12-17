@@ -159,7 +159,8 @@ public final class BackgroundFlush {
             },
             flush: {
                 // "Sign in again" may have become pending meanwhile: refresh() sends nothing then.
-                await session.sync.refresh()
+                // Not the user's request: it waits for the server's Retry-After.
+                await session.sync.refresh(manual: false)
             },
             cancel: {
                 await (session.repository as? LiveRepository)?.syncEngine.cancelScheduledRuns()

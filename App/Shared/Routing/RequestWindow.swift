@@ -1,30 +1,58 @@
 import OpenTodoFeatures
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 extension EnvironmentValues {
     /// This window may take what something outside it asks to show: a tapped reminder, a
-    /// Spotlight result, Open Today (``SwiftUI/View/tracksRequestWindow()``). Always `true`
-    /// on the Mac, whose windows are not tracked.
+    /// Spotlight result, Open Today (``SwiftUI/View/tracksRequestWindow()``). `true` outside
+    /// a tracked window.
     @Entry var takesRequests = true
-    /// Leaves the next request to another window, until the user turns to this one again.
-    /// Returns `false` when no other window is on screen.
-    @Entry var passRequestsOn: @MainActor () -> Bool = { false }
+    /// Leaves the next request to another window, until the user turns to this one again
+    /// (``PassRequestsOn``).
+    @Entry var passRequestsOn = PassRequestsOn()
 }
 
-extension View {
-    /// On iPad several windows can be on screen. Only the one the user worked in last takes
-    /// a request (``WindowOrder``), and only while it is active, so a tapped reminder never
-    /// changes a window beside it. On iPhone this is the only window.
-    func tracksRequestWindow() -> some View {
-        #if os(iOS)
-        modifier(TracksRequestWindow())
-        #else
-        self
-        #endif
+/// Leaves the next request to another window, until the user turns to this one again.
+/// Calling it returns `false` when no other window is on screen; the caller then opens one.
+///
+/// A value that names its window rather than a closure, so SwiftUI can compare it and the
+/// views that read it are not invalidated with every update of the environment (audit
+/// F-5; a closure in an `@Entry` can't be compared).
+struct PassRequestsOn: Hashable {
+    /// The window it acts for; `nil` outside a tracked window, where there is no other.
+    private let window: UUID?
+
+    init() {
+        window = nil
+    }
+
+    fileprivate init(window: UUID) {
+        self.window = window
+    }
+
+    @MainActor func callAsFunction() -> Bool {
+        guard let window else { return false }
+        return RequestWindows.shared.passOn(from: window)
     }
 }
 
-#if os(iOS)
+extension View {
+    /// Which window takes a request: the one the user worked in last (``WindowOrder``), so
+    /// a tapped reminder never changes a window beside or behind it.
+    ///
+    /// - **iPad:** several windows can be on screen side by side. Only the one in use takes
+    ///   a request, and only while it is active. On iPhone this is the only window.
+    /// - **Mac:** the window the keyboard and the menu bar act on (`appearsActive`), or the
+    ///   one they acted on last while another app, Settings or Quick Entry is in front
+    ///   (audit F-5: every window used to take requests, and the first to notice won). With
+    ///   no window on screen, one opens (``MacRequestWindowOpener``).
+    func tracksRequestWindow() -> some View {
+        modifier(TracksRequestWindow())
+    }
+}
+
 /// The order of the app's windows, shared by all of them.
 @Observable
 @MainActor
@@ -39,22 +67,31 @@ final class RequestWindows {
     }
 
     func left(_ window: UUID) { order.left(window) }
+
+    /// `window` leaves the next request to the window used before it; `false` when there is
+    /// none.
+    func passOn(from window: UUID) -> Bool {
+        left(window)
+        return order.front != nil
+    }
 }
 
 private struct TracksRequestWindow: ViewModifier {
     @State private var id = UUID()
     @State private var windows = RequestWindows.shared
-    @Environment(\.scenePhase) private var scenePhase
     /// The window the keyboard and the menu bar act on, among those side by side.
     @Environment(\.appearsActive) private var appearsActive
+    #if os(iOS)
+    @Environment(\.scenePhase) private var scenePhase
+    #else
+    @Environment(\.openWindow) private var openWindow
+    #endif
 
     func body(content: Content) -> some View {
         content
-            .environment(\.takesRequests, scenePhase == .active && windows.order.front == id)
-            .environment(\.passRequestsOn) {
-                windows.left(id)
-                return windows.order.front != nil
-            }
+            .environment(\.takesRequests, takesRequests)
+            .environment(\.passRequestsOn, PassRequestsOn(window: id))
+            #if os(iOS)
             .onChange(of: scenePhase, initial: true) { _, phase in
                 switch phase {
                 case .active: windows.activated(id)
@@ -65,7 +102,98 @@ private struct TracksRequestWindow: ViewModifier {
             .onChange(of: appearsActive) { _, isActive in
                 if isActive, scenePhase == .active { windows.activated(id) }
             }
+            #else
+            // A window that goes behind another app stays the one in front of the app's.
+            .onChange(of: appearsActive, initial: true) { _, isActive in
+                if isActive { windows.activated(id) }
+            }
+            .onAppear {
+                let openWindow = openWindow
+                MacRequestWindowOpener.shared.start { openWindow(id: MacWindow.id) }
+            }
+            #endif
             .onDisappear { windows.left(id) }
+    }
+
+    private var takesRequests: Bool {
+        #if os(iOS)
+        scenePhase == .active && windows.order.front == id
+        #else
+        windows.order.front == id
+        #endif
+    }
+}
+
+#if os(macOS)
+/// Opens a window for what something outside the windows asks to show (a tapped reminder,
+/// Open Today, Open Inbox) while no window is on screen: on the Mac the app stays open when
+/// its last window closes, and nothing took the request (audit F-5). The new window takes it
+/// when it appears. With a window on screen nothing opens: the window in front takes it, or,
+/// while the account's database is still opening, its content does once it shows.
+///
+/// It starts with the first window that shows the account's content, which also gives it
+/// the way to open another (`openWindow`).
+@MainActor
+final class MacRequestWindowOpener {
+    static let shared = MacRequestWindowOpener(
+        router: AppReminders.shared.router, intents: AppIntentBridge.shared,
+        hasWindowOnScreen: {
+            // Settings and Help count; Quick Entry, menus and popovers can't become main. So
+            // does a minimized window, and the windows of the hidden app (⌘H), which clicking
+            // a notification shows again: the window in front takes the request, as before,
+            // and no second one opens beside it. A closed window stays in `windows`, but
+            // neither visible nor minimized.
+            NSApp.isHidden || NSApp.windows.contains { $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }
+        })
+
+    private let router: ReminderTaskRouter
+    private let intents: AppIntentBridge
+    private let hasWindowOnScreen: @MainActor () -> Bool
+    private var open: (@MainActor () -> Void)?
+    /// The intents' request count when last looked at: a higher one is a new request.
+    private var requestCount: Int
+    /// A window was asked for and hasn't appeared yet.
+    private var isOpening = false
+
+    init(router: ReminderTaskRouter, intents: AppIntentBridge, hasWindowOnScreen: @escaping @MainActor () -> Bool) {
+        self.router = router
+        self.intents = intents
+        self.hasWindowOnScreen = hasWindowOnScreen
+        requestCount = intents.openRequests.count
+    }
+
+    /// A window appeared: from now on, a request that arrives while no window is on screen
+    /// calls `open`.
+    func start(opening open: @escaping @MainActor () -> Void) {
+        let isWatching = self.open != nil
+        self.open = open
+        isOpening = false
+        if !isWatching { watch() }
+    }
+
+    private func watch() {
+        withObservationTracking {
+            _ = router.pendingTaskID
+            _ = intents.openRequests.count
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.requestsChanged()
+                self?.watch()
+            }
+        }
+    }
+
+    private func requestsChanged() {
+        let count = intents.openRequests.count
+        let hasRequest = count != requestCount || router.pendingTaskID != nil
+        requestCount = count
+        if hasWindowOnScreen() {
+            isOpening = false
+            return
+        }
+        guard hasRequest, !isOpening, let open else { return }
+        isOpening = true
+        open()
     }
 }
 #endif

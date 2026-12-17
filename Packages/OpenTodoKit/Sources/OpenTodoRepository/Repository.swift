@@ -339,6 +339,14 @@ public protocol Repository: Sendable {
     /// (midnight) until a value has been synced; read-only like ``weekStart()``. The
     /// default implementation is 0.
     var dayStartMinutes: Int { get }
+    /// Yields when "today" may have moved although no task changed: at the account's day
+    /// start, after a time-zone change, and after a sync run that changed
+    /// ``dayStartMinutes`` or found that the day has changed. The lists re-run their queries
+    /// then, but send nothing when their rows stay the same, so whatever names today without
+    /// depending on the rows (Upcoming's today and week strip, the Completed headings)
+    /// re-reads it on this signal. Each call returns a new stream; cancel the iterating
+    /// task to stop. The default implementation never yields.
+    func dayChanges() -> AsyncStream<Void>
 
     /// Applies `command` locally and queues it for sync.
     /// - Returns: the command's ID, for ``undo(_:)``.
@@ -520,6 +528,9 @@ extension Repository {
 
     /// Midnight: for a repository without a day start.
     public var dayStartMinutes: Int { 0 }
+
+    /// Never: for a repository whose day does not move on by itself.
+    public func dayChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }
 
     /// No structure changes: for a repository that cannot write them.
     @discardableResult

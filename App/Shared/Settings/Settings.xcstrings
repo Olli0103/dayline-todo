@@ -290,18 +290,18 @@
         }
       }
     },
-    "An independent client for OpenTodo servers. It contains no code from OpenTodo, which is licensed under the AGPL-3.0." : {
+    "Dayline is a client for OpenTodo servers and part of the OpenTodo organisation on GitHub. Some of its logic is adapted from OpenTodo." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein unabhängiger Client für OpenTodo-Server. Er enthält keinen Code von OpenTodo, das unter der AGPL-3.0 lizenziert ist."
+            "value" : "Dayline ist ein Client für OpenTodo-Server und gehört zur OpenTodo-Organisation auf GitHub. Ein Teil der Logik ist aus OpenTodo übernommen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An independent client for OpenTodo servers. It contains no code from OpenTodo, which is licensed under the AGPL-3.0."
+            "value" : "Dayline is a client for OpenTodo servers and part of the OpenTodo organisation on GitHub. Some of its logic is adapted from OpenTodo."
           }
         }
       }
@@ -804,18 +804,18 @@
         }
       }
     },
-    "Invented tasks on this device" : {
+    "Sample tasks on this device" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erfundene Aufgaben auf diesem Gerät"
+            "value" : "Beispielaufgaben auf diesem Gerät"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Invented tasks on this device"
+            "value" : "Sample tasks on this device"
           }
         }
       }

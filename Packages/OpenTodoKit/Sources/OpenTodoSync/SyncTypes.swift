@@ -58,7 +58,7 @@ public struct SyncEngineConfiguration: Sendable {
     /// A stream of edits still syncs at least this often.
     public var localChangeMaximumDelay: TimeInterval
     /// Run on ``SyncTrigger/localChange`` and retry transient failures with ``retry``.
-    /// Off: only ``SyncEngine/sync()`` and the other triggers run (tests, previews).
+    /// Off: only ``SyncEngine/sync(manual:)`` and the other triggers run (tests, previews).
     public var automaticSync: Bool
     /// Backoff between automatic runs after a transient failure (1 s doubling to 30 s).
     /// `offline` waits for ``SyncTrigger/networkAvailable``; a `Retry-After` is honoured.
@@ -103,15 +103,23 @@ public struct SyncEngineConfiguration: Sendable {
     }
 }
 
-/// Wall-clock time and sleeping, injected so tests control both.
+/// Wall-clock time, monotonic time and sleeping, injected so tests control all three.
 public struct SyncEngineClock: Sendable {
+    /// The wall clock: the times stored with changes and sent to the server.
     public var now: @Sendable () -> Date
+    /// The clock for the waits the engine measures itself (the server's `Retry-After`, the
+    /// wait before held changes are sent again). It keeps running while the device sleeps
+    /// and does not move when the user or a time server sets the device's clock.
+    public var monotonicNow: @Sendable () -> ContinuousClock.Instant
     public var sleep: @Sendable (TimeInterval) async throws -> Void
 
     public init(
-        now: @escaping @Sendable () -> Date, sleep: @escaping @Sendable (TimeInterval) async throws -> Void
+        now: @escaping @Sendable () -> Date,
+        monotonicNow: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+        sleep: @escaping @Sendable (TimeInterval) async throws -> Void
     ) {
         self.now = now
+        self.monotonicNow = monotonicNow
         self.sleep = sleep
     }
 
@@ -162,7 +170,9 @@ public struct SyncRunReport: Hashable, Sendable {
     public enum Outcome: Hashable, Sendable {
         /// The server had nothing more and nothing sendable was left.
         case completed
-        /// A ``SyncTrigger/pushHint(cursor:)`` for a cursor already reached.
+        /// A ``SyncTrigger/pushHint(cursor:)`` for a cursor already reached, or an
+        /// automatic run before the server's `Retry-After` has passed (the retry armed for
+        /// that time sends the changes).
         case skipped
         /// Stopped with this failure; sendable ops stay queued (transient) or were
         /// marked failed (sign-in, access, challenge, contract). Those a blocked request

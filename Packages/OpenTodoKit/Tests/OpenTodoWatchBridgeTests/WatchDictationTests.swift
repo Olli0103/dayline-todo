@@ -95,6 +95,27 @@ struct WatchDictationTests {
         #expect(!store.addFromDictation(WatchDictation(line: "  ")))
     }
 
+    @Test("The row of a dictated task shows the date its words named, not only the title without them (audit G-8)")
+    func rowKeepsDate() throws {
+        let store = makeStore(dayStartMinutes: 270)
+        let friday930 = Due.floating(friday, hour: 9, minute: 30)
+        #expect(store.addFromDictation(store.dictation("Buy stamps Friday 9:30")))
+        let row = try #require(store.content().addedToInbox.first)
+        #expect(row.item.title == "Buy stamps")
+        #expect(row.item.due == friday930)
+        #expect(row.due == .dictated(friday930, dayStartMinutes: 270))
+
+        #expect(store.addFromDictation(store.dictation("Buy stamps Friday 9:30").keepingWordsAsText))
+        #expect(store.content().addedToInbox.last?.due == .noDueDate, "Kept as text: no date")
+
+        // Not assigned yet (begun before an account was known): the same.
+        let unassigned = WatchTodayStore.inMemory(calendar: Times.calendar, now: clock.closure)
+        #expect(unassigned.addFromDictation(unassigned.dictation("Buy stamps tomorrow")))
+        let waiting = try #require(unassigned.content().unassigned.first)
+        #expect(waiting.item.title == "Buy stamps")
+        #expect(waiting.due == .dictated(.allDay(Times.today.adding(days: 1)), dayStartMinutes: 0))
+    }
+
     @Test("The recognition is optional on the wire and survives a round trip")
     func wire() throws {
         let recognised = WatchDictation.Recognised(title: "Buy stamps", due: .floating(friday, hour: 9, minute: 30))

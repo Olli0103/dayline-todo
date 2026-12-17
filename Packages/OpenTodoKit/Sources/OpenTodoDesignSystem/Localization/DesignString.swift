@@ -266,10 +266,10 @@ enum DesignString: String, CaseIterable, Sendable {
         "To sign in, you need the server's address and an API token from the OpenTodo web app."
     case onboardingConnectServer = "Connect a Server"
     case onboardingTryDemo = "Try the Demo Data"
-    case onboardingDemoFootnote = "Invented tasks on this device only. Nothing is sent anywhere."
+    case onboardingDemoFootnote = "Sample tasks on this device only. Nothing is sent anywhere."
     case onboardingDemoTitle = "The Demo Data Is Ready"
     case onboardingDemoMessage =
-        "Dayline shows invented tasks and projects. They stay on this device, and changes to them aren't kept when Dayline quits."
+        "Dayline shows sample tasks and projects. They stay on this device, and changes to them aren't kept when Dayline quits."
     case onboardingDemoDetail = "Connect your own server any time in Settings."
     case onboardingStartDemo = "Get Started"
     case onboardingClose = "Close"
