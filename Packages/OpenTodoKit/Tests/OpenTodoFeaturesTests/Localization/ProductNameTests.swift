@@ -77,6 +77,15 @@ struct ProductNameTests {
         #expect(!plist.contains("on this iPhone"))
     }
 
+    @Test("Location reminders name no iPhone system on iPad, where they are set up too")
+    func locationSystemWording() throws {
+        let location = try Self.texts().filter { $0.place.hasPrefix("LocationReminders.xcstrings:") }
+        #expect(!location.isEmpty)
+        for entry in location {
+            #expect(!entry.text.contains("iOS"), "\(entry.place): \(entry.text)")
+        }
+    }
+
     @Test("Every shipping target is named Dayline")
     func displayNames() throws {
         let project = try String(contentsOf: Self.root.appendingPathComponent("project.yml"), encoding: .utf8)

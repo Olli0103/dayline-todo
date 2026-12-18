@@ -4,11 +4,12 @@ import OpenTodoFeatures
 import SwiftUI
 import UIKit
 
-/// Settings › Notifications › Location Reminders (WP-46, issue #93; iPhone only): the
+/// Settings › Notifications › Location Reminders (WP-46, issue #93; iPhone and iPad): the
 /// switch "On this phone" (off by default), what it does now in words, and Open Settings
 /// when the fix is in the system Settings. Turning it on shows the explanation first
-/// (``LocationReminderExplanation``), then iOS asks for location access. Strings in
-/// `LocationReminders.xcstrings`.
+/// (``LocationReminderExplanation``), then the system asks for location access. Strings in
+/// `LocationReminders.xcstrings`, whose English and German texts say "this device" and name
+/// no system, as the keys' "iPhone" and "iOS" don't hold on iPad (audit U3).
 struct LocationReminderSettingsSection: View {
     let model: LocationReminderSettingsModel
     @Environment(\.openURL) private var openURL
@@ -172,7 +173,7 @@ struct LocationReminderExplanation: View {
     }
 }
 
-/// The Privacy page's line for location reminders (iPhone only).
+/// The Privacy page's line for location reminders (iPhone and iPad: "Only on this device").
 struct LocationPrivacyRow: View {
     var body: some View {
         LabeledContent {

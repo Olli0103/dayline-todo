@@ -118,13 +118,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein Gerät beobachtet die Orte deiner Ortserinnerungen, höchstens die 19 nächstgelegenen gleichzeitig. Wenn iOS fragt, wähle „Beim Verwenden der App erlauben“ und dann „Zu ‚Immer erlauben‘ ändern“. Mit „Beim Verwenden der App“ allein werden keine Orte beobachtet."
+            "value" : "Dein Gerät beobachtet die Orte deiner Ortserinnerungen, höchstens die 19 nächstgelegenen gleichzeitig. Wenn du gefragt wirst, wähle „Beim Verwenden der App erlauben“ und dann „Zu ‚Immer erlauben‘ ändern“. Mit „Beim Verwenden der App“ allein werden keine Orte beobachtet."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For that, this device watches the places of your location reminders: at most 19 at a time, the nearest to where you are. When iOS asks, choose “Allow While Using App”, then “Change to Always Allow”. With “While Using the App” only, nothing is watched."
+            "value" : "For that, this device watches the places of your location reminders: at most 19 at a time, the nearest to where you are. When asked, choose “Allow While Using App”, then “Change to Always Allow”. With “While Using the App” only, nothing is watched."
           }
         }
       }
