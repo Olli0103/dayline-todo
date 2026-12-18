@@ -796,6 +796,11 @@ Left as text because the client has no field for them yet (issue #427, "Blocked 
 **The same phrases outside Quick Add (issue #350).** The phrase grammar (`LocalQuickAddGrammar`) lives in OpenTodoModel with package access, so two more readers share it without linking feature code. `LocalDuePhrase` (OpenTodoModel) finds one date, one time or both in a line and gives the due date, the words and the line without them (also without an "on" or "am" that only led to the date); it finds nothing in an ambiguous line or one with a repeat phrase. `TitleWhenSuggestion` and `TaskDetailModel.whenSuggestion(calendar:)` (OpenTodoFeatures) offer it in the task detail while the title is edited: only for words that were not in the title when the detail opened, only while it would change the plan, until applied or dismissed; `applyWhenSuggestion(calendar:)` saves the title as typed and applies the date as a When choice (`WhenPlanner.command`, one undo step, "Moved to …"). A day keeps the task's time; a time alone keeps the task's due day when that has not passed. `WatchDictation` (OpenTodoWatchBridge) reads a dictated line on the Watch with the Watch's time zone and the snapshot's day start. All three read on the device and never ask the server.
 
 ## Ramble
+
+**Current builds.** In Debug, `--ramble-available` adds a Quick Add button that opens a placeholder. It records no audio and sends no data. Release builds omit the button, the sheet and the placeholder view. `ReleaseBuildTests` checks the launch flag on a fresh install. `scripts/release/verify_archive.py` rejects the view's type name or accessibility identifier in the app bundle. The shared localization catalogs retain the wording. DesignLab and the RambleFM spike build separately.
+
+**Planned integration**
+
 - Feature-flagged per server and user, based on the capability check (WP-07).
 - The flow and API calls are checked against the installed server version.
 - Raw audio is never logged.

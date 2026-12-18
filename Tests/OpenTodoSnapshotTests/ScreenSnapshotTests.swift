@@ -211,11 +211,13 @@ struct ScreenSnapshotTests {
             }, fixture, variant)
     }
 
+    #if DEBUG
     @Test("Ramble placeholder with Close enabled", arguments: ScreenVariant.appearances)
     func rambleConfirmation(_ variant: ScreenVariant) async throws {
         let fixture = ScreenFixture()
         try await snapshot(SheetHost { RamblePlaceholderView() }, fixture, variant)
     }
+    #endif
 
     @Test("Deadline sheet", arguments: ScreenVariant.allCases)
     func deadlineSheet(_ variant: ScreenVariant) async throws {
