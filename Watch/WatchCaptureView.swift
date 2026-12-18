@@ -123,18 +123,33 @@ struct WatchCaptureConfirmation: View {
     /// The user removed the recognised date: its words stay in the title.
     @State private var keepsWordsAsText = false
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isLuminanceReduced) private var isLuminanceReduced
+
     private var reviewed: WatchDictation {
         keepsWordsAsText ? dictation.keepingWordsAsText : dictation
     }
 
     var body: some View {
-        ScrollView {
-            WatchCaptureConfirmationContent(
-                title: reviewed.title, due: reviewed.due, dayStartMinutes: dayStartMinutes,
-                isUnassigned: isUnassigned,
-                recovery: isNotSaved ? WatchCaptureRecovery(line: dictation.line, edit: edit, cancel: cancel) : nil,
-                removeDate: { keepsWordsAsText = true },
-                add: { add(reviewed) })
+        ScrollViewReader { proxy in
+            ScrollView {
+                WatchCaptureConfirmationContent(
+                    title: reviewed.title, due: reviewed.due, dayStartMinutes: dayStartMinutes,
+                    isUnassigned: isUnassigned,
+                    recovery: isNotSaved ? WatchCaptureRecovery(line: dictation.line, edit: edit, cancel: cancel) : nil,
+                    removeDate: { keepsWordsAsText = true },
+                    add: { add(reviewed) })
+            }
+            .onChange(of: isNotSaved) { _, notSaved in
+                // A long title can fill the screen, all the more at the accessibility sizes, and
+                // Add works from there with the primary-action gesture: "Not saved" comes to the
+                // top of the screen, Try Again under it (audit U5). The words stay on the page,
+                // above it and in the edit field.
+                guard notSaved else { return }
+                withAnimation(reduceMotion || isLuminanceReduced ? nil : .default) {
+                    proxy.scrollTo(WatchCaptureNotSavedNotice.scrollID, anchor: .top)
+                }
+            }
         }
     }
 }
@@ -180,6 +195,7 @@ struct WatchCaptureConfirmationContent: View {
             }
             if let recovery {
                 WatchCaptureNotSavedNotice()
+                    .id(WatchCaptureNotSavedNotice.scrollID)
                 tryAgainButton
                 WatchCaptureEditField(line: recovery.line, edit: recovery.edit)
                 Button(role: .cancel, action: recovery.cancel) {
@@ -228,7 +244,11 @@ struct WatchCaptureConfirmationContent: View {
 
 /// The Watch could not save the task (audit 3): nothing was queued or sent, and the words are
 /// still on the page. VoiceOver also hears it at once (``WatchTodayModel/notSavedAnnouncement``).
+/// Scrolled to the top of the review page when it appears (audit U5).
 struct WatchCaptureNotSavedNotice: View {
+    /// Its ID in the review page's scroll view.
+    static let scrollID = "notSaved"
+
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             WatchLabel("Not saved", systemImage: "exclamationmark.triangle")

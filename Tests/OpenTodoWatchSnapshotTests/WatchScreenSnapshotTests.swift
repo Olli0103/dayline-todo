@@ -16,14 +16,34 @@ struct WatchScreenSnapshotTests {
         /// A task dictated on the Watch, in Added to Inbox with the date its words named
         /// (audit G-8), still on the Watch.
         case addedToInbox
+        /// The long plumber task, overdue, whose completion the server refused (audit U5): at
+        /// the accessibility size "Overdue for 3 days" and "Not synced" come before its title.
+        case notSynced
+        /// The review page after the Watch could not save the dictated task (audit 3): the
+        /// words, "Not saved", Try Again, the edit field and Cancel.
+        case notSaved
+
+        /// Every screen is drawn in the first three variants; the screens of audit U5 also in
+        /// Always On at the accessibility size, where only the urgent lines are readable.
+        var variants: [Variant] {
+            switch self {
+            case .notSynced, .notSaved: Variant.allCases
+            default: [.regular, .ax3, .alwaysOn]
+            }
+        }
     }
 
     /// How a screen is drawn: at the default text size, at a large accessibility size, and in
-    /// Always On (default size), where task titles are redacted (audit G-5).
+    /// Always On (default size), where task titles are redacted (audit G-5); for some screens
+    /// also in Always On at the large accessibility size (``Screen/variants``).
     enum Variant: String, CaseIterable {
         case regular = "default"
         case ax3
         case alwaysOn
+        case alwaysOnAX3 = "alwaysOn-ax3"
+
+        var isLuminanceReduced: Bool { self == .alwaysOn || self == .alwaysOnAX3 }
+        var dynamicTypeSize: DynamicTypeSize { self == .ax3 || self == .alwaysOnAX3 ? .accessibility3 : .large }
     }
 
     /// Exercise the renderer and comparator independently of any recorded reference.
@@ -71,6 +91,14 @@ struct WatchScreenSnapshotTests {
         case .addedToInbox:
             // An account is open on the iPhone, so the dictated task is for it.
             snapshot = TodaySnapshot(generatedAt: now, items: [task], accountKey: "fixture-account")
+        case .notSynced:
+            // The German reference case of audit U5: a title of eight lines at 40 mm and AX3,
+            // due three days ago. An account is open, so the Watch can complete it.
+            let plumberID = Fixtures.SampleTask.callPlumber.id(language)
+            var plumber = try #require(fixture.items.first { $0.id == plumberID })
+            plumber.due = overdue.due
+            plumber.isOverdue = true
+            snapshot = TodaySnapshot(generatedAt: now, items: [plumber], accountKey: "fixture-account")
         default:
             snapshot = TodaySnapshot(generatedAt: now, items: [task])
         }
@@ -79,17 +107,27 @@ struct WatchScreenSnapshotTests {
             // "… tomorrow 15:00", while the iPhone is out of reach: "Saved on Watch".
             #expect(store.addFromDictation(store.dictation(task.title + " tomorrow 15:00")))
         }
+        if screen == .notSynced {
+            // Completed on the Watch, refused by the server: open again, "Not synced". A refusal
+            // is final, so nothing is sent again while the screens are drawn.
+            let plumber = try #require(snapshot.items.first)
+            #expect(store.complete(plumber.id))
+            let change = try #require(store.queue.changes.last)
+            #expect(store.receive(.ack(.rejected(change.id, reason: "forbidden"))))
+            #expect(store.content().row(for: plumber.id)?.change == .rejected(reason: "forbidden"))
+            #expect(store.content().row(for: plumber.id)?.isCompleted == false)
+        }
         let model = WatchTodayModel(
             store: store, link: SimulatedPhoneLink(isPhoneReachable: screen != .addedToInbox))
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("__Snapshots__/WatchScreenSnapshotTests")
-        for variant in Variant.allCases {
+        for variant in screen.variants {
             let view = content(for: screen, model: model, task: task)
                 .padding(.horizontal, 8)
                 // As at the root of the app: the accent, and Always On's redaction.
                 .watchAppearance()
-                .environment(\.isLuminanceReduced, variant == .alwaysOn)
-                .environment(\.dynamicTypeSize, variant == .ax3 ? .accessibility3 : .large)
+                .environment(\.isLuminanceReduced, variant.isLuminanceReduced)
+                .environment(\.dynamicTypeSize, variant.dynamicTypeSize)
                 .environment(\.locale, locale)
                 .environment(\.calendar, calendar)
                 .environment(\.timeZone, calendar.timeZone)
@@ -119,7 +157,11 @@ struct WatchScreenSnapshotTests {
             // "… tomorrow at 3pm", as the Watch read it at the reference time.
             let dictation = model.dictation(task.title + " tomorrow 15:00")
             WatchCaptureConfirmationContent(title: dictation.title, due: dictation.due, removeDate: {}, add: {})
-        case .today, .signedOut, .allDone, .overdue:
+        case .notSaved:
+            WatchCaptureConfirmationContent(
+                title: task.title, recovery: WatchCaptureRecovery(line: task.title, edit: { _ in }, cancel: {}),
+                add: {})
+        case .today, .signedOut, .allDone, .overdue, .notSynced:
             list(of: model)
         case .addedToInbox:
             // Only the last group, so the dictated row is in the picture on 40 mm.
