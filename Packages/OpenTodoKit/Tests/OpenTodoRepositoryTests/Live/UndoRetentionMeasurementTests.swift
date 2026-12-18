@@ -43,16 +43,25 @@ struct UndoRetentionMeasurementTests {
             tasksPerWindow: 2, noteBytes: 2 * 1_024, editsPerWindow: 10, undosPerWindow: 4, redosPerWindow: 2)
     }
 
+    /// A note edit as the test remembers it: the versions of ``note(task:edit:bytes:)`` it
+    /// replaced and wrote, not the texts, so that only the repository holds them.
+    private struct Edit {
+        var id: CommandID
+        var task: TaskID
+        var old: Int
+        var new: Int
+    }
+
     /// A window: its undo coordinator and the undo stack the shell keeps
-    /// (``NativeUndoRegistrar``), newest last: the ID to revert and the note edit it stands
-    /// for. The edits are the commands the repository keeps, so they share its text.
+    /// (``NativeUndoRegistrar``), newest last. Like the shell's, a step keeps the command ID
+    /// to revert, not the command; the test adds the edit it stands for.
     @MainActor
     private final class Window {
         let undo: UndoCoordinator
         let tasks: [TaskID]
-        var undoStack: [(id: CommandID, edit: Command)] = []
-        var redoStack: [(id: CommandID, edit: Command)] = []
-        var performed: [Command] = []
+        var undoStack: [(id: CommandID, edit: Edit)] = []
+        var redoStack: [(id: CommandID, edit: Edit)] = []
+        var performed: [Edit] = []
 
         init(_ repository: LiveRepository, tasks: [TaskID]) {
             undo = UndoCoordinator(repository: repository, toastDuration: .zero)
@@ -96,23 +105,27 @@ struct UndoRetentionMeasurementTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let store = try LiveRepository.openStore(at: folder.appendingPathComponent("store.sqlite"))
 
-        // The notes as the server and the database have them at the start. The test keeps
-        // only each task's current note; every older one is in the repository's history.
-        var current: [TaskID: String] = [:]
-        var seeded: [TaskItem] = []
-        for index in 0..<(2 * workload.tasksPerWindow) {
-            let task = TaskItem(
-                id: TaskID("note-task-\(index)"), title: "Synthetic note \(index)",
-                notes: Self.note(task: index, edit: 0, bytes: workload.noteBytes), createdAt: Fixtures.referenceDate)
-            seeded.append(task)
-            current[task.id] = task.notes
-            h.server.seed(task)
+        // The notes as the server and the database have them at the start (version 0). The
+        // test keeps each task's current version; every text is in the repository's history.
+        let ids = (0..<(2 * workload.tasksPerWindow)).map { TaskID("note-task-\($0)") }
+        func note(_ id: TaskID, _ version: Int) -> String {
+            Self.note(task: ids.firstIndex(of: id) ?? 0, edit: version, bytes: workload.noteBytes)
         }
-        let tasks = seeded
-        try await store.write { tx in
-            for task in tasks { try tx.upsertTask(task) }
+        var current: [TaskID: Int] = [:]
+        do {
+            let tasks = ids.map {
+                TaskItem(
+                    id: $0, title: "Synthetic note \($0.rawValue)", notes: note($0, 0),
+                    createdAt: Fixtures.referenceDate)
+            }
+            for task in tasks {
+                current[task.id] = 0
+                h.server.seed(task)
+            }
+            try await store.write { tx in
+                for task in tasks { try tx.upsertTask(task) }
+            }
         }
-        let ids = seeded.map(\.id)
         let repository = LiveRepository(
             store: store, client: h.client, clock: h.clock.clock, calendar: Fixtures.referenceCalendar,
             options: .init(autoSync: false), dayChanges: .never)
@@ -126,7 +139,8 @@ struct UndoRetentionMeasurementTests {
         }
         func expectStoredNotes() async throws {
             for id in ids {
-                #expect(try await store.task(id)?.notes == current[id])
+                let stored = try await store.task(id)?.notes
+                #expect(stored.map { Array($0.utf8) } == Array(note(id, current[id] ?? -1).utf8))
             }
         }
         await record("start")
@@ -136,17 +150,18 @@ struct UndoRetentionMeasurementTests {
         for edit in 1...workload.editsPerWindow {
             for (number, window) in windows.enumerated() {
                 let id = window.tasks[edit % window.tasks.count]
+                let version = edit * 2 + number
                 let shown = try #require(try await store.task(id))
                 var edited = shown
-                edited.notes = Self.note(
-                    task: ids.firstIndex(of: id) ?? 0, edit: edit * 2 + number, bytes: workload.noteBytes)
+                edited.notes = note(id, version)
                 let command = try #require(Command.update(shown, to: edited))
                 let start = ContinuousClock.now
                 #expect(await window.undo.perform(command, action: .notesChanged))
                 session.commitTimes.append(ContinuousClock.now - start)
-                window.undoStack.append((command.id, command))
-                window.performed.append(command)
-                current[id] = edited.notes
+                let step = Edit(id: command.id, task: id, old: current[id] ?? -1, new: version)
+                window.undoStack.append((command.id, step))
+                window.performed.append(step)
+                current[id] = version
             }
         }
         try await expectStoredNotes()
@@ -164,7 +179,7 @@ struct UndoRetentionMeasurementTests {
                 let step = try #require(top)
                 let inverse = try #require(await window.undo.revert(step.id, action: .notesChanged))
                 window.redoStack.append((inverse, step.edit))
-                current[step.edit.taskID] = Self.notes(of: step.edit).old
+                current[step.edit.task] = step.edit.old
             }
         }
         try await expectStoredNotes()
@@ -174,7 +189,7 @@ struct UndoRetentionMeasurementTests {
                 let step = try #require(top)
                 let redone = try #require(await window.undo.revert(step.id, action: .notesChanged, isRedo: true))
                 window.undoStack.append((redone, step.edit))
-                current[step.edit.taskID] = Self.notes(of: step.edit).new
+                current[step.edit.task] = step.edit.new
             }
         }
         try await expectStoredNotes()
@@ -182,16 +197,19 @@ struct UndoRetentionMeasurementTests {
         await repository.flush()
         #expect(try await store.pendingOps(.all, limit: nil).isEmpty)
         for id in ids {
-            #expect(h.server.task(id)?["description"] == .string(current[id] ?? ""))
+            #expect(h.server.task(id)?["description"] == .string(note(id, current[id] ?? -1)))
         }
         await record("after undo and redo, synced")
 
-        // 4. Every edit delivered again (a repeat after sync, the undone ones included):
-        // nothing is written again.
+        // 4. Every edit delivered again with its own copy of the notes (a repeat after
+        // sync, the undone ones included): nothing is written again.
         let sentOps = h.server.appliedOpCount
         for window in windows {
-            for command in window.performed {
-                #expect(try await repository.perform(command) == command.id)
+            for edit in window.performed {
+                let notes = FieldChange<String?>(old: note(edit.task, edit.old), new: note(edit.task, edit.new))
+                let changes = TaskChanges(notes: notes)
+                let command = Command.update(id: edit.id, taskID: edit.task, changes: changes)
+                #expect(try await repository.perform(command) == edit.id)
             }
         }
         #expect(try await store.pendingOps(.all, limit: nil).isEmpty)
@@ -204,11 +222,6 @@ struct UndoRetentionMeasurementTests {
         #expect(retained.entries == 2 * (workload.editsPerWindow + workload.undosPerWindow + workload.redosPerWindow))
         #expect(retained.occurrenceSteps == 0 && retained.structureSteps == 0)
         return session
-    }
-
-    private static func notes(of edit: Command) -> (old: String?, new: String?) {
-        guard case let .update(_, _, changes) = edit, let notes = changes.notes else { return (nil, nil) }
-        return (notes.old, notes.new)
     }
 
     // MARK: - Helpers
