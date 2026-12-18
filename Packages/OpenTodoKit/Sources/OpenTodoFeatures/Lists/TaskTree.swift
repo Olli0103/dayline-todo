@@ -15,8 +15,18 @@ public final class TaskTree {
 
     private var children: [TaskID: [TaskItem]] = [:]
     private var expanded: Set<TaskID> = []
+    /// Counts the states of ``children`` and ``expanded`` (``revision``).
+    @ObservationIgnored private var changes = 0
     /// For tests: how often an outline was worked out (``rows(_:reserving:team:expandingAll:)``).
     @ObservationIgnored private(set) var rowsBuilt = 0
+
+    /// Names the outline's state: another value after the subtasks changed or a branch was
+    /// opened or closed, so that an outline worked out from it can be kept until then
+    /// (``TaskLists/todayOutline``). Read, it follows them as ``rows(_:reserving:team:expandingAll:)`` does.
+    var revision: Int {
+        _ = (children, expanded)
+        return changes
+    }
 
     func update(_ tasks: [TaskItem]) {
         var next: [TaskID: [TaskItem]] = [:]
@@ -25,7 +35,9 @@ public final class TaskTree {
                 next[parent, default: []].append(task)
             }
         }
-        if next != children { children = next }
+        guard next != children else { return }
+        children = next
+        changes &+= 1
     }
 
     public func flatRows(_ tasks: [TaskItem]) -> [Row] {
@@ -34,6 +46,7 @@ public final class TaskTree {
 
     public func toggle(_ id: TaskID) {
         if !expanded.insert(id).inserted { expanded.remove(id) }
+        changes &+= 1
     }
 
     /// Keep independently scheduled tasks in their own day/section. Include undated

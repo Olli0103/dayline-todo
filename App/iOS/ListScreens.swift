@@ -34,10 +34,15 @@ struct TodayScreen: View {
 
     var body: some View {
         let events = calendarEvents?.occurrences(on: today) ?? []
+        // The rows, Select mode, the iPad's selection and arrow keys, the focus given back after
+        // a detail and the scroll position take the same outline, worked out once per state of
+        // the list and of the window's open subtasks (U6).
+        let outline = lists.todayOutline
         TaskListScaffold(
             phase: model.phase.showingCalendarEvents(!events.isEmpty),
             status: lists.status,
-            rowIDs: lists.todayRows.map(\.id.rawValue),
+            rowIDs: outline.rowIDs,
+            taskIDs: outline.taskIDs,
             scrollAnchor: $scrollAnchor
         ) {
             CaptureEmptyState(kind: .today, context: .today)
@@ -50,7 +55,7 @@ struct TodayScreen: View {
                 .accessibilityIdentifier("today-calendar-events")
             }
             if !events.isEmpty && model.buckets.isEmpty { CalendarDayFinish() }
-            ForEach(model.sections) { section in
+            ForEach(outline.sections) { section in
                 Section {
                     rows(section)
                 } header: {
@@ -79,7 +84,7 @@ struct TodayScreen: View {
         }
         // When sheet (WP-37b) for Overdue › Reschedule and the rows' Schedule.
         .whenPickerHost(lists: lists)
-        .phoneTaskSelection(lists: lists, rows: lists.todayRows)
+        .phoneTaskSelection(lists: lists, rows: outline.tasks)
     }
 
     /// Overdue and This Evening always have a heading. The title already says Today,
@@ -104,8 +109,8 @@ struct TodayScreen: View {
     /// order is the account's day order, shared with the web app, and the first move
     /// under another order switches Today to it. Overdue keeps its order.
     @ViewBuilder
-    private func rows(_ section: TodaySection) -> some View {
-        let outline = lists.dayRows(section.tasks, among: Set(model.tasks.map(\.id)))
+    private func rows(_ section: DayOutline<TodayGroup>.Section) -> some View {
+        let outline = section.rows
         if section.group == .overdue {
             ForEach(outline) { entry in
                 let task = entry.task

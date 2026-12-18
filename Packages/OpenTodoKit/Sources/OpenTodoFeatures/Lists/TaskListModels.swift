@@ -142,6 +142,14 @@ public final class TodayModel {
         return shown
     }
 
+    /// Names the state of ``ordered``: another value after every ``show()``, so that what is
+    /// worked out from the sections can be kept until then (``TaskLists/todayOutline``). Read,
+    /// it follows the list as ``sections`` does. The team's switch is not in it.
+    var revision: Int {
+        _ = ordered
+        return orderedRevision
+    }
+
     /// The tasks of one group, in list order.
     public func tasks(in group: TodayGroup) -> [TaskItem] { buckets[group] }
 

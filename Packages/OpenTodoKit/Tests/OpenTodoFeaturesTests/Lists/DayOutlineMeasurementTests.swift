@@ -35,7 +35,9 @@ enum DayOutlineFixture {
         for index in 0..<count {
             let id = "today-\(index)"
             let day = index.isMultiple(of: 10) ? today.adding(days: -1) : today
-            add(id, due: .allDay(day), evening: index % 7 == 3, assignee: index % 5 == 4 ? "other" : nil, position: index)
+            add(
+                id, due: .allDay(day), evening: index % 7 == 3, assignee: index % 5 == 4 ? "other" : nil,
+                position: index)
             if index.isMultiple(of: 4) {
                 add("\(id)-open", parent: id, position: 0)
                 add("\(id)-done", parent: id, completed: true, position: 1)
@@ -89,12 +91,19 @@ enum DayOutlineFixture {
 }
 
 /// What the screen showed and offered in one pass of its body: the rows on screen, the rows
-/// Select mode and the iPad's selection take, and the row IDs of the scroll position, the
-/// focus given back after a detail and the list's animation.
+/// Select mode takes, the rows of the iPad's selection and arrow keys, and the row IDs of the
+/// scroll position, the focus given back after a detail and the list's animation.
 struct DayOutlinePass: Equatable {
     var shown: [TaskID]
     var selection: [TaskID]
+    var listTasks: [TaskID]
     var rowIDs: [String]
+
+    /// `true` when every part takes the same rows in the same order, each row once.
+    var agrees: Bool {
+        selection == shown && listTasks == shown && rowIDs == shown.map(\.rawValue)
+            && Set(shown).count == shown.count
+    }
 }
 
 /// How much outline work one pass of the Today and Upcoming screens' bodies does, on the same
@@ -132,7 +141,9 @@ struct DayOutlineMeasurementTests {
         for section in model.sections {
             shown += lists.dayRows(section.tasks, among: Set(model.tasks.map(\.id)))
         }
-        return DayOutlinePass(shown: shown.map(\.id), selection: selection.map(\.id), rowIDs: rowIDs)
+        return DayOutlinePass(
+            shown: shown.map(\.id), selection: selection.map(\.id), listTasks: rowIDs.map { TaskID(rawValue: $0) },
+            rowIDs: rowIDs)
     }
 
     /// What one evaluation of `UpcomingScreen.body` and of `UpcomingPlannedSections.body`
@@ -157,8 +168,49 @@ struct DayOutlineMeasurementTests {
         for group in model.planned {
             shown += lists.dayRows(visible(group), among: model.listedIDs)
         }
+        let rowIDs = selectable.map(\.id.rawValue)
         return DayOutlinePass(
-            shown: shown.map(\.id), selection: selectable.map(\.id), rowIDs: selectable.map(\.id.rawValue))
+            shown: shown.map(\.id), selection: selectable.map(\.id), listTasks: rowIDs.map { TaskID(rawValue: $0) },
+            rowIDs: rowIDs)
+    }
+
+    // MARK: The screens since U6
+
+    /// What one evaluation of `TodayScreen.body` reads since U6: ``TaskLists/todayOutline``
+    /// for the scaffold's row IDs and tasks, Select mode and the rows.
+    static func todayPass(_ lists: TaskLists) -> DayOutlinePass {
+        _ = lists.today.phase
+        let outline = lists.todayOutline
+        var shown: [TaskTree.Row] = []
+        for section in outline.sections {
+            shown += section.rows
+        }
+        return DayOutlinePass(
+            shown: shown.map(\.id), selection: outline.tasks.map(\.id), listTasks: outline.taskIDs,
+            rowIDs: outline.rowIDs)
+    }
+
+    /// What one evaluation of `UpcomingScreen.body` and of `UpcomingPlannedSections.body`
+    /// reads since U6, without calendar events: ``TaskLists/upcomingOutline(showingWaiting:)``,
+    /// which the planned part asks for again.
+    static func upcomingPass(
+        _ lists: TaskLists, showingWaiting: Set<SectorPlan.Group> = []
+    ) -> DayOutlinePass {
+        let model = lists.upcoming
+        let sections = model.sections(addingEventDays: [])
+        _ = model.phase
+        let outline = lists.upcomingOutline(showingWaiting: showingWaiting)
+        var shown: [TaskTree.Row] = []
+        for section in sections where !section.tasks.isEmpty {
+            shown += outline.rows(of: .day(section.day))
+        }
+        let planned = lists.upcomingOutline(showingWaiting: showingWaiting)
+        for group in model.planned {
+            shown += planned.rows(of: .planned(group.group))
+        }
+        return DayOutlinePass(
+            shown: shown.map(\.id), selection: outline.tasks.map(\.id), listTasks: outline.taskIDs,
+            rowIDs: outline.rowIDs)
     }
 
     // MARK: Measurements
@@ -171,18 +223,23 @@ struct DayOutlineMeasurementTests {
         let groups = lists.today.sections.count
         try #require(groups == 3)
 
-        let built = lists.tree.rowsBuilt
-        let start = ContinuousClock.now
-        var last: DayOutlinePass?
-        for _ in 0..<passes { last = Self.legacyTodayPass(lists) }
-        let elapsed = start.duration(to: .now)
-        let projections = lists.tree.rowsBuilt - built
-        let rows = try #require(last).shown.count
+        let before = try measure(lists, passes) { _ in Self.legacyTodayPass(lists) }
         print(
-            "PERF U6 Today before, \(count) tasks, \(groups) groups, \(rows) rows, \(passes) passes: "
-                + "\(projections) outline projections, \(passes * (groups + 2)) sets of Today's IDs"
-                + (large ? ", \(elapsed / passes) per pass" : ""))
-        #expect(projections == passes * 3 * groups)
+            "PERF U6 Today before, \(count) tasks, \(groups) groups, \(before.rows) rows, \(passes) passes: "
+                + "\(before.projections) outline projections, \(passes * (groups + 2)) sets of Today's IDs"
+                + (large ? ", \(before.elapsed / passes) per pass" : ""))
+        #expect(before.projections == passes * 3 * groups)
+
+        let builds = lists.outlines.builds
+        let after = try measure(lists, passes) { _ in Self.todayPass(lists) }
+        print(
+            "PERF U6 Today after, \(count) tasks, \(groups) groups, \(after.rows) rows, \(passes) passes: "
+                + "\(after.projections) outline projections, \(lists.outlines.builds - builds) set of Today's IDs"
+                + (large ? ", \(after.elapsed / passes) per pass" : ""))
+        #expect(after.projections == groups)
+        #expect(lists.outlines.builds - builds == 1)
+        #expect(after.last == before.last)
+        #expect(after.last.agrees)
     }
 
     @Test("Upcoming: outline projections per pass of an unchanged list")
@@ -195,18 +252,66 @@ struct DayOutlineMeasurementTests {
         let groups = lists.upcoming.planned.count
         try #require(days == 10 && daysWithTasks == 10 && groups == 3)
 
+        let before = try measure(lists, passes) { _ in Self.legacyUpcomingPass(lists) }
+        print(
+            "PERF U6 Upcoming before, \(count) tasks a day list, \(days) days, \(groups) planned groups, "
+                + "\(before.rows) rows, \(passes) passes: \(before.projections) outline projections"
+                + (large ? ", \(before.elapsed / passes) per pass" : ""))
+        #expect(before.projections == passes * (days + daysWithTasks + 2 * groups))
+
+        let builds = lists.outlines.builds
+        let after = try measure(lists, passes) { _ in Self.upcomingPass(lists) }
+        print(
+            "PERF U6 Upcoming after, \(count) tasks a day list, \(days) days, \(groups) planned groups, "
+                + "\(after.rows) rows, \(passes) passes: \(after.projections) outline projections"
+                + (large ? ", \(after.elapsed / passes) per pass" : ""))
+        #expect(after.projections == daysWithTasks + groups)
+        #expect(lists.outlines.builds - builds == 1)
+        #expect(after.last == before.last)
+        #expect(after.last.agrees)
+    }
+
+    @Test("A change of state works the outline out once more")
+    func passesAfterChanges() async throws {
+        let lists = try await Self.loadedLists(count: 40)
+        let groups = lists.today.sections.count
+        // A branch opened or closed, twice each, with three passes after each change.
+        let toggles: [TaskID] = ["today-8", "today-8", "today-12", "today-12"]
+        let before = try measure(lists, toggles.count * 3) { pass in
+            if pass.isMultiple(of: 3) { lists.tree.toggle(toggles[pass / 3]) }
+            return Self.legacyTodayPass(lists)
+        }
+        let after = try measure(lists, toggles.count * 3) { pass in
+            if pass.isMultiple(of: 3) { lists.tree.toggle(toggles[pass / 3]) }
+            return Self.todayPass(lists)
+        }
+        print(
+            "PERF U6 Today, \(toggles.count) branches opened or closed, 3 passes after each: "
+                + "\(before.projections) outline projections before, \(after.projections) after")
+        #expect(before.projections == toggles.count * 3 * 3 * groups)
+        #expect(after.projections == toggles.count * groups)
+    }
+
+    private struct Measurement {
+        /// The outline projections of the passes (``TaskTree/rowsBuilt``).
+        var projections: Int
+        var elapsed: Duration
+        /// What the last pass showed and offered.
+        var last: DayOutlinePass
+        var rows: Int { last.shown.count }
+    }
+
+    /// `passes` passes of `pass` (given the pass's index) in `lists`, with the outline
+    /// projections they made and their time.
+    private func measure(
+        _ lists: TaskLists, _ passes: Int, _ pass: (Int) -> DayOutlinePass
+    ) throws -> Measurement {
         let built = lists.tree.rowsBuilt
         let start = ContinuousClock.now
         var last: DayOutlinePass?
-        for _ in 0..<passes { last = Self.legacyUpcomingPass(lists) }
+        for index in 0..<passes { last = pass(index) }
         let elapsed = start.duration(to: .now)
-        let projections = lists.tree.rowsBuilt - built
-        let rows = try #require(last).shown.count
-        print(
-            "PERF U6 Upcoming before, \(count) tasks a day list, \(days) days, \(groups) planned groups, "
-                + "\(rows) rows, \(passes) passes: \(projections) outline projections"
-                + (large ? ", \(elapsed / passes) per pass" : ""))
-        #expect(projections == passes * (days + daysWithTasks + 2 * groups))
+        return Measurement(projections: lists.tree.rowsBuilt - built, elapsed: elapsed, last: try #require(last))
     }
 
     @Test("Upcoming: its listed IDs while another list is on screen")
@@ -227,7 +332,10 @@ struct DayOutlineMeasurementTests {
         }
         _ = await staysTrue { true }
         let built = lists.upcoming.listedIDsBuilds - builds
-        print("PERF U6 Upcoming before, \(changes) changes while Upcoming is not read: \(built) sets of listed IDs")
-        #expect(built > 0)
+        print("PERF U6 Upcoming after, \(changes) changes while Upcoming is not read: \(built) sets of listed IDs")
+        #expect(built == 0)
+        // Read, they are worked out once for the state of now.
+        #expect(lists.upcoming.listedIDs.contains("upcoming-1") && lists.upcoming.listedIDs.contains("planned-1"))
+        #expect(lists.upcoming.listedIDsBuilds - builds == 1)
     }
 }

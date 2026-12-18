@@ -40,21 +40,19 @@ struct UpcomingPlannedSections: View {
                     .listRowSeparator(.hidden)
                     .id(Self.titleID)
             }
+            // The screen's outline (``UpcomingScreen``), already worked out for this state.
+            let outline = lists.upcomingOutline(showingWaiting: showsWaiting)
             ForEach(model.planned) { group in
-                groupSection(group)
+                groupSection(group, rows: outline.rows(of: .planned(group.group)))
             }
         }
     }
 
-    /// The rows of `group` on screen: its available tasks, or its waiting ones.
-    static func visibleTasks(of group: SectorPlanGroup, showsWaiting: Bool) -> [TaskItem] {
-        showsWaiting ? group.waiting : group.tasks
-    }
-
-    private func groupSection(_ group: SectorPlanGroup) -> some View {
+    /// `group` with `outline`, its rows in Upcoming's outline: its available tasks, or its
+    /// waiting ones.
+    private func groupSection(_ group: SectorPlanGroup, rows outline: [TaskTree.Row]) -> some View {
         let waiting = showsWaiting.contains(group.group)
         return Section {
-            let outline = lists.dayRows(Self.visibleTasks(of: group, showsWaiting: waiting), among: model.listedIDs)
             ForEach(outline) { entry in
                 let task = entry.task
                 TaskOutlineRow(entry: entry, tree: lists.tree) {
