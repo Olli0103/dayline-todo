@@ -15,8 +15,10 @@ import Foundation
 /// request is taken once, and only while it is fresh, so dictation opens exactly once.
 struct WatchNewTaskIntent: AppIntent {
     static let title = LocalizedStringResource("New Task", table: "WatchShared")
+    // App Store Connect refuses an intent text that contains "Apple" (ITMS-90626), in any
+    // language; `verify_archive.py` checks the archive for it.
     static let description = IntentDescription(
-        LocalizedStringResource("Opens Dayline on your Apple Watch to dictate a task.", table: "WatchShared"))
+        LocalizedStringResource("Opens Dayline to dictate a task.", table: "WatchShared"))
     static let isDiscoverable = false
     static let supportedModes: IntentModes = .foreground
 

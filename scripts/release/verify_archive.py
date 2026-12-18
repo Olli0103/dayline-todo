@@ -14,6 +14,10 @@ Called by scripts/release/archive.sh after each `xcodebuild archive`, and again 
   sign-in service or the launch arguments and defaults the UI tests start the app with (audit
   I-14);
 - the app, the Watch app or an extension is not named Dayline (`CFBundleDisplayName`);
+- a text of an App Intent (a title, a description, a parameter or a phrase, in
+  `Metadata.appintents` and its translations in the bundle's `.lproj` tables) contains
+  "Apple": App Store Connect refuses such a build after the upload (ITMS-90626, TestFlight build
+  20261218.350);
 - a privacy manifest is missing, declares tracking, or, for the app, the Watch app and the widget
   extension, does not declare UserDefaults with reason CA92.1 (they link OpenTodoDesignSystem);
 - the build number (`CFBundleVersion`) is not the one archive.sh asked for, or the Watch app's
@@ -70,6 +74,7 @@ Prints the result of each check. Signing identifiers and hostnames stay out of t
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import plistlib
 import re
@@ -93,6 +98,8 @@ EXPORT_COMPLIANCE_HINT = (
     'docs/release.md, "Export compliance"; change the key only together with that record')
 # The name people see for the app and everything it installs. OpenTodo names the server only.
 DISPLAY_NAME = "Dayline"
+# App Store Connect refuses an App Intent text with this word, in any letter case and language.
+INTENT_FORBIDDEN_WORD = re.compile(r"apple", re.IGNORECASE)
 # Labs (docs/labs-access.md) must not ship: type names and identifiers in the binaries, and the
 # files its String Catalogs and help articles become.
 # Release builds name the Keychain service Labs stored its credentials under, "Dayline Labs
@@ -219,6 +226,74 @@ def check_no_test_code(report: Report, app: Path, platform: str) -> None:
         not hits, f"{platform}: test code is not in the app",
         "found in " + ", ".join(str(path) for path in hits)
         + " (Debug builds only: fake sign-in, UI test launch arguments)")
+
+
+def load_strings(path: Path) -> dict:
+    """A compiled `.strings` table: a binary plist (iOS) or an XML plist, also in UTF-16 with
+    a byte order mark (macOS). Empty when it can't be read."""
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return {}
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        try:
+            text = data.decode("utf-16")
+        except UnicodeDecodeError:
+            return {}
+        data = re.sub(r'encoding="[^"]*"', 'encoding="UTF-8"', text, count=1).encode("utf-8")
+    try:
+        value = plistlib.loads(data)
+    except Exception:  # plistlib raises ValueError, InvalidFileException or an expat error
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def localized_references(value: object) -> list[tuple[str, str]]:
+    """Every localized text in App Intents metadata: the dictionaries with a `key` and a
+    `table`, as (key, table)."""
+    found: list[tuple[str, str]] = []
+    if isinstance(value, dict):
+        key, table = value.get("key"), value.get("table")
+        if isinstance(key, str) and isinstance(table, str):
+            found.append((key, table))
+        for item in value.values():
+            found.extend(localized_references(item))
+    elif isinstance(value, list):
+        for item in value:
+            found.extend(localized_references(item))
+    return found
+
+
+def intent_texts_with_forbidden_word(app: Path) -> list[str]:
+    """The App Intent texts in `app` and its nested bundles that contain "Apple": the keys in
+    each bundle's `Metadata.appintents/extract.actionsdata` and their values in the bundle's
+    `<language>.lproj/<table>.strings`, as "<bundle>: <text>"."""
+    hits: list[str] = []
+    for metadata in sorted(app.rglob("Metadata.appintents/extract.actionsdata")):
+        bundle = metadata.parent.parent
+        try:
+            data = json.loads(metadata.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            hits.append(f"{bundle.relative_to(app.parent)}: unreadable {metadata.name}")
+            continue
+        texts: set[str] = set()
+        for key, table in localized_references(data):
+            texts.add(key)
+            for strings in bundle.glob(f"*.lproj/{table}.strings"):
+                value = load_strings(strings).get(key)
+                if isinstance(value, str):
+                    texts.add(value)
+        hits.extend(
+            f"{bundle.relative_to(app.parent)}: {text!r}"
+            for text in sorted(texts) if INTENT_FORBIDDEN_WORD.search(text))
+    return hits
+
+
+def check_intent_texts(report: Report, app: Path, platform: str) -> None:
+    hits = intent_texts_with_forbidden_word(app)
+    report.check(
+        not hits, f"{platform}: no App Intent text contains \"Apple\"",
+        "; ".join(hits) + " (App Store Connect refuses the build, ITMS-90626)")
 
 
 def check_display_name(report: Report, info: dict, label: str) -> None:
@@ -495,6 +570,7 @@ def verify(
         check_universal_ios(report, info, "app")
     check_no_labs(report, app, platform)
     check_no_test_code(report, app, platform)
+    check_intent_texts(report, app, platform)
     check_local_networking(report, info, platform)
 
     server = info.get("OpenTodoDefaultServerURL", "")
