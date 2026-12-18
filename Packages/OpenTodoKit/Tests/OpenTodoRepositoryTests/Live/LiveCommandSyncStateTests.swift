@@ -22,9 +22,9 @@ struct LiveCommandSyncStateTests {
         let (_, commandID) = try await h.create("Water the plants")
         #expect(try await h.repository.commandSyncStateSnapshot(commandID) == .pending)
 
-        // Handed to the network, no answer: sent, not confirmed.
+        // Not even the server's version could be read (issue #31): nothing was handed over.
         await h.repository.flush()
-        #expect(try await h.repository.commandSyncStateSnapshot(commandID) == .sent)
+        #expect(try await h.repository.commandSyncStateSnapshot(commandID) == .pending)
 
         // The server stores it, but the answer is lost: still only sent.
         h.server.update { state in

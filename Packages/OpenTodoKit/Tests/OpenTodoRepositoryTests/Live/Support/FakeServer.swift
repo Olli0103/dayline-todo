@@ -101,6 +101,10 @@ final class FakeServer: HTTPTransport {
         var quickAddParses: [[String: String]] = []
         /// Purge markers every answer carries (issue #299): `(entity, entityId)`.
         var purged: [(entity: String, entityId: String)] = []
+        /// `GET /api/v1/health` (issue #31): the `version` it reports; `nil` leaves the key out.
+        var healthVersion: String? = "1.15.0"
+        /// `false` answers the health route 404, as a server older than 1.1.0 does.
+        var hasHealthRoute = true
     }
 
     let state = Mutex(State())
@@ -219,6 +223,8 @@ final class FakeServer: HTTPTransport {
         switch (request.method, path) {
         case (.post, "/api/v1/sync"):
             return try sync(request)
+        case (.get, "/api/v1/health"):
+            return health(request)
         case (.get, "/api/v1/maps/search"):
             return placeSearch(request)
         case (.get, "/api/v1/me"):
@@ -520,6 +526,14 @@ final class FakeServer: HTTPTransport {
             return json(request, #"{"error":{"code":"\#(error.code)","message":"m"}}"#, status: error.status)
         }
         return json(request, #"{"results":\#(places)}"#)
+    }
+
+    /// `GET /api/v1/health` (upstream docs/api.md v1.15.0): status and the reported version.
+    private func health(_ request: HTTPRequest) -> HTTPResponse {
+        let (version, hasRoute) = state.withLock { ($0.healthVersion, $0.hasHealthRoute) }
+        guard hasRoute else { return json(request, #"{"error":{"code":"not_found","message":"m"}}"#, status: 404) }
+        let reported = version.map { #""version":"\#($0)","# } ?? ""
+        return json(request, #"{"status":"ok",\#(reported)"app_sign_in":true,"app_sso":false}"#)
     }
 
     private func me(_ request: HTTPRequest) -> HTTPResponse {
