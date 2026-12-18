@@ -96,7 +96,8 @@ enum MacWindowReads {
         }
         let model = lists.upcoming
         let groups =
-            model.sections.map(\.tasks) + model.planned.map { showingWaiting.contains($0.group) ? $0.waiting : $0.tasks }
+            model.sections.map(\.tasks)
+            + model.planned.map { showingWaiting.contains($0.group) ? $0.waiting : $0.tasks }
         return groups.flatMap { lists.dayRows($0, among: model.listedIDs) }
     }
 
@@ -386,6 +387,26 @@ struct MacDayListTests {
         #expect(BulkSelection(kept, in: lists.upcomingOutline(showingWaiting: [.thisWeek]).tasks).count == 1)
     }
 
+    @Test("Removing the last waiting task shows the available rows when the switch disappears")
+    func lastWaitingTask() async throws {
+        let (lists, run) = try await window(await DayOutlineFixture.repository(count: 40))
+        defer { run.cancel() }
+        let group = try #require(lists.upcoming.planned.first { !$0.waiting.isEmpty && !$0.tasks.isEmpty })
+        let waiting: Set<SectorPlan.Group> = [group.group]
+        let available = lists.upcomingOutline(showingWaiting: []).rows(of: .planned(group.group)).map(\.id)
+        try #require(!available.isEmpty)
+        for task in group.waiting {
+            try #require(await lists.undo.toggleCompletion(of: task, playsFeedback: false))
+        }
+        try #require(
+            await eventually {
+                lists.upcoming.planned.first { $0.group == group.group }?.waiting.isEmpty == true
+            })
+        let outline = lists.upcomingOutline(showingWaiting: waiting)
+        #expect(outline.rows(of: .planned(group.group)).map(\.id) == available)
+        #expect(available.allSatisfy { outline.taskIDs.contains($0) })
+    }
+
     @Test("Space and ⌫: the selection after a removal goes to a row the list shows")
     func selectionAfterRemoval() async throws {
         let repository = await DayOutlineFixture.repository(count: 40)
@@ -455,7 +476,8 @@ struct MacDayListTests {
         let hidden = waiting.waiting[0].id
         #expect(lists.upcomingOutline(showingWaiting: []).rows.outlineKeyTarget(hidden) == nil)
         #expect(lists.upcomingOutline(showingWaiting: [waiting.group]).rows.outlineKeyTarget(hidden) != nil)
-        #expect(lists.upcomingOutline(showingWaiting: []).rows.outlineKeyTarget("planned-0-open")?.parent == "planned-0")
+        #expect(
+            lists.upcomingOutline(showingWaiting: []).rows.outlineKeyTarget("planned-0-open")?.parent == "planned-0")
     }
 
     @Test("Two windows: each with its own branches and waiting tasks, a sync reaches both")
@@ -564,7 +586,8 @@ struct MacDayListTests {
             lists.upcoming.sections.flatMap { lists.dayRows($0.tasks, among: listed, expandingAll: true) }
             + lists.upcoming.planned.flatMap { lists.dayRows($0.tasks + $0.waiting, among: listed, expandingAll: true) }
         #expect(printedToday.contains { $0.id == "today-12-open" } && !today.taskIDs.contains("today-12-open"))
-        #expect(printedUpcoming.contains { $0.id == "upcoming-4-open" } && !upcoming.taskIDs.contains("upcoming-4-open"))
+        #expect(
+            printedUpcoming.contains { $0.id == "upcoming-4-open" } && !upcoming.taskIDs.contains("upcoming-4-open"))
         #expect(printedUpcoming.contains { $0.id == "planned-3" })
         // The window keeps its outline and its branches.
         #expect(lists.outlines.builds == builds)

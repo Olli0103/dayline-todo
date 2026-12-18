@@ -51,7 +51,7 @@ struct UpcomingPlannedSections: View {
     /// `group` with `outline`, its rows in Upcoming's outline: its available tasks, or its
     /// waiting ones.
     private func groupSection(_ group: SectorPlanGroup, rows outline: [TaskTree.Row]) -> some View {
-        let waiting = showsWaiting.contains(group.group)
+        let waiting = group.showsWaiting(in: showsWaiting)
         return Section {
             ForEach(outline) { entry in
                 let task = entry.task

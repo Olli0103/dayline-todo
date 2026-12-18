@@ -325,7 +325,7 @@ struct MacTaskListColumn: View {
     /// available tasks (or of its waiting ones) in Upcoming's outline, and the "2 waiting"
     /// switch.
     private func plannedSection(_ group: SectorPlanGroup, rows outline: [TaskTree.Row]) -> some View {
-        let waiting = showsWaiting.contains(group.group)
+        let waiting = group.showsWaiting(in: showsWaiting)
         return Section {
             rows(outline, of: waiting ? group.waiting : group.tasks, context: .planned(group.group))
             if !group.waiting.isEmpty {

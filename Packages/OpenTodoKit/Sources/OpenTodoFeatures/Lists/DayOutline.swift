@@ -75,6 +75,14 @@ public enum UpcomingOutlineGroup: Hashable, Sendable {
     case planned(SectorPlan.Group)
 }
 
+extension SectorPlanGroup {
+    /// Completing or rescheduling the last waiting task removes the switch.
+    /// Keep the available tasks reachable even if the window remembers the switch.
+    public func showsWaiting(in groups: Set<SectorPlan.Group>) -> Bool {
+        !waiting.isEmpty && groups.contains(group)
+    }
+}
+
 /// The latest outline of Today and of Upcoming in one window, each with the state it was
 /// worked out for. One value each: a new state replaces it.
 @MainActor
@@ -136,7 +144,7 @@ extension TaskLists {
         }
         let days = upcoming.sections.map { section(.day($0.day), $0.tasks) }
         let planned = upcoming.planned.map { group in
-            section(.planned(group.group), showingWaiting.contains(group.group) ? group.waiting : group.tasks)
+            section(.planned(group.group), group.showsWaiting(in: showingWaiting) ? group.waiting : group.tasks)
         }
         let outline = DayOutline(days + planned)
         outlines.upcoming = (key, outline)
