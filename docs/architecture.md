@@ -430,7 +430,7 @@ The API layer classifies every failure into exactly one of these cases. Every sc
 | Case | Detected by |
 |---|---|
 | `offline` | URLError not-connected, connection lost, DNS failure, or the network path is unsatisfied (a client timeout is `timeout`) |
-| `certificate` | URLError for a TLS failure: no secure connection, or a certificate that is expired, not valid yet, self-signed or not trusted. Not `offline`: the device is online and the server's owner can fix it. It is tried again like an unreachable server, and the status banner names it |
+| `certificate` | URLError for a TLS failure such as an expired or untrusted certificate. The status banner identifies the problem. The owner needs to fix the server before sync can succeed. |
 | `tunnelUnavailable` | HTTP 530 / Cloudflare error 1033, or 502/503/504 with a Cloudflare error page: the tunnel or origin is down |
 | `timeout` | HTTP 524 from Cloudflare's edge, or a client timeout |
 | `accessGate` | Redirect to `*.cloudflareaccess.com` or a `/cdn-cgi/access/` path, 401/403 with `WWW-Authenticate: Cloudflare-Access`, a non-OpenTodo 401, or an Access login page (HTML) where JSON was expected |
@@ -444,7 +444,19 @@ The API layer classifies every failure into exactly one of these cases. Every sc
 | `server` | 5xx from OpenTodo itself |
 | `contract` | The response doesn't decode or is larger than the route's limit, a redirect points to another origin (never followed, no credentials sent), or the server version is below the supported minimum |
 
-The exact signals are verified against the real test server in WP-05. See [cloudflare.md](cloudflare.md).
+### Pending changes and recovery (issue #31)
+
+Each account owns its store, cursor, operation IDs and retry state. An interrupted request can reach the server more than once. The server deduplicates by operation ID. The client commits the reply and cursor together before continuing.
+
+| What failed | What resumes the change |
+|---|---|
+| Offline or TLS certificate error | The batch stays pending for the next trigger. Neither error starts a retry timer. |
+| Timeout, tunnel, 5xx, rate limit | The batch stays pending with its IDs. Automatic retries use jittered backoff (six attempts by default, 1 s doubling up to 30 s). A server retry hint on 429 takes precedence as described above. |
+| Access challenge or denial, rejected credentials, missing scope or an unreadable transport response | Fix the proxy, sign in again or replace the token. A failed batch is held in order per entity until an exchange succeeds. Repeated blocks increase the wait from 20 s to at most 15 minutes. |
+| Operation too large, unknown field or refused request | Correct the input or update the server before explicitly retrying. No automatic replay of failed operations. |
+| Final rejection of a change | Review the refused value and keep the server's version. Any corrected edit is a new operation. |
+
+See [Cloudflare signals](cloudflare.md) and [the server's refusal rules](server-contract.md).
 
 **Never forward credentials to a redirect target.** URLSession redirects are handled manually, and the auth header is dropped when the host changes.
 
