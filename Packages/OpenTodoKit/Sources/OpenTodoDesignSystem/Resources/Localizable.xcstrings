@@ -3518,6 +3518,40 @@
         }
       }
     },
+    "Name change not synced": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Namensänderung nicht synchronisiert"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Name change not synced"
+          }
+        }
+      }
+    },
+    "The name was encrypted on the server. You can copy your change here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Name war auf dem Server verschlüsselt. Du kannst deine Änderung hier kopieren."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The name was encrypted on the server. You can copy your change here."
+          }
+        }
+      }
+    },
     "Your change to the project “%@” was refused.": {
       "extractionState": "manual",
       "localizations": {

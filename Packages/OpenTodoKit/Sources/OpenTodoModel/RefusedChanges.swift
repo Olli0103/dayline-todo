@@ -91,6 +91,9 @@ public struct RefusedChangeItem: Hashable, Sendable {
 /// the user discards it, and is listed only while the item is still in the account: an
 /// item that was deleted, or whose shared project left the account, lists nothing.
 public struct RefusedStructureChange: Hashable, Sendable, Identifiable {
+    /// Dayline stopped the rename locally after learning the server name is encrypted.
+    package static let protectedNameReason = "protected_name"
+
     public enum Kind: String, Hashable, Sendable, CaseIterable {
         case project
         case section
@@ -146,6 +149,7 @@ public struct RefusedStructureChange: Hashable, Sendable, Identifiable {
     /// a section has a name only.
     public func canCorrect(with rights: ProjectRights) -> Bool {
         guard !isNew, name != nil || color != nil else { return false }
+        if name != nil, EncryptedValue.isEncrypted(currentName) { return false }
         return switch kind {
         case .project: rights.canEditProject
         case .section: name != nil && rights.canEditSections

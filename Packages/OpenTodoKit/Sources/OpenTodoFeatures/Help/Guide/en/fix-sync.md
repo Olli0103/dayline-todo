@@ -21,6 +21,10 @@ When something isn't synced, Dayline shows a message above your list. Start with
 
 Dayline checks the OpenTodo version again when you reconnect. If the server reports a version earlier than 1.6.0, your pending changes stay on this device. Ask the server owner to update OpenTodo, then choose **Sync Now**.
 
+## Name change not synced
+
+If a project, section or label now has an encrypted name, Dayline keeps the name from the server. Choose **Show…**, then **Copy Name**. You can paste your change in the unlocked OpenTodo web app.
+
 ## The server refused a change
 
 This can happen when your role in a shared project changed. Open the message to compare your change with the server's version. Copy anything you need, then choose **Keep Server's Version…**.

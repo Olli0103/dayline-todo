@@ -49,6 +49,7 @@ struct ExchangePlan: Sendable {
         while wire.isEmpty {
             batch = try OutboxBatchPlanner.nextBatch(in: tx, limit: opLimit, byteLimit: byteLimit, excluding: held)
             if batch.isEmpty { break }
+            try LocalStructure.protectQueuedNames(&batch, in: tx)
             var bad: [OpID] = []
             for op in batch {
                 if let sync = OutboxBatchPlanner.wireOp(op, deviceID: checkpoint.deviceID) {

@@ -318,7 +318,7 @@ public actor FixtureRepository: Repository {
     /// Gives a project, section or label `name`, as if a sync had brought another device's
     /// name (issue #32): an end-to-end encrypted one, for example. Nothing is recorded for
     /// undo. Another entity kind, or an ID this repository does not hold, is ignored.
-    public func receiveName(_ name: String, of entity: StructureEntity, _ id: String) {
+    package func receiveName(_ name: String, of entity: StructureEntity, _ id: String) {
         let known =
             switch entity {
             case .project: projectList.contains { $0.id.rawValue == id } || deletedProjects[ProjectID(id)] != nil

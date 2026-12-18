@@ -21,6 +21,10 @@ Wird etwas nicht synchronisiert, zeigt Dayline über deiner Liste eine Meldung. 
 
 Dayline prüft die OpenTodo-Version erneut, sobald die Verbindung wieder da ist. Meldet der Server eine Version vor 1.6.0, bleiben deine ausstehenden Änderungen auf diesem Gerät. Bitte den Serverbetreiber, OpenTodo zu aktualisieren. Wähle danach **Jetzt synchronisieren**.
 
+## Namensänderung nicht synchronisiert
+
+Wenn ein Projekt, ein Abschnitt oder ein Label inzwischen einen verschlüsselten Namen hat, behält Dayline den Namen vom Server. Öffne **Anzeigen…** und wähle **Namen kopieren**. In der entsperrten OpenTodo-Web-App kannst du den Namen einfügen.
+
 ## Der Server hat eine Änderung abgelehnt
 
 Das passiert zum Beispiel, wenn sich deine Rolle in einem geteilten Projekt geändert hat. Öffne die Meldung und vergleiche deine Änderung mit der Version des Servers. Kopiere, was du noch brauchst, und wähle dann **Version des Servers behalten …**.

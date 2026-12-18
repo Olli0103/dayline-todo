@@ -141,6 +141,20 @@ struct RefusedChangePresentationTests {
 
     // MARK: Refused changes to projects, sections and labels (issue #26)
 
+    @Test("An offline rename stopped for encryption offers a copy without exposing the server name")
+    func protectedRename() {
+        let change = RefusedStructureChange(
+            id: "c", kind: .project, entityID: "p", currentName: "enc:v2:c2VhbGVk",
+            reason: RefusedStructureChange.protectedNameReason, name: "House")
+        for locale in [Self.english, Self.german] {
+            let notice = RefusedStructurePresentation(change, canCorrect: false, locale: locale)
+            #expect(!notice.accessibilityLabel.contains("enc:"))
+            #expect(notice.notAllowedText == nil)
+            #expect(notice.reason.contains(locale == Self.english ? "encrypted" : "verschlüsselt"))
+            #expect(notice.copyTitle == (locale == Self.english ? "Copy Name" : "Namen kopieren"))
+        }
+    }
+
     private func refused(
         _ kind: RefusedStructureChange.Kind, reason: String = "forbidden", name: String? = "Finished",
         isNew: Bool = false

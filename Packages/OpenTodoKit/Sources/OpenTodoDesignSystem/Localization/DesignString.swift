@@ -432,6 +432,8 @@ enum DesignString: String, CaseIterable, Sendable {
     case refusedLabelTitle = "Your change to the label “%@” was refused."
     /// The notice's action; opens what was refused.
     case refusedStructureShow = "Show…"
+    case protectedRenameTitle = "Name change not synced"
+    case protectedRenameReason = "The name was encrypted on the server. You can copy your change here."
     case refusedStructureExplanation =
         "The lists show the server's version again. What you entered stays on this device until you discard it."
     /// The server refused to create the item.

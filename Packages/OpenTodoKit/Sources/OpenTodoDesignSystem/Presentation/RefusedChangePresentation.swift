@@ -223,12 +223,18 @@ public struct RefusedStructurePresentation: Hashable, Sendable {
     ///   - locale: The language.
     public init(_ change: RefusedStructureChange, canCorrect: Bool, locale: Locale = .current) {
         let text = Localizer(locale: locale)
-        title = switch change.kind {
-        case .project: text(.refusedProjectTitle, change.currentName)
-        case .section: text(.refusedSectionTitle, change.currentName)
-        case .label: text(.refusedLabelTitle, change.currentName)
+        let protectedRename = change.reason == RefusedStructureChange.protectedNameReason
+        if protectedRename {
+            title = text(.protectedRenameTitle)
+            reason = text(.protectedRenameReason)
+        } else {
+            title = switch change.kind {
+            case .project: text(.refusedProjectTitle, change.currentName)
+            case .section: text(.refusedSectionTitle, change.currentName)
+            case .label: text(.refusedLabelTitle, change.currentName)
+            }
+            reason = SyncStatusPresentation(.rejected(reason: change.reason), locale: locale).detail ?? ""
         }
-        reason = SyncStatusPresentation(.rejected(reason: change.reason), locale: locale).detail ?? ""
         showTitle = text(.refusedStructureShow)
         sheetTitle = text(.refusedChangeTitle)
         explanation = change.isNew ? text(.refusedStructureNew) : text(.refusedStructureExplanation)
@@ -247,7 +253,8 @@ public struct RefusedStructurePresentation: Hashable, Sendable {
         correctFooter = text(.refusedStructureCorrectFooter)
         saveTitle = text(.refusedStructureSave)
         let hasValue = change.name != nil || change.color != nil
-        notAllowedText = !canCorrect && hasValue && !change.isNew ? text(.refusedStructureNotAllowed) : nil
+        notAllowedText = !canCorrect && hasValue && !change.isNew && !protectedRename
+            ? text(.refusedStructureNotAllowed) : nil
         discardTitle = text(.refusedStructureDiscard)
         cancelTitle = text(.cancel)
     }

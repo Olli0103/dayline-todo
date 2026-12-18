@@ -541,7 +541,7 @@ public enum StructurePlanner {
 extension FieldWrite {
     /// `true` for a write of a project's, section's or label's `name`: the names of the
     /// structure, which end-to-end encryption protects (issue #32).
-    public var isStructureName: Bool {
+    package var isStructureName: Bool {
         field == "name" && (entity == .project || entity == .section || entity == .label)
     }
 
@@ -551,7 +551,7 @@ extension FieldWrite {
     /// for every structure write in the write transaction, undo and redo included, and refuse
     /// the whole change with ``StructureError/notAllowed``. A value that is not a string is a
     /// change of a stored ciphertext.
-    public func changesProtectedName(from stored: String?) -> Bool {
+    package func changesProtectedName(from stored: String?) -> Bool {
         guard isStructureName else { return false }
         let written: String? =
             switch value {
