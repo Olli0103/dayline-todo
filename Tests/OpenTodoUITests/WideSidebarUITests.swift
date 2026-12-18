@@ -175,7 +175,7 @@ final class WideSidebarUITests: XCTestCase {
     @MainActor
     func testKeyboardCommandsActOnTheListAndTheOpenTask() throws {
         let app = try launchWide()
-        app.typeKey("1", modifierFlags: .command)
+        typeShortcut("1", modifierFlags: .command, in: app)
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             XCTAssertFalse(element("task-row-fixture-en-buy-milk", in: app).waitForExistence(timeout: 2))
             XCTAssertTrue(element("wide-sidebar-today", in: app).isSelected, "Today stays")
@@ -184,21 +184,21 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The Inbox opens", in: app) {
             self.element("task-row-fixture-en-buy-milk", in: app).exists
         }
-        app.typeKey("2", modifierFlags: .command)
+        typeShortcut("2", modifierFlags: .command, in: app)
         let row = element("task-row-fixture-en-electricity-bill", in: app)
         waitUntil("Today opens", in: app) { row.exists }
 
         row.staticTexts["Pay the electricity bill"].firstMatch.tap()
         let title = element("task-title-field", in: app)
         waitUntil("The detail opens", in: app) { title.exists }
-        app.typeKey("d", modifierFlags: .command)
+        typeShortcut("d", modifierFlags: .command, in: app)
         waitUntil("The completed task leaves Today and the next one opens", in: app) {
             !row.exists && title.exists && (title.value as? String)?.contains("electricity") == false
         }
-        app.typeKey("i", modifierFlags: [.command, .option])
+        typeShortcut("i", modifierFlags: [.command, .option], in: app)
         waitUntil("The detail closes", in: app) { !title.exists }
 
-        app.typeKey("f", modifierFlags: .command)
+        typeShortcut("f", modifierFlags: .command, in: app)
         waitUntil("Search has the keyboard", in: app) { app.searchFields.firstMatch.exists }
         app.typeText("milk")
         waitUntil("The typed word is searched", in: app) {
@@ -226,8 +226,12 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The title has the keyboard", in: app) {
             (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
         }
-        app.typeText("zz")
-        app.typeKey(".", modifierFlags: .command)
+        // Use digits so autocorrection cannot replace a letter before the period.
+        for key in ["4", ".", "5"] { app.typeKey(key, modifierFlags: []) }
+        waitUntil("A period without Command edits the title", in: app) {
+            (title.value as? String)?.contains("4.5") == true
+        }
+        typeShortcut(".", modifierFlags: .command, in: app)
         waitUntil("Escape puts back the saved title", in: app) {
             (title.value as? String) == "Pay the electricity bill"
                 && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
@@ -241,9 +245,9 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The title has the keyboard", in: app) {
             (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
         }
-        app.typeText("zz\n")
+        app.typeText("45\n")
         waitUntil("Return saves the title", in: app) {
-            (title.value as? String)?.contains("zz") == true
+            (title.value as? String)?.contains("45") == true
                 && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
         }
         app.typeKey(.upArrow, modifierFlags: [])
@@ -272,11 +276,11 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The title has the keyboard", in: app) {
             (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
         }
-        app.typeKey(".", modifierFlags: .command)
+        typeShortcut(".", modifierFlags: .command, in: app)
         waitUntil("The list has the keyboard again", in: app) {
             title.exists && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
         }
-        app.typeKey(".", modifierFlags: .command)
+        typeShortcut(".", modifierFlags: .command, in: app)
         waitUntil("The detail closes", in: app) { !title.exists }
         XCTAssertTrue(row.exists, "Today stays")
     }
