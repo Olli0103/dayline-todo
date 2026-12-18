@@ -20,15 +20,15 @@ import SwiftUI
 ///
 /// - `--ramble-available`: shows the Ramble chip, which opens a placeholder until
 ///   Ramble exists (WP-52), so its placement can be judged. Debug builds only: a Release
-///   build never shows the placeholder, whatever its launch arguments (audit I-5).
+///   build never shows the placeholder, whatever its launch arguments (audit I-5), and
+///   contains neither the chip, the placeholder nor its presentation (U7;
+///   scripts/release/verify_archive.py checks that).
 /// - `-OpenTodoResetQuickAddDraft YES` (and `-OpenTodoResetNavigation YES`, which UI
 ///   tests pass for a clean start): forget a stored draft at launch. Debug builds only,
 ///   like the Ramble chip: in Release both are always off (audit I-14).
 enum QuickAddLaunchOptions {
     #if DEBUG
     static let isRambleAvailable = ProcessInfo.processInfo.arguments.contains("--ramble-available")
-    #else
-    static let isRambleAvailable = false
     #endif
 
     #if DEBUG
@@ -163,7 +163,7 @@ private struct QuickAddNamespaceKey: EnvironmentKey {
 extension View {
     /// The window-level parts of Quick Add, on both platforms: the model in the
     /// environment, a draft left when the app was terminated opens again, the Ramble
-    /// chip (behind `--ramble-available` for now), Shortcuts' Open Quick Add, and on
+    /// chip (behind `--ramble-available`, Debug builds only), Shortcuts' Open Quick Add, and on
     /// the Mac Edit ▸ Undo Add Task, also for tasks saved from the Quick Entry panel
     /// (issue #106). Presenting is separate: `quickAddSheet(_:)` on
     /// iPhone, `quickAddPopover(_:)` on the Mac's Add button.
@@ -190,8 +190,11 @@ private struct QuickAddHostModifier: ViewModifier {
     let model: QuickAddModel
 
     @Namespace private var namespace
+    #if DEBUG
+    // The Ramble placeholder, Debug builds only (`QuickAddLaunchOptions`).
     @State private var isShowingRamble = false
     @State private var opensRamble = false
+    #endif
     @State private var bridge = QuickAddIntentBridge.shared
     @Environment(\.takesRequests) private var takesRequests
     @Environment(\.repository) private var repository
@@ -209,12 +212,14 @@ private struct QuickAddHostModifier: ViewModifier {
         content
             .environment(\.quickAdd, model)
             .environment(\.quickAddNamespace, namespace)
+            #if DEBUG
             .background {
                 Color.clear
                     .sheet(isPresented: $isShowingRamble) {
                         RamblePlaceholderView()
                     }
             }
+            #endif
             .onAppear(perform: setUp)
             .onChange(of: bridge.openRequestCount) { _, _ in openForShortcut() }
             // The request can arrive before its window is in front.
@@ -226,6 +231,7 @@ private struct QuickAddHostModifier: ViewModifier {
             }
             .onChange(of: appearsActive) { takeQuickEntrySaves(asSaved: false) }
             #endif
+            #if DEBUG
             .onChange(of: model.isPresented) { _, isPresented in
                 guard !isPresented, opensRamble else { return }
                 opensRamble = false
@@ -235,14 +241,17 @@ private struct QuickAddHostModifier: ViewModifier {
                     isShowingRamble = true
                 }
             }
+            #endif
     }
 
     private func setUp() {
         QuickAddIntentBridge.shared.register(repository)
+        #if DEBUG
         if QuickAddLaunchOptions.isRambleAvailable, model.rambleAction == nil {
             let opensRamble = $opensRamble
             model.rambleAction = { opensRamble.wrappedValue = true }
         }
+        #endif
         if !Self.didRestore {
             Self.didRestore = true
             model.presentRestoredDraft()

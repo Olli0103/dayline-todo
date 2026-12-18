@@ -1,10 +1,13 @@
+#if DEBUG
 import OpenTodoDesignSystem
 import SwiftUI
 
 /// Stands in for Ramble (voice capture of several tasks, WP-52) behind the
 /// `--ramble-available` launch argument, so the owner can judge where the Ramble
 /// button sits in Quick Add. It says plainly that Ramble isn't there yet; it records
-/// nothing and sends nothing.
+/// nothing and sends nothing. Debug builds only, like the launch argument: a Release build
+/// contains neither this view nor its presentation (U7; scripts/release/verify_archive.py
+/// checks the archive). Its texts stay in the QuickAdd String Catalog.
 struct RamblePlaceholderView: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -39,3 +42,4 @@ struct RamblePlaceholderView: View {
 #Preview("Ramble placeholder") {
     RamblePlaceholderView()
 }
+#endif
