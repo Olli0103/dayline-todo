@@ -194,9 +194,8 @@ struct WatchCaptureConfirmationContent: View {
                 WatchCaptureDueRow(due: due, dayStartMinutes: dayStartMinutes, remove: removeDate)
             }
             if let recovery {
-                WatchCaptureNotSavedNotice()
+                WatchCaptureNotSavedNotice(retry: add)
                     .id(WatchCaptureNotSavedNotice.scrollID)
-                tryAgainButton
                 WatchCaptureEditField(line: recovery.line, edit: recovery.edit)
                 Button(role: .cancel, action: recovery.cancel) {
                     WatchButtonLabel("Cancel", systemImage: "xmark")
@@ -207,17 +206,6 @@ struct WatchCaptureConfirmationContent: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// The same task again, under the same IDs; no other button is the primary action then.
-    private var tryAgainButton: some View {
-        Button(action: add) {
-            WatchButtonLabel("Try Again", systemImage: "arrow.clockwise")
-                .onAccentLabel()
-        }
-        .buttonStyle(.borderedProminent)
-        .watchButtonBorder()
-        .handGestureShortcut(.primaryAction)
     }
 
     private var addButton: some View {
@@ -249,15 +237,30 @@ struct WatchCaptureNotSavedNotice: View {
     /// Its ID in the review page's scroll view.
     static let scrollID = "notSaved"
 
+    let retry: () -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
             WatchLabel("Not saved", systemImage: "exclamationmark.triangle")
                 .font(.headline)
+            // Keep the action in reach even when the explanation takes a screen of its own.
+            tryAgainButton
             WatchText("Try again or edit this draft. Closing may lose it.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
-        .accessibilityElement(children: .combine)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The same task again, under the same IDs; no other button is the primary action then.
+    private var tryAgainButton: some View {
+        Button(action: retry) {
+            WatchButtonLabel("Try Again", systemImage: "arrow.clockwise")
+                .onAccentLabel()
+        }
+        .buttonStyle(.borderedProminent)
+        .watchButtonBorder()
+        .handGestureShortcut(.primaryAction)
     }
 }
 

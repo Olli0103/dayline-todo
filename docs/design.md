@@ -264,6 +264,10 @@ A single vertical list for Today, scrolled with the Digital Crown. Tap a task â†
 
 A failed or refused change shows **Not synced**. Every state is text with a symbol, never a colour alone.
 
+At accessibility text sizes, an open task shows its due date or deadline before its full title. With Differentiate Without Color, P1 and P2 also move above the title. **Not synced** goes above the title even on a completed task. Keep the title first in the accessibility reading order and hide it in Always On.
+
+If a dictation cannot be saved, the review page scrolls to **Not saved** and **Try Again** at every text size. The words remain available to edit. Reduce Motion and Always On suppress the scroll animation.
+
 States of the whole list, each a plain row in the list (headline with an SF Symbol, one footnote line in secondary text), never an alert:
 
 | State | When | What the Watch shows | Capture ("+") |

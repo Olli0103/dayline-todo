@@ -19,8 +19,7 @@ struct WatchScreenSnapshotTests {
         /// The long plumber task, overdue, whose completion the server refused (audit U5): at
         /// the accessibility size "Overdue for 3 days" and "Not synced" come before its title.
         case notSynced
-        /// The review page after the Watch could not save the dictated task (audit 3): the
-        /// words, "Not saved", Try Again, the edit field and Cancel.
+        /// The scroll target after a failed dictation save, including its primary action.
         case notSaved
 
         /// Every screen is drawn in the first three variants; the screens of audit U5 also in
@@ -158,9 +157,8 @@ struct WatchScreenSnapshotTests {
             let dictation = model.dictation(task.title + " tomorrow 15:00")
             WatchCaptureConfirmationContent(title: dictation.title, due: dictation.due, removeDate: {}, add: {})
         case .notSaved:
-            WatchCaptureConfirmationContent(
-                title: task.title, recovery: WatchCaptureRecovery(line: task.title, edit: { _ in }, cancel: {}),
-                add: {})
+            // The review scrolls here. ImageRenderer cannot render the native edit field below.
+            WatchCaptureNotSavedNotice(retry: {})
         case .today, .signedOut, .allDone, .overdue, .notSynced:
             list(of: model)
         case .addedToInbox:
