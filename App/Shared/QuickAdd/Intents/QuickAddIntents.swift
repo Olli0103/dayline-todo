@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
 import OpenTodoRepository
@@ -96,15 +97,18 @@ struct AddTaskIntent: AppIntent {
     }
 
     /// The project's name only while the device is unlocked (audit R4): on a locked device
-    /// Siri would read the account's project name to whoever holds it.
+    /// Siri would read the account's project name to whoever holds it. An encrypted name is
+    /// said as its placeholder, never as the stored value (issue #32).
     static func destination(projectName: String?, mayNameProject: Bool) -> Destination {
         guard let projectName else { return .inbox }
-        return mayNameProject ? .project(projectName) : .unnamedProject
+        return mayNameProject ? .project(StructureNamePresentation.text(.project, projectName)) : .unnamedProject
     }
 
     /// ``answer(title:destination:due:)`` with the project's name, if any.
     static func answer(title: String, projectName: String?, due: Due?) -> LocalizedStringResource {
-        answer(title: title, destination: projectName.map(Destination.project) ?? .inbox, due: due)
+        answer(
+            title: title,
+            destination: projectName.map { .project(StructureNamePresentation.text(.project, $0)) } ?? .inbox, due: due)
     }
 
     /// What Add Task says once the task is stored: the project the shortcut names and the
@@ -182,9 +186,12 @@ struct ProjectEntity: AppEntity {
     let id: String
     let name: String
 
+    /// An encrypted name is its placeholder, never the stored value (issue #32).
     init(_ project: Project, owner: RouteOwner, hideName: Bool = false) {
         id = ProjectRef(project.id, owner: owner).intentIdentifier
-        name = hideName ? String(localized: "Project", table: "QuickAdd") : project.name
+        name =
+            hideName
+            ? String(localized: "Project", table: "QuickAdd") : StructureNamePresentation.text(.project, project.name)
     }
 
     var displayRepresentation: DisplayRepresentation {

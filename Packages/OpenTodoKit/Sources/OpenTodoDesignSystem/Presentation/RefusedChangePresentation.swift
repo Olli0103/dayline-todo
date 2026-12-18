@@ -53,13 +53,32 @@ public struct RefusedChangePresentation: Hashable, Sendable {
         rows = items.enumerated().map { index, item in
             Row(
                 id: index, title: Self.title(of: item.field, locale: locale),
-                value: Self.text(of: item.value, now: now, calendar: calendar, locale: locale))
+                value: Self.text(
+                    of: Self.showingNames(item, locale: locale), now: now, calendar: calendar, locale: locale))
         }
         noRowsText = items.isEmpty ? text(.refusedChangeUnavailable) : nil
         keepTitle = text(.keepServerVersion)
         keepFooter = text(.refusedChangeKeepFooter)
         cancelTitle = text(.cancel)
         keepFailedText = text(.refusedChangeKeepFailed)
+    }
+
+    /// The value of a project, a section or labels with each end-to-end encrypted name as its
+    /// placeholder, never the stored value (``StructureNamePresentation``, issue #32). Labels
+    /// come as one text, their names separated by ", " (`RefusedChangeSummary`,
+    /// OpenTodoFeatures); an encrypted value never contains ", ", so each is found whole.
+    static func showingNames(_ item: RefusedChangeItem, locale: Locale) -> RefusedChangeItem.Value {
+        guard case let .text(value) = item.value else { return item.value }
+        switch item.field {
+        case .project: return .text(StructureNamePresentation.text(.project, value, locale: locale))
+        case .section: return .text(StructureNamePresentation.text(.section, value, locale: locale))
+        case .labels:
+            let names = value.components(separatedBy: ", ").map { name -> String in
+                StructureNamePresentation.text(.label, name, locale: locale)
+            }
+            return .text(names.joined(separator: ", "))
+        default: return item.value
+        }
     }
 
     /// The notice's action: "Keep Server's Version…" (it opens what was refused first).
@@ -175,8 +194,10 @@ public struct PurgeNoticePresentation: Hashable, Sendable {
 
 /// The words of the notice and the sheet for a change to a project, a section or a label
 /// that the server refused (issue #26): which item, why, what the user entered, and what
-/// they can do with it. The entered name and the item's name are shown verbatim. Pure,
-/// tested on Linux in English and German.
+/// they can do with it. The entered name and the item's name are shown verbatim, unless
+/// one is end-to-end encrypted: then it is the placeholder (``StructureNamePresentation``),
+/// it can't be copied, and the name can't be entered again here (issue #32). Pure, tested
+/// on Linux in English and German.
 public struct RefusedStructurePresentation: Hashable, Sendable {
     /// "Your change to the project “Work” was refused."
     public var title: String
@@ -198,6 +219,11 @@ public struct RefusedStructurePresentation: Hashable, Sendable {
     /// or restored, with the sub-projects refused along with it; else (a move, a deletion)
     /// that the change can't be shown.
     public var noValueText: String
+    /// The name the user entered, as shown: the placeholder when it is encrypted; `nil`
+    /// when no name was refused.
+    public var enteredName: String?
+    /// `false` when the entered name is encrypted: its stored value is never copied.
+    public var canCopyName: Bool
     /// "Copy Name".
     public var copyTitle: String
     /// "Enter It Again": the heading of the correction.
@@ -209,6 +235,10 @@ public struct RefusedStructurePresentation: Hashable, Sendable {
     /// Said in place of the correction when the user's role no longer allows the change;
     /// `nil` when it can be entered again or there is no value to enter.
     public var notAllowedText: String?
+    /// Said in place of the correction when the item's name (or the name entered) is
+    /// end-to-end encrypted, so no name can be entered over it here (issue #32); `nil`
+    /// otherwise. ``notAllowedText`` is then `nil`.
+    public var encryptedNameText: String?
     /// "Discard My Change".
     public var discardTitle: String
     /// "Cancel".
@@ -220,19 +250,28 @@ public struct RefusedStructurePresentation: Hashable, Sendable {
     ///   - change: The refused change.
     ///   - canCorrect: Whether the user's current role allows entering it again
     ///     (`StructureModel.canCorrect(_:)`, OpenTodoFeatures).
+    ///   - protectsName: Whether the app found the item's name encrypted where the change
+    ///     doesn't say so (`StructureModel.protectsName(_:)`); ``protectsName(_:)`` of the
+    ///     change counts either way.
     ///   - locale: The language.
-    public init(_ change: RefusedStructureChange, canCorrect: Bool, locale: Locale = .current) {
+    public init(
+        _ change: RefusedStructureChange, canCorrect: Bool, protectsName: Bool = false, locale: Locale = .current
+    ) {
         let text = Localizer(locale: locale)
+        let kind = StructureNameKind(change.kind)
         let protectedRename = change.reason == RefusedStructureChange.protectedNameReason
+            && change.name != nil && !EncryptedValue.isEncrypted(change.name)
         if protectedRename {
             title = text(.protectedRenameTitle)
             reason = text(.protectedRenameReason)
         } else {
-            title = switch change.kind {
-            case .project: text(.refusedProjectTitle, change.currentName)
-            case .section: text(.refusedSectionTitle, change.currentName)
-            case .label: text(.refusedLabelTitle, change.currentName)
-            }
+            let current = StructureNamePresentation.text(kind, change.currentName, locale: locale)
+            title =
+                switch change.kind {
+                case .project: text(.refusedProjectTitle, current)
+                case .section: text(.refusedSectionTitle, current)
+                case .label: text(.refusedLabelTitle, current)
+                }
             reason = SyncStatusPresentation(.rejected(reason: change.reason), locale: locale).detail ?? ""
         }
         showTitle = text(.refusedStructureShow)
@@ -241,21 +280,36 @@ public struct RefusedStructurePresentation: Hashable, Sendable {
         rowsTitle = text(.refusedChangeYours)
         nameTitle = text(.refusedStructureName)
         colorTitle = text(.refusedStructureColor)
+        let otherNames = change.otherNames.map { name -> String in
+            StructureNamePresentation.text(.project, name, locale: locale)
+        }
         noValueText = switch change.archived {
-        case true? where change.otherNames.isEmpty: text(.refusedArchive)
-        case true?:
-            text(.refusedArchive) + " " + text(.refusedArchiveOthers, change.otherNames.joined(separator: ", "))
+        case true? where otherNames.isEmpty: text(.refusedArchive)
+        case true?: text(.refusedArchive) + " " + text(.refusedArchiveOthers, otherNames.joined(separator: ", "))
         case false?: text(.refusedRestore)
         case nil: text(.refusedChangeUnavailable)
         }
+        enteredName = StructureNamePresentation.text(kind, change.name, locale: locale)
+        canCopyName = change.name.map { !EncryptedValue.isEncrypted($0) } ?? false
         copyTitle = text(.refusedStructureCopy)
         correctTitle = text(.refusedStructureCorrectTitle)
         correctFooter = text(.refusedStructureCorrectFooter)
         saveTitle = text(.refusedStructureSave)
         let hasValue = change.name != nil || change.color != nil
-        notAllowedText = !canCorrect && hasValue && !change.isNew && !protectedRename
-            ? text(.refusedStructureNotAllowed) : nil
+        let protectsName = protectsName || Self.protectsName(change)
+        encryptedNameText = protectsName && !change.isNew ? text(.encryptedNameExplanation) : nil
+        notAllowedText =
+            !canCorrect && hasValue && !change.isNew && !protectsName ? text(.refusedStructureNotAllowed) : nil
         discardTitle = text(.refusedStructureDiscard)
         cancelTitle = text(.cancel)
+    }
+
+    /// `true` when a refused name can't be entered again here: the item's name as the lists
+    /// show it, or the name that was entered, is end-to-end encrypted (issue #32). Entering
+    /// it again would write over a name this client can't read. The same rule as
+    /// `StructureModel.canCorrect(_:)` (OpenTodoFeatures), which then offers no correction.
+    public static func protectsName(_ change: RefusedStructureChange) -> Bool {
+        change.name != nil
+            && (EncryptedValue.isEncrypted(change.currentName) || EncryptedValue.isEncrypted(change.name))
     }
 }

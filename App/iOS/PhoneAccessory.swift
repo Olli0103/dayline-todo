@@ -306,7 +306,7 @@ enum QuickAddStatusText {
     }
 
     private static func destination(_ task: TaskItem, in model: QuickAddModel) -> String {
-        if let name = model.projects.name(for: task.projectID) {
+        if let name = StructureNamePresentation.text(.project, model.projects.name(for: task.projectID)) {
             return String(localized: "Added to \(name)", table: "QuickAdd")
         }
         if let due = task.due {

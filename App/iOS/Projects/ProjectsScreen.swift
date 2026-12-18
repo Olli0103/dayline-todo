@@ -364,7 +364,7 @@ struct ProjectsScreen: View {
     /// the parent's list. Its hit area reaches into the row's leading margin, 44 pt wide.
     private func disclosure(_ item: ProjectListItem) -> some View {
         let isExpanded = !collapsed.contains(item.id)
-        let name = item.project.name
+        let name = StructureNamePresentation.text(.project, item.project.name)
         return Button {
             withAnimation(reduceMotion ? nil : .snappy) {
                 if isExpanded {
@@ -446,12 +446,15 @@ struct ProjectListRow: View {
         return item.progress == nil ? hidden : Text("\(progress), \(hidden)")
     }
 
+    /// The name as shown and read: an encrypted one is its placeholder (issue #32).
+    private var shownName: String { StructureNamePresentation.text(.project, item.project.name) }
+
     var body: some View {
         NavigationLink(value: ListRoute.project(item.id)) {
-            ProjectsListRowContent(name: item.project.name, count: item.openCount) {
+            ProjectsListRowContent(name: shownName, count: item.openCount) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(verbatim: item.project.name)
+                        Text(projectName: item.project.name)
                             .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                         if isShared {
@@ -474,15 +477,17 @@ struct ProjectListRow: View {
         .accessibilityLabel(
             isShared
                 ? Text(
-                    "\(ProjectsText.nameAndCount(item.project.name, count: item.openCount)), \(TeamText.sharedProject)",
+                    "\(ProjectsText.nameAndCount(shownName, count: item.openCount)), \(TeamText.sharedProject)",
                     tableName: "Projects")
-                : ProjectsText.nameAndCount(item.project.name, count: item.openCount))
+                : ProjectsText.nameAndCount(shownName, count: item.openCount))
         // Voice Control: the name as shown, without the count the label adds (issue #413).
-        .accessibilityInputLabels([Text(verbatim: item.project.name)])
+        .accessibilityInputLabels([Text(verbatim: shownName)])
         .accessibilityValue(
             progressValue
         )
-        .accessibilityHint(parentName.map { Text("Sub-project of \($0)", tableName: "Projects") } ?? Text(verbatim: ""))
+        .accessibilityHint(
+            StructureNamePresentation.text(.project, parentName)
+                .map { Text("Sub-project of \($0)", tableName: "Projects") } ?? Text(verbatim: ""))
         .accessibilityIdentifier("project-row-\(item.id.rawValue)")
         .id(item.id.rawValue)
         .onAppear { tracker?.appeared(item.id.rawValue) }
@@ -546,10 +551,13 @@ private struct LabelListRow: View {
 
     @Environment(\.scrollTracker) private var tracker
 
+    /// The name as shown and read: an encrypted one is its placeholder (issue #32).
+    private var shownName: String { StructureNamePresentation.text(.label, label.name) }
+
     var body: some View {
         NavigationLink(value: ListRoute.label(label.id)) {
-            ProjectsListRowContent(name: label.name, count: count) {
-                Text(verbatim: label.name)
+            ProjectsListRowContent(name: shownName, count: count) {
+                Text(labelName: label.name)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -563,8 +571,8 @@ private struct LabelListRow: View {
             }
         }
         .accessibilityLabel(
-            count.map { ProjectsText.nameAndCount(label.name, count: $0) } ?? Text(verbatim: label.name))
-        .accessibilityInputLabels([Text(verbatim: label.name)])
+            count.map { ProjectsText.nameAndCount(shownName, count: $0) } ?? Text(verbatim: shownName))
+        .accessibilityInputLabels([Text(verbatim: shownName)])
         .accessibilityIdentifier("label-row-\(label.id.rawValue)")
         .id(label.id.rawValue)
         .onAppear { tracker?.appeared(label.id.rawValue) }

@@ -573,7 +573,7 @@ struct QuickAddView: View {
                 .tag(ProjectID?.none)
                 ForEach(model.projectOptions) { row in
                     Label {
-                        Text(verbatim: row.project.name)
+                        Text(verbatim: StructureNamePresentation.text(.project, row.project.name, locale: locale))
                     } icon: {
                         Image(systemName: row.depth == 0 ? "folder" : "folder.badge.minus")
                     }
@@ -609,7 +609,7 @@ struct QuickAddView: View {
         .accessibilityIdentifier("quick-add-target")
     }
 
-    /// The chosen project's name, or "Inbox".
+    /// The chosen project's name, or "Inbox". An encrypted name is its placeholder (issue #32).
     private var targetName: String {
         // A project that is gone (deleted, or no longer shared) is not the Inbox.
         // One that only the server's reading names may still arrive with the next sync.
@@ -617,9 +617,9 @@ struct QuickAddView: View {
             model.projectID != nil && model.projectName == nil && model.projects.hasLoaded
             && !model.isRecognised(.project)
         guard !isGone else { return String(localized: "Project unavailable", table: "QuickAdd", locale: locale) }
-        let project = model.projectName ?? projectFallbackName
+        let project = StructureNamePresentation.text(.project, model.projectName, locale: locale) ?? projectFallbackName
         guard let section = model.draft.section else { return project }
-        return project + " › " + section.name
+        return project + " › " + StructureNamePresentation.text(.section, section.name, locale: locale)
     }
 
     /// "Inbox" for a task without a project, with or without a date, as the task detail's
@@ -823,8 +823,9 @@ struct QuickAddView: View {
         case .severalReferences:
             return String(localized: "A task can be in one project only.", table: "QuickAdd", locale: locale)
         case let .viewOnly(name):
+            let shown = StructureNamePresentation.text(.project, name, locale: locale)
             return String(
-                localized: "You can only view “\(name)”, not add tasks to it.", table: "QuickAdd", locale: locale)
+                localized: "You can only view “\(shown)”, not add tasks to it.", table: "QuickAdd", locale: locale)
         }
     }
 

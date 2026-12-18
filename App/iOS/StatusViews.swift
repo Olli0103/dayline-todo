@@ -12,8 +12,9 @@ import SwiftUI
 /// `UndoActionTextTests` (Linux) checks each one's English and German text.
 extension UndoActionText {
     static func text(for action: UndoAction) -> Text {
-        // An encrypted title is named "Encrypted title", never by its stored value.
-        switch action.showingTitles({ TaskTitlePresentation.text($0) }) {
+        // An encrypted title is named "Encrypted title", never by its stored value; an
+        // encrypted name "Encrypted project" (or section, label, issue #32).
+        switch action.showingTitles({ TaskTitlePresentation.text($0) }).showingNames(StructureText.shownName) {
         case .completed, .reopened: Text(verbatim: announcement(for: action))
         // Issue #410: a repeating task's occurrence, with the next one. Looked up by key
         // (manual entries of the Repeat catalog).

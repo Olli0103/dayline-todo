@@ -444,7 +444,7 @@ struct MacTaskListColumn: View {
                         if let name = project.project?.name {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    Text(verbatim: name)
+                                    Text(projectName: name)
                                         .font(.title2.bold())
                                         .foregroundStyle(DesignColor.headingText)
                                         .fixedSize(horizontal: false, vertical: true)

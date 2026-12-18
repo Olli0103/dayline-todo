@@ -109,7 +109,8 @@ public enum ProjectOutline {
     /// The project overview: every active project at every depth, each sub-project after its
     /// parent, or with `archivedOnly` the archived ones (``archived(projects:counts:)``). A
     /// `query` keeps the projects whose name contains it, flat (depth 0), as their parents
-    /// may not match.
+    /// may not match. An encrypted name never matches: its stored value is not what the list
+    /// shows (issue #32).
     public static func overview(
         projects: [Project], counts: OpenTaskCounts, query: String = "", archivedOnly: Bool = false
     ) -> [ProjectListItem] {
@@ -119,7 +120,9 @@ public enum ProjectOutline {
             : ProjectsModel.hierarchy(of: projects.active).map { item($0.project, depth: $0.depth, counts: counts) }
         let filter = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !filter.isEmpty else { return items }
-        return items.filter { $0.project.name.localizedStandardContains(filter) }.map { match in
+        return items.filter {
+            !EncryptedValue.isEncrypted($0.project.name) && $0.project.name.localizedStandardContains(filter)
+        }.map { match in
             var match = match
             match.depth = 0
             return match

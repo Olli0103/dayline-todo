@@ -222,9 +222,9 @@ private struct SearchProjectRow: View {
         NavigationLink(value: ListRoute.project(project.id)) {
             Label {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: project.name)
+                    Text(projectName: project.name)
                         .fixedSize(horizontal: false, vertical: true)
-                    if let parentName {
+                    if let parentName = StructureNamePresentation.text(.project, parentName) {
                         Text("Sub-project of \(parentName)", tableName: "Search")
                             .font(.subheadline)
                             .foregroundStyle(.secondaryText)

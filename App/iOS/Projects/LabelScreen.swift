@@ -64,7 +64,7 @@ struct LabelScreen: View {
                         if let label = model.label {
                             // The full name, wrapped, with the tag in the label's colour.
                             Label {
-                                Text(verbatim: label.name)
+                                Text(labelName: label.name)
                                     .font(.title2.bold())
                                     .foregroundStyle(Color.primary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +83,7 @@ struct LabelScreen: View {
                 }
             }
         }
-        .navigationTitle(model.label.map { Text(verbatim: $0.name) } ?? Text("Label", tableName: "Projects"))
+        .navigationTitle(model.label.map { Text(verbatim: StructureNamePresentation.text(.label, $0.name)) } ?? Text("Label", tableName: "Projects"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await model.run() }
     }

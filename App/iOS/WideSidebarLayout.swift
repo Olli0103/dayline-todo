@@ -272,7 +272,7 @@ struct WideSidebarLayout: View {
             if labelsOpen {
                 ForEach(model.labels) { label in
                     link(
-                        .label(label.id), "label-\(label.id.rawValue)", Text(verbatim: label.name),
+                        .label(label.id), "label-\(label.id.rawValue)", Text(labelName: label.name),
                         model.labelCount(for: label.id) ?? 0
                     ) {
                         SidebarLabelIcon(color: label.color)
@@ -287,7 +287,7 @@ struct WideSidebarLayout: View {
     }
 
     private func projectLink(_ item: ProjectListItem) -> some View {
-        link(.project(item.id), "project-\(item.id.rawValue)", Text(verbatim: item.project.name), item.openCount) {
+        link(.project(item.id), "project-\(item.id.rawValue)", Text(projectName: item.project.name), item.openCount) {
             ProjectProgressRing(color: item.project.color, progress: item.progress)
         }
         .accessibilityValue(ProjectProgressRing.accessibilityValue(item.progress))
@@ -432,8 +432,10 @@ struct WideSidebarLayout: View {
 
     private var projectRows: [ProjectRow] {
         model.items.flatMap { item in
-            [ProjectRow(item: item, parentName: nil)]
-                + item.children.map { ProjectRow(item: $0, parentName: item.project.name) }
+            // Never the stored value of an encrypted name (issue #32).
+            let parentName = StructureNamePresentation.text(.project, item.project.name) as String
+            return [ProjectRow(item: item, parentName: nil)]
+                + item.children.map { ProjectRow(item: $0, parentName: parentName) }
         }
     }
 

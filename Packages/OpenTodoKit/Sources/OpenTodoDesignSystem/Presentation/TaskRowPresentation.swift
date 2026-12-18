@@ -224,10 +224,18 @@ public struct TaskRowPresentation: Hashable, Sendable {
         }
 
         let isInContextProject = context.project != nil && context.project == task.projectID
-        self.projectName = isInContextProject ? nil : projectName.flatMap { $0.isEmpty ? nil : $0 }
+        // Never the stored value of an encrypted name (``StructureNamePresentation``).
+        self.projectName =
+            isInContextProject
+            ? nil
+            : projectName.flatMap { name -> String? in
+                name.isEmpty ? nil : StructureNamePresentation.text(.project, name, locale: locale) as String
+            }
         self.assigneeName = assigneeName.flatMap { $0.isEmpty ? nil : $0 }
 
-        let labels = labelNames.filter { !$0.isEmpty }
+        let labels = labelNames.filter { !$0.isEmpty }.map { name -> String in
+            StructureNamePresentation.text(.label, name, locale: locale)
+        }
         labelChips = Array(labels.prefix(Self.maximumLabelChips))
         let hiddenLabels = labels.count - labelChips.count
         labelOverflow = hiddenLabels > 0 ? text(.labelOverflow, hiddenLabels) : nil

@@ -174,13 +174,15 @@ struct TaskDetailChipRow: View {
                     labelToggles
                 } label: {
                     valueLabel(
-                        Text("Labels", tableName: "TaskDetail"), verbatim: label.name, symbol: "tag",
+                        Text("Labels", tableName: "TaskDetail"), verbatim: StructureNamePresentation.text(.label, label.name, locale: locale),
+                        symbol: "tag",
                         symbolStyle: .teal)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
                 .chipControl(
-                    property: Text("Labels", tableName: "TaskDetail"), value: Text(verbatim: label.name),
+                    property: Text("Labels", tableName: "TaskDetail"),
+                    value: Text(verbatim: StructureNamePresentation.text(.label, label.name, locale: locale)),
                     identifier: "task-detail-label-chip-\(label.id.rawValue)", clear: clear)
             }
         case let .location(location):
@@ -241,7 +243,7 @@ struct TaskDetailChipRow: View {
         let calendar = calendar
         let name: String
         switch chip {
-        case let .label(label): name = label.name
+        case let .label(label): name = StructureNamePresentation.text(.label, label.name, locale: locale)
         case let .locationReminder(reminder): name = LocationReminderText.titleString(reminder, locale: locale)
         default: name = propertyName(chip.property)
         }
@@ -498,7 +500,7 @@ struct TaskDetailChipRow: View {
                     get: { task.labelIDs.contains(label.id) },
                     set: { isOn in Task { await model.setLabel(label.id, isOn: isOn) } })
             ) {
-                Text(verbatim: label.name)
+                Text(verbatim: StructureNamePresentation.text(.label, label.name, locale: locale))
             }
             .accessibilityIdentifier("task-detail-label-\(label.id.rawValue)")
         }

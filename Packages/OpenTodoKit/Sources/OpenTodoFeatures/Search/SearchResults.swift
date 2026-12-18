@@ -90,7 +90,8 @@ public enum SearchMatching {
     /// The projects whose name matches `query`, in the order of `rows` (the Projects
     /// list: each sub-project below its parent), with their parent's name; then the
     /// matching ones of `archived` (``ProjectsModel/archivedRows``), which a result marks
-    /// (``SearchProjectResult/isArchived``, issue #418).
+    /// (``SearchProjectResult/isArchived``, issue #418). An encrypted name never matches: its
+    /// stored value is not what the result shows (issue #32).
     public static func projects(
         matching query: String, in rows: [ProjectRow], archived: [ProjectRow] = []
     ) -> [SearchProjectResult] {
@@ -98,7 +99,8 @@ public enum SearchMatching {
         guard !terms.isEmpty else { return [] }
         let all = rows + archived
         let names = Dictionary(all.map { ($0.id, $0.project.name) }, uniquingKeysWith: { first, _ in first })
-        return all.filter { matches($0.project.name, terms: terms) }.map { row in
+        let found = all.filter { !EncryptedValue.isEncrypted($0.project.name) && matches($0.project.name, terms: terms) }
+        return found.map { row in
             SearchProjectResult(project: row.project, parentName: row.project.parentID.flatMap { names[$0] })
         }
     }

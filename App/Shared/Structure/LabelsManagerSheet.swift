@@ -88,7 +88,7 @@ struct LabelsManagerSheet: View {
     private func row(_ label: TaskLabel) -> some View {
         HStack(spacing: 12) {
             Label {
-                Text(verbatim: label.name)
+                Text(labelName: label.name)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "tag.fill")

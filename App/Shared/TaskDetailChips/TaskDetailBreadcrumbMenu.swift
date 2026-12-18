@@ -22,7 +22,7 @@ struct TaskDetailBreadcrumbMenu: View {
                 Text("Inbox", tableName: "TaskDetail")
                     .tag(ProjectID?.none)
                 ForEach(projectOptions) { row in
-                    Text(verbatim: String(repeating: "  ", count: min(row.depth, 4)) + row.project.name)
+                    Text(verbatim: optionName(row))
                         .tag(ProjectID?.some(row.id))
                 }
             } label: {
@@ -38,7 +38,7 @@ struct TaskDetailBreadcrumbMenu: View {
                     Text("No Section", tableName: "TaskDetail")
                         .tag(SectionID?.none)
                     ForEach(section.options) { option in
-                        Text(verbatim: option.name)
+                        Text(verbatim: StructureNamePresentation.text(.section, option.name, locale: locale))
                             .tag(SectionID?.some(option.id))
                     }
                 } label: {
@@ -75,20 +75,34 @@ struct TaskDetailBreadcrumbMenu: View {
     @Environment(\.locale) private var locale
 
     /// The project's name; "Inbox" without one, "Project" for one that hasn't arrived yet.
+    /// An encrypted name is its placeholder (issue #32).
     private var projectName: String {
-        if let name = breadcrumb.projectName { return name }
+        if let name = breadcrumb.projectName {
+            return StructureNamePresentation.text(.project, name, locale: locale)
+        }
         return breadcrumb.hasProject
             ? String(localized: "Project", table: "TaskDetail", locale: locale)
             : String(localized: "Inbox", table: "TaskDetail", locale: locale)
     }
 
+    /// A project in the picker, indented by its depth; an encrypted name is its placeholder.
+    private func optionName(_ row: ProjectRow) -> String {
+        String(repeating: "  ", count: min(row.depth, 4))
+            + StructureNamePresentation.text(.project, row.project.name, locale: locale)
+    }
+
+    /// The section's name, its placeholder when it is encrypted.
+    private var sectionName: String? {
+        StructureNamePresentation.text(.section, breadcrumb.sectionName, locale: locale)
+    }
+
     /// "Work › Errands", "Work", "Inbox".
     private var path: String {
-        [projectName, breadcrumb.sectionName].compactMap { $0 }.joined(separator: " › ")
+        [projectName, sectionName].compactMap { $0 }.joined(separator: " › ")
     }
 
     /// "Work, Errands": VoiceOver doesn't read "›".
     private var spokenPath: String {
-        [projectName, breadcrumb.sectionName].compactMap { $0 }.joined(separator: ", ")
+        [projectName, sectionName].compactMap { $0 }.joined(separator: ", ")
     }
 }

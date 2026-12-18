@@ -395,7 +395,8 @@ struct MacShell: View {
         case .reporting: return ReportingText.title
         case .projects: return Text("Projects", tableName: "Mac")
         case let .project(id):
-            return lists.projects.name(for: id).map { Text(verbatim: $0) } ?? Text("Project", tableName: "Mac")
+            return StructureNamePresentation.text(.project, lists.projects.name(for: id)).map { Text(verbatim: $0) }
+                ?? Text("Project", tableName: "Mac")
         case .completed: return CompletedText.title
         case .trash: return Text("Trash", tableName: "Trash")
         }

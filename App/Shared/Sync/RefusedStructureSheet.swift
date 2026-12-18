@@ -13,7 +13,9 @@ import SwiftUI
 /// notice.
 ///
 /// The words come from ``RefusedStructurePresentation`` (tested on Linux in English and
-/// German); the names are shown verbatim.
+/// German); the names are shown verbatim, an end-to-end encrypted one as its placeholder.
+/// When the item's name is encrypted, no name can be entered over it here: the sheet says
+/// why in place of the correction (issue #32).
 struct RefusedStructureSheet: View {
     let status: StatusModel
     let change: RefusedStructureChange
@@ -28,7 +30,8 @@ struct RefusedStructureSheet: View {
         self.status = status
         self.change = change
         self.onClose = onClose
-        _name = State(initialValue: change.name ?? "")
+        // An encrypted name never becomes editable text (issue #32).
+        _name = State(initialValue: change.name.flatMap { EncryptedValue.isEncrypted($0) ? nil : $0 } ?? "")
     }
 
     private var isCurrent: Bool { status.refusedStructureChanges.contains(change) }
@@ -39,7 +42,9 @@ struct RefusedStructureSheet: View {
 
     private var content: some View {
         let canCorrect = status.structure?.canCorrect(change) ?? false
-        let presentation = RefusedStructurePresentation(change, canCorrect: canCorrect, locale: locale)
+        let presentation = RefusedStructurePresentation(
+            change, canCorrect: canCorrect, protectsName: status.structure?.protectsName(change) ?? false,
+            locale: locale)
         return NavigationStack {
             Form {
                 Section {
@@ -59,15 +64,17 @@ struct RefusedStructureSheet: View {
                         Text(verbatim: presentation.noValueText)
                             .foregroundStyle(.secondaryText)
                     }
-                    if let entered = change.name {
+                    if let entered = presentation.enteredName {
                         row(presentation.nameTitle, entered)
                             .accessibilityIdentifier("refused-structure-name")
-                        Button {
-                            if isCurrent { SettingsPasteboard.copy(entered) }
-                        } label: {
-                            Text(verbatim: presentation.copyTitle)
+                        if presentation.canCopyName, let name = change.name {
+                            Button {
+                                if isCurrent { SettingsPasteboard.copy(name) }
+                            } label: {
+                                Text(verbatim: presentation.copyTitle)
+                            }
+                            .accessibilityIdentifier("refused-structure-copy")
                         }
-                        .accessibilityIdentifier("refused-structure-copy")
                     }
                     if let color = change.color {
                         row(presentation.colorTitle, StructureText.colorName(color))
@@ -95,6 +102,18 @@ struct RefusedStructureSheet: View {
                         Text(verbatim: presentation.correctTitle)
                     } footer: {
                         Text(verbatim: presentation.correctFooter)
+                    }
+                } else if let encrypted = presentation.encryptedNameText {
+                    Section {
+                        Label {
+                            Text(verbatim: encrypted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            Image(systemName: "lock")
+                        }
+                        .foregroundStyle(.secondaryText)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("refused-structure-encrypted")
                     }
                 } else if let notAllowed = presentation.notAllowedText {
                     Section {

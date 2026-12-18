@@ -320,7 +320,7 @@ struct LabSidebar: View {
                 HStack(spacing: 8) {
                     ProjectColorDot(row.color)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: row.name)
+                        Text(projectName: row.name)
                         if place != .tree {
                             Text(verbatim: row.ownerName).font(.caption).foregroundStyle(.secondary)
                         }
@@ -345,7 +345,7 @@ struct LabSidebar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(row.isPinned ? LabSidebarText.unpin : LabSidebarText.pin)
-                .accessibilityValue(Text(verbatim: row.name))
+                .accessibilityValue(Text(verbatim: StructureNamePresentation.text(.project, row.name)))
                 .accessibilityIdentifier("lab-\(place.rawValue)-star-\(key)")
             }
         }
@@ -428,7 +428,7 @@ struct LabSidebar: View {
                     .padding(.leading, -reach)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(LabSidebarText.subprojects(of: row.name))
+            .accessibilityLabel(LabSidebarText.subprojects(of: StructureNamePresentation.text(.project, row.name)))
             .accessibilityValue(foldingValue(expanded))
             .accessibilityIdentifier("lab-disclosure-\(key)")
         } else {

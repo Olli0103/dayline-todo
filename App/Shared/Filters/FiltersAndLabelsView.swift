@@ -75,7 +75,8 @@ private struct FiltersAndLabelsContent: View {
         switch destination {
         case nil: FiltersText.title
         case let .filter(filter): Text(verbatim: FiltersText.name(of: filter, locale: locale))
-        case .label: openLabel.map { Text(verbatim: $0.name) } ?? FiltersText.title
+        case .label:
+            openLabel.map { Text(verbatim: StructureNamePresentation.text(.label, $0.name)) } ?? FiltersText.title
         }
     }
 
@@ -331,7 +332,8 @@ private struct FiltersOverview: View {
     private func labelRow(_ label: TaskLabel) -> some View {
         HStack(spacing: 8) {
             OverviewRow(
-                name: label.name, symbol: "tag", color: UserColorStyle(label.color), count: model.count(of: label.id)
+                name: StructureNamePresentation.text(.label, label.name), symbol: "tag",
+                color: UserColorStyle(label.color), count: model.count(of: label.id)
             ) {
                 open(.label(label.id))
             }
@@ -429,7 +431,7 @@ private struct LabelActionsMenu: View {
             StructureLabelMenu(label: label, editor: $editor, deletion: $deletion) { move(label, $0) }
         } label: {
             Label {
-                Text("Actions for \(label.name)", tableName: "Filters")
+                Text("Actions for \(StructureNamePresentation.text(.label, label.name))", tableName: "Filters")
             } icon: {
                 Image(systemName: "ellipsis.circle")
             }
@@ -443,7 +445,7 @@ private struct LabelActionsMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         #if os(macOS)
-        .help(Text("Actions for \(label.name)", tableName: "Filters"))
+        .help(Text("Actions for \(StructureNamePresentation.text(.label, label.name))", tableName: "Filters"))
         #endif
     }
 }

@@ -96,7 +96,8 @@ struct QuickAddAccessoryButton: View {
                 return String(localized: "for \(date)", table: "QuickAdd", locale: locale)
             }
         case let .project(id):
-            model.projects.name(for: id).map { String(localized: "to \($0)", table: "QuickAdd", locale: locale) }
+            StructureNamePresentation.text(.project, model.projects.name(for: id), locale: locale)
+                .map { String(localized: "to \($0)", table: "QuickAdd", locale: locale) }
         }
     }
 

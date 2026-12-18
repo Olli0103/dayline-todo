@@ -26,6 +26,11 @@ enum StructureEditorRoute: Identifiable, Hashable {
 /// plain tinted swatches in the content layer, no glass (docs/design.md, "Visuals").
 /// Save stays open with the reason when the change is refused (a label name that is
 /// taken, a role that does not allow it).
+///
+/// An end-to-end encrypted name (issue #32) is not put in the field: the sheet says that it
+/// is encrypted and why it can't be changed here (``EncryptedNameNotice``) in the field's
+/// place, before anything is edited, and Save changes only the colour. Neither the stored
+/// value nor a placeholder can be typed over or saved as the name.
 struct StructureEditorSheet: View {
     let route: StructureEditorRoute
     let structure: StructureModel
@@ -48,13 +53,14 @@ struct StructureEditorSheet: View {
             // random colour of the palette, as the web app picks one.
             _color = State(initialValue: parent?.color ?? StructurePalette.randomProjectColor())
         case let .editProject(project):
-            _name = State(initialValue: project.name)
+            // An encrypted name never becomes editable text (issue #32).
+            _name = State(initialValue: EncryptedValue.isEncrypted(project.name) ? "" : project.name)
             _color = State(initialValue: project.color)
         case .newLabel:
             _name = State(initialValue: "")
             _color = State(initialValue: nil)
         case let .editLabel(label):
-            _name = State(initialValue: label.name)
+            _name = State(initialValue: EncryptedValue.isEncrypted(label.name) ? "" : label.name)
             _color = State(initialValue: label.color)
         }
     }
@@ -63,15 +69,20 @@ struct StructureEditorSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField(text: $name, prompt: Text("Name", tableName: "Structure").foregroundColor(.readablePrompt)) {
-                        Text("Name", tableName: "Structure")
+                    if let encryptedKind {
+                        EncryptedNameNotice(encryptedKind)
+                            .accessibilityIdentifier("structure-name-encrypted")
+                    } else {
+                        TextField(text: $name, prompt: Text("Name", tableName: "Structure").foregroundColor(.readablePrompt)) {
+                            Text("Name", tableName: "Structure")
+                        }
+                        .focused($isNameFocused)
+                        .onSubmit(save)
+                        .accessibilityIdentifier("structure-name-field")
                     }
-                    .focused($isNameFocused)
-                    .onSubmit(save)
-                    .accessibilityIdentifier("structure-name-field")
                 } footer: {
                     if case let .newProject(parent?) = route {
-                        Text("Inside “\(parent.name)”", tableName: "Structure")
+                        Text("Inside “\(StructureNamePresentation.text(.project, parent.name))”", tableName: "Structure")
                     }
                 }
 
@@ -120,7 +131,18 @@ struct StructureEditorSheet: View {
         #if os(macOS)
             .frame(minWidth: 380, minHeight: 340)
         #endif
-        .onAppear { if focusesField { isNameFocused = true } }
+        .onAppear { if focusesField, encryptedKind == nil { isNameFocused = true } }
+    }
+
+    /// The kind of name being edited when it is end-to-end encrypted (issue #32), as the
+    /// sheet was opened with it or as the window has it now; `nil` for a readable name and
+    /// a new item. The name then has no field, only ``EncryptedNameNotice``.
+    private var encryptedKind: StructureNameKind? {
+        switch route {
+        case let .editProject(project): structure.canRename(project) ? nil : .project
+        case let .editLabel(label): structure.canRename(label) ? nil : .label
+        case .newProject, .newLabel: nil
+        }
     }
 
     private var isLabel: Bool {
@@ -134,8 +156,10 @@ struct StructureEditorSheet: View {
     /// offer them (upstream web/src/app/menus/projectAppearance.tsx v1.15.0, `HUES`).
     private var palette: [String] { StructurePalette.labelColors }
 
+    /// A readable name must not be empty; an encrypted one is kept as stored, so only the
+    /// colour is saved.
     private var canSave: Bool {
-        !isSaving && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSaving && (encryptedKind != nil || !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     private var title: Text {
@@ -157,11 +181,13 @@ struct StructureEditorSheet: View {
             case let .newProject(parent):
                 failure = await structure.createProject(name: name, color: color, parentID: parent?.id)
             case let .editProject(project):
-                failure = await structure.editProject(project, name: name, color: color)
+                // An encrypted name is passed on as stored: only the colour changes.
+                failure = await structure.editProject(
+                    project, name: encryptedKind == nil ? name : project.name, color: color)
             case .newLabel:
                 failure = await structure.createLabel(name: name, color: color)
             case let .editLabel(label):
-                failure = await structure.editLabel(label, name: name, color: color)
+                failure = await structure.editLabel(label, name: encryptedKind == nil ? name : label.name, color: color)
             }
             isSaving = false
             if let failure {
@@ -217,8 +243,11 @@ struct StructureColorGrid: View {
         .padding(.vertical, 4)
     }
 
+    /// An encrypted value is never a swatch: it has no colour to show and no name to read.
     private var shown: [String] {
-        guard let selection, !colors.contains(where: { $0.caseInsensitiveCompare(selection) == .orderedSame }) else {
+        guard let selection, !EncryptedValue.isEncrypted(selection),
+            !colors.contains(where: { $0.caseInsensitiveCompare(selection) == .orderedSame })
+        else {
             return colors
         }
         return [selection] + colors
