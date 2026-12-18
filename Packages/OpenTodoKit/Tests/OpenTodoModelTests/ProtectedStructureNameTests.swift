@@ -49,7 +49,7 @@ struct ProtectedStructureNameTests {
             .editProject("sealed", name: "enc:v1:b3RoZXI", color: nil),
         ]
         for intent in intents {
-            #expect(throws: StructureError.notAllowed, "\(intent)") { try plan(intent, snapshot) }
+            #expect(throws: StructureError.protectedName, "\(intent)") { try plan(intent, snapshot) }
         }
     }
 
@@ -133,7 +133,7 @@ struct ProtectedStructureNameTests {
             .editLabel("plain", name: typed, color: "#22c55e"),
         ]
         for intent in intents {
-            #expect(throws: StructureError.notAllowed, "\(intent)") { try plan(intent, snapshot) }
+            #expect(throws: StructureError.reservedName, "\(intent)") { try plan(intent, snapshot) }
         }
     }
 }

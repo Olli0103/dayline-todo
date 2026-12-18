@@ -39,7 +39,7 @@ struct FixtureProtectedNameTests {
     func refusesRename() async throws {
         let repository = make(sealed: true)
         for (_, intent) in Self.renames {
-            await #expect(throws: StructureError.notAllowed) { try await repository.perform(StructureCommand(intent)) }
+            await #expect(throws: StructureError.protectedName) { try await repository.perform(StructureCommand(intent)) }
         }
         #expect(await names(repository) == Array(repeating: Self.sealed, count: 3))
         #expect(await repository.projectsSnapshot().first?.color == "#3b82f6")
@@ -56,13 +56,13 @@ struct FixtureProtectedNameTests {
             let id = try await repository.perform(StructureCommand(intent))
             let subject = intent.subject.id
             await repository.receiveName(Self.sealed, of: entity, subject)
-            await #expect(throws: StructureError.notAllowed) { try await repository.undo(id) }
+            await #expect(throws: StructureError.protectedName) { try await repository.undo(id) }
 
             // Back to plaintext elsewhere: undo works, and redo is refused once it is encrypted again.
             await repository.receiveName("Elsewhere", of: entity, subject)
             let undo = try await repository.undo(id)
             await repository.receiveName(Self.resealed, of: entity, subject)
-            await #expect(throws: StructureError.notAllowed) { try await repository.undo(undo) }
+            await #expect(throws: StructureError.protectedName) { try await repository.undo(undo) }
         }
         #expect(await names(repository) == Array(repeating: Self.resealed, count: 3))
         #expect(await repository.projectsSnapshot().first?.color == "#3b82f6", "The undo restored the colour")

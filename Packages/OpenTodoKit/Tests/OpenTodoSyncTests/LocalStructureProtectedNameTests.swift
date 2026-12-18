@@ -159,7 +159,7 @@ struct LocalStructureProtectedNameTests {
         #expect(try await store.read { try $0.project("plain")?.name } == "House")
         let before = try await store.pendingOps(.all, limit: nil)
         try #require(before.count == 1)
-        await #expect(throws: StructureError.notAllowed) {
+        await #expect(throws: StructureError.protectedName) {
             try await store.write { tx in
                 let rename = FieldWrite(.project, "plain", "name", .string("Flat"), previous: .string("House"))
                 try LocalStructure.apply([rename], commandID: .generate(), now: Self.now, in: tx)
@@ -211,7 +211,7 @@ struct LocalStructureProtectedNameTests {
                 FieldWrite(.project, "plain", "color", .string("#ef4444"), previous: nil),
                 FieldWrite(entity, "sealed", "name", .string("Work"), previous: .string("Work")),
             ]
-            await #expect(throws: StructureError.notAllowed) {
+            await #expect(throws: StructureError.protectedName) {
                 try await store.write { tx in
                     try LocalStructure.apply(writes, commandID: .generate(), now: Self.now, in: tx)
                 }
@@ -228,7 +228,7 @@ struct LocalStructureProtectedNameTests {
                     FieldWrite(.section, "new", "name", .string("Next"), previous: nil),
                 ], in: tx)
         }
-        await #expect(throws: StructureError.notAllowed) {
+        await #expect(throws: StructureError.protectedName) {
             try await store.write { tx in
                 try LocalStructure.refuseProtectedNames(
                     [FieldWrite(.project, "plain", "name", .string(Self.sealed), previous: .string("Home"))], in: tx)

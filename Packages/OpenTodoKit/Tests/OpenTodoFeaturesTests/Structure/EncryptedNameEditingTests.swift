@@ -130,6 +130,21 @@ struct EncryptedNameEditingTests {
         #expect(await repository.labelsSnapshot().first?.name == "Shopping")
     }
 
+    @Test("A reserved prefix, a stale encrypted name and missing permissions have different remedies")
+    func nameErrors() async {
+        let project = Project(id: "p", name: "Home")
+        let repository = FixtureRepository(projects: [project], now: { now })
+        let lists = makeLists(repository)
+        let reserved = "  enc:v12:example "
+        #expect(await lists.structure.createLabel(name: reserved) == .reservedName)
+        #expect(await lists.structure.editProject(project, name: reserved, color: nil) == .reservedName)
+        #expect(await repository.labelsSnapshot().isEmpty)
+        #expect(await repository.projectsSnapshot().first?.name == "Home")
+        #expect(lists.undo.toast == nil)
+        #expect(StructureFailure(StructureError.protectedName) == .encrypted)
+        #expect(StructureFailure(StructureError.notAllowed) == .notAllowed)
+    }
+
     @Test("Deleting and archiving an item with an encrypted name still work")
     func otherActions() async {
         let project = Project(id: "p", name: "enc:v1:abc")

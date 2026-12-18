@@ -97,11 +97,11 @@ struct LiveProtectedNameTests {
     @Test("A new name over an encrypted one is refused; nothing is queued or stored", arguments: cases)
     func refusesRename(kind: StoreKind, item: Item) async throws {
         let h = try await harness(kind, names: [item: Self.sealed])
-        await #expect(throws: StructureError.notAllowed) {
+        await #expect(throws: StructureError.protectedName) {
             try await h.repository.perform(StructureCommand(item.rename("Renamed")))
         }
         // A stale screen's plaintext name is a new name too.
-        await #expect(throws: StructureError.notAllowed) {
+        await #expect(throws: StructureError.protectedName) {
             try await h.repository.perform(StructureCommand(item.rename(item.plainName)))
         }
         #expect(try await h.outbox().isEmpty)
@@ -137,7 +137,7 @@ struct LiveProtectedNameTests {
         // Sync lands between the screen's read and the write.
         await receive(Self.sealed, for: item, h)
         await store.hold.release()
-        await #expect(throws: StructureError.notAllowed) { try await rename.value }
+        await #expect(throws: StructureError.protectedName) { try await rename.value }
         #expect(try await h.outbox().isEmpty)
         #expect(try await storedName(h, item) == Self.sealed)
     }
@@ -150,7 +150,7 @@ struct LiveProtectedNameTests {
         h.server.update { $0.network = .offline }
         let command = StructureCommand(item.rename("Renamed"))
         for _ in 0..<2 {
-            await #expect(throws: StructureError.notAllowed) { try await h.repository.perform(command) }
+            await #expect(throws: StructureError.protectedName) { try await h.repository.perform(command) }
         }
         await #expect(throws: CommandError.unknownCommand(command.id)) { try await h.repository.undo(command.id) }
         #expect(try await h.outbox().isEmpty)
@@ -170,7 +170,7 @@ struct LiveProtectedNameTests {
         #expect(try await h.outbox().isEmpty)
 
         for _ in 0..<2 {
-            await #expect(throws: StructureError.notAllowed) { try await h.repository.undo(id) }
+            await #expect(throws: StructureError.protectedName) { try await h.repository.undo(id) }
         }
         #expect(try await h.outbox().isEmpty)
         #expect(try await storedName(h, item) == Self.sealed)
@@ -187,7 +187,7 @@ struct LiveProtectedNameTests {
         #expect(serverName(h, item) == .string(item.plainName))
         await receive(Self.resealed, for: item, h)
 
-        await #expect(throws: StructureError.notAllowed) { try await h.repository.undo(undo) }
+        await #expect(throws: StructureError.protectedName) { try await h.repository.undo(undo) }
         #expect(try await h.outbox().isEmpty)
         #expect(try await storedName(h, item) == Self.resealed)
     }
@@ -200,7 +200,7 @@ struct LiveProtectedNameTests {
             StructureCommand(.editProject("work", name: "Renamed", color: "#ef4444")))
         await h.repository.flush()
         await receive(Self.sealed, for: .project, h)
-        await #expect(throws: StructureError.notAllowed) { try await h.repository.undo(id) }
+        await #expect(throws: StructureError.protectedName) { try await h.repository.undo(id) }
         #expect(try await h.outbox().isEmpty)
         let project = try await h.store.read { tx in try tx.project("work") }
         #expect(project?.name == Self.sealed)

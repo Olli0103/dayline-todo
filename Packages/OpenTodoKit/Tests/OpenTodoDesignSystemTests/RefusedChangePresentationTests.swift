@@ -149,6 +149,9 @@ struct RefusedChangePresentationTests {
         for locale in [Self.english, Self.german] {
             let notice = RefusedStructurePresentation(change, canCorrect: false, locale: locale)
             #expect(!notice.accessibilityLabel.contains("enc:"))
+            #expect(notice.enteredName == "House")
+            #expect(notice.canCopyName)
+            #expect(notice.encryptedNameText != nil)
             #expect(notice.notAllowedText == nil)
             #expect(notice.reason.contains(locale == Self.english ? "encrypted" : "verschlüsselt"))
             #expect(notice.copyTitle == (locale == Self.english ? "Copy Name" : "Namen kopieren"))

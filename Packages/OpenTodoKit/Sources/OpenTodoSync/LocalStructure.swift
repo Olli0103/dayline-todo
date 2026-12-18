@@ -126,7 +126,7 @@ package enum LocalStructure {
         try apply(ops, commandID: commandID, now: now, in: tx)
     }
 
-    /// Throws ``StructureError/notAllowed`` when one of `writes` would change a protected
+    /// Throws ``StructureError/protectedName`` when one of `writes` would change a protected
     /// name (issue #32, ``FieldWrite/changesProtectedName(from:)``), judged against what is
     /// stored now. Check the row and the confirmed register separately. A queued local
     /// edit with a newer timestamp can hide an encrypted register in the visible row.
@@ -140,8 +140,8 @@ package enum LocalStructure {
                 case .task, .note, .userPreferences: nil
                 }
             let confirmed = try confirmedName(of: entity(write), in: tx)
-            if write.changesProtectedName(from: row ?? confirmed) { throw StructureError.notAllowed }
-            if let confirmed, write.changesProtectedName(from: confirmed) { throw StructureError.notAllowed }
+            if write.changesProtectedName(from: row ?? confirmed) { throw StructureError.protectedName }
+            if let confirmed, write.changesProtectedName(from: confirmed) { throw StructureError.protectedName }
         }
     }
 

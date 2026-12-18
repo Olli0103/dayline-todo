@@ -538,7 +538,7 @@ public actor FixtureRepository: Repository {
         guard !inverse.isEmpty else { throw StructureError.nothingToUndo }
         // Issue #32: an undo or redo never writes over a name that arrived encrypted since.
         if inverse.contains(where: { $0.changesProtectedName(from: storedName(of: $0)) }) {
-            throw StructureError.notAllowed
+            throw StructureError.protectedName
         }
         apply(inverse)
         structureSteps[commandID]?.isUndone = true

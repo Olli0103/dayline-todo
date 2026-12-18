@@ -99,7 +99,7 @@ public struct StructureSnapshot: Sendable {
 ///
 /// Protected names (issue #32): a project, section or label name stored end-to-end
 /// encrypted (``EncryptedValue``) is kept as it came. This client can neither read nor
-/// encrypt it, so a new name over it is refused with ``StructureError/notAllowed`` before
+/// encrypt it, so a new name over it is refused with ``StructureError/protectedName`` before
 /// anything is planned, also when the screen still showed an older plaintext name; the
 /// stored value passed back unchanged writes nothing, and changes that write no name (a
 /// colour, the order, archiving, deleting) are planned as usual. No name is written in the
@@ -484,7 +484,8 @@ public enum StructurePlanner {
     /// Refuses giving an item whose name is `stored` (`nil`: a new item) the name `name`
     /// when that changes a protected name (issue #32, ``isProtectedNameChange(from:to:)``).
     private static func protect(_ stored: String?, _ name: String) throws(StructureError) {
-        if isProtectedNameChange(from: stored, to: name) { throw .notAllowed }
+        guard isProtectedNameChange(from: stored, to: name) else { return }
+        throw EncryptedValue.isEncrypted(stored) ? .protectedName : .reservedName
     }
 
     /// `true` when writing `written` as a name stored as `stored` (`nil`: none) changes a
@@ -549,7 +550,7 @@ extension FieldWrite {
     /// project's, section's or label's name other than `stored`, the name stored now (`nil`:
     /// none), and either is end-to-end encrypted (``EncryptedValue``). The repositories ask it
     /// for every structure write in the write transaction, undo and redo included, and refuse
-    /// the whole change with ``StructureError/notAllowed``. A value that is not a string is a
+    /// the whole change with ``StructureError/protectedName``. A value that is not a string is a
     /// change of a stored ciphertext.
     package func changesProtectedName(from stored: String?) -> Bool {
         guard isStructureName else { return false }

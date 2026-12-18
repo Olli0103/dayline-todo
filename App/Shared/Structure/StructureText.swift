@@ -90,6 +90,8 @@ enum StructureText {
         case .encrypted where isAboutNote:
             String(localized: "This note is end-to-end encrypted. Add to it in the OpenTodo web app.", table: "Structure")
         case .encrypted: StructureNamePresentation.explanation()
+        case .reservedName:
+            String(localized: "This name starts like encrypted text. Choose a different beginning.", table: "Structure")
         case .notSaved: String(localized: "The change couldn't be saved on this device.", table: "Structure")
         }
     }

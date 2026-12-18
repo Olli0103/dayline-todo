@@ -22,6 +22,8 @@ public enum StructureFailure: Hashable, Sendable, Error {
     /// The note is end-to-end encrypted, or the name of the project, section or label is
     /// (issue #32): this client can't read it and never writes over it.
     case encrypted
+    /// Dayline would read this newly entered name as encrypted on the next launch.
+    case reservedName
     /// The change could not be stored on this device.
     case notSaved
 
@@ -34,6 +36,8 @@ public enum StructureFailure: Hashable, Sendable, Error {
             case let .labelExists(id): self = .labelExists(name: labels.first { $0.id == id }?.name ?? "")
             case .cannotMove: self = .cannotMove
             case .notAllowed: self = .notAllowed
+            case .protectedName: self = .encrypted
+            case .reservedName: self = .reservedName
             case .cannotMoveTask: self = .cannotMoveTask
             }
         case let error as NoteAppendError:
