@@ -104,6 +104,7 @@ struct AccessoryMessage {
 /// How the accessory's states, and the status above it, come and go: with a blur, and
 /// with Reduce Motion as a cross-fade, without scaling (docs/design.md: "With Reduce
 /// Motion the same changes happen as cross-fades").
+@MainActor
 private struct AccessoryMotion {
     let reduceMotion: Bool
 
