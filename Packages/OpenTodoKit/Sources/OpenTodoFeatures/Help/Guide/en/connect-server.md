@@ -4,6 +4,8 @@
 
 You need two things: the address you use to open OpenTodo in a browser, and an API token from the OpenTodo web app.
 
+If you use end-to-end encryption, read [What leaves your device](privacy.md) before signing in. Use the OpenTodo web app to work with encrypted text.
+
 ## Create a token
 
 1. Open OpenTodo in your browser.

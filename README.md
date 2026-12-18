@@ -31,6 +31,8 @@ Maintained by [@Olli0103](https://github.com/Olli0103) · [MIT licence](LICENSE)
 
 Dayline is free and available in English and German. You don't need a Dayline account.
 
+**Using end-to-end encryption?** Dayline can't unlock protected text or encrypt new text with your account key. Use the OpenTodo web app for personal tasks. [What leaves your device](Packages/OpenTodoKit/Sources/OpenTodoFeatures/Help/Guide/en/privacy.md)
+
 ## From Inbox to Today
 
 <p align="center">

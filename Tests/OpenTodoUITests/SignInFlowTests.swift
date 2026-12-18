@@ -21,6 +21,19 @@ final class SignInFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testEncryptedAccountExplainsLimitsBeforeStartingSync() {
+        let app = XCUIApplication.signIn(scenario: "encryptedAccount")
+        app.enterServer()
+        app.enterAPIToken()
+        let notice = app.element(containing: "End-to-end encryption is on")
+        XCTAssertTrue(notice.waitForExistence(timeout: 10))
+        XCTAssertTrue(notice.label.contains("OpenTodo web app"))
+        app.buttons["signIn.back"].tap()
+        XCTAssertTrue(app.secureTextFields["signIn.apiToken"].waitForExistence(timeout: 10))
+        XCTAssertFalse(notice.exists)
+    }
+
+    @MainActor
     func testSignInButtonSubmitsTokenWithoutReturn() {
         let app = XCUIApplication.signIn(scenario: "tunnelOnly")
         app.enterServer()

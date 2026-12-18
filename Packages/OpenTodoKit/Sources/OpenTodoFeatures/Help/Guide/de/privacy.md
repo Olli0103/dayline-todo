@@ -18,6 +18,12 @@ Dayline spricht mit dem Server, den du verbindest, und mit keinem eigenen Dienst
 
 Steht dein Server hinter Cloudflare, läuft die Verbindung über Cloudflare. Wer deinen Server betreibt, kann Zugriff auf das haben, was dort gespeichert ist.
 
+## Wenn du Ende-zu-Ende-Verschlüsselung nutzt
+
+Dayline kann verschlüsselte Texte nicht entsperren. Für geschützte Aufgabentitel, Notizen und Namen von Projekten, Abschnitten und Labels siehst du einen Platzhalter. Mit den passenden Rechten kannst du weiterhin ein Fälligkeitsdatum ändern oder eine Aufgabe erledigen.
+
+Dayline verschlüsselt neue Texte nicht mit deinem Kontoschlüssel. Das gilt auch für Texte, die du offline erfasst und später synchronisierst. Nutze für persönliche Inhalte die entsperrte OpenTodo-Web-App, auch zum Kopieren und Verschieben zwischen geteilten und persönlichen Projekten. Geteilte Projekte verwenden Klartext. Wenn du unsicher bist, prüfe vor der Eingabe in der Web-App, ob die Verschlüsselung aktiv ist.
+
 ## Text der Schnelleingabe auf dem Gerät behalten
 
 Schalte **Daten, Prioritäten und #Projekte erkennen** unter **Einstellungen** › **Schnelleingabe** aus. Dein Text wird dann erst gesendet, wenn du die Aufgabe sicherst.

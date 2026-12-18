@@ -4,6 +4,8 @@
 
 Du brauchst zwei Dinge: die Adresse, unter der du OpenTodo im Browser öffnest, und ein API-Token aus der OpenTodo-Web-App.
 
+Wenn du Ende-zu-Ende-Verschlüsselung nutzt, lies vor der Anmeldung [Was dein Gerät verlässt](privacy.md). Verwende für verschlüsselte Texte die OpenTodo-Web-App.
+
 ## Token erstellen
 
 1. Öffne OpenTodo im Browser.

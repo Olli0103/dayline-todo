@@ -149,6 +149,8 @@ public actor FakeSignInService: SignInService {
 public enum SignInScenario: String, Sendable, CaseIterable {
     /// Mode A.
     case tunnelOnly
+    /// Full token for an account that reports end-to-end encryption.
+    case encryptedAccount
     /// Mode B, the test server's setup (decision D4).
     case accessLogin
     /// Mode C.
@@ -202,6 +204,10 @@ public enum SignInScenario: String, Sendable, CaseIterable {
         switch self {
         case .tunnelOnly:
             return .init(probe: [.success(tunnel)])
+        case .encryptedAccount:
+            var token = FakeSignInService.fullToken
+            token.encryptionEnabled = true
+            return .init(tokenValidation: [.success(token)])
         case .accessLogin:
             return .init(probe: [.success(login)])
         case .serviceToken:

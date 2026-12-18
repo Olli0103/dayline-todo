@@ -257,7 +257,12 @@ REST reads add `body_version` (string `"<ts>:<device>"`, `"0"` for none) and `ap
 
 **Timestamps** are Unix **milliseconds** as JSON numbers [OAS info.description, API].
 
-**End-to-end encrypted accounts** return content fields (title, description, notes_doc, project/label/section names, …) as `"enc:v1:…"` strings (format AES-256-GCM, see [SYNC "Encrypted values"]); dates, priority and other non-content fields stay plaintext [API "End-to-end encryption"]. A client that cannot decrypt must show a placeholder, not an empty title [CLIENT "Know what the server does for you"].
+**End-to-end encryption (issue #32).** Verified against the [OpenTodo 1.20 API](https://github.com/OpenTodoApp/OpenTodo/blob/v1.20.0/docs/api.md#end-to-end-encryption), its [field list and envelopes](https://github.com/OpenTodoApp/OpenTodo/blob/v1.20.0/docs/e2ee.md) and the pinned OpenAPI schema for `GET /api/v1/me`. There are two independent signals.
+
+- **Account.** The authenticated response's `encryption.enabled` tells us whether to explain the limitation before finishing sign-in. A missing or malformed flag is unknown. Neither `keyVersion` nor `minClientVersion` grants permission to edit a field. Shared projects use plaintext even when personal content is encrypted. The answer at sign-in can go stale and is never used to turn off field protection.
+- **Stored value.** A title, description, project name, section name or label name beginning with `enc:v1:` or `enc:v2:` is opaque to Dayline. Treat any `enc:v<digits>:` prefix the same way, even with an empty or damaged payload, offline, or when the account flag is absent or false. Show a placeholder and preserve the original bytes. Dates and priority remain readable.
+
+Dayline has no account key. It cannot encrypt new text, including text queued offline. For personal content use the unlocked web app. See [scope copies](#deleting-a-shared-project-and-moving-tasks-across-scopes-issue-334) below for the shared-project boundary. Full encrypted sync is tracked separately in [#81](https://github.com/OpenTodoApp/dayline-todo/issues/81).
 
 ### Due date, time and time zone
 

@@ -626,6 +626,19 @@ struct SignInDoneStep: View {
             }
         }
         .accessibilityIdentifier("signIn.done")
+        if model.showsEncryptionNotice {
+            Section {
+                SignInExplanation(systemImage: "lock.fill") {
+                    Text("End-to-end encryption is on", tableName: "SignIn")
+                        .font(.headline)
+                } detail: {
+                    Text(
+                        "Dayline can’t read encrypted text. New text won’t be end-to-end encrypted. Use the OpenTodo web app for personal tasks.",
+                        tableName: "SignIn")
+                }
+                .accessibilityIdentifier("signIn.encryptionNotice")
+            }
+        }
         SignInPrimaryButton(model: model, busyWith: nil, identifier: "signIn.start") {
             model.finish()
         } label: {

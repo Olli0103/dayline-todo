@@ -6,7 +6,7 @@ import Testing
 
 @Suite("GET /api/v1/me")
 struct MeTests {
-    @Test("Decodes user and auth; ignores every other field")
+    @Test("Decodes user and auth without assuming account encryption")
     func decodes() async throws {
         let transport = StubTransport([
             Reply.json(
@@ -22,10 +22,29 @@ struct MeTests {
         #expect(me.auth?.scope == "full")
         #expect(me.auth?.tokenID == "t1")
         #expect(me.auth?.tokenName == "iPhone")
+        #expect(me.encryptionEnabled == nil)
         let request = try #require(transport.requests.first)
         #expect(request.url.path == "/api/v1/me")
         #expect(request.headers["Authorization"] == "Bearer \(testToken.exposedValue)")
         #expect(request.headers["cf-access-token"] == testAccessJWT.exposedValue)
+    }
+
+    @Test(
+        "Only an explicit encryption.enabled boolean reports the account setting",
+        arguments: [
+            (#"{"enabled":true,"keyVersion":2}"#, true as Bool?),
+            (#"{"enabled":false,"keyVersion":0}"#, false),
+            (#"{"enabled":true,"keyVersion":99}"#, true),
+            (#"{"keyVersion":2}"#, nil),
+            (#"{"enabled":"false"}"#, nil),
+            (#"{"enabled":1}"#, nil),
+            ("null", nil),
+        ])
+    func encryption(json: String, expected: Bool?) async throws {
+        let body = #"{"auth":{"scope":"full"},"encryption":\#(json),"minClientVersion":1}"#
+        let me = try await makeClient(StubTransport([Reply.json(200, body)])).me()
+        #expect(me.encryptionEnabled == expected)
+        #expect(me.auth?.scope == "full")
     }
 
     @Test("Fields of the wrong type are dropped, not fatal")

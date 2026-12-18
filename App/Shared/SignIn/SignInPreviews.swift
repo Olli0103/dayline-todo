@@ -41,6 +41,7 @@ struct SignInScenarioPreview: View {
 }
 
 #Preview("Mode A: token") { SignInScenarioPreview(.tunnelOnly) }
+#Preview("Encrypted account") { SignInScenarioPreview(.encryptedAccount) }
 #Preview("Mode B: Access login") { SignInScenarioPreview(.accessLogin) }
 #Preview("Mode C: service token") { SignInScenarioPreview(.serviceToken) }
 #Preview("Access: choose") { SignInScenarioPreview(.accessChoice) }
