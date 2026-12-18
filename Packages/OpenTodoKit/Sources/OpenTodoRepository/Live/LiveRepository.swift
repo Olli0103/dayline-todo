@@ -196,6 +196,10 @@ public actor LiveRepository: Repository {
     /// ``runningCommands``). Commands still in the outbox are also recognised after a
     /// restart.
     var log: [CommandID: LogEntry] = [:]
+    /// The notes the newest command in ``log`` wrote to each task, as that entry holds them
+    /// (``keepingLoggedNotes(_:)``). They are the log's own strings, so this keeps nothing
+    /// alive that the log does not.
+    var loggedNotes: [TaskID: String] = [:]
     /// Commands being performed, by ID (``performOnce(_:start:)``): reserved before the
     /// first suspension, so that a second call with the same ID waits for the same result
     /// instead of returning before the change was written or performing it again.
@@ -1069,7 +1073,7 @@ public actor LiveRepository: Repository {
         }
         if try await !store.pendingOps(.command(command.id), limit: 1).isEmpty {
             // Still queued from an earlier run (for example a repeated Watch delivery).
-            log[command.id] = LogEntry(command: command)
+            log[command.id] = LogEntry(command: keepingLoggedNotes(command))
             return false
         }
         let now = clock.now()
@@ -1124,9 +1128,40 @@ public actor LiveRepository: Repository {
             try WriteSafety.refreshReminderRows(touchedBy: plan.ops, except: resolved.reminderID, in: tx)
             return (resolved, plan.carried)
         }
-        log[command.id] = LogEntry(command: resolved, carried: carried)
+        log[command.id] = LogEntry(command: keepingLoggedNotes(resolved), carried: carried)
         await syncEngine.trigger(.localChange)
         return true
+    }
+
+    /// `command` as ``log`` keeps it: the old notes of an `update` take the storage of the
+    /// notes the task's newest logged command wrote when both hold the same UTF-8 bytes
+    /// (``loggedNotes``). An edit reads its old notes from the store, a copy of the text
+    /// the previous edit wrote, so without this each edit of a task's notes kept two copies
+    /// of a text for undo (audit R8). Text that is only canonically equal (`==`, say NFC
+    /// and NFD) keeps its own bytes: undo writes back exactly what the edit replaced.
+    func keepingLoggedNotes(_ command: Command) -> Command {
+        guard case let .update(id, taskID, changes) = command, var notes = changes.notes else { return command }
+        if let old = notes.old, let written = loggedNotes[taskID], Self.hasSameBytes(old, written) {
+            notes.old = written
+        }
+        loggedNotes[taskID] = notes.new
+        var kept = changes
+        kept.notes = notes
+        return .update(id: id, taskID: taskID, changes: kept)
+    }
+
+    /// `true` when `a` and `b` hold the same UTF-8 bytes.
+    static func hasSameBytes(_ a: String, _ b: String) -> Bool {
+        let count = a.utf8.count
+        guard count == b.utf8.count else { return false }
+        let compared = a.utf8.withContiguousStorageIfAvailable { bytesOfA in
+            b.utf8.withContiguousStorageIfAvailable { bytesOfB in
+                // The same count: both are empty when either has no storage.
+                guard let start = bytesOfA.baseAddress, let other = bytesOfB.baseAddress else { return true }
+                return memcmp(start, other, count) == 0
+            }
+        }
+        return (compared ?? nil) ?? a.utf8.elementsEqual(b.utf8)
     }
 
     // MARK: - One run per command ID
@@ -1277,7 +1312,7 @@ public actor LiveRepository: Repository {
             log[commandID]?.isUndone = false
             throw error
         }
-        log[inverse.id] = LogEntry(command: inverse, carried: carried)
+        log[inverse.id] = LogEntry(command: keepingLoggedNotes(inverse), carried: carried)
         await syncEngine.trigger(.localChange)
         return inverse.id
     }

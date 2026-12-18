@@ -73,7 +73,7 @@ extension LiveRepository {
             return (resolved, plan.carried)
         }
         guard let (resolved, carried) = result else { return false }
-        log[command.id] = LogEntry(command: resolved, carried: carried)
+        log[command.id] = LogEntry(command: keepingLoggedNotes(resolved), carried: carried)
         await syncEngine.trigger(.localChange)
         return true
     }
