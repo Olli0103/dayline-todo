@@ -45,7 +45,7 @@ A draft for the maintainer, checked against the code. It is not a submission or 
 | Watch app, widgets | CA92.1 | They link `OpenTodoDesignSystem`, whose accent setting takes the app's own defaults. Release contains that type but doesn't call it there today, so this is the cautious declaration |
 | Share extension, Watch complication | None | They don't link the design system |
 
-Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources` on 2026-12-16: no file timestamp, system boot time, disk space or active keyboard API. Searched again on 2026-12-18: one `FileManager.attributesOfItem(atPath:)` in `SharedContainer.queuedCommandIDs(for:)` (`OpenTodoExtensionBridge`), which reads only whether the App Group's queue is a folder, never a date. Whether it needs a declaration is an [open point](#open-points-for-the-maintainer). Repeat the search when a target gains a dependency or a new system API. GRDB brings its own manifest.
+Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources` on 2026-12-18. The App Group queue check requests only the directory and symbolic link flags. The search found no use of file timestamp, system boot time, disk space or active keyboard APIs. Repeat the search when a target gains a dependency or a new system API. GRDB brings its own manifest.
 
 ## Third-party code
 
@@ -71,7 +71,7 @@ Update the answers and this table together when a feature starts sending anythin
 
 - **Test account.** To let App Review try widgets, Siri, notifications and the Watch, provide a server and an API token in App Store Connect's sign-in fields. Never put them in this repository.
 - **App privacy answers.** Enter them in App Store Connect as in [App privacy answers](#app-privacy-answers). They must match the [privacy policy](../website/privacy.html) and the manifests. Only the maintainer can give them, including whether the Cloudflare relay request described there changes any answer.
-- **File timestamp declaration.** Decide whether `SharedContainer.queuedCommandIDs(for:)` needs a file timestamp reason in the manifests of the bundles that link `OpenTodoExtensionBridge`, or whether it should check the folder without `attributesOfItem(atPath:)`. Then compare the privacy report of the archive with the manifests.
+- **Archive privacy report.** Compare the signed archive’s privacy report with the manifests, including the report for GRDB.
 - **Caschys Blog in the demo (guideline 5.2.1).** Keep the blog operator's written consent to show the blog's name and links ready in case App Review asks.
 - **Export compliance.** The points under [What rests on judgement](release.md#what-rests-on-judgement-and-what-the-owner-confirms) are still the owner's to confirm.
 - **iPad.** The README, the release guide and the [roadmap](roadmap.md) all list iPad for version 1. Add iPad screenshots and run the iPad checks of the [release guide](release.md) on the build you submit.

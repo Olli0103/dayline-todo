@@ -227,8 +227,10 @@ public struct SharedContainer: Hashable, Sendable {
             // Some Foundation implementations return an empty listing for a regular file.
             // Only a missing queue or a readable directory can establish that no saves exist.
             let manager = FileManager.default
-            let attributes = try manager.attributesOfItem(atPath: queueFolder.path)
-            guard attributes[.type] as? FileAttributeType == .typeDirectory else { return nil }
+            // Query only the file kind, without requesting timestamps or assuming a trailing slash.
+            let entry = URL(fileURLWithPath: queueFolder.path, isDirectory: false)
+            let kind = try entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard kind.isDirectory == true, kind.isSymbolicLink == false else { return nil }
             files = try manager.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)
         } catch {
             return Self.isMissing(error) ? [] : nil

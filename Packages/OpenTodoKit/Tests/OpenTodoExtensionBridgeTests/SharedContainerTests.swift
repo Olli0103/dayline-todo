@@ -361,6 +361,9 @@ struct SharedContainerSignOutTests {
         #expect(container.queuedCommandIDs(for: "A") == nil, "A folder that can't be read")
         #expect(container.queuedCommands().isEmpty, "What the intake reads: nothing it could take in")
         try files.removeItem(at: blocker)
+        try files.createSymbolicLink(at: blocker, withDestinationURL: saved)
+        #expect(container.queuedCommandIDs(for: "A") == nil, "A link cannot establish the queue's contents")
+        try files.removeItem(at: blocker)
         try files.moveItem(at: saved, to: container.queueFolder)
         #expect(container.queuedCommandIDs(for: "A") == ["a1"])
     }
