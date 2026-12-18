@@ -22,6 +22,8 @@ Compare the entries in `website/changelog.html`, `website/changelog.xml` and `Te
 
 Prepare two archives for the same revision. The universal iOS app, widgets and Share extension must each declare both iPhone and iPad. The iOS archive also carries the companion Watch app and complication. Build macOS separately. Before distribution, open the same TestFlight build on iPhone and iPad and verify the Watch install from a paired iPhone.
 
+On Apple Watch, open Today with a connected account. Check that the top-right button shows a distinct plus on the Iris fill and opens dictation. Check the live toolbar on small and large displays. The list snapshots cover only the sections below it.
+
 On iPad, check with a hardware keyboard and a trackpad:
 
 - Show and hide the sidebar, open a task beside its list and close it, in portrait and landscape.

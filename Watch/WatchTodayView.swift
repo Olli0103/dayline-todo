@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoExtensionBridge
 import OpenTodoFixtures
 import OpenTodoModel
@@ -106,6 +107,7 @@ struct WatchTodayView: View {
                             beginCapture()
                         } label: {
                             Label("Add task", systemImage: "plus")
+                                .onAccentLabel()
                         }
                     }
                 }
