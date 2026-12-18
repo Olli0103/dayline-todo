@@ -5,6 +5,8 @@ Measurement log for two parts of the audit's R8 card:
 1. **Launch.** How long the launch's account work takes, step by step: the account list (registry), the Keychain, the clean-up of what earlier sessions left behind, opening the account's database and reading the first list.
 2. **Undo memory.** What a long session keeps in memory for undo after many edits of large notes, with undo and redo in two windows.
 
+The original runs used the R8 branch based on `d28b55b7`. The integrated branch includes R7 as well. Use `3f228249` for the launch harness, `9047079f` for the undo baseline and `8e522ce9` for the shared-storage comparison.
+
 The measurements run in the package, on synthetic files and with a fake Keychain. They say what the code does and what it costs on this host. They make no claim about other devices. The native checks that remain are listed under [Handoff](#handoff).
 
 ## What changed
@@ -17,7 +19,7 @@ The measurements run in the package, on synthetic files and with a fake Keychain
 
 ### Undo memory: one copy of each note per edit
 
-- `LiveRepository` keeps the notes that the newest logged command wrote to each task (`loggedNotes`). Before an `update` goes into the history (`log`), its old notes take that string's storage when both hold the same UTF-8 bytes (`keepingLoggedNotes(_:)`, `hasSameBytes(_:_:)`). The history then holds each text once and not twice. Text that is only canonically equal (NFC and NFD, `==` but different bytes) keeps its own bytes, so undo still writes back exactly what each edit replaced.
+- `LiveRepository` keeps the notes that the newest logged command wrote to each task (`loggedNotes`). Before an `update` goes into the history (`log`), its old notes take that string's storage when both hold the same UTF-8 bytes (`keepingLoggedNotes(_:)`, `hasSameBytes(_:_:)`). This removes the duplicate payload for consecutive edits of the same text. Text that is only canonically equal (NFC and NFD, `==` but different bytes) keeps its own bytes, so undo still writes back exactly what each edit replaced.
 - Nothing is removed from the history, and no limit is set. `isPerformed` (duplicate detection, also after sync), `runningCommands` and the undo depth are as before.
 - `loggedNotes` holds the history's own strings, one per task whose notes were edited. It keeps nothing alive that the history does not keep anyway.
 
@@ -107,7 +109,7 @@ Launch with 3 left-over accounts, 1 run, load average 4.7 → 4.8:
 
 First launch without an account, 1 run, load average 4.8 → 4.7: manager total 0.047 / 0.117 ms. Each step stays under 0.03 ms at p95.
 
-Keychain calls per launch. These are counted, so they hold on every device:
+The fake credential store recorded the following calls per launch. A system Keychain call may have different costs and internal behaviour.
 
 | Scenario | Reads | Lists | Deletes | Writes |
 |---|---|---|---|---|
@@ -119,7 +121,7 @@ In every left-over launch, the left-over folders and credentials were gone befor
 
 ### Findings (launch)
 
-- **The account steps are not the launch's cost.** On a clean launch, the `AccountManager` initializer takes about 0.5 ms here (p95 up to 2 ms). Opening the database (about 6 ms, off the main thread) and the first Today list (about 17–19 ms) take most of the time. Opening the database is already off the main thread (`openInBackground`), and the database work was R6's subject.
+- **The account steps were a small part of this synthetic launch.** On a clean launch, the `AccountManager` initializer takes about 0.5 ms here (p95 up to 2 ms). Opening the database (about 6 ms, off the main thread) and the first Today list (about 17–19 ms) take most of the time. Opening the database is already off the main thread (`openInBackground`), and the database work was R6's subject.
 - **The clean-up is cheap unless there is something to clean.** With 3 left-over accounts of about 6 MB each, it takes about 57 ms. That time is spent synchronously in `AppAccounts.make()` on the main actor before the first window. It happens only after an interrupted sign-out or a late write, and only once: the next launch finds nothing. **It was not moved.** The clean-up deletes the credentials and data of accounts that are signed out, and it finishes sign-outs that were cut short. Deferring it would leave those credentials and files in place while the new session runs. It would also race a sign-in that creates its folder at the same moment. That trade is a security decision, and the measurement does not justify it.
 - **The Keychain is read twice for the same account.** `checkCurrentAccount()` reads the account's two credentials, and `client(for:)` reads them again through `AccountAuth`. That is 4 reads where 2 would do. With the fake this costs 0.04 ms. On a device the cost of a Keychain read is unknown here. **Not changed:** removing the second read would mean handing the read credentials from the check to `AccountAuth`, which changes how `AccountAuth` gets its token. That change is only worth its risk if a native trace shows that `AccountsCredentials` matters.
 - **Nothing of a previous account shows.** The first list comes from the account that the registry names. In the left-over scenario, it never contained another account's tasks, and the other accounts' files were gone before the database opened.
@@ -130,7 +132,7 @@ In every left-over launch, the left-over folders and credentials were gone befor
 
 `UndoRetentionMeasurementTests` uses one `LiveRepository` on a SQLite file store (`LiveRepository.openStore`) and the fake server. It has two windows, each with its own `UndoCoordinator`, and each window keeps an undo stack. Like the app's stacks (`UndoToast`, `NativeUndoRegistrar`), a window's stack holds command IDs, not commands.
 
-- 20 tasks, 10 per window, each with a 48 KB note (49,152 UTF-8 bytes). The largest note that syncs is 64 KB.
+- 20 tasks, 10 per window, each with a 48 KB note (49,152 UTF-8 bytes). The limit for one encoded JSON value is 65,536 bytes including quotes and escapes.
 - **Edits, offline:** the windows take turns, 500 note edits each, 1,000 in total. The old value is the stored task, read again, as the detail view reads it. The new value is a new synthetic text. The edits go through the window's `UndoCoordinator`, as `TaskDetailModel.commitNotes()` does once per commit of the notes field.
 - **Sync:** the outbox is flushed.
 - **Undo and redo:** each window undoes its newest 100 steps and then redoes 50. The test checks the stored notes after each block, and the server's notes after the next sync.
@@ -139,7 +141,7 @@ In every left-over launch, the left-over folders and credentials were gone befor
 After each phase, the test records:
 
 - **text:** the UTF-8 bytes of all titles, notes and comments that the history (`log`, including carried commands) holds, summed over its entries.
-- **distinct text:** the same, but a string whose storage several entries share counts once. This is the memory those texts actually take, and it is the same on every device.
+- **distinct text:** the same, but a string whose storage several entries share counts once. This estimates the distinct UTF-8 payload on this host. It excludes allocator overhead and depends on Swift's string representation.
 - **footprint:** the test process's physical footprint (`proc_pid_rusage`, `ri_phys_footprint`, the figure Xcode's memory gauge shows), above its value at the start. It is this host's, in a Debug test process.
 
 ### Results
@@ -203,7 +205,7 @@ An earlier version of the test kept whole commands on the window stacks (`a88618
 
 ## Handoff
 
-These native checks are for the coordinator. They are not possible in the package:
+Use the following checks on a native build to complement the package measurements.
 
 - **Keychain cost:** record the `AccountsCredentials` intervals in an Instruments trace of a Release launch on an iPhone and a Mac. If they matter, read the credentials once and hand them to `AccountAuth`.
 - **Launch split:** in the same trace, record `LaunchToFirstList` and `LaunchAccounts` with the new `AccountsRegistry`, `AccountsBackupExclusion`, `AccountsCleanup` and `OpenDatabase` intervals. Also run `LaunchTests` (unchanged).
