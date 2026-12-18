@@ -49,6 +49,9 @@ public final class SignInModel {
         case emptyToken
         /// The token works but cannot sync (`read` or `agent` scope); a Full token is needed.
         case tokenCannotSync(TokenScope)
+        /// The server uses HTTP and the user has not allowed ``allowsUnencryptedConnection``
+        /// for it: the token was not sent.
+        case unencryptedConnectionNotAllowed
     }
 
     /// A text field the screen should focus.
@@ -111,6 +114,9 @@ public final class SignInModel {
     private let service: any SignInService
     private var accessCredential: AccessCredential?
     private var lastAttempt: Attempt?
+    /// The HTTP server the user allowed the token to go to unencrypted
+    /// (``allowsUnencryptedConnection``); `nil` until then and after a return to the server step.
+    private var unencryptedConsent: ServerAddress?
 
     private enum Attempt: Hashable {
         case probe
@@ -148,6 +154,22 @@ public final class SignInModel {
     public var offersBrowserLogin: Bool { service.offersBrowserAccessLogin }
 
     public var isWorking: Bool { activity != nil }
+
+    /// Whether the user allowed the API token to go to this HTTP server unencrypted (audit R5).
+    /// A server on the local network may use HTTP, which neither proves who answers nor
+    /// encrypts the token, so the token step sends nothing to it until the user turns this on.
+    /// It holds for the current ``server`` only: another address, or the same one entered
+    /// again on the server step, asks again. Always `false` for HTTPS, where it is not asked.
+    public var allowsUnencryptedConnection: Bool {
+        get {
+            guard let server, server.usesHTTP else { return false }
+            return unencryptedConsent == server
+        }
+        set {
+            unencryptedConsent = newValue && server?.usesHTTP == true ? server : nil
+            if newValue, inputProblem == .unencryptedConnectionNotAllowed { inputProblem = nil }
+        }
+    }
 
     public var canGoBack: Bool { !history.isEmpty && !isWorking && step != .done }
 
@@ -363,6 +385,14 @@ public final class SignInModel {
             fieldToFocus = .apiToken
             return
         }
+        // The token's first trip over HTTP needs the user's explicit yes for this server; the
+        // warning alone is no consent (audit R5). The typed token stays in its field.
+        guard !server.usesHTTP || unencryptedConsent == server else {
+            inputProblem = .unencryptedConnectionNotAllowed
+            error = nil
+            fieldToFocus = nil
+            return
+        }
         let token = Secret(typed)
         begin(.checkingToken, attempt: .apiToken)
         defer { activity = nil }
@@ -477,6 +507,7 @@ public final class SignInModel {
             connectionMode = nil
             accessCredential = nil
             accessLoginRoute = nil
+            unencryptedConsent = nil
             fieldToFocus = .server
         case .accessChoice:
             accessCredential = nil

@@ -1416,6 +1416,38 @@
           }
         }
       }
+    },
+    "Allow Unencrypted Connection to %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverschlüsselte Verbindung zu %@ erlauben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Unencrypted Connection to %@"
+          }
+        }
+      }
+    },
+    "Allow the unencrypted connection to sign in.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube die unverschlüsselte Verbindung, um dich anzumelden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow the unencrypted connection to sign in."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
