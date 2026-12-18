@@ -570,6 +570,49 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
         return completed
     }
 
+    /// The Watch's changes by task, read once for a whole list (audit R7): what
+    /// ``latestChange(for:)`` and ``isCompleted(_:base:applied:)`` say of every task, made in
+    /// one pass over the queue instead of one per row.
+    public struct TaskIndex: Hashable, Sendable {
+        /// The latest change of each task.
+        private var latest: [TaskID: Change] = [:]
+        /// What the Watch's completions and reopens leave of a task, where they say anything:
+        /// the last one that counts decides.
+        public private(set) var completions: [TaskID: Bool] = [:]
+
+        /// ``WatchCommandQueue/latestChange(for:)``.
+        public func latestChange(for taskID: TaskID) -> Change? {
+            latest[taskID]
+        }
+
+        /// ``WatchCommandQueue/isCompleted(_:base:applied:)`` with the `applied` the index was
+        /// made with.
+        public func isCompleted(_ taskID: TaskID, base: Bool) -> Bool {
+            completions[taskID] ?? base
+        }
+
+        init(changes: [Change], applied: Set<CommandID>) {
+            for change in changes {
+                latest[change.taskID] = change
+                // As ``WatchCommandQueue/isCompleted(_:base:applied:)``: the snapshot is the truth
+                // for what it applied, and a rejected change never took effect.
+                guard !applied.contains(change.id) else { continue }
+                if case .rejected = change.state { continue }
+                switch change.command.kind {
+                case .complete: completions[change.taskID] = true
+                case .uncomplete: completions[change.taskID] = false
+                case .createFromDictation: break
+                }
+            }
+        }
+    }
+
+    /// The changes by task, for a snapshot that applied `applied`
+    /// (``TodaySnapshot/appliedCommandIDs``).
+    public func index(applied: Set<CommandID> = []) -> TaskIndex {
+        TaskIndex(changes: changes, applied: applied)
+    }
+
     /// Tasks created by dictation on this Watch for an account, oldest first, with the title
     /// each gets (``WatchCommand/dictatedTitle``: without the words of a recognised date) and
     /// that date (``WatchCommand/recognised``). Those for no account yet: ``unassigned``.

@@ -142,22 +142,16 @@ public struct WatchTodayContent: Hashable, Sendable {
         calendar: Calendar
     ) {
         // Changes the snapshot already reflects are not overlaid again: the snapshot is
-        // the truth for them (it also carries rows completed from the Watch today).
-        let applied = Set(snapshot.appliedCommandIDs)
+        // the truth for them (it also carries rows completed from the Watch today). Indexed
+        // by task once, so a long queue of dictations costs one pass, not one per row (audit R7).
+        let index = queue.index(applied: Set(snapshot.appliedCommandIDs))
         let accountNow = snapshot.accountTime(now, in: calendar)
         let snapshotIDs = Set(snapshot.items.map(\.id))
         func makeRow(_ item: TodaySnapshot.Item) -> Row {
-            var item = item
-            item.isCompleted = queue.isCompleted(item.id, base: item.isCompleted, applied: applied)
-            var due = WatchDueSummary(item: item, now: accountNow, calendar: calendar)
-            // Without a date only a started task is in Today; an older iPhone app does not
-            // send the start day.
-            if due == .noDueDate, snapshotIDs.contains(item.id) { due = .started }
-            return Row(
-                item: item,
-                due: due,
-                change: queue.latestChange(for: item.id)?.state
-            )
+            Self.row(
+                item, isCompleted: index.isCompleted(item.id, base: item.isCompleted),
+                change: index.latestChange(for: item.id)?.state, isInSnapshot: snapshotIDs.contains(item.id),
+                accountNow: accountNow, calendar: calendar)
         }
         // A dictated task's title is without the words of the date they named, so the row
         // shows that date (audit G-8).
@@ -166,9 +160,7 @@ public struct WatchTodayContent: Hashable, Sendable {
             if let due { row.due = .dictated(due, dayStartMinutes: snapshot.dayStartMinutes ?? 0) }
             return row
         }
-        overdue = snapshot.items.filter(\.isOverdue).map(makeRow)
-        today = snapshot.items.filter { !$0.isOverdue && !$0.isInEvening }.map(makeRow)
-        evening = snapshot.items.filter { !$0.isOverdue && $0.isInEvening }.map(makeRow)
+        (overdue, today, evening) = Self.sections(of: snapshot.items, makeRow)
         addedToInbox = queue.dictated
             .filter { !snapshotIDs.contains($0.taskID) }
             .map { makeDictatedRow($0.taskID, title: $0.title, due: $0.due) }
@@ -189,6 +181,34 @@ public struct WatchTodayContent: Hashable, Sendable {
         isPhoneSignedOut = snapshot.isSignedOut
         discarded = queue.discarded
         hasUnreadableChanges = queue.unreadableSince != nil
+    }
+
+    /// One row of the list: `item` with the Watch's completion over it.
+    /// - Parameters:
+    ///   - isInSnapshot: the task is one of the snapshot's, not one dictated on this Watch.
+    ///   - accountNow: the Watch's time moved back by the account's day start.
+    static func row(
+        _ item: TodaySnapshot.Item, isCompleted: Bool, change: SyncState?, isInSnapshot: Bool, accountNow: Date,
+        calendar: Calendar
+    ) -> Row {
+        var item = item
+        item.isCompleted = isCompleted
+        var due = WatchDueSummary(item: item, now: accountNow, calendar: calendar)
+        // Without a date only a started task is in Today; an older iPhone app does not
+        // send the start day.
+        if due == .noDueDate, isInSnapshot { due = .started }
+        return Row(item: item, due: due, change: change)
+    }
+
+    /// The snapshot's rows under Overdue, Today and This Evening, in its order.
+    static func sections(
+        of items: [TodaySnapshot.Item], _ row: (TodaySnapshot.Item) -> Row
+    ) -> (overdue: [Row], today: [Row], evening: [Row]) {
+        (
+            items.filter(\.isOverdue).map(row),
+            items.filter { !$0.isOverdue && !$0.isInEvening }.map(row),
+            items.filter { !$0.isOverdue && $0.isInEvening }.map(row)
+        )
     }
 }
 

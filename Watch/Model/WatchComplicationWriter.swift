@@ -58,11 +58,17 @@ final class WatchComplicationWriter {
 
     /// Writes what the complications show of `snapshot` with the Watch's own changes (`queue`)
     /// at this moment, and reloads them when the file changed or a failed write was settled.
+    ///
+    /// The forecast is made only when what it is made of changed (audit R7,
+    /// ``WatchComplicationSnapshot/Inputs``): a resend, an ack or a dictated task, which the
+    /// model publishes as a change of its queue, costs one pass over the queue and no forecast.
     @discardableResult
     func update(snapshot: TodaySnapshot, queue: WatchCommandQueue, calendar: Calendar) -> WatchComplicationWrite {
         let date = now()
-        let made = WatchComplicationSnapshot(snapshot: snapshot, queue: queue, now: date, calendar: calendar)
-        return publisher.publish(made, now: date)
+        let inputs = WatchComplicationSnapshot.Inputs(snapshot: snapshot, queue: queue, now: date, calendar: calendar)
+        return publisher.publish(inputs, now: date) {
+            WatchComplicationSnapshot(inputs: inputs, now: date, calendar: calendar)
+        }
     }
 
     /// Whether a write failed and is still to be done.
