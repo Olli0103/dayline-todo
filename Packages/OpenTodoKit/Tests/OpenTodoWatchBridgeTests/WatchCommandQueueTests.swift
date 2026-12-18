@@ -286,6 +286,105 @@ struct WatchCommandQueueTests {
         #expect(queue.isCompleted("task-a", base: false))
     }
 
+    // MARK: Capture and delivery (audit 2)
+
+    let dictation = WatchCommand.createFromDictation(
+        title: "Task d", taskID: "task-d", id: "cmd-d", issuedAt: Times.now, accountKey: "account-a")
+
+    @Test("A dictated task left unconfirmed notes where it went; added again, it gets that account's own ID")
+    func deliveryIDs() {
+        var queue = WatchCommandQueue()
+        queue.enqueue(dictation, now: Times.now)
+        queue.discardChanges(notFor: .account("account-b"), now: Times.at(60))
+        #expect(queue.unassigned.map(\.earlierDeliveries) == [[.init(accountKey: "account-a", commandID: "cmd-d")]])
+        #expect(queue.unassigned.map(\.id) == ["cmd-d"], "Listed under its last ID")
+
+        let toB = queue.assign(["cmd-d"], toAccount: "account-b", now: Times.at(60), newID: { "cmd-d-b" })
+        #expect(toB)
+        #expect(queue.changes.map(\.id) == ["cmd-d-b"], "A new delivery for B")
+        #expect(queue.changes.map(\.taskID) == ["task-d"], "The same task")
+        #expect(queue.changes.map(\.command.accountKey) == ["account-b"])
+
+        queue.discardChanges(notFor: .account("account-a"), now: Times.at(120))
+        let noNewID: () -> CommandID = {
+            Issue.record("A had it under its own ID")
+            return "unexpected"
+        }
+        let backToA = queue.assign(["cmd-d-b"], toAccount: "account-a", now: Times.at(120), newID: noNewID)
+        #expect(backToA)
+        #expect(queue.changes.map(\.id) == ["cmd-d"], "A's own delivery again")
+
+        queue.discardChanges(notFor: .account("account-c"), now: Times.at(180))
+        let toC = queue.assign(["cmd-d"], toAccount: "account-c", now: Times.at(180), newID: { "cmd-d-c" })
+        #expect(toC)
+        #expect(queue.changes.map(\.id) == ["cmd-d-c"])
+        #expect(
+            queue.changes.first?.earlierDeliveries == [
+                .init(accountKey: "account-a", commandID: "cmd-d"),
+                .init(accountKey: "account-b", commandID: "cmd-d-b"),
+            ], "Each account once")
+    }
+
+    @Test("Dictated before any account was known: its first delivery keeps its IDs")
+    func firstDeliveryKeepsIDs() {
+        var queue = WatchCommandQueue()
+        queue.enqueue(.createFromDictation(title: "Task u", taskID: "task-u", id: "cmd-u", issuedAt: Times.now))
+        let noNewID: () -> CommandID = {
+            Issue.record("Never handed out")
+            return "unexpected"
+        }
+        let assigned = queue.assign(["cmd-u"], toAccount: "account-a", now: Times.now, newID: noNewID)
+        #expect(assigned)
+        #expect(queue.changes.map(\.id) == ["cmd-u"])
+        #expect(queue.changes.first?.earlierDeliveries == [])
+    }
+
+    @Test("Acks name one delivery: the previous one's change nothing about the current one")
+    func acksNameOneDelivery() {
+        var queue = WatchCommandQueue()
+        queue.enqueue(dictation, now: Times.now)
+        queue.discardChanges(notFor: .account("account-b"), now: Times.at(60))
+        queue.assign(["cmd-d"], toAccount: "account-b", now: Times.at(60), newID: { "cmd-d-b" })
+        for stage in Ack.Stage.allCases {
+            let late = Ack(id: "cmd-d", stage: stage, failure: .offline, reason: "forbidden")
+            let changed = queue.apply(late, now: Times.at(61))
+            #expect(!changed)
+        }
+        #expect(queue.changes.map(\.state) == [.savedOnWatch])
+        let settled = queue.apply(.synced("cmd-d-b"), now: Times.at(62))
+        #expect(settled)
+        #expect(queue.changes.map(\.state) == [.synced])
+    }
+
+    @Test("A recovered copy of a dictated task this queue has under another delivery ID is taken over once")
+    func mergeByCapture() {
+        var copy = WatchCommandQueue()
+        copy.enqueue(dictation, now: Times.now)
+        // Meanwhile the task went to B under its own ID, and the queue no longer says A had it.
+        var queue = WatchCommandQueue(changes: [
+            .init(command: dictation.assigned(toAccount: "account-b", as: "cmd-d-b"), state: .savedOnWatch)
+        ])
+        queue.merge(earlier: copy)
+        #expect(queue.changes.map(\.id) == ["cmd-d-b"])
+        #expect(queue.changes.first?.earlierDeliveries == [.init(accountKey: "account-a", commandID: "cmd-d")])
+        queue.discardChanges(notFor: .account("account-a"), now: Times.at(60))
+        queue.assign(["cmd-d-b"], toAccount: "account-a", now: Times.at(60), newID: { "unexpected" })
+        #expect(queue.changes.map(\.id) == ["cmd-d"], "A's ID from the copy")
+    }
+
+    @Test("On disk: every dictated task says where it went before; other changes carry no new key")
+    func earlierDeliveriesOnDisk() throws {
+        var queue = WatchCommandQueue()
+        queue.enqueue(first, now: Times.now)
+        queue.enqueue(third, now: Times.now)
+        let json = try JSONSerialization.jsonObject(with: WatchMessageCoder.encode(queue)) as? [String: Any]
+        let changes = try #require(json?["changes"] as? [[String: Any]])
+        #expect(changes[0]["earlierDeliveries"] == nil)
+        #expect((changes[1]["earlierDeliveries"] as? [Any])?.isEmpty == true)
+        let decoded = try WatchMessageCoder.decode(WatchCommandQueue.self, from: WatchMessageCoder.encode(queue))
+        #expect(decoded == queue, "Sent nowhere yet stays sent nowhere yet")
+    }
+
     @Test("The queue round-trips through JSON")
     func codable() throws {
         var queue = WatchCommandQueue()

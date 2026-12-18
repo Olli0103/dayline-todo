@@ -145,6 +145,11 @@ public final class WatchTodayStore {
     ///
     /// A message of another schema version changes nothing but ``phoneCompatibility``:
     /// the last compatible snapshot stays on screen and the changes stay queued.
+    ///
+    /// An ack changes only the change whose current delivery it names, and only while that
+    /// change is for the account the iPhone app has open. An ack of an account a dictated task
+    /// went to before names that delivery's ID, not the current one (audit 2), so it changes
+    /// nothing, whatever channel brings it and however late.
     @discardableResult
     public func receive(_ inbound: WatchInbound) -> Bool {
         recoverQueue()
@@ -265,7 +270,9 @@ public final class WatchTodayStore {
     }
 
     /// The user agreed to `offer`: its tasks become changes for that account and are sent like
-    /// any other. `false`, and nothing changes, when another account is open by now or none.
+    /// any other, each under its delivery ID for that account (a new one when it was handed out
+    /// for another account before, audit 2; ``WatchCommandQueue/assign(_:toAccount:now:newID:)``).
+    /// `false`, and nothing changes, when another account is open by now or none.
     @discardableResult
     public func assign(_ offer: WatchAssignmentOffer) -> Bool {
         guard let key = phoneAccount.key, key == offer.accountKey else { return false }

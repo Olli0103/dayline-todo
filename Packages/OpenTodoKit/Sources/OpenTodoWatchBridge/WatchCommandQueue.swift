@@ -88,6 +88,14 @@ public struct WatchDelivery: Hashable, Sendable {
 /// - Acks for unknown command IDs are ignored.
 /// - Enqueuing the same command ID twice keeps the first.
 ///
+/// Capture and delivery (audit 2): a dictated task is one capture, named by its task ID, and
+/// goes to an account as one delivery, named by the command ID. Resends and status queries keep
+/// the delivery's ID. When the user adds a task the previous account never confirmed to another
+/// account, it goes there under a new ID (``Change/deliveryID(forAccount:newID:)``), so a late
+/// ack of the previous account, which names its own ID, never settles the new delivery. Back on
+/// an account it went to before, it goes under that account's ID again: that iPhone answers with
+/// the copy it has instead of creating a second one. Nothing is sent again unless the user adds it.
+///
 /// Ordering: every send carries all unconfirmed commands in queue order
 /// (``delivery(now:isPhoneReachable:force:policy:)``), so any message holding a
 /// command also holds every older command the iPhone may not have yet. The iPhone
@@ -107,19 +115,98 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
         /// When it became final (synced or rejected), by the Watch's clock; `nil` before
         /// that. Optional on disk: queues saved before WP-33 have none.
         public internal(set) var settledAt: Date?
+        /// For a dictated task: the command IDs it was handed out under before it became one
+        /// for no account again, each with its account, oldest first (audit 2). Empty while it
+        /// went nowhere else. See ``EarlierDelivery`` and ``deliveryID(forAccount:newID:)``.
+        public internal(set) var earlierDeliveries: [EarlierDelivery]
 
+        /// The delivery ID: the command ID this change goes to its account under, and every
+        /// ack and snapshot names (``TodaySnapshot/appliedCommandIDs``). A dictated task keeps
+        /// its task ID, the logical capture, across deliveries (``taskID``).
         public var id: CommandID { command.id }
         public var taskID: TaskID { command.taskID }
 
         public init(
             command: WatchCommand, state: SyncState, sendCount: Int = 0, nextAttemptAt: Date? = nil,
-            settledAt: Date? = nil
+            settledAt: Date? = nil, earlierDeliveries: [EarlierDelivery] = []
         ) {
             self.command = command
             self.state = state
             self.sendCount = sendCount
             self.nextAttemptAt = nextAttemptAt
             self.settledAt = settledAt
+            self.earlierDeliveries = earlierDeliveries
+        }
+
+        /// A command ID a dictated task was handed to the link under, for one account. The
+        /// iPhone of that account may have stored it, and its acks may still arrive, also after
+        /// the Watch restarted: they name this ID and no other.
+        public struct EarlierDelivery: Hashable, Sendable, Codable {
+            /// The account; `nil` when the Watch did not record one: a task for no account in a
+            /// queue saved before audit 2, which may have gone to any account under its ID.
+            public var accountKey: String?
+            public var commandID: CommandID
+
+            public init(accountKey: String?, commandID: CommandID) {
+                self.accountKey = accountKey
+                self.commandID = commandID
+            }
+        }
+
+        /// The command ID a dictated task goes to the account `key` under (audit 2):
+        /// - the ID that account had it under before (``earlierDeliveries``): its iPhone knows
+        ///   that ID, so a task it stored is not created twice, and its acks are about this copy;
+        /// - a new one (`newID`) when the current ID was handed out for another account, or for
+        ///   one the Watch did not record: an ack of that account names the old ID and can never
+        ///   settle this delivery;
+        /// - the current ID when it was never handed out (dictated before any account was known).
+        ///
+        /// The task ID stays in every case: an iPhone whose ledger lost the earlier ID still
+        /// finds the task by it and does not create it again.
+        func deliveryID(forAccount key: String, newID: () -> CommandID) -> CommandID {
+            if let earlier = earlierDeliveries.last(where: { $0.accountKey == key }) { return earlier.commandID }
+            if earlierDeliveries.contains(where: { $0.commandID == id }) { return newID() }
+            return id
+        }
+
+        /// The dictated task this change creates: the logical capture behind every delivery of
+        /// it. `nil` for completions and reopens.
+        var capturedTaskID: TaskID? {
+            command.kind == .createFromDictation ? taskID : nil
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case command, state, sendCount, nextAttemptAt, settledAt, earlierDeliveries
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            command = try container.decode(WatchCommand.self, forKey: .command)
+            state = try container.decode(SyncState.self, forKey: .state)
+            sendCount = try container.decode(Int.self, forKey: .sendCount)
+            nextAttemptAt = try container.decodeIfPresent(Date.self, forKey: .nextAttemptAt)
+            settledAt = try container.decodeIfPresent(Date.self, forKey: .settledAt)
+            earlierDeliveries = try container.decodeIfPresent([EarlierDelivery].self, forKey: .earlierDeliveries) ?? []
+            // Saved before audit 2: a task for no account may have been sent under its ID before
+            // (to an account it was dictated for, or by a Watch app from before issue #149), and
+            // the Watch did not note where. It goes out under a new ID to whichever account.
+            if !container.contains(.earlierDeliveries), isUnassigned {
+                earlierDeliveries = [EarlierDelivery(accountKey: nil, commandID: command.id)]
+            }
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(command, forKey: .command)
+            try container.encode(state, forKey: .state)
+            try container.encode(sendCount, forKey: .sendCount)
+            try container.encodeIfPresent(nextAttemptAt, forKey: .nextAttemptAt)
+            try container.encodeIfPresent(settledAt, forKey: .settledAt)
+            // Also when empty, for every dictated task, so a reader tells "handed out nowhere
+            // yet" apart from a queue saved before audit 2. Builds before it ignore the key.
+            if command.kind == .createFromDictation {
+                try container.encode(earlierDeliveries, forKey: .earlierDeliveries)
+            }
         }
 
         /// A task dictated before the Watch knew which account it is for ("Not assigned
@@ -317,9 +404,11 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
     ///   they cannot be shown over any account's task list.
     ///
     /// A task dictated for the account left that the iPhone never confirmed ("Saved on Watch")
-    /// does not leave: it exists nowhere else, so it becomes one for no account, kept until the
-    /// user adds it to an account or deletes it, like a capture made before any account was
-    /// known (audit G-12). Its IDs stay. Nothing sends it unasked.
+    /// does not leave: it may exist nowhere else, so it becomes one for no account, kept until
+    /// the user adds it to an account or deletes it, like a capture made before any account was
+    /// known (audit G-12). Its IDs stay, and the account it was handed out for is noted with its
+    /// command ID (``Change/earlierDeliveries``, audit 2): its iPhone may have stored it, and its
+    /// acks may still come. Nothing sends it unasked.
     ///
     /// Other changes the iPhone never confirmed are counted in ``discarded``, so the Watch can
     /// say they were not sent: a completion or reopen is about the old account's task. The
@@ -339,7 +428,13 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
         for index in changes.indices where leaves(changes[index]) {
             let change = changes[index]
             guard change.command.kind == .createFromDictation, change.state == .savedOnWatch else { continue }
-            changes[index] = Change(command: change.command.assigned(toAccount: nil), state: .savedOnWatch)
+            var earlier = change.earlierDeliveries
+            // Noted also when it never went out: a send may have happened before the queue was
+            // last saved.
+            let delivery = Change.EarlierDelivery(accountKey: change.command.accountKey, commandID: change.id)
+            if !earlier.contains(delivery) { earlier.append(delivery) }
+            changes[index] = Change(
+                command: change.command.assigned(toAccount: nil), state: .savedOnWatch, earlierDeliveries: earlier)
             kept = true
         }
         let dropped = changes.filter(leaves)
@@ -366,13 +461,21 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
     public var unassigned: [Change] { changes.filter(\.isUnassigned) }
 
     /// Makes the unassigned changes among `ids` changes of the account `key`, due to be sent
-    /// at once; the user said so. Command and task IDs stay. Returns `true` when there were any.
+    /// at once; the user said so. The task ID stays; the command ID is the delivery's for that
+    /// account (``Change/deliveryID(forAccount:newID:)``, audit 2): kept for a task never handed
+    /// out, the account's own when it had the task before, else a new one from `newID`. Resends
+    /// keep it. Returns `true` when there were any.
     @discardableResult
-    mutating func assign(_ ids: Set<CommandID>, toAccount key: String, now: Date) -> Bool {
+    mutating func assign(
+        _ ids: Set<CommandID>, toAccount key: String, now: Date, newID: () -> CommandID = { .generate() }
+    ) -> Bool {
         var assigned = false
         for index in changes.indices where changes[index].isUnassigned && ids.contains(changes[index].id) {
+            let change = changes[index]
+            let id = change.deliveryID(forAccount: key, newID: newID)
             changes[index] = Change(
-                command: changes[index].command.assigned(toAccount: key), state: .savedOnWatch, nextAttemptAt: now)
+                command: change.command.assigned(toAccount: key, as: id), state: .savedOnWatch, nextAttemptAt: now,
+                earlierDeliveries: change.earlierDeliveries)
             assigned = true
         }
         return assigned
@@ -393,10 +496,26 @@ public struct WatchCommandQueue: Hashable, Sendable, Codable {
     /// read late may hold changes newer than some made meanwhile, and the order decides which
     /// change of a task wins and in which order the iPhone applies them (audit G-10). Each
     /// queue keeps its own order; at the same moment the earlier queue's change goes first. A
-    /// command this queue has already stays as it is.
+    /// command this queue has already stays as it is, and so does a dictated task it has under
+    /// another delivery ID (audit 2): the earlier copy's deliveries are noted on it, so none of
+    /// them is reused for another account.
     mutating func merge(earlier: WatchCommandQueue) {
         let known = Set(changes.map(\.id))
-        let restored = earlier.changes.filter { !known.contains($0.id) }
+        let captured = Dictionary(
+            changes.indices.compactMap { index in changes[index].capturedTaskID.map { ($0, index) } },
+            uniquingKeysWith: { first, _ in first })
+        var restored: [Change] = []
+        for change in earlier.changes where !known.contains(change.id) {
+            guard let index = change.capturedTaskID.flatMap({ captured[$0] }) else {
+                restored.append(change)
+                continue
+            }
+            let own = change.command.accountKey.map { Change.EarlierDelivery(accountKey: $0, commandID: change.id) }
+            for delivery in change.earlierDeliveries + (own.map { [$0] } ?? [])
+            where !changes[index].earlierDeliveries.contains(delivery) {
+                changes[index].earlierDeliveries.append(delivery)
+            }
+        }
         var merged: [Change] = []
         merged.reserveCapacity(restored.count + changes.count)
         var next = (restored: restored.startIndex, current: changes.startIndex)

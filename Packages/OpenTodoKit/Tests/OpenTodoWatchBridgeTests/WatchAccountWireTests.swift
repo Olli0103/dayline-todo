@@ -39,6 +39,19 @@ private struct CommandBefore149: Codable, Equatable {
     var issuedAt: Date
 }
 
+/// One change of `watch-outbox.json` as builds before audit 2 read it (synthesized `Codable`).
+private struct ChangeBeforeAudit2: Codable {
+    var command: WatchCommand
+    var state: SyncState
+    var sendCount: Int
+    var nextAttemptAt: Date?
+    var settledAt: Date?
+}
+
+private struct QueueBeforeAudit2: Codable {
+    var changes: [ChangeBeforeAudit2]
+}
+
 private func jsonObject(_ data: Data) throws -> [String: Any] {
     try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
 }
@@ -193,6 +206,123 @@ struct WatchAccountWireTests {
         #expect(commands.map(\.id) == ["cmd-old"])
         #expect(commands.first?.accountKey == nil)
         #expect(commands.first?.belongs(toAccount: "account-b") == false)
+    }
+
+    // MARK: Capture and delivery (audit 2), across versions
+
+    /// `watch-outbox.json` as builds before audit 2 saved it (dates as seconds since 2001;
+    /// `Times.now` is 794916000): a dictated task kept for no account after a switch (it may
+    /// have reached A), one on its way to B, and a completion for B.
+    static let queueBeforeAudit2 = """
+        {"changes":[\
+        {"command":{"id":"cmd-moved","issuedAt":794916000,"kind":"createFromDictation",\
+        "payload":{"dictation":{"taskID":"task-moved","title":"Buy stamps"}}},\
+        "sendCount":0,"state":{"savedOnWatch":{}}},\
+        {"command":{"accountKey":"account-b","id":"cmd-sent","issuedAt":794916060,"kind":"createFromDictation",\
+        "payload":{"dictation":{"taskID":"task-sent","title":"Call the plumber"}}},\
+        "nextAttemptAt":794916660,"sendCount":1,"state":{"sentToPhone":{}}},\
+        {"command":{"accountKey":"account-b","id":"cmd-complete","issuedAt":794916120,"kind":"complete",\
+        "payload":{"task":{"_0":"task-today"}}},\
+        "nextAttemptAt":794916120,"sendCount":0,"state":{"savedOnWatch":{}}}\
+        ]}
+        """
+
+    /// The iPhone's Watch ledger of account A as builds before audit 2 saved it: it took in
+    /// that dictated task, and the server confirmed it.
+    static let ledgerBeforeAudit2 = """
+        {"entries":[{"commandID":"cmd-moved","issuedAt":794916000,"kind":"createFromDictation",\
+        "receivedAt":794916005,"stage":{"synced":{}},"taskID":"task-moved"}]}
+        """
+
+    @Test("A queue saved before audit 2 loads; its task for no account goes out under a new ID, whichever account")
+    func queueBeforeAudit2() throws {
+        #expect(Times.now.timeIntervalSinceReferenceDate == 794_916_000)
+        let queue = try WatchMessageCoder.decode(WatchCommandQueue.self, from: Data(Self.queueBeforeAudit2.utf8))
+        #expect(queue.changes.map(\.id) == ["cmd-moved", "cmd-sent", "cmd-complete"])
+        #expect(queue.changes.map(\.state) == [.savedOnWatch, .sentToPhone, .savedOnWatch])
+        #expect(queue.unassigned.map(\.id) == ["cmd-moved"])
+        #expect(
+            queue.changes.map(\.earlierDeliveries) == [[.init(accountKey: nil, commandID: "cmd-moved")], [], []],
+            "Where the task for no account went is unknown")
+
+        for account in ["account-a", "account-b"] {
+            var assigned = queue
+            let added = assigned.assign(["cmd-moved"], toAccount: account, now: Times.now, newID: { "cmd-new" })
+            #expect(added)
+            #expect(assigned.changes.first?.id == "cmd-new")
+            #expect(assigned.changes.first?.taskID == "task-moved", "The same task")
+            let saved = try WatchMessageCoder.encode(assigned)
+            let reloaded = try WatchMessageCoder.decode(WatchCommandQueue.self, from: saved)
+            #expect(reloaded == assigned, "Saved again, it keeps what it knows")
+        }
+    }
+
+    @Test("A build before audit 2 reads the queue this one saves, with the delivery IDs")
+    func olderBuildReadsQueue() throws {
+        var queue = WatchCommandQueue()
+        queue.enqueue(
+            .createFromDictation(
+                title: "Task d", taskID: "task-d", id: "cmd-d", issuedAt: Times.now, accountKey: "account-a"),
+            now: Times.now)
+        queue.enqueue(.complete(Tasks.today.id, id: "cmd-c", issuedAt: Times.now, accountKey: "account-a"))
+        queue.discardChanges(notFor: .account("account-b"), now: Times.now)
+        queue.assign(["cmd-d"], toAccount: "account-b", now: Times.now, newID: { "cmd-d-b" })
+        let legacy = try WatchMessageCoder.decode(QueueBeforeAudit2.self, from: WatchMessageCoder.encode(queue))
+        #expect(legacy.changes.map(\.command.id) == ["cmd-d-b"])
+        #expect(legacy.changes.map(\.command.accountKey) == ["account-b"])
+        #expect(legacy.changes.map(\.state) == [.savedOnWatch])
+    }
+
+    @Test("A task added to another account goes out like any command: no new key, and an older iPhone reads it")
+    func reassignedCommandOnTheWire() throws {
+        var queue = WatchCommandQueue()
+        queue.enqueue(
+            .createFromDictation(
+                title: "Task d", taskID: "task-d", id: "cmd-d", issuedAt: Times.now, accountKey: "account-a"),
+            now: Times.now)
+        queue.discardChanges(notFor: .account("account-b"), now: Times.now)
+        queue.assign(["cmd-d"], toAccount: "account-b", now: Times.now)
+        let next = queue.delivery(now: Times.now, isPhoneReachable: true, force: true, forAccount: "account-b")
+        let delivery = try #require(next)
+        let envelope = try carried(try WatchEnvelope.commands(delivery.commands))
+        #expect(envelope.schemaVersion == WatchSchema.version)
+        let body = try #require(try JSONSerialization.jsonObject(with: envelope.body) as? [String: [[String: Any]]])
+        #expect(body["commands"]?.map { Set($0.keys) } == [["accountKey", "id", "issuedAt", "kind", "payload"]])
+        let legacy = try WatchMessageCoder.decode([String: [CommandBefore149]].self, from: envelope.body)
+        let command = try #require(legacy["commands"]?.first)
+        #expect(command.id != "cmd-d")
+        #expect(command.payload == .dictation(taskID: "task-d", title: "Task d"))
+        // Acks are unchanged too: an ID and a stage.
+        #expect(Set(try jsonObject(WatchMessageCoder.encode(Ack.synced(command.id))).keys) == ["id", "stage"])
+    }
+
+    @Test("Mixed versions: back on the account whose iPhone took it in, an old queue's task is not created again")
+    @MainActor
+    func oldQueueBackToItsAccount() async throws {
+        let (port, transport) = (FakePort(), FakeTransport())
+        let phone = PhoneWatchBridge(
+            transport: transport, storage: InMemoryWatchBridgeStorage(data: Data(Self.ledgerBeforeAudit2.utf8)),
+            port: port.port, accountKey: "account-a", calendar: Times.calendar, timing: .immediate,
+            now: { Times.now })
+        #expect(await phone.knownCommandIDs == ["cmd-moved"], "The old ledger loads")
+        let store = WatchTodayStore(
+            outbox: WatchCommandOutbox(
+                storage: InMemoryWatchBridgeStorage(data: Data(Self.queueBeforeAudit2.utf8)), now: { Times.now }),
+            snapshotStorage: InMemoryWatchBridgeStorage(), calendar: Times.calendar, now: { Times.now })
+        store.receive(.snapshot(Self.snapshot))
+        let offer = try #require(store.content().assignmentOffer)
+        #expect(offer.commandIDs == ["cmd-moved"])
+        #expect(store.assign(offer))
+        let delivery = try #require(store.delivery(isPhoneReachable: true, force: true))
+        let command = try #require(delivery.commands.first)
+        #expect(command.id != "cmd-moved", "Where it went before is unknown")
+        #expect(command.taskID == "task-moved")
+
+        await phone.receive(try WatchEnvelope.commands(delivery.commands))
+        #expect(port.performed.isEmpty, "A's iPhone has it: not performed again")
+        #expect(transport.stages(of: command.id) == [.synced], "The progress of the copy it has")
+        for sent in transport.drain() { store.receive(sent.envelope.decode()) }
+        #expect(store.queue.changes.map(\.state) == [.synced])
     }
 
     @Test("A Watch queue saved before issue #149 loads, without a notice")
