@@ -275,6 +275,26 @@ final class SettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testSupportIsOptionalAndCanBeDismissedWithoutBuying() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "about", in: app)
+        let support = app.buttons["settings-support-dayline"].firstMatch
+        let version = element("settings-app-version", in: app)
+        XCTAssertTrue(version.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !support.isHittable { version.swipeUp() }
+        XCTAssertTrue(support.waitForExistence(timeout: 2))
+        support.tap()
+        let done = app.buttons["support-dayline-done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let free = NSPredicate(format: "label CONTAINS %@", "All features stay free.")
+        XCTAssertTrue(app.staticTexts.containing(free).firstMatch.exists)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(support.exists)
+    }
+
+    @MainActor
     func testAboutShowsTheFullLicenceText() {
         let app = launch(resettingSettings: true)
         openSettings(in: app)

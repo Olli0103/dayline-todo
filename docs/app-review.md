@@ -12,7 +12,9 @@ A draft for the maintainer, checked against the code. It is not a submission or 
 >
 > Widgets, the Share extension, Siri and Shortcuts, Spotlight, reminder notifications and the Apple Watch app follow a signed-in account only. On the demo data they show a signed-out or empty state.
 >
-> Dayline has no accounts of its own, no purchases, no ads, no analytics and no tracking. People sign in to a server that they or someone they trust runs.
+> Dayline has no accounts of its own, no ads, no analytics and no tracking. People sign in to a server that they or someone they trust runs.
+>
+> Settings › About › Support Dayline offers three optional, repeatable one-time tips via Apple in-app purchase. All functionality is free. There are no subscriptions, rewards or paid features.
 >
 > Permissions are asked only when a feature is turned on:
 > - Calendars: Settings › Today & Upcoming › Show Calendar Events. Read only, on the device.
@@ -53,7 +55,7 @@ GRDB.swift is the only third-party code that ships. Settings › About › Licen
 
 ## App privacy answers
 
-What to enter under App Store Connect › App Privacy, checked against the code and the [privacy policy](../website/privacy.html) of 17 December 2026. Apple counts data as collected only when it leaves the device in a way that the developer or a third-party partner can access beyond serving the request in real time. Dayline sends data only to the server the person signs in to, which they or someone they trust runs, so the developer never receives it. One request goes elsewhere, and only when a server is behind Cloudflare Access and the person chooses to sign in to Access in the browser: the app then asks Cloudflare's relay (`login.cloudflareaccess.org`, or `login.fed.cloudflareaccess.org` on Cloudflare's FedRAMP platform) for the result of that login. The request carries only a public key made for this one login, and the answer is encrypted so that only the device can read it ([`AccessHandover`](../Packages/OpenTodoKit/Sources/OpenTodoFeatures/SignIn/BrowserLogin/AccessHandover.swift), privacy policy, "Signing in through Cloudflare Access"). The login itself runs in the browser, between the person, Cloudflare and the sign-in methods the server's operator chose.
+What to enter under App Store Connect › App Privacy, checked against the code and the [privacy policy](../website/privacy.html) of 18 December 2026. Apple counts data as collected only when it leaves the device in a way that the developer or a third-party partner can access beyond serving the request in real time. Dayline syncs tasks with the person’s own server. Apple processes tips through StoreKit. Dayline verifies the transaction locally and never forwards purchase details. When a server is behind Cloudflare Access and the person chooses to sign in to Access in the browser, the app asks Cloudflare's relay (`login.cloudflareaccess.org`, or `login.fed.cloudflareaccess.org` on Cloudflare's FedRAMP platform) for the result of that login. The request carries only a public key made for this one login, and the answer is encrypted so that only the device can read it ([`AccessHandover`](../Packages/OpenTodoKit/Sources/OpenTodoFeatures/SignIn/BrowserLogin/AccessHandover.swift), privacy policy, "Signing in through Cloudflare Access"). The login itself runs in the browser, between the person, Cloudflare and the sign-in methods the server's operator chose.
 
 | Question | Answer | Why |
 | --- | --- | --- |
@@ -66,6 +68,18 @@ What to enter under App Store Connect › App Privacy, checked against the code 
 | Tracking | **No** | No data is linked with other companies' data or shared with data brokers (`NSPrivacyTracking` false in every manifest). |
 
 Update the answers and this table together when a feature starts sending anything to the developer or to a service other than the person's server.
+
+## Optional tips
+
+In App Store Connect, create three consumable purchases for the shared iPhone, iPad and Mac app. Use the names and descriptions in the [local StoreKit catalog](../Tests/OpenTodoTests/DaylineTips.storekit). Set the German prices below and check availability and pricing for other storefronts. Dayline displays the localized names and prices returned by StoreKit.
+
+| Product ID | English | German | Germany |
+| --- | --- | --- | --- |
+| `dayline.tip.coffee` | Small coffee | Kleiner Kaffee | €0.99 |
+| `dayline.tip.cake` | Coffee and cake | Kaffee und Kuchen | €2.99 |
+| `dayline.tip.generous` | Generous tip | Großzügige Unterstützung | €4.99 |
+
+For local testing select the catalog in the Xcode scheme under Run › Options › StoreKit Configuration. Leave the shared scheme unchanged. Check cancellation, approval, repeat purchases and the test purchase confirmation. [TestFlight uses the sandbox](https://developer.apple.com/documentation/storekit/testing-at-all-stages-of-development-with-xcode-and-the-sandbox), so these purchases do not charge testers. Disable the local catalog before testing App Store Connect products in the sandbox. Verify the paid apps agreement and banking and tax setup, add review screenshots and [submit the first purchases with the app version](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase).
 
 ## Open points for the maintainer
 
