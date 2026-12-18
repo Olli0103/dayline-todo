@@ -288,6 +288,7 @@ extension LiveRepository {
                     try await checkSeries(action.seriesID)
                 else { throw WatchCommandRefusal(reason: "occurrence_unverified") }
             }
+            try await syncEngine.requireCheckedConnection()
             do {
                 answer = try await occurrences.actOnWatchOccurrence(action)
             } catch let refusal as OpenTodoRefusal {
@@ -347,6 +348,7 @@ extension LiveRepository {
         let action = try await prepare(action)
         var before = try await snapshot(of: seriesID)
         let answer: OccurrenceAnswer
+        try await syncEngine.requireCheckedConnection()
         do {
             answer = try await occurrences.actOnOccurrence(
                 action.kind, taskID: seriesID, date: action.date, completedAt: action.at)
@@ -395,6 +397,7 @@ extension LiveRepository {
     ///   while the series still has unsent changes; the ``AppError`` of the read of the
     ///   series' dates.
     private func prepare(_ action: OccurrenceAction) async throws -> OccurrenceAction {
+        try await syncEngine.checkConnectionForOccurrence()
         let seriesID = action.seriesID
         if let attempt = occurrenceAttempts[action.id] {
             if !(try await checkSeries(seriesID)) {

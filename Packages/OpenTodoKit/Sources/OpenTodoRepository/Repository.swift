@@ -406,7 +406,9 @@ public protocol Repository: Sendable {
     /// back. Performing an ID again does nothing. The default refuses with
     /// ``StructureError/notAllowed``.
     /// - Throws: ``StructureError`` when the change does not fit the stored rows or the
-    ///   user's role, ``AppError`` when it cannot be stored.
+    ///   user's role, or would replace a name stored end-to-end encrypted
+    ///   (``StructureError/notAllowed``, issue #32; undo and redo too), ``AppError`` when it
+    ///   cannot be stored.
     @discardableResult
     func perform(_ command: StructureCommand) async throws -> CommandID
 

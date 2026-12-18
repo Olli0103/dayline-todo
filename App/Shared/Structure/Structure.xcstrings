@@ -1457,6 +1457,22 @@
         }
       }
     },
+    "This name starts like encrypted text. Choose a different beginning." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Name beginnt wie verschlüsselter Text. Wähle einen anderen Anfang."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This name starts like encrypted text. Choose a different beginning."
+          }
+        }
+      }
+    },
     "This note is end-to-end encrypted. Add to it in the OpenTodo web app." : {
       "localizations" : {
         "de" : {

@@ -150,9 +150,12 @@ public enum StructureError: Error, Hashable, Sendable {
     case labelExists(LabelID)
     /// The item is already at that edge of its list, or no position fits.
     case cannotMove
-    /// The user's role in the shared project does not allow it (upstream
-    /// web/src/lib/sharing.ts v1.15.0, the project-sharing role table).
+    /// The user's role in the shared project does not allow it.
     case notAllowed
+    /// A write would replace an encrypted value or restore one that can't be verified.
+    case protectedName
+    /// The name the person typed starts with the prefix reserved for encrypted values.
+    case reservedName
     /// A task cannot move this way: it is completed, already in that scope, its
     /// destination is unknown, or it carries an encrypted value and would move into a
     /// shared project (issue #334).

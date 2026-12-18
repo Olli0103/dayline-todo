@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
@@ -121,10 +122,15 @@ private struct StructureDeletionModifier: ViewModifier {
 
     private var title: Text {
         switch pending {
-        case let .project(project)?: Text("Delete “\(project.name)”?", tableName: "Structure")
-        case let .section(section)?: Text("Delete section “\(section.name)”?", tableName: "Structure")
-        case let .label(label)?: Text("Delete label “\(label.name)”?", tableName: "Structure")
-        case let .archive(project)?: Text("Archive “\(project.name)”?", tableName: "Structure")
+        // An encrypted name is its placeholder, never the stored value (issue #32).
+        case let .project(project)?:
+            Text("Delete “\(StructureNamePresentation.text(.project, project.name))”?", tableName: "Structure")
+        case let .section(section)?:
+            Text("Delete section “\(StructureNamePresentation.text(.section, section.name))”?", tableName: "Structure")
+        case let .label(label)?:
+            Text("Delete label “\(StructureNamePresentation.text(.label, label.name))”?", tableName: "Structure")
+        case let .archive(project)?:
+            Text("Archive “\(StructureNamePresentation.text(.project, project.name))”?", tableName: "Structure")
         case nil: Text(verbatim: "")
         }
     }

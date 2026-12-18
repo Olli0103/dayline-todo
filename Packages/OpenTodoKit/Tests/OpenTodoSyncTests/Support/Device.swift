@@ -82,13 +82,15 @@ final class Device: Sendable {
         box.arm(step)
     }
 
-    /// A new engine on this device's store, as after a restart.
+    /// A new engine on this device's store, as after a restart; `versionCheck` reads the
+    /// server's version (issue #31), `nil` never.
     func engine(
-        _ transport: any SyncTransport, configuration: SyncEngineConfiguration = .tests,
-        clock: SyncEngineClock? = nil
+        _ transport: any SyncTransport, versionCheck: (any ServerVersionCheck)? = nil,
+        configuration: SyncEngineConfiguration = .tests, clock: SyncEngineClock? = nil
     ) -> SyncEngine {
         SyncEngine(
-            store: store, transport: transport, clock: clock ?? self.clock.engineClock, configuration: configuration)
+            store: store, transport: transport, versionCheck: versionCheck, clock: clock ?? self.clock.engineClock,
+            configuration: configuration)
     }
 
     // MARK: Local edits, as the repository makes them

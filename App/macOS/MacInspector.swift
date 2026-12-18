@@ -45,12 +45,14 @@ struct MacInspector: View {
                 ContentUnavailableView {
                     Label {
                         Text("No Task Selected", tableName: "Mac")
+                            .foregroundStyle(Color.primary)
                     } icon: {
                         Image(systemName: "sidebar.trailing")
                             .accessibilityHidden(true)
                     }
                 } description: {
                     Text("Select a task to see its details.", tableName: "Mac")
+                        .foregroundStyle(.secondaryTextOnFill)
                 }
             }
         }

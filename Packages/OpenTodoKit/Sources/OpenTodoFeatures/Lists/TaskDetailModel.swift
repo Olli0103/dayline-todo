@@ -709,7 +709,8 @@ public final class TaskDetailModel {
             placement.sectionID = sectionID
             guard let command = Command.move(task, to: placement) else { return }
             let section = sections.first { $0.id == sectionID }
-            let name = [projectName, section?.name].compactMap { $0 }.joined(separator: " › ")
+            let name = [projectName, section?.name].compactMap { $0 }
+                .joined(separator: UndoAction.headingSeparator)
             await perform(command, action: .moved(projectName: name.isEmpty ? nil : name))
         }
     }

@@ -168,7 +168,8 @@ extension TaskLists {
         if let sectionID {
             section = try? await repository.currentSections(projectID).first { $0.id == sectionID }?.name
         }
-        let name = [projects.name(for: projectID), section].compactMap { $0 }.joined(separator: " › ")
+        let name = [projects.name(for: projectID), section].compactMap { $0 }
+            .joined(separator: UndoAction.headingSeparator)
         return name.isEmpty ? nil : name
     }
 

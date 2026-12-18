@@ -59,9 +59,10 @@ public enum FiltersSearch {
         return tasks.filter { !$0.isTitleEncrypted && matches($0.title, query: query) }
     }
 
-    /// `labels` whose name matches, in the order given.
+    /// `labels` whose name matches, in the order given. An encrypted name never matches: its
+    /// stored value is not what the row shows (issue #32).
     public static func labels(_ labels: [TaskLabel], matching query: String) -> [TaskLabel] {
         guard !isBlank(query) else { return labels }
-        return labels.filter { matches($0.name, query: query) }
+        return labels.filter { !EncryptedValue.isEncrypted($0.name) && matches($0.name, query: query) }
     }
 }

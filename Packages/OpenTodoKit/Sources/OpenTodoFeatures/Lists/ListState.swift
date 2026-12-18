@@ -68,11 +68,20 @@ public enum StatusBanner: Hashable, Sendable {
     /// front of it) is down, so the user doesn't check their own network.
     case serverUnreachable(lastSyncedAt: Date?, pendingChanges: Int)
     /// Sync does not work until somebody acts: the user signs in again, or the server's
-    /// certificate is fixed (``AppError/certificate``, which is also tried again by itself).
+    /// certificate is fixed or the server is updated.
     case needsAttention(AppError)
 
+    /// An unsupported server pauses sync without failing the waiting changes.
+    /// After an update the same Retry button asks for the server version again.
+    public var offersRetry: Bool {
+        switch self {
+        case .notSynced, .needsAttention(.contract(_, .some)): true
+        default: false
+        }
+    }
+
     /// The banner for `status`; `nil` when everything is fine or still unknown.
-    /// Failed changes come first, because they are the only case with an action.
+    /// Failed changes come first so the person sees how many need retrying.
     public init?(_ status: RepositoryStatus?) {
         guard let status else { return nil }
         if status.failedChangeCount > 0 {

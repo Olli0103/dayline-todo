@@ -37,6 +37,7 @@ public enum StructureStrings {
         "Couldn't Make the Change",
         "OK",
         "Enter a name.",
+        "This name starts like encrypted text. Choose a different beginning.",
         "A label named “%@” already exists.",
         "Your role in this shared project doesn't allow this change.",
         "The task can't move there.",

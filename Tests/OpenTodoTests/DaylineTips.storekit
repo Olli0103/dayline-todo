@@ -1,0 +1,77 @@
+{
+  "identifier": "49524B0C",
+  "nonRenewingSubscriptions": [],
+  "products": [
+    {
+      "displayPrice": "0.99",
+      "familyShareable": false,
+      "internalID": "120000001",
+      "localizations": [
+        {
+          "description": "A voluntary, one-time tip for Dayline.",
+          "displayName": "Small coffee",
+          "locale": "en_US"
+        },
+        {
+          "description": "Ein freiwilliger, einmaliger Beitrag für Dayline.",
+          "displayName": "Kleiner Kaffee",
+          "locale": "de_DE"
+        }
+      ],
+      "productID": "dayline.tip.coffee",
+      "referenceName": "Small coffee",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "2.99",
+      "familyShareable": false,
+      "internalID": "120000002",
+      "localizations": [
+        {
+          "description": "A voluntary, one-time tip for Dayline.",
+          "displayName": "Coffee and cake",
+          "locale": "en_US"
+        },
+        {
+          "description": "Ein freiwilliger, einmaliger Beitrag für Dayline.",
+          "displayName": "Kaffee und Kuchen",
+          "locale": "de_DE"
+        }
+      ],
+      "productID": "dayline.tip.cake",
+      "referenceName": "Coffee and cake",
+      "type": "Consumable"
+    },
+    {
+      "displayPrice": "4.99",
+      "familyShareable": false,
+      "internalID": "120000003",
+      "localizations": [
+        {
+          "description": "A voluntary, one-time tip for Dayline.",
+          "displayName": "Generous tip",
+          "locale": "en_US"
+        },
+        {
+          "description": "Ein freiwilliger, einmaliger Beitrag für Dayline.",
+          "displayName": "Großzügige Unterstützung",
+          "locale": "de_DE"
+        }
+      ],
+      "productID": "dayline.tip.generous",
+      "referenceName": "Generous tip",
+      "type": "Consumable"
+    }
+  ],
+  "settings": {
+    "_failTransactionsEnabled": false,
+    "_locale": "de_DE",
+    "_storefront": "DEU",
+    "_storeKitErrors": []
+  },
+  "subscriptionGroups": [],
+  "version": {
+    "major": 3,
+    "minor": 0
+  }
+}

@@ -189,4 +189,30 @@ extension UndoAction {
         default: self
         }
     }
+
+    /// This action with each name of a project, a section or a label it names passed through
+    /// `shown`: the app passes the rule that never shows an end-to-end encrypted name
+    /// (`StructureNamePresentation.text` in OpenTodoDesignSystem, issue #32) before it makes
+    /// a text.
+    ///
+    /// ``moved(projectName:)`` may name a heading as "Project › Section"; each part is passed
+    /// on its own, the first as a project's name and the rest as a section's. An encrypted
+    /// value never contains " › ", so a part is never cut out of one, and a readable name
+    /// with " › " in it comes back unchanged.
+    public func showingNames(_ shown: (StructureUndo.Kind, String) -> String) -> UndoAction {
+        switch self {
+        case let .moved(name?):
+            let parts = name.components(separatedBy: Self.headingSeparator)
+            let shownParts = parts.enumerated().map { shown($0.offset == 0 ? .project : .section, $0.element) }
+            return .moved(projectName: shownParts.joined(separator: Self.headingSeparator))
+        case let .structure(change):
+            return .structure(StructureUndo(change.kind, change.change, name: shown(change.kind, change.name)))
+        case let .projectArchived(name): return .projectArchived(name: shown(.project, name))
+        case let .projectRestored(name): return .projectRestored(name: shown(.project, name))
+        default: return self
+        }
+    }
+
+    /// Between a project's and a section's name in ``moved(projectName:)``.
+    public static let headingSeparator = " › "
 }

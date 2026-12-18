@@ -96,6 +96,16 @@ public struct StructureSnapshot: Sendable {
 ///   "position" and `today_sort_dir` "asc", on the account's preferences (``DayOrder``).
 ///   Undo writes the stored values back (the web app's undo base: an empty list and
 ///   empty strings where nothing was stored).
+///
+/// Protected names (issue #32): a project, section or label name stored end-to-end
+/// encrypted (``EncryptedValue``) is kept as it came. This client can neither read nor
+/// encrypt it, so a new name over it is refused with ``StructureError/protectedName`` before
+/// anything is planned, also when the screen still showed an older plaintext name; the
+/// stored value passed back unchanged writes nothing, and changes that write no name (a
+/// colour, the order, archiving, deleting) are planned as usual. No name is written in the
+/// encrypted envelope either: every client would read it as ciphertext. The repositories
+/// check undo and redo the same way, against the names stored when they are written
+/// (``FieldWrite/changesProtectedName(from:)``).
 public enum StructurePlanner {
     /// - Parameter newID: The ID of each copy across scopes (a lowercase UUID, as the web
     ///   app's `uuid()`).
@@ -108,6 +118,7 @@ public enum StructurePlanner {
         switch intent {
         case let .createProject(id, name, color, parentID, workspaceID):
             let name = try trimmed(name)
+            try protect(nil, name)
             let parent = parentID.flatMap { id in snapshot.projects.first { $0.id == id } }
             if let parent, !snapshot.rights(of: parent.id).canEditProject { throw .notAllowed }
             var position = nowNumber
@@ -135,6 +146,7 @@ public enum StructurePlanner {
             var writes: [FieldWrite] = []
             if let name {
                 let name = try trimmed(name)
+                try protect(project.name, name)
                 if name != project.name {
                     writes.append(FieldWrite(.project, id.rawValue, "name", .string(name), previous: .string(project.name)))
                 }
@@ -196,6 +208,7 @@ public enum StructurePlanner {
 
         case let .createSection(id, projectID, name):
             let name = try trimmed(name)
+            try protect(nil, name)
             _ = try live(projectID, in: snapshot.projects)
             guard snapshot.rights(of: projectID).canEditSections else { throw .notAllowed }
             let siblings = snapshot.sections.filter { $0.projectID == projectID }
@@ -215,6 +228,7 @@ public enum StructurePlanner {
             let section = try live(id, in: snapshot.sections)
             guard snapshot.rights(of: section.projectID).canEditSections else { throw .notAllowed }
             let name = try trimmed(name)
+            try protect(section.name, name)
             guard name != section.name else { return [] }
             return [FieldWrite(.section, id.rawValue, "name", .string(name), previous: .string(section.name))]
 
@@ -238,6 +252,7 @@ public enum StructurePlanner {
 
         case let .createLabel(id, name, color, workspaceID):
             let name = try trimmed(name)
+            try protect(nil, name)
             if let existing = sameName(name, workspaceID: workspaceID, except: id, in: snapshot.labels) {
                 throw .labelExists(existing.id)
             }
@@ -260,6 +275,7 @@ public enum StructurePlanner {
             var writes: [FieldWrite] = []
             if let name {
                 let name = try trimmed(name)
+                try protect(label.name, name)
                 if let existing = sameName(name, workspaceID: label.workspaceID, except: id, in: snapshot.labels) {
                     throw .labelExists(existing.id)
                 }
@@ -465,6 +481,24 @@ public enum StructurePlanner {
         return name
     }
 
+    /// Refuses giving an item whose name is `stored` (`nil`: a new item) the name `name`
+    /// when that changes a protected name (issue #32, ``isProtectedNameChange(from:to:)``).
+    private static func protect(_ stored: String?, _ name: String) throws(StructureError) {
+        guard isProtectedNameChange(from: stored, to: name) else { return }
+        throw EncryptedValue.isEncrypted(stored) ? .protectedName : .reservedName
+    }
+
+    /// `true` when writing `written` as a name stored as `stored` (`nil`: none) changes a
+    /// protected name (issue #32): the two differ and either is end-to-end encrypted
+    /// (``EncryptedValue``). Writing over a ciphertext would replace it with text this
+    /// client cannot encrypt (or with another ciphertext it cannot check), and writing one
+    /// would give a name every client reads as ciphertext. The stored value written again
+    /// changes nothing.
+    static func isProtectedNameChange(from stored: String?, to written: String?) -> Bool {
+        if let stored, written == stored { return false }
+        return EncryptedValue.isEncrypted(stored) || EncryptedValue.isEncrypted(written)
+    }
+
     private static func live(_ id: ProjectID, in projects: [Project]) throws(StructureError) -> Project {
         guard let project = projects.first(where: { $0.id == id }) else { throw .notFound }
         return project
@@ -502,5 +536,30 @@ public enum StructurePlanner {
             FieldWrite(
                 entity, change.id, "position", .number(change.position), previous: before[change.id].map(FieldValue.number))
         }
+    }
+}
+
+extension FieldWrite {
+    /// `true` for a write of a project's, section's or label's `name`: the names of the
+    /// structure, which end-to-end encryption protects (issue #32).
+    package var isStructureName: Bool {
+        field == "name" && (entity == .project || entity == .section || entity == .label)
+    }
+
+    /// `true` when this write would change a protected name (issue #32): it writes a
+    /// project's, section's or label's name other than `stored`, the name stored now (`nil`:
+    /// none), and either is end-to-end encrypted (``EncryptedValue``). The repositories ask it
+    /// for every structure write in the write transaction, undo and redo included, and refuse
+    /// the whole change with ``StructureError/protectedName``. A value that is not a string is a
+    /// change of a stored ciphertext.
+    package func changesProtectedName(from stored: String?) -> Bool {
+        guard isStructureName else { return false }
+        let written: String? =
+            switch value {
+            case let .string(string): string
+            case let .json(data): try? JSONDecoder().decode(String.self, from: data)
+            case .null, .bool, .milliseconds, .number, .strings: nil
+            }
+        return StructurePlanner.isProtectedNameChange(from: stored, to: written)
     }
 }

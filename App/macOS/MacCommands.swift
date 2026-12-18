@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
@@ -896,7 +897,7 @@ struct MacMoveMenuItems: View {
                     selection.move(row.id)
                 }
             ) {
-                Text(verbatim: String(repeating: "    ", count: min(row.depth, 4)) + row.project.name)
+                Text(verbatim: String(repeating: "    ", count: min(row.depth, 4)) + StructureNamePresentation.text(.project, row.project.name))
             }
         }
     }

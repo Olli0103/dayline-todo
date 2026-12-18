@@ -35,7 +35,7 @@ struct AddToNoteSheet: View {
                 if let failure {
                     Section {
                         Label {
-                            Text(verbatim: StructureText.failure(failure))
+                            Text(verbatim: StructureText.failure(failure, isAboutNote: true))
                         } icon: {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .foregroundStyle(StatusTint(.attention))
@@ -76,7 +76,7 @@ struct AddToNoteSheet: View {
             isSaving = false
             if let failure {
                 self.failure = failure
-                ActionAnnouncement.failure(StructureText.failure(failure)).post()
+                ActionAnnouncement.failure(StructureText.failure(failure, isAboutNote: true)).post()
             } else {
                 dismiss()
             }

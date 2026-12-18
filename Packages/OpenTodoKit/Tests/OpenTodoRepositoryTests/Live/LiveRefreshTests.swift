@@ -27,8 +27,9 @@ struct LiveRefreshTests {
 
         await h.repository.refresh()
 
-        // One protocol exchange from cursor 0 replaces the REST list reads (WP-30).
-        #expect(h.server.requests == ["POST /api/v1/sync"])
+        // One protocol exchange from cursor 0 replaces the REST list reads (WP-30), after the
+        // server's version was read (issue #31).
+        #expect(h.server.requests == ["GET /api/v1/health", "POST /api/v1/sync"])
         #expect(try await h.task("new")?.title == "From the web app")
         #expect(try await h.task("gone")?.isDeleted == true)
         #expect(try await h.store.projectsSnapshot().map(\.id) == ["home"])
@@ -114,7 +115,7 @@ struct LiveRefreshTests {
         // One exchange sends the pending change and pulls (WP-30: no separate REST pull).
         #expect(h.server.syncCalls.count == 1)
         #expect(h.server.syncCalls.first?.ops.isEmpty == false)
-        #expect(h.server.requests.allSatisfy { $0 == "POST /api/v1/sync" })
+        #expect(h.server.requests.allSatisfy { $0 == "POST /api/v1/sync" || $0 == "GET /api/v1/health" })
         #expect(try await h.task(id)?.syncState == .synced)
     }
 

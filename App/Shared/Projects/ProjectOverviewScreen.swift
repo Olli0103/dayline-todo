@@ -213,13 +213,16 @@ struct ProjectOverviewScreen: View {
         let isManaged = archivedOnly
             ? lists.structure.canRestore(item.id)
             : rights.canEditProject || rights.canEditSections || rights.canDeleteProject || lists.structure.canArchive(item.id)
+        // Never the stored value of an encrypted name (issue #32).
+        let manageTitle = Text(
+            "Manage \(StructureNamePresentation.text(.project, item.project.name))", tableName: "ProjectOverview")
         return HStack(spacing: 8) {
             link(item)
             Menu {
                 menu(item.project, rights)
             } label: {
                 Label {
-                    Text("Manage \(item.project.name)", tableName: "ProjectOverview")
+                    manageTitle
                 } icon: {
                     Image(systemName: "ellipsis")
                         .frame(minWidth: Self.menuSize, minHeight: Self.menuSize)
@@ -229,7 +232,7 @@ struct ProjectOverviewScreen: View {
             }
             .menuIndicator(.hidden)
             .buttonStyle(.borderless)
-            .help(Text("Manage \(item.project.name)", tableName: "ProjectOverview"))
+            .help(manageTitle)
             .fixedSize()
             // A project the user may not manage keeps the column, so the bars line up.
             .opacity(isManaged ? 1 : 0)
@@ -264,11 +267,14 @@ struct ProjectOverviewScreen: View {
     /// The row's content as a link to the project.
     private func link(_ item: ProjectListItem) -> some View {
         let isShared = lists.team.isShared(item.id)
+        // Never the stored value of an encrypted name (issue #32).
+        let shownName = StructureNamePresentation.text(.project, item.project.name)
         let content = ProjectOverviewRow(
             item: item,
             isShared: isShared,
             // The parent isn't above a row of the flat lists, so it is named.
-            parentName: isFiltering || archivedOnly ? lists.projects.name(for: item.project.parentID) : nil)
+            parentName: isFiltering || archivedOnly
+                ? StructureNamePresentation.text(.project, lists.projects.name(for: item.project.parentID)) : nil)
         return Group {
             #if os(iOS)
             NavigationLink(value: ListRoute.project(item.id)) { content }
@@ -284,12 +290,13 @@ struct ProjectOverviewScreen: View {
         }
         .accessibilityLabel(
             isShared
-                ? Text("\(Text(verbatim: item.project.name)), \(TeamText.sharedProject)", tableName: "Projects")
-                : Text(verbatim: item.project.name))
-        .accessibilityInputLabels([Text(verbatim: item.project.name)])
+                ? Text("\(Text(verbatim: shownName)), \(TeamText.sharedProject)", tableName: "Projects")
+                : Text(verbatim: shownName))
+        .accessibilityInputLabels([Text(verbatim: shownName)])
         .accessibilityValue(ProjectOverviewRow.accessibilityValue(item))
         .accessibilityHint(
-            lists.projects.name(for: item.project.parentID).map { Text("Sub-project of \($0)", tableName: "Projects") }
+            StructureNamePresentation.text(.project, lists.projects.name(for: item.project.parentID))
+                .map { Text("Sub-project of \($0)", tableName: "Projects") }
                 ?? Text(verbatim: ""))
         .accessibilityIdentifier("project-overview-row-\(item.id.rawValue)")
     }
@@ -327,7 +334,7 @@ private struct ProjectOverviewRow: View {
     private var name: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(verbatim: item.project.name)
+                Text(projectName: item.project.name)
                     .foregroundStyle(.primary)
                 if isShared {
                     SharedProjectSymbol()

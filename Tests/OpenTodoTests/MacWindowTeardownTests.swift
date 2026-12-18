@@ -1,5 +1,6 @@
 #if os(macOS)
 import AppKit
+import OpenTodoFeatures
 import OpenTodoRepository
 import SwiftUI
 import Testing
@@ -11,6 +12,20 @@ import Testing
 @MainActor
 @Suite("A closed Mac window lets go of its data", .serialized)
 struct MacWindowTeardownTests {
+    /// An AppKit window has no SwiftUI scene to persist these values.
+    private struct WindowContent: View {
+        let repository: FixtureRepository
+        @State private var sidebar = SidebarItem.today.rawValue
+        @State private var inspector = true
+        @State private var hidden = false
+
+        var body: some View {
+            MacShell(
+                repository: repository, storedSidebar: $sidebar,
+                showsInspector: $inspector, hidesSidebar: $hidden)
+        }
+    }
+
     /// The search field's binding was made of closures and outlived the window's views, so it
     /// kept the whole shell.
     ///
@@ -27,7 +42,7 @@ struct MacWindowTeardownTests {
                 contentRect: CGRect(x: 0, y: 0, width: 1_100, height: 700),
                 styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            let content = NSHostingController(rootView: MacShell(repository: fixtures))
+            let content = NSHostingController(rootView: WindowContent(repository: fixtures))
             content.sceneBridgingOptions = []
             window.contentViewController = content
             window.orderFrontRegardless()

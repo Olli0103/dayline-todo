@@ -2,7 +2,7 @@
 
 What the OpenTodo server actually provides, taken from upstream documentation and source, so that client code depends on facts and not on assumptions. Owner of this document: WP-04 (issue #4).
 
-**Status.** Researched from upstream at release **v1.16.0** (the latest published release on 2026-12-07). The owner's installed server version is **v1.15.0** (owner, 2026-12-07). The OpenAPI schema of that release is pinned in `Packages/OpenTodoKit/Sources/OpenTodoAPI/openapi.yaml`; see [Pinning procedure](#pinning-procedure). Facts below cite v1.16.0 where they were researched there; the only difference that matters to this client is that 1.16.0 adds `billable`, `billing_text` and `no_next_action`, which a v1.15.0 server does not send. A comparison of v1.15.0 with **v1.20.0** (issue #25, 2026-12-14) is recorded in [OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25); it changes neither the pinned schema nor the tested version. Every fact names its source. Anything not verified says **unknown** and who can answer: **owner** (the person running our server), **server** (a check against the owner's server or the test account, WP-05), or **upstream** (the OpenTodo maintainers).
+**Status.** Researched from upstream at release **v1.16.0** (the latest published release on 2026-12-07). The OpenAPI schema for the tested baseline **v1.15.0** is pinned in `Packages/OpenTodoKit/Sources/OpenTodoAPI/openapi.yaml`; see [Pinning procedure](#pinning-procedure). Facts below cite v1.16.0 where they were researched there; the only difference that matters to this client is that 1.16.0 adds `billable`, `billing_text` and `no_next_action`, which a v1.15.0 server does not send. A comparison of v1.15.0 with **v1.20.0** (issue #25, 2026-12-14) is recorded in [OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25); it changes neither the pinned schema nor the tested version. Every fact names its source. Anything not verified says **unknown** and who can answer: **owner** (the person running our server), **server** (a check against the owner's server or the test account, WP-05), or **upstream** (the OpenTodo maintainers).
 
 **Within 1.x everything below only grows.** Routes, fields, error codes and op fields are added, never removed or changed; clients must ignore unknown fields and unknown values of open enumerations [STAB]. A field documented here can be missing on an older 1.x server.
 
@@ -85,23 +85,25 @@ The website's developer page still says the OpenAPI file is served "from the nex
 
 ### Proposed minimum supported version
 
-**Proposal: 1.6.0 as the hard floor; the pinned version (= the owner's installed version) as the tested baseline.**
+**The minimum supported version and the tested baseline are separate decisions.**
 
 - 1.6.0 is the first release that serves `/api/v1/openapi.json` and attaches `openapi.json` to the release, which this project builds its API layer from (architecture.md) [CL 1.6.0].
 - 1.6.0 adds the sync feature `invalid_ops` (one unacceptable op is refused alone instead of failing the whole batch with 400) [SYNC "Exchange"; absent from `docs/sync.md` at v1.0.0, present at v1.6.0].
 - The core task, project, section and label op fields the client needs are unchanged since 1.0.0; 1.6.0 added only habit fields and `flow_mode`, 1.16.0 only `billable`/`billing_text`/`no_next_action` [SURF at v1.0.0, v1.6.0, v1.11.0, v1.16.0].
 - Because 1.x only grows, a client built against version N works with any server ≥ N; against a server between the floor and N it must tolerate missing fields [STAB, OAS info.description].
 
-**Decided:** installed version is **v1.15.0** (owner); it is the tested baseline. The floor stays **1.6.0** (lead).
+**Decided:** **v1.15.0** is the tested baseline. The floor stays **1.6.0** (lead).
 
-**Checked against v1.20.0 (issue #25, 2026-12-14):** both stay as they are. The comparison found nothing the client needs that a server from 1.6.0 on lacks, and nothing was run against a 1.20.0 server, so 1.20.0 is not a tested version; a server that reports it is still "newer than tested". The floor and the tested version are separate decisions: a later tested version would not move the floor ([OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25), "Result").
+**When Dayline checks (#31).** Sign-in probes the server. Each live account also checks `GET /api/v1/health` before its first sync exchange, after the network returns or a run loses contact, and before replaying data after a server restore. A missing health route or a version below 1.6.0 pauses sync. An unversioned build such as `dev` can still sync. After updating the server, choose Retry or Sync Now. See [sync triggers](architecture.md#sync-triggers-and-background-sync-issue-156) for the failure and recovery rules.
+
+**Checked against v1.20.0 (issue #25, 2026-12-14):** both stay as they are. The comparison found nothing the client needs that a server from 1.6.0 on lacks, and the later local checks cover only part of the compatibility matrix. Dayline still reports 1.20.0 as "newer than tested". Updating the tested version would leave the minimum unchanged ([OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25), "Result").
 
 ### Pinning procedure
 
 The schema exists per tag as **JSON**, not YAML: `docs/openapi.json` (OpenAPI `3.1.1`, about 1.8 MB, 311 paths, 438 operations, every operation has an `operationId`) [OAS]. Fetch it for the installed version `X.Y.Z` (≥ 1.6.0) in this order of preference:
 
 ```sh
-V=1.16.0   # the owner's installed version, without "v"
+V=1.15.0   # version to pin, without "v"
 
 # 1. Release asset: the exact file the release shipped; info.version is "$V".
 curl -fsSL -o openapi.json "https://github.com/OpenTodoApp/OpenTodo/releases/download/v$V/openapi.json"
@@ -257,7 +259,12 @@ REST reads add `body_version` (string `"<ts>:<device>"`, `"0"` for none) and `ap
 
 **Timestamps** are Unix **milliseconds** as JSON numbers [OAS info.description, API].
 
-**End-to-end encrypted accounts** return content fields (title, description, notes_doc, project/label/section names, …) as `"enc:v1:…"` strings (format AES-256-GCM, see [SYNC "Encrypted values"]); dates, priority and other non-content fields stay plaintext [API "End-to-end encryption"]. A client that cannot decrypt must show a placeholder, not an empty title [CLIENT "Know what the server does for you"].
+**End-to-end encryption (issue #32).** Verified against the [OpenTodo 1.20 API](https://github.com/OpenTodoApp/OpenTodo/blob/v1.20.0/docs/api.md#end-to-end-encryption), its [field list and envelopes](https://github.com/OpenTodoApp/OpenTodo/blob/v1.20.0/docs/e2ee.md) and the pinned OpenAPI schema for `GET /api/v1/me`. There are two independent signals.
+
+- **Account.** The authenticated response's `encryption.enabled` tells us whether to explain the limitation before finishing sign-in. A missing or malformed flag is unknown. Neither `keyVersion` nor `minClientVersion` grants permission to edit a field. Shared projects use plaintext even when personal content is encrypted. The answer at sign-in can go stale and is never used to turn off field protection.
+- **Stored value.** A title, description, project name, section name or label name beginning with `enc:v1:` or `enc:v2:` is opaque to Dayline. Treat any `enc:v<digits>:` prefix the same way, even with an empty or damaged payload, offline, or when the account flag is absent or false. Show a placeholder and preserve the original bytes. Dates and priority remain readable.
+
+Dayline has no account key. It cannot encrypt new text, including text queued offline. For personal content use the unlocked web app. See [scope copies](#deleting-a-shared-project-and-moving-tasks-across-scopes-issue-334) below for the shared-project boundary. Full encrypted sync is tracked separately in [#81](https://github.com/OpenTodoApp/dayline-todo/issues/81).
 
 ### Due date, time and time zone
 
@@ -461,7 +468,7 @@ Consequence for design.md's "Conflict" state: a both-versions conflict view is o
 
 #### The rule in upstream's words (issue #22)
 
-Checked against upstream at **`v1.15.0`**, the installed version; `U:<path>#L<n>` = `https://github.com/OpenTodoApp/OpenTodo/blob/v1.15.0/<path>#L<n>`.
+Checked against upstream at **`v1.15.0`**, the pinned version; `U:<path>#L<n>` = `https://github.com/OpenTodoApp/OpenTodo/blob/v1.15.0/<path>#L<n>`.
 
 - **Model.** "OpenTodo syncs with a field-level, last-writer-wins operation log. It is a state-based CRDT (a map of LWW registers)" (`U:docs/sync.md#L12`).
 - **Winner rule.** "For a given `(entity, entityId, field)`, an incoming op replaces the stored value when `op.ts > cur.ts OR (op.ts == cur.ts AND op.device > cur.device)`" (`U:docs/sync.md#L365-L369`). Nothing in the exchange's answer says that an op lost: `rejected` lists only refused ops, and a losing op is stored and acknowledged like any other (`U:docs/sync.md#L443`: "`INSERT OR IGNORE` the others into `ops` … and upsert `scope_fields` under the winner rule").
@@ -597,7 +604,7 @@ The entry points are the assistant composer and the command palette entry "Rambl
 
 **The upstream native apps do not call this API natively.** The iOS and Android apps are shells around the web app. The assistant "stays web inside the app" and uses the web view's session cookie (`U:mobile/README.md#L11`, `U:openspec/changes/native-surfaces/proposal.md#L34`).
 
-#### Differences between releases (installed: v1.15.0, inside the v1.5.0 → v1.17.0 row)
+#### Differences between releases (baseline v1.15.0, inside the v1.5.0 → v1.17.0 row)
 
 | Release | What changed for Ramble | Source |
 |---|---|---|
@@ -1180,7 +1187,7 @@ Each served op carries `actor`, "the author's account id" (`U:docs/sync.md#L31`)
 
 ## OpenTodo 1.20.0 compatibility check (issue #25)
 
-> **Status:** compared on 2026-12-14 for issue #25; related checks in issues #13 and #16. This is a comparison of public upstream sources plus fixture tests. **Nothing was run against a 1.20.0 server.** The tested version stays **1.15.0**, the minimum stays **1.6.0**, and the pinned schema is unchanged. Citations `U:<path>#L<n>` in this section are upstream `OpenTodoApp/OpenTodo` at tag **`v1.20.0`** (commit `2d73ff89`), from a read-only clone [V120]. The comparison is with release 1.20.0; it says nothing about the pre-1.0 release 0.20.0, which is below the minimum.
+> **Status:** compared on 2026-12-14 for issue #25; related checks in issues #13 and #16. This is a comparison of public upstream sources plus fixture tests. On 2026-12-18 two local Dayline repositories also exercised sync, lost replies, ordering and live updates against an isolated 1.20.0 server. These checks cover part of Q15. The tested version stays **1.15.0**, the minimum stays **1.6.0**, and the pinned schema is unchanged. Citations `U:<path>#L<n>` in this section are upstream `OpenTodoApp/OpenTodo` at tag **`v1.20.0`** (commit `2d73ff89`), from a read-only clone [V120]. The comparison is with release 1.20.0; it says nothing about the pre-1.0 release 0.20.0, which is below the minimum.
 
 ### What was compared
 
@@ -1198,7 +1205,7 @@ Each served op carries `actor`, "the author's account id" (`U:docs/sync.md#L31`)
 - **Operations this client calls**, compared field by field: `GET /api/v1/health`, `GET /api/v1/me`, `GET` and `POST /api/v1/tasks`, `PATCH` and `DELETE /api/v1/tasks/{id}`, `GET /api/v1/projects`, `POST /api/v1/sync`, `GET /api/v1/sync/events`, `POST /api/v1/quick-add/parse`. Nothing was removed; what differs was added (`time_format` on `me`; four task fields on `POST` and `PATCH`; `kind` on the members of `memberships` and `workspaces` in the sync answer). The client's other routes (labels, sections, place search, profile, profile pictures) were checked for existence only.
 - **`docs/sync.md`:** the only differences are three comment rows (`note_id`, `anchor`, `resolved_at`), a paragraph about the web app's tabs and the Presence bullet. It does not list `note.shelved_at`, `resurface` or `comment.visibility`; those are in the recorded surface, in `U:internal/sync/ops.go` and in the CHANGELOG. It still says: "A client that receives an op for an entity it does not know (an older build talking to a newer server) ignores it without failing the batch; the cursor still advances" (`U:docs/sync.md#L186`).
 
-Not compared: how the route handlers behave beyond what these files say, and anything only a running server shows (Q15).
+The source comparison alone does not establish runtime behaviour (Q15).
 
 ### What a 1.20.0 server adds, and what this client does with it
 
@@ -1223,8 +1230,8 @@ Found while comparing: the recorded surface at v1.15.0 already lists `project.no
 
 ### Access changes (evidence for issue #16)
 
-- **Removal from a workspace (1.20.0, security).** "Removing someone from a workspace also ends their access to its sub-projects. A sub-project that is in the workspace through its parent kept a direct share with the removed person" [CL 1.20.0]. So a server before 1.20.0 keeps listing such a sub-project in the removed person's `memberships`, and a 1.20.0 server does not.
-- **What this client does.** It has no access rule of its own. Every exchange's `memberships` and `workspaces` replace the stored copies, and a project it knew as shared that is no longer listed is purged with its tasks and their comments ([Teams](#teams-issue-159), [Workspaces](#workspaces-issue-196)). Against 1.20.0 the project and its sub-project leave together; against an earlier server the sub-project and its tasks stay for as long as that server lists it, and leave on the first exchange after the upgrade. Nothing is written in either case.
+- **Removal from a workspace (1.20.0, security).** "Removing someone from a workspace also ends their access to its sub-projects. A sub-project that is in the workspace through its parent kept a direct share with the removed person" [CL 1.20.0]. This describes a removal performed on that release. A version number alone cannot confirm a change in membership.
+- **What this client does.** It has no access rule of its own. Every exchange's `memberships` and `workspaces` replace the stored copies, and a project it knew as shared that is no longer listed is purged with its tasks and their comments ([Teams](#teams-issue-159), [Workspaces](#workspaces-issue-196)). Check each project independently, including after a server upgrade. A listed sub-project remains accessible until the server omits its membership. Dayline removes its local data on that exchange without sending any writes.
 - **Deactivated accounts (1.20.0).** "Nothing writes in a deactivated account's name any more": this is about server-side writes (routines, reminders, connections) [CL 1.20.0]. What a device of a deactivated account is answered is **unknown → server**.
 - **Agent accounts (1.18.0, 1.20.0).** "Only an agent account's owner can add it to a project or a workspace, also by its address" [CL 1.20.0]. Server side; this client adds no members.
 
@@ -1238,11 +1245,11 @@ Everything is invented: the fictional accounts Ada, Bela and the agent account "
 | Comments on a note stay out of task conversations | `OpenTodoSyncTests/Server120CompatibilityTests`, `noteCommentsStayOutOfTaskConversations`: a thread on a note (with `anchor`, a reply, `resolved_at`, and one comment carrying the default `task_id` `""`) beside a task comment; only the task comment is a row and only it is signalled |
 | Unfamiliar entities, fields and events do not break sync | Same suite, `unfamiliarEntitiesAndFields` (over several pages, cursor at the end, registers equal to the server's, nothing written); for events, `presenceEvents` in the API suite |
 | Unsupported fields survive unrelated edits | Same suite, `unmodelledFieldsSurviveUnrelatedEdits`: after a new title, a priority and a completion only those three fields are sent, every other register on the server is unchanged, and a restored server gets them all back |
-| Workspace access changes, sub-projects included | Same suite, `agentMembersAndSubProjects` (no e-mail address stored), `workspaceRemovalEndsSubProjectAccess` (1.20.0) and `earlierServersKeepTheSubProjectShare` (before 1.20.0, then upgraded) |
+| Workspace access changes, sub-projects included | Same suite, `agentMembersAndSubProjects` (no e-mail address stored), `workspaceRemovalEndsSubProjectAccess` (1.20.0) and `subProjectFollowsMembership` (independent grants across a version change, followed by an explicit revocation) |
 
 ### Result
 
-- **Tested version: unchanged, 1.15.0.** The comparison found only additions, and the fixture tests show that this client reads them. That is not a run against a 1.20.0 server, so `ServerVersion.testedBaseline` stays 1.15.0 and a server reporting 1.20.0 is "newer than tested" (`ServerCompatibility`). Raising it needs the compatibility checks to pass against a real 1.20.0 server (Q15) and, with it, the 1.20.0 schema pinned by the [Pinning procedure](#pinning-procedure).
+- **Tested version: unchanged, 1.15.0.** The comparison found only additions, and the fixture tests show that this client reads them. Local live checks covered only a subset of the protocol, so `ServerVersion.testedBaseline` stays 1.15.0 and a server reporting 1.20.0 is "newer than tested" (`ServerCompatibility`). Raising it needs the compatibility checks to pass against a real 1.20.0 server (Q15) and, with it, the 1.20.0 schema pinned by the [Pinning procedure](#pinning-procedure).
 - **Minimum: unchanged, 1.6.0, and independent of the tested version.** Nothing found here is needed from a server; every addition is ignored or kept. A later tested version would not move the minimum.
 - **Pinned schema: unchanged.**
 - **Existing baseline:** the package's tests against the v1.15.0 contract are unchanged and run in the same CI job.
@@ -1267,7 +1274,7 @@ Everything is invented: the fictional accounts Ada, Bela and the agent account "
 | Q12 | Why is there no `v1.12.0` tag although 1.12.0 is in the CHANGELOG as released? | Only matters if the owner runs 1.12.0: pin from the server's `/api/v1/openapi.json` instead. | upstream |
 | Q13 | With Access mode B (D4), will the owner bypass `/api/v1/health`, `/healthz` and `/api/v1/openapi.json` in Access, or must the app sign in to Access before it can even read the version? | Order of the sign-in probe (cloudflare.md). | owner / WP-05 |
 | Q14 | Is `OPENTODO_PUSH` on and is the Apple relay switch on? | WP-06. | owner |
-| Q15 | Does the client behave against a real 1.20.0 server as the fixtures say ([OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25))? | Until a run against such a server passes, the tested version stays 1.15.0 and a 1.20.0 server reads as "newer than tested". | server (owner, after an upgrade; test account, WP-05) |
+| Q15 | Does the client behave against a real 1.20.0 server as the fixtures say ([OpenTodo 1.20.0 compatibility check](#opentodo-1200-compatibility-check-issue-25))? | The local two-client check covered part of this matrix. Until the rest is verified, the tested version stays 1.15.0 and a 1.20.0 server reads as "newer than tested". | server (owner, after an upgrade; test account, WP-05) |
 | Q16 | Does a 1.20.0 server ever serve a `comment.task_id` op for a comment on a note (its schema default is `""`), and does it purge a note's comments with the note? | The client shows a comment only under a task ID that is not empty, so either answer keeps such comments out of task conversations; the fixtures cover both forms. | upstream / server |
 
 **On Ramble open question 8 (addressed to WP-04):** per WP-07, a change set's `patch` holds sync op-schema field values. Those field names and value kinds are the op schema in section 3 (authoritative list: [SURF] `ops.task`, `ops.project`, `ops.label`, `ops.section`). How they enter this app's outbox depends on Q4 (full sync engine or hybrid).

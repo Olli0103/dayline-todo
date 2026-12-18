@@ -1,3 +1,4 @@
+import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
@@ -8,9 +9,10 @@ import SwiftUI
 /// against the catalog.
 enum StructureText {
     /// What Undo and VoiceOver say after a change: "Project added: Garden". The same keys
-    /// as ``UndoActionText``.
+    /// as ``UndoActionText``. An encrypted name is said as its placeholder ("Project deleted:
+    /// Encrypted project", issue #32).
     static func undo(_ change: StructureUndo) -> String {
-        let name = change.name
+        let name = StructureNamePresentation.text(StructureNameKind(change.kind), change.name)
         return switch (change.kind, change.change) {
         case (.project, .added): String(localized: "Project added: \(name)", table: "Structure")
         case (.project, .changed): String(localized: "Project changed: \(name)", table: "Structure")
@@ -25,6 +27,12 @@ enum StructureText {
         case (.label, .deleted): String(localized: "Label deleted: \(name)", table: "Structure")
         case (.label, .moved): String(localized: "Label moved: \(name)", table: "Structure")
         }
+    }
+
+    /// A name as Undo and VoiceOver say it: an encrypted one is its placeholder ("Encrypted
+    /// project", issue #32). For ``UndoAction/showingNames(_:)``.
+    static func shownName(_ kind: StructureUndo.Kind, _ name: String) -> String {
+        StructureNamePresentation.text(StructureNameKind(kind), name)
     }
 
     /// The Mac's Edit › Undo name: "Undo Add Project".
@@ -64,19 +72,26 @@ enum StructureText {
         return sentences.joined(separator: " ")
     }
 
-    /// Why a change was not made.
-    static func failure(_ failure: StructureFailure) -> String {
+    /// Why a change was not made. ``StructureFailure/encrypted`` is about a name (issue #32),
+    /// unless `isAboutNote`: Add to Note's note (issue #321).
+    static func failure(_ failure: StructureFailure, isAboutNote: Bool = false) -> String {
         switch failure {
         case .emptyName: String(localized: "Enter a name.", table: "Structure")
-        case let .labelExists(name): String(localized: "A label named “\(name)” already exists.", table: "Structure")
+        case let .labelExists(name):
+            String(
+                localized: "A label named “\(StructureNamePresentation.text(.label, name))” already exists.",
+                table: "Structure")
         case .notAllowed:
             String(localized: "Your role in this shared project doesn't allow this change.", table: "Structure")
         case .cannotMoveTask: String(localized: "The task can't move there.", table: "Structure")
         case .cannotMove: String(localized: "It can't move any further.", table: "Structure")
         case .notFound: String(localized: "It's no longer there. It may have been deleted on another device.", table: "Structure")
         case .tooLong: String(localized: "The text is too long to add.", table: "Structure")
-        case .encrypted:
+        case .encrypted where isAboutNote:
             String(localized: "This note is end-to-end encrypted. Add to it in the OpenTodo web app.", table: "Structure")
+        case .encrypted: StructureNamePresentation.explanation()
+        case .reservedName:
+            String(localized: "This name starts like encrypted text. Choose a different beginning.", table: "Structure")
         case .notSaved: String(localized: "The change couldn't be saved on this device.", table: "Structure")
         }
     }
@@ -97,6 +112,17 @@ enum StructureText {
         case "#ec4899": String(localized: "Pink", table: "Structure")
         case "#64748b": String(localized: "Slate", table: "Structure")
         default: hex
+        }
+    }
+}
+
+extension StructureNameKind {
+    /// The kind of item a structure change is about.
+    init(_ kind: StructureUndo.Kind) {
+        switch kind {
+        case .project: self = .project
+        case .section: self = .section
+        case .label: self = .label
         }
     }
 }

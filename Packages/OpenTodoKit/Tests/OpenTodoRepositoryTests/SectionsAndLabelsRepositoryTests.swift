@@ -155,7 +155,7 @@ struct SectionsAndLabelsRepositoryTests {
 
         await h.repository.refresh()
 
-        #expect(h.server.requests == ["POST /api/v1/sync"])
+        #expect(h.server.requests == ["GET /api/v1/health", "POST /api/v1/sync"])
         let sections = await firstValue(from: h.repository.sections("p")) { $0.count == 2 }
         #expect(
             sections == [

@@ -166,7 +166,7 @@ struct TaskRowMoveSheet: View {
                     HStack(alignment: .firstTextBaseline) {
                         Label {
                             if let name = option.name {
-                                Text(verbatim: name)
+                                Text(projectName: name)
                             } else {
                                 Text("No Project", tableName: "RowActions")
                             }

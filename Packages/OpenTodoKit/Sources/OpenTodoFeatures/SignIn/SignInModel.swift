@@ -102,6 +102,10 @@ public final class SignInModel {
     public private(set) var connectionMode: ConnectionMode?
     /// Set when the flow is ``Step/done``.
     public private(set) var result: SignInResult?
+    /// Explain the limits before the gate stores credentials or begins the first sync.
+    public private(set) var showsEncryptionNotice = false
+    /// The gate can still be counting unsent changes for an account switch.
+    private var handedOff = false
     /// Where the latest Access login ran or runs (mode B): the web view or the system
     /// browser. The screen shows progress on that button; "Sign in", "Sign in with another
     /// account" and Retry use it again, and the account remembers it for "Sign in again".
@@ -171,7 +175,9 @@ public final class SignInModel {
         }
     }
 
-    public var canGoBack: Bool { !history.isEmpty && !isWorking && step != .done }
+    public var canGoBack: Bool {
+        !history.isEmpty && !isWorking && !handedOff && (step != .done || showsEncryptionNotice)
+    }
 
     /// What the user can do about the current ``error``, most important first, in the
     /// design system's order (`ErrorPresentation`). Empty when only going back helps.
@@ -275,6 +281,10 @@ public final class SignInModel {
     /// dropped, so they are entered again.
     public func goBack() {
         guard canGoBack, let previous = history.popLast() else { return }
+        if step == .done {
+            result = nil
+            showsEncryptionNotice = false
+        }
         show(previous)
     }
 
@@ -285,8 +295,9 @@ public final class SignInModel {
 
     /// Hands the result to ``onFinish``. Called by the done screen's button.
     public func finish() {
-        guard step == .done, let result else { return }
-        onFinish?(result)
+        guard step == .done, !handedOff, let result, let onFinish else { return }
+        handedOff = true
+        onFinish(result)
     }
 
     // MARK: Steps
@@ -410,6 +421,7 @@ public final class SignInModel {
             return
         }
         apiToken = ""
+        showsEncryptionNotice = info.encryptionEnabled == true
         result = SignInResult(
             account: SignedInAccount(
                 server: server,

@@ -95,7 +95,7 @@ struct StatusBannerView: View {
     @Environment(\.calendar) private var calendar
 
     var body: some View {
-        StatusBannerSurface(hasActions: offersRetry) {
+        StatusBannerSurface(hasActions: banner.offersRetry) {
             Label {
                 VStack(alignment: .leading, spacing: 4) {
                     title.font(.headline)
@@ -113,7 +113,7 @@ struct StatusBannerView: View {
             }
             .accessibilityElement(children: .combine)
         } actions: {
-            if offersRetry {
+            if banner.offersRetry {
                 Button(ErrorAction.retry.title(locale: locale)) {
                     Task { await retry() }
                 }
@@ -122,13 +122,6 @@ struct StatusBannerView: View {
             }
         }
         .accessibilityIdentifier("status-banner")
-    }
-
-    /// Only failed changes have an action here (``StatusBanner``); offline and
-    /// unreachable clear by themselves once the server answers again.
-    private var offersRetry: Bool {
-        if case .notSynced = banner { return true }
-        return false
     }
 
     private var title: Text {
