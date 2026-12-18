@@ -315,6 +315,22 @@ public actor FixtureRepository: Repository {
         notify()
     }
 
+    /// Gives a project, section or label `name`, as if a sync had brought another device's
+    /// name (issue #32): an end-to-end encrypted one, for example. Nothing is recorded for
+    /// undo. Another entity kind, or an ID this repository does not hold, is ignored.
+    public func receiveName(_ name: String, of entity: StructureEntity, _ id: String) {
+        let known =
+            switch entity {
+            case .project: projectList.contains { $0.id.rawValue == id } || deletedProjects[ProjectID(id)] != nil
+            case .section: sectionList.contains { $0.id.rawValue == id }
+            case .label: labelList.contains { $0.id.rawValue == id }
+            case .task, .note, .userPreferences: false
+            }
+        guard known else { return }
+        apply([FieldWrite(entity, id, "name", .string(name), previous: nil)])
+        notify()
+    }
+
     /// Sets the user's role in shared projects, as if a sync exchange had listed these
     /// memberships: each project's membership in ``team()`` gets the role (`nil`: listed
     /// without one), keeping its owner and members; a project not given keeps its own.
@@ -520,12 +536,26 @@ public actor FixtureRepository: Repository {
         guard !step.isUndone else { throw CommandError.alreadyUndone(commandID) }
         let inverse = StructurePlanner.inverse(of: step.writes, now: now())
         guard !inverse.isEmpty else { throw StructureError.nothingToUndo }
+        // Issue #32: an undo or redo never writes over a name that arrived encrypted since.
+        if inverse.contains(where: { $0.changesProtectedName(from: storedName(of: $0)) }) {
+            throw StructureError.notAllowed
+        }
         apply(inverse)
         structureSteps[commandID]?.isUndone = true
         let inverseID = CommandID.generate()
         structureSteps[inverseID] = (inverse, false)
         notify()
         return inverseID
+    }
+
+    /// The name stored now of the project, section or label `write` is about.
+    private func storedName(of write: FieldWrite) -> String? {
+        switch write.entity {
+        case .project: (projectList.first { $0.id.rawValue == write.id } ?? deletedProjects[ProjectID(write.id)])?.name
+        case .section: sectionList.first { $0.id.rawValue == write.id }?.name
+        case .label: labelList.first { $0.id.rawValue == write.id }?.name
+        case .task, .note, .userPreferences: nil
+        }
     }
 
     /// Applies structure writes to the rows.

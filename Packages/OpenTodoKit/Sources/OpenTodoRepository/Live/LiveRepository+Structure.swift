@@ -60,7 +60,10 @@ extension LiveRepository {
     /// it created goes to the trash). Always queued as ops, also when the original has not
     /// been sent yet: dropping a create's ops would leave its row behind. Writes on a
     /// project, section or label for which the server refused the change are left out
-    /// (issue #26): the refused write is not sent again.
+    /// (issue #26): the refused write is not sent again. A name that sync brought end-to-end
+    /// encrypted since is never written over (issue #32): the undo, or redo, is refused whole
+    /// in its write transaction (``LocalStructure/apply(_:commandID:now:in:)``) and stays
+    /// available.
     func undoStructure(_ commandID: CommandID) async throws -> CommandID {
         guard let step = structureSteps[commandID] else { throw CommandError.unknownCommand(commandID) }
         guard !step.isUndone else { throw CommandError.alreadyUndone(commandID) }

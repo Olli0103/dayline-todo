@@ -113,14 +113,46 @@ package enum LocalStructure {
     }
 
     /// Queues `writes` as one local change of `commandID` (one clock tick, in this order)
-    /// and derives the rows they touch.
+    /// and derives the rows they touch. Refuses the whole change first when it would change
+    /// a protected name (issue #32, ``refuseProtectedNames(_:in:)``): a change, its undo and
+    /// its redo all come here, inside their write transaction.
     package static func apply(
         _ writes: [FieldWrite], commandID: CommandID?, now: Date, in tx: any LocalStoreTransaction
     ) throws {
+        try refuseProtectedNames(writes, in: tx)
         let ops = writes.map { write in
             LocalOp(entity: entity(write), field: write.field, value: value(write.value))
         }
         try apply(ops, commandID: commandID, now: now, in: tx)
+    }
+
+    /// Throws ``StructureError/notAllowed`` when one of `writes` would change a protected
+    /// name (issue #32, ``FieldWrite/changesProtectedName(from:)``), judged against what is
+    /// stored now: the project's, section's or label's row and the winning `name` of its
+    /// registers and queued ops (refused ones left out, as ``RowMaterializer`` does). Either
+    /// one encrypted protects the name, so a value only one of them holds counts on the safe
+    /// side. Nothing is written when it throws.
+    package static func refuseProtectedNames(_ writes: [FieldWrite], in tx: any LocalStoreTransaction) throws {
+        for write in writes where write.isStructureName {
+            let row: String? =
+                switch write.entity {
+                case .project: try tx.project(ProjectID(write.id))?.name
+                case .section: try tx.section(SectionID(write.id))?.name
+                case .label: try tx.label(LabelID(write.id))?.name
+                case .task, .note, .userPreferences: nil
+                }
+            let ref = entity(write)
+            let winners = RowMaterializer.winners(
+                registers: try tx.fieldRegisters(of: ref).filter { $0.field == write.field },
+                pending: try tx.pendingOps(.entity(ref), limit: nil).filter { $0.field == write.field })
+            let synced = winners[write.field].flatMap { try? JSONDecoder().decode(String.self, from: $0.value) }
+            let stored = [row, synced].compactMap { $0 }
+            let changes =
+                stored.isEmpty
+                ? write.changesProtectedName(from: nil)
+                : stored.contains { write.changesProtectedName(from: $0) }
+            if changes { throw StructureError.notAllowed }
+        }
     }
 
     /// Queues a set of field ops together and materializes their touched rows.
