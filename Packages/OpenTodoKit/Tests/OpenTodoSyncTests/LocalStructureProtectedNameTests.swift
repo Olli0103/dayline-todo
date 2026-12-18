@@ -81,6 +81,47 @@ struct LocalStructureProtectedNameTests {
         #expect(try await store.write { try RefusedStructureChanges.changes(in: $0) }.isEmpty)
     }
 
+    @Test("Only the original account offers its offline name after a restart")
+    func accountChange() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = directory.appendingPathComponent("a.sqlite")
+        let second = directory.appendingPathComponent("b.sqlite")
+        let command = CommandID.generate()
+        // Same project and command identifiers on purpose. Only A receives the encrypted name.
+        for file in [first, second] {
+            let store = try SQLiteLocalStore(fileURL: file)
+            let isFirst = file == first
+            let plan = try await store.write { tx in
+                try tx.upsertProject(Project(id: "p", name: "Home"))
+                let rename = FieldWrite(
+                    .project, "p", "name", .string(isFirst ? "House" : "Flat"), previous: .string("Home"))
+                try LocalStructure.apply([rename], commandID: command, now: Self.now, in: tx)
+                if isFirst {
+                    _ = try tx.recordFieldRegister(
+                        FieldRegister(
+                            entity: .project("p"), field: "name", value: JSONEncoder().encode(Self.sealed),
+                            ts: 5, device: "web-device"))
+                }
+                return try ExchangePlan.prepare(in: tx, opLimit: 500, byteLimit: .max, timeZone: .gmt, now: Self.now)
+            }
+            if isFirst {
+                #expect(plan.sent.isEmpty)
+            } else {
+                let expected = try JSONEncoder().encode("Flat")
+                #expect(plan.sent.map(\.value) == [expected])
+                let notices = try await store.write { try RefusedStructureChanges.changes(in: $0) }
+                #expect(notices.isEmpty)
+            }
+        }
+        let reopened = try SQLiteLocalStore(fileURL: first)
+        let notices = try await reopened.write { try RefusedStructureChanges.changes(in: $0) }
+        #expect(notices.map(\.name) == ["House"])
+        #expect(notices.map(\.currentName) == [Self.sealed])
+        #expect(try await reopened.pendingOps(.all, limit: nil).isEmpty)
+    }
+
     @Test("An upload boundary cannot split a stopped rename from its colour", arguments: Kind.allCases)
     func protectedBatchBoundary(kind: Kind) async throws {
         let store = try await store(kind)
