@@ -19,7 +19,7 @@ Wird etwas nicht synchronisiert, zeigt Dayline über deiner Liste eine Meldung. 
 
 ## Die Serverversion ist zu alt
 
-Dayline prüft die OpenTodo-Version erneut, sobald die Verbindung wieder da ist. Meldet der Server eine Version vor 1.6.0, bleiben deine ausstehenden Änderungen auf diesem Gerät. Bitte den Serverbetreiber, OpenTodo zu aktualisieren. Wähle danach **Jetzt synchronisieren**.
+Dayline prüft die OpenTodo-Version erneut, sobald die Verbindung wieder da ist. Meldet der Server eine Version vor 1.6.0, bleiben deine ausstehenden Änderungen auf diesem Gerät. Bitte den Serverbetreiber, OpenTodo zu aktualisieren. Wähle danach **Erneut versuchen** im Hinweis oder **Jetzt synchronisieren** in den Einstellungen.
 
 ## Namensänderung nicht synchronisiert
 

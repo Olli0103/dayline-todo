@@ -277,6 +277,17 @@ The OpenTodo sync protocol reports no conflicts, so this client has no screen th
 
 ### Sync triggers and background sync (issue #156)
 
+**Version checks (#31).** Each live repository gives its own client to `SyncEngine` for `GET /api/v1/health`. The engine checks before planning its first exchange, after `networkAvailable`, after losing contact (offline, certificate, tunnel, timeout or server failure) and before replay after a generation change. A successful result covers later pages and runs on this connection. A foreground event or live hint alone does not force another probe. A reconnect invalidates an answer still in flight. The queued run checks the new connection before sending anything.
+
+| Result | Sync and recovery |
+| --- | --- |
+| Supported, newer than tested, or an unversioned build | Proceed as at sign-in. |
+| Below 1.6.0 or no health route | Leave the cursor and outstanding changes in place. Polls and edits do not retry the check. Retry, Sync Now, reconnect or relaunch to check again. |
+| Connection failure or rate limit | Stop before sending. Apply the same bounded retry policy and persisted Retry-After as for an exchange. An unavailable keychain or cancellation also stops the attempt. |
+| Access or token error | The normal authenticated exchange handles sign-in and held changes. A previously blocked server stays blocked if a login page or challenge prevents rechecking its version. |
+
+Series actions from the app and Watch use separate occurrence endpoints. Before preparing an action on a new connection, the repository lets the serialized sync loop check the version. It checks the connection state again immediately before the REST write. A known incompatible version also blocks this route. An exchange that already reached the server can reveal a restore only in its response.
+
 `SyncScheduler` (OpenTodoFeatures) turns what the app sees into the engine's triggers: `.launch` when the account's repository opens, `.foreground` when a scene becomes active, `.periodic` every 30 s while active (5 min while the live-updates stream is connected), `.networkAvailable` when the network path comes back, `.pushHint(cursor:)` from the live-updates stream (below), and a full run for pull to refresh and ⌘R. `LiveRepository` sends `.localChange` itself. Push has no source (blocked upstream).
 
 **Background sync** (issues #156 and #377) is everything that syncs while the app is not in front. The decisions are in OpenTodoFeatures (`Sync/BackgroundSync.swift`: `BackgroundSyncSchedule`, `BackgroundSyncRequests`, `BackgroundFlush`, `BackgroundSyncLifecycle`; `Reminders/BackgroundRefresh.swift`: `BackgroundRefreshRun` and its steps) and tested on Linux; the app only reports what the system tells it (`App/Shared/Sync/AppBackgroundSync.swift`, `App/Shared/Notifications/BackgroundRefreshTask.swift`). **Nothing here is push.** The server's push relay does not accept this app (see Notifications), so a closed or suspended app learns of a change on the server only when the system runs one of its background tasks.
@@ -445,7 +456,7 @@ The API layer classifies every failure into exactly one of these cases. Every sc
 | `insufficientScope` | OpenTodo JSON 403 `insufficient_scope` (a `read` or `agent` token) or `token_restricted` (a token limited to workspaces) on `/api/v1/sync`: the token may not sync; the user pastes a Full token for all workspaces (issue #51, contract change) |
 | `rateLimited` | 429, honouring Retry-After. The sync engine sends no automatic run (poll, wake-up, network path, local change, the background flush and refresh, a change from Siri, a Shortcut or a widget, a notification's action, the sync after the Keychain could be read again on activation) before that time and keeps one retry armed for it, at most an hour away, while its retry policy has attempts left. The wait is measured on a monotonic clock and kept for the next launch, capped there at the Retry-After it came from, so a changed device clock neither ends nor stretches it. Retry, pull to refresh, ⌘R and Sync Now are not held back (issue #31) |
 | `server` | 5xx from OpenTodo itself |
-| `contract` | The response doesn't decode or is larger than the route's limit, a redirect points to another origin (never followed, no credentials sent), or the server version is below the supported minimum |
+| `contract` | The response doesn't decode or is larger than the route's limit, a redirect points to another origin (never followed, no credentials sent), or the server version is below the supported minimum. No timer retries it. For an unsupported version the list offers Retry after the server is updated. |
 
 ### Pending changes and recovery (issue #31)
 

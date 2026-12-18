@@ -126,7 +126,10 @@ Each failure gets its own message and next step:
 | Cloudflare browser challenge | "Cloudflare is blocking the app", with a short note for the server owner (WAF skip rule for the API) |
 | Token rejected | "This token isn't valid", paste again |
 | OpenTodo token or Cloudflare Access session expired | "Sign in again", naming which of the two expired. Local drafts and unsent changes are kept. |
-| Server too old or response not understood | Shows the server version and the minimum the app needs |
+| Server too old | Shows the minimum version and, when available, the reported version at sign-in. After reconnect, the list keeps local changes visible and offers Retry for use after a server update. |
+| Unreadable response | Explains that Dayline couldn't read the response. No automatic retry for this error. |
+
+When the server explicitly reports end-to-end encryption, the last sign-in step explains which text Dayline can read and how new text will be stored. People can go back before opening the account. A protected project, section or label uses a lock and a localized placeholder. Its editor explains where to rename it. Colour changes remain available. If a sync locks an open name field, the person can copy their own unfinished edit.
 
 Dayline 1.0 presents one signed-in account. Keep account identity explicit in storage, navigation and sync as we prepare for multiple servers. See the [development plan](v1-plan.md#account-isolation-before-10) for the rollout conditions.
 

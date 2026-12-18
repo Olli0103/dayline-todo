@@ -414,6 +414,28 @@ struct ServerVersionRecheckTests {
         #expect(try await outbox(device).allSatisfy { $0.status == .pending })
     }
 
+    @Test("An inconclusive health check after Retry or reconnect cannot lift a known version block")
+    func refusedUntilNewVersion() async throws {
+        let server = FakeSyncServer()
+        let device = Device("opentodo-apple:device-a")
+        let created = try await device.createTask("t", title: "Kept")
+        let check = ScriptedVersionCheck(.version("1.5.0"))
+        let engine = device.engine(server, versionCheck: check)
+        #expect(await engine.sync().outcome == .stopped(old))
+        await engine.resetFailures()
+        check.answer(.failure(.challenge(cfRay: nil)))
+        #expect(await engine.sync().outcome == .stopped(old))
+        #expect(await engine.sync(manual: false).outcome == .stopped(old))
+        #expect(check.calls == 2, "A challenge did not lift the block or restart polling")
+        check.answer(.failure(.accessExpired))
+        await engine.trigger(.networkAvailable)
+        await engine.waitUntilIdle()
+        #expect(server.requests.isEmpty)
+        check.answer(.version("1.15.0"))
+        #expect(await engine.sync().outcome == .completed)
+        #expect(server.applied == created)
+    }
+
     @Test("Credentials that cannot be read stop the run before the check sends anything")
     func unreadableCredentials() async throws {
         let server = FakeSyncServer()
@@ -475,8 +497,9 @@ struct ServerVersionRecheckTests {
         if reconnect { triggers.insert(.networkAvailable, at: 1) }
         for trigger in triggers { await engine.trigger(trigger) }
         sleeper.releaseAll()
-        #expect(await first.value.outcome == .completed)
+        #expect(await first.value.outcome == (reconnect ? .skipped : .completed))
         if reconnect {
+            #expect(server.requests.isEmpty)
             await sleeper.waitForSleepers(1)
             sleeper.releaseAll()
         }
@@ -486,6 +509,29 @@ struct ServerVersionRecheckTests {
         #expect(check.mostAtOnce == 1, "Checks never overlap")
         #expect(server.ids("task") == ["t", "u"])
         #expect(try await outbox(device).isEmpty)
+    }
+
+    @Test("A late response from the previous connection cannot authorize the next upload")
+    func reconnectToOlderDuringCheck() async throws {
+        let server = FakeSyncServer()
+        let device = Device("opentodo-apple:device-a")
+        try await device.createTask("t", title: "Kept")
+        let queued = try await outbox(device)
+        let sleeper = ManualSleeper()
+        let check = ScriptedVersionCheck(.version("1.15.0"), holdingWith: sleeper)
+        let engine = device.engine(server, versionCheck: check)
+        let first = Task { await engine.sync() }
+        await sleeper.waitForSleepers(1)
+        check.answer(.version("1.5.0"))
+        await engine.trigger(.networkAvailable)
+        sleeper.releaseAll()
+        _ = await first.value
+        await sleeper.waitForSleepers(1)
+        sleeper.releaseAll()
+        await engine.waitUntilIdle()
+        #expect(engine.currentActivity.lastError == old)
+        #expect(server.requests.isEmpty)
+        #expect(try await outbox(device) == queued)
     }
 
     @Test("A reconnect while the version of an old server is being read is not lost")

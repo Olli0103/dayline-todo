@@ -32,7 +32,7 @@ struct MacStatusBanner: View {
             .accessibilityElement(children: .combine)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if case .notSynced = banner {
+            if banner.offersRetry {
                 Button(ErrorAction.retry.title(locale: locale)) {
                     Task { await retry() }
                 }

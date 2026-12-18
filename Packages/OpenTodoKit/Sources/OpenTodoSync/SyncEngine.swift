@@ -145,7 +145,7 @@ public actor SyncEngine {
     private var serverRetryHintWrite: Task<Void, Never>?
     private var recentDiagnostics: [SyncDiagnostic] = []
     /// What the last check of the server's version found (issue #31), "The server's version".
-    private var serverCheck = ServerCheck.due
+    private var serverCheck = ServerCheck.due(previousRefusal: nil)
     /// Changes whenever the check becomes due again, so a check that was on its way then
     /// does not count for the reconnect that happened meanwhile.
     private var serverCheckEpoch = 0
@@ -265,6 +265,32 @@ public actor SyncEngine {
             report = await wait(for: next, as: caller)
         }
         return report
+    }
+
+    /// Occurrence actions use separate REST routes. If the connection has changed,
+    /// let the regular serialized sync check it before preparing an action against
+    /// the local series. Never start a parallel probe or bypass Retry-After.
+    package func checkConnectionForOccurrence() async throws {
+        guard versionCheck != nil else { return }
+        if case .due = serverCheck {
+            let report = await syncFollowingContinuations(manual: false)
+            try Task.checkCancellation()
+            guard report.outcome == .completed else {
+                throw currentActivity.lastError ?? AppError.timeout()
+            }
+        }
+        try requireCheckedConnection()
+    }
+
+    /// A reconnect while reading the series invalidates the prepared request.
+    package func requireCheckedConnection() throws {
+        try Task.checkCancellation()
+        guard versionCheck != nil else { return }
+        switch serverCheck {
+        case .passed: return
+        case let .refused(error): throw error
+        case let .due(previous): throw previous ?? currentActivity.lastError ?? AppError.timeout()
+        }
     }
 
     /// A recurrence action needs a complete pull before it can interpret a missing record.
@@ -727,7 +753,11 @@ public actor SyncEngine {
     /// Retry after a refusal).
     private func serverCheckIsDue() {
         serverCheckEpoch += 1
-        serverCheck = .due
+        switch serverCheck {
+        case .passed: serverCheck = .due(previousRefusal: nil)
+        case let .refused(error): serverCheck = .due(previousRefusal: error)
+        case .due: break
+        }
     }
 
     /// Reads the server's version when it is due (issue #31, "The server's version"):
@@ -744,8 +774,8 @@ public actor SyncEngine {
             // Known below the minimum: automatic runs neither send nor ask again.
             guard manual else { return .stopped(error) }
             refused = error
-        case .due:
-            refused = nil
+        case let .due(previousRefusal):
+            refused = previousRefusal
         }
         let epoch = serverCheckEpoch
         let verdict: ServerCheck
@@ -769,14 +799,12 @@ public actor SyncEngine {
             // An answer without a readable version (a challenge or an HTML page in front of
             // the health route, a refusal of the route): an unknown version, as at sign-in,
             // and the exchange's own answer decides. A server known to be too old stays so.
-            if let refused { return .stopped(refused) }
-            verdict = .passed
+            verdict = refused.map(ServerCheck.refused) ?? .passed
         } catch {
             // The `AuthProvider` could not produce credentials: nothing was sent.
             return .credentialsUnavailable
         }
-        // A reconnect or Retry while the check was on its way asks again next time; this run
-        // still goes by the answer it got.
+        // Only a result for the current connection may be reused.
         if serverCheckEpoch == epoch { serverCheck = verdict }
         if case let .refused(error) = verdict { return .stopped(error) }
         // Abandoned while the version was read: nothing is planned or sent.
@@ -819,7 +847,15 @@ public actor SyncEngine {
                 return (report, nil)
             }
             // Before anything is planned: a run it stops leaves the outbox as it was.
-            if let stop = await checkServerIfDue(manual: manual) {
+            let connection = serverCheckEpoch
+            let stop = await checkServerIfDue(manual: manual)
+            guard versionCheck == nil || connection == serverCheckEpoch else {
+                // A reconnect already queued a fresh run. Never send on its connection
+                // using a verdict (or a retry deadline) for the previous one.
+                report.outcome = .skipped
+                return (report, nil)
+            }
+            if let stop {
                 report.outcome = stop
                 return (report, nil)
             }
@@ -839,6 +875,11 @@ public actor SyncEngine {
             if Task.isCancelled {
                 // Abandoned while the batch was planned: it waits in the outbox with its IDs.
                 report.outcome = .cancelled
+                return (report, nil)
+            }
+            guard versionCheck == nil || connection == serverCheckEpoch else {
+                // The store suspended the actor. A later run reuses the same op IDs.
+                report.outcome = .skipped
                 return (report, nil)
             }
             report.diagnostics += plan.caughtUp + plan.unsendable
@@ -1107,7 +1148,7 @@ private struct RunProgress {
 private enum ServerCheck {
     /// To be read before the next exchange: never read by this engine, or a reconnect,
     /// a restore or Retry since.
-    case due
+    case due(previousRefusal: AppError?)
     /// Supported, newer than tested, or unknown: exchanges go on until it is due again.
     case passed
     /// Below the supported minimum (`contract(serverVersion:minimumVersion:)`): automatic

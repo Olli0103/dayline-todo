@@ -19,7 +19,7 @@ When something isn't synced, Dayline shows a message above your list. Start with
 
 ## The server version is too old
 
-Dayline checks the OpenTodo version again when you reconnect. If the server reports a version earlier than 1.6.0, your pending changes stay on this device. Ask the server owner to update OpenTodo, then choose **Sync Now**.
+Dayline checks the OpenTodo version again when you reconnect. If the server reports a version earlier than 1.6.0, your pending changes stay on this device. Ask the server owner to update OpenTodo, then choose **Retry** in the message or **Sync Now** in Settings.
 
 ## Name change not synced
 
