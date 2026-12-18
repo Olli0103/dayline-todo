@@ -445,7 +445,7 @@ Request descriptions show the HTTP method, a fixed name for a known API route, a
 
 The test server is only reachable through a **Cloudflare Tunnel**, possibly with **Cloudflare Access** in front. The app supports that from v1. Full details: [cloudflare.md](cloudflare.md).
 
-- **Local servers (issue #344).** An address without a scheme uses HTTPS. Explicit HTTP accepts localhost, names ending in `.local`, canonical RFC 1918 or loopback IPv4, and bracketed loopback, link-local or unique-local IPv6. Sign-in warns before sending the token, and Settings marks the connection as unencrypted. Accounts retain the scheme and non-default port. API calls and event streams can send only the OpenTodo bearer token to that HTTP origin. Cloudflare Access requires HTTPS. The Watch receives its data over WatchConnectivity and has no server credentials.
+- **Local servers (issue #344).** An address without a scheme uses HTTPS. Explicit HTTP accepts localhost, names ending in `.local`, canonical RFC 1918 or loopback IPv4, and bracketed loopback, link-local or unique-local IPv6. The token step requires explicit consent for that HTTP server before sending the token. Returning to the address step clears consent. Settings marks the saved connection as unencrypted. Accounts retain the scheme and non-default port. API calls and event streams can send only the OpenTodo bearer token to that HTTP origin. Cloudflare Access requires HTTPS. The Watch receives its data over WatchConnectivity and has no server credentials.
 - **OpenTodo token:** the user creates an API token in the OpenTodo web app and pastes it into the app. There is no third-party OAuth.
 - **Cloudflare credential:** depends on the server profile's connection mode:
   - **A.** tunnel only: none
