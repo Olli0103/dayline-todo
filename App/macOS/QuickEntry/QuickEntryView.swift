@@ -41,22 +41,28 @@ extension View {
 
 private struct QuickEntrySurface: ViewModifier {
     let room: QuickEntryRoom
+    @State private var contentHeight: CGFloat?
 
     func body(content: Content) -> some View {
-        // A scroll view is as tall as its content until a smaller height is proposed, so
-        // the panel still takes its content's height (`NSHostingController.sizingOptions`).
+        // The text editor receives the draft after the panel's initial fitting pass.
+        // Measure the document independently of the viewport, so a change in wrapping
+        // updates the hosting controller's size even when the scroll view already fits.
         ScrollView {
             content
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.height.rounded(.up)
+                } action: { height in
+                    if height > 0 { contentHeight = height }
+                }
         }
         .scrollBounceBehavior(.basedOnSize)
-        // The title starts under the hidden title bar; no edge effect may soften it there.
+        // Keep the first line of the title legible at the top edge of the panel.
         .scrollEdgeEffectHidden(true, for: .all)
         .frame(width: min(QuickEntryView.width, room.maxSize.width))
+        .frame(height: contentHeight.map { min($0, room.maxSize.height) })
         .frame(maxHeight: room.maxSize.height)
         // Glass; opaque with Reduce Transparency, outlined with Increase Contrast (#413).
         .controlSurface(in: .rect(cornerRadius: Radius.large))
-        // The panel's title bar is hidden and transparent; the glass fills it too.
-        .ignoresSafeArea()
     }
 }
 #endif

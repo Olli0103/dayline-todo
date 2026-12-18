@@ -44,11 +44,9 @@ import SwiftUI
 ///   app" (`NSWindow.StyleMask.nonactivatingPanel`). It is made key without
 ///   activating OpenTodo, so typing goes to it while the app the user was in stays
 ///   active, and closing it leaves the keyboard focus there; the main window is not
-///   brought forward. The panel is titled (title bar hidden), because AppKit only lets
-///   titled windows become key by default (`NSWindow.canBecomeKey`: "true if the
-///   window's style mask includes the titled flag"), and because a titled window with
-///   OpenTodo as owner is what `screencapture -l <window id>` and UI tests find
-///   (ux-concept §8, F5). Panels hide when their app deactivates unless told otherwise
+///   brought forward. The borderless panel opts into keyboard focus (`canBecomeKey`).
+///   It keeps its window title and accessibility identifier for UI tests and window
+///   capture (ux-concept §8, F5). Panels hide when their app deactivates unless told otherwise
 ///   (`NSWindow.hidesOnDeactivate`: "the default value for NSPanel is true"), so it is
 ///   switched off: the panel is shown while another app is active. Hiding the app (⌘H)
 ///   hides every window that can hide (`NSWindow.canHide`), and the shortcut would then
@@ -126,6 +124,12 @@ final class QuickEntryController {
         self.shortcut = shortcut
         self.screens = screens
         bridge.onRepositoryChange = { [weak self] in self?.repositoryDidChange() }
+    }
+
+    isolated deinit {
+        let center = NotificationCenter.default
+        if let resignKeyObserver { center.removeObserver(resignKeyObserver) }
+        for observer in frameObservers { center.removeObserver(observer) }
     }
 
     private convenience init() {
@@ -309,17 +313,14 @@ final class QuickEntryController {
     private func makePanel() -> NSPanel {
         let panel = QuickEntryPanel(
             contentRect: NSRect(x: 0, y: 0, width: QuickEntryView.width, height: 160),
-            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+            // A hidden title bar still adds to the hosting controller's minimum
+            // window size. This panel has no chrome and uses its full frame.
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true)
         panel.title = String(localized: "Quick Entry", table: "QuickEntry")
         panel.identifier = NSUserInterfaceItemIdentifier(Self.panelIdentifier)
         panel.setAccessibilityIdentifier(Self.panelIdentifier)
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            panel.standardWindowButton(button)?.isHidden = true
-        }
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.becomesKeyOnlyIfNeeded = false
@@ -423,6 +424,9 @@ final class QuickEntryController {
 /// (``MacUndoMenu``), which is not in sight while the user types here. Without typing to
 /// undo, the keys go on to Edit › Undo as before.
 final class QuickEntryPanel: NSPanel {
+    // Borderless windows need to opt in to receiving keyboard input.
+    override var canBecomeKey: Bool { true }
+
     /// What a key equivalent does to the typing.
     enum TypingUndo: Equatable {
         case undo
@@ -467,6 +471,10 @@ private final class ActivationTracker {
     private var beforeOpenTodo: NSRunningApplication?
     private var openTodoActivatedAt = Date.distantPast
     private var observer: (any NSObjectProtocol)?
+
+    isolated deinit {
+        if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    }
 
     func start() {
         if let front = NSWorkspace.shared.frontmostApplication, front != .current {

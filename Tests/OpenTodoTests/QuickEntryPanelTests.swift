@@ -35,6 +35,18 @@ struct QuickEntryPanelTests {
         let panel = try #require(controller.panel)
         #expect(panel.isVisible)
         #expect(!panel.canHide)
+        #expect(panel.canBecomeKey)
+        #expect(await eventually { panel.firstResponder is NSTextView }, "Typing reaches the title")
+        #expect(panel.accessibilityTitle() == panel.title)
+        // Verify F5 for this process's panel only, without reading other apps' windows.
+        func windowInfo() -> [String: Any]? {
+            let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(panel.windowNumber))
+            return (windows as? [[String: Any]])?.first
+        }
+        try #require(await eventually { windowInfo() != nil }, "Window \(panel.windowNumber) was ordered in")
+        let info = try #require(windowInfo())
+        #expect(info[kCGWindowName as String] as? String == panel.title)
+        #expect(info[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.floatingWindow)))
     }
 
     /// The system can start the app for the shortcut while the account's database is still
@@ -212,7 +224,7 @@ struct QuickEntryPanelTests {
     /// without, they go on to Edit › Undo (the panel doesn't take them).
     @Test func commandZUndoesTheTypingFirst() throws {
         let panel = QuickEntryPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: [.titled, .nonactivatingPanel],
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
         let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
