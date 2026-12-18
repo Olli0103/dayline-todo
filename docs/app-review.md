@@ -45,7 +45,7 @@ A draft for the maintainer, checked against the code. It is not a submission or 
 | Watch app, widgets | CA92.1 | They link `OpenTodoDesignSystem`, whose accent setting takes the app's own defaults. Release contains that type but doesn't call it there today, so this is the cautious declaration |
 | Share extension, Watch complication | None | They don't link the design system |
 
-Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources` on 2026-12-16: no file timestamp, system boot time, disk space or active keyboard API. Repeat the search when a target gains a dependency or a new system API. GRDB brings its own manifest.
+Searched in `App`, `Watch`, `Extensions` and `Packages/OpenTodoKit/Sources` on 2026-12-16: no file timestamp, system boot time, disk space or active keyboard API. Searched again on 2026-12-18: one `FileManager.attributesOfItem(atPath:)` in `SharedContainer.queuedCommandIDs(for:)` (`OpenTodoExtensionBridge`), which reads only whether the App Group's queue is a folder, never a date. Whether it needs a declaration is an [open point](#open-points-for-the-maintainer). Repeat the search when a target gains a dependency or a new system API. GRDB brings its own manifest.
 
 ## Third-party code
 
@@ -53,7 +53,7 @@ GRDB.swift is the only third-party code that ships. Settings › About › Licen
 
 ## App privacy answers
 
-What to enter under App Store Connect › App Privacy, checked against the code and the [privacy policy](../website/privacy.html) of 17 December 2026. Apple counts data as collected only when it leaves the device in a way that the developer or a third-party partner can access beyond serving the request in real time. Dayline sends data only to the server the person signs in to, which they or someone they trust runs, so the developer never receives it.
+What to enter under App Store Connect › App Privacy, checked against the code and the [privacy policy](../website/privacy.html) of 17 December 2026. Apple counts data as collected only when it leaves the device in a way that the developer or a third-party partner can access beyond serving the request in real time. Dayline sends data only to the server the person signs in to, which they or someone they trust runs, so the developer never receives it. One request goes elsewhere, and only when a server is behind Cloudflare Access and the person chooses to sign in to Access in the browser: the app then asks Cloudflare's relay (`login.cloudflareaccess.org`, or `login.fed.cloudflareaccess.org` on Cloudflare's FedRAMP platform) for the result of that login. The request carries only a public key made for this one login, and the answer is encrypted so that only the device can read it ([`AccessHandover`](../Packages/OpenTodoKit/Sources/OpenTodoFeatures/SignIn/BrowserLogin/AccessHandover.swift), privacy policy, "Signing in through Cloudflare Access"). The login itself runs in the browser, between the person, Cloudflare and the sign-in methods the server's operator chose.
 
 | Question | Answer | Why |
 | --- | --- | --- |
@@ -70,7 +70,8 @@ Update the answers and this table together when a feature starts sending anythin
 ## Open points for the maintainer
 
 - **Test account.** To let App Review try widgets, Siri, notifications and the Watch, provide a server and an API token in App Store Connect's sign-in fields. Never put them in this repository.
-- **App privacy answers.** Enter them in App Store Connect as in [App privacy answers](#app-privacy-answers). They must match the [privacy policy](../website/privacy.html) and the manifests. Only the maintainer can give them.
+- **App privacy answers.** Enter them in App Store Connect as in [App privacy answers](#app-privacy-answers). They must match the [privacy policy](../website/privacy.html) and the manifests. Only the maintainer can give them, including whether the Cloudflare relay request described there changes any answer.
+- **File timestamp declaration.** Decide whether `SharedContainer.queuedCommandIDs(for:)` needs a file timestamp reason in the manifests of the bundles that link `OpenTodoExtensionBridge`, or whether it should check the folder without `attributesOfItem(atPath:)`. Then compare the privacy report of the archive with the manifests.
 - **Caschys Blog in the demo (guideline 5.2.1).** Keep the blog operator's written consent to show the blog's name and links ready in case App Review asks.
 - **Export compliance.** The points under [What rests on judgement](release.md#what-rests-on-judgement-and-what-the-owner-confirms) are still the owner's to confirm.
-- **iPad.** The README and the release guide call iPad supported, the [roadmap](roadmap.md) lists an iPad app as later work. Settle this before choosing devices and screenshots.
+- **iPad.** The README, the release guide and the [roadmap](roadmap.md) all list iPad for version 1. Add iPad screenshots and run the iPad checks of the [release guide](release.md) on the build you submit.
