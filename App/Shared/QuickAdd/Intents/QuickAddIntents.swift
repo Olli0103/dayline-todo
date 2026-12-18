@@ -82,7 +82,7 @@ struct AddTaskIntent: AppIntent {
         // system suspends the app (WP-50).
         AppIntentBridge.shared.syncAfterWrite()
         let destination = Self.destination(
-            projectName: project?.name, isDeviceLocked: QuickAddIntentBridge.shared.isDeviceLocked())
+            projectName: project?.name, mayNameProject: QuickAddIntentBridge.shared.mayNameProject(in: target))
         let answer = Self.answer(title: draft.trimmedTitle, destination: destination, due: due)
         return .result(dialog: IntentDialog(answer))
     }
@@ -97,9 +97,9 @@ struct AddTaskIntent: AppIntent {
 
     /// The project's name only while the device is unlocked (audit R4): on a locked device
     /// Siri would read the account's project name to whoever holds it.
-    static func destination(projectName: String?, isDeviceLocked: Bool) -> Destination {
+    static func destination(projectName: String?, mayNameProject: Bool) -> Destination {
         guard let projectName else { return .inbox }
-        return isDeviceLocked ? .unnamedProject : .project(projectName)
+        return mayNameProject ? .project(projectName) : .unnamedProject
     }
 
     /// ``answer(title:destination:due:)`` with the project's name, if any.
@@ -182,9 +182,9 @@ struct ProjectEntity: AppEntity {
     let id: String
     let name: String
 
-    init(_ project: Project, owner: RouteOwner) {
+    init(_ project: Project, owner: RouteOwner, hideName: Bool = false) {
         id = ProjectRef(project.id, owner: owner).intentIdentifier
-        name = project.name
+        name = hideName ? String(localized: "Project", table: "QuickAdd") : project.name
     }
 
     var displayRepresentation: DisplayRepresentation {
@@ -196,35 +196,31 @@ struct ProjectEntityQuery: EntityQuery {
     /// Only projects picked in the account that is open now, in any of its workspaces
     /// (``ProjectShortcutQuery``).
     func entities(for identifiers: [ProjectEntity.ID]) async throws -> [ProjectEntity] {
-        guard let target = await Self.target() else { return [] }
-        let ids = IntentRouting.projects(identifiers, for: target.owner)
-        return await ProjectShortcutQuery.projects(for: ids, in: target.repository)
-            .map { ProjectEntity($0, owner: target.owner) }
+        await Self.saved(identifiers, from: .shared)
     }
 
     func suggestedEntities() async throws -> [ProjectEntity] {
-        await Self.suggestions()
+        await Self.suggestions(from: .shared)
     }
 
-    /// The projects to pick from, none while the device is locked (audit R4): Add Task runs on
-    /// the Lock Screen, and the picker would list the account's project names there. A project
-    /// a shortcut already names is still found (``entities(for:)``); Add Task then does not say
-    /// its name.
+    /// A saved shortcut can still add to the selected project while protected data is
+    /// unavailable. Carry the account-qualified identifier without giving Siri its name.
+    @MainActor
+    static func saved(_ identifiers: [String], from bridge: QuickAddIntentBridge) async -> [ProjectEntity] {
+        guard let target = await bridge.readyTarget() else { return [] }
+        let ids = IntentRouting.projects(identifiers, for: target.owner)
+        let projects = await ProjectShortcutQuery.projects(for: ids, in: target.repository)
+        guard target.isSame(as: bridge.intentTarget) else { return [] }
+        let hideName = bridge.isDeviceLocked()
+        return projects.map { ProjectEntity($0, owner: target.owner, hideName: hideName) }
+    }
+
     @MainActor
     static func suggestions(from bridge: QuickAddIntentBridge) async -> [ProjectEntity] {
-        guard !bridge.isDeviceLocked(), let target = await bridge.readyTarget() else { return [] }
-        return await ProjectShortcutQuery.suggestedProjects(in: target.repository)
-            .map { ProjectEntity($0, owner: target.owner) }
-    }
-
-    @MainActor
-    private static func suggestions() async -> [ProjectEntity] {
-        await suggestions(from: .shared)
-    }
-
-    @MainActor
-    private static func target() async -> IntentTarget? {
-        await QuickAddIntentBridge.shared.readyTarget()
+        await bridge.visibleEntities { target in
+            await ProjectShortcutQuery.suggestedProjects(in: target.repository)
+                .map { ProjectEntity($0, owner: target.owner) }
+        }
     }
 }
 

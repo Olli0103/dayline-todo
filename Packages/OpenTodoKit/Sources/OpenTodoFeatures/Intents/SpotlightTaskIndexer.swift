@@ -165,17 +165,20 @@ public final class SpotlightTaskIndexer {
             self?.indexed = [:]
             self?.onChange?()
             guard let repository else { return }
-            // The account's lists and the ends of the pauses, one at a time.
-            let (steps, input) = AsyncStream.makeStream(of: Step.self)
-            let feed = Task {
-                for await items in OpenTaskCatalog.items(of: repository) { input.yield(.items(items)) }
+            // The feed and retries share one wake-up. While Core Spotlight is busy,
+            // keep only the latest desired list, never a backlog of complete catalogs.
+            let (steps, input) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            var latest: [TaskSummary] = []
+            let feed = Task { @MainActor in
+                for await items in OpenTaskCatalog.items(of: repository) {
+                    latest = items
+                    input.yield(())
+                }
                 input.finish()
             }
             defer { feed.cancel() }
-            var latest: [TaskSummary] = []
-            for await step in steps {
+            for await _ in steps {
                 guard !Task.isCancelled, let self else { return }
-                if case let .items(items) = step { latest = items }
                 self.retry?.cancel()
                 self.retry = nil
                 let pending = await self.apply(latest, owner: owner)
@@ -188,14 +191,6 @@ public final class SpotlightTaskIndexer {
     /// Waits until the current work has ended (tests: after ``follow(_:owner:)`` with `nil`).
     public func waitUntilIdle() async {
         await current?.value
-    }
-
-    /// What the current account's work waits for.
-    private enum Step: Sendable {
-        /// The account's open tasks changed.
-        case items([TaskSummary])
-        /// A pause after a failed attempt ended.
-        case retry
     }
 
     private static func clear(_ index: any SpotlightTaskIndex, wait: Wait) async -> Bool {
@@ -215,7 +210,7 @@ public final class SpotlightTaskIndexer {
     /// Counts a failed attempt and schedules the next one, or starts counting anew once the
     /// index holds the account's latest tasks.
     /// - Parameter pending: what the attempt left to do; `nil` when nothing.
-    private func attemptEnded(leaving pending: SpotlightIndexChanges?, input: AsyncStream<Step>.Continuation) {
+    private func attemptEnded(leaving pending: SpotlightIndexChanges?, input: AsyncStream<Void>.Continuation) {
         guard let pending else {
             failedAttempts = 0
             return
@@ -225,7 +220,7 @@ public final class SpotlightTaskIndexer {
         let delay = Self.retryDelay(after: failedAttempts)
         retry = Task { [wait] in
             guard (try? await wait(delay)) != nil else { return }
-            input.yield(.retry)
+            input.yield(())
         }
     }
 

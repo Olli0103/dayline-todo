@@ -282,15 +282,21 @@ public struct SharedContainer: Hashable, Sendable {
 
     /// Asks the app to open `place` (the latest request wins).
     public func requestOpen(_ place: SharedOpenRequest.Place, at date: Date) throws {
-        try write(ExtensionCoder.encode(SharedOpenRequest(place: place, requestedAt: date)), to: openRequestFile)
+        let data = try ExtensionCoder.encode(SharedOpenRequest(place: place, requestedAt: date))
+        try withQueueLock { try write(data, to: openRequestFile) }
     }
 
     /// Takes the waiting request; it is gone afterwards. `nil` when there is none, or it is
     /// not fresh at `now` (``SharedOpenRequest/isFresh(at:)``).
     public func takeOpenRequest(now: Date) -> SharedOpenRequest? {
-        guard let data = try? Data(contentsOf: openRequestFile) else { return nil }
-        try? FileManager.default.removeItem(at: openRequestFile)
-        guard Self.version(of: data) == ExtensionSchema.version,
+        // Claim the same file we read. A concurrent control must not lose its replacement
+        // request, and a request that could not be removed must not be opened twice.
+        let claimed = try? withQueueLock {
+            let data = try Data(contentsOf: openRequestFile)
+            try FileManager.default.removeItem(at: openRequestFile)
+            return data
+        }
+        guard let data = claimed, Self.version(of: data) == ExtensionSchema.version,
             let request = try? ExtensionCoder.decode(SharedOpenRequest.self, from: data), request.isFresh(at: now)
         else { return nil }
         return request

@@ -230,6 +230,22 @@ struct SharedContainerTests {
         #expect(container.takeOpenRequest(now: referenceNow) == nil, "A stale request is discarded")
     }
 
+    @Test("An open request survives a failed claim and cannot be replaced without the lock")
+    func cannotClaimOpenRequest() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.requestOpen(.quickAdd, at: referenceNow)
+        try SharedContainerWidgetCleanupTests.blockWrites(container, true)
+        #expect(container.takeOpenRequest(now: referenceNow) == nil)
+        #expect(throws: SharedContainerError.lockUnavailable) {
+            try container.requestOpen(.quickAdd, at: referenceNow.addingTimeInterval(1))
+        }
+        try SharedContainerWidgetCleanupTests.blockWrites(container, false)
+        #expect(container.takeOpenRequest(now: referenceNow)?.requestedAt == referenceNow)
+        #expect(container.takeOpenRequest(now: referenceNow) == nil)
+    }
+
     @Test("Reset leaves the signed-out state and nothing queued")
     func reset() throws {
         let temporary = TemporaryContainer()
