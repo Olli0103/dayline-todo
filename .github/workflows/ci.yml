@@ -56,6 +56,7 @@ jobs:
             /.github/dependabot.yml
             /scripts/release/changelog.py
             /scripts/ci/
+            /OpenTodo.xcodeproj/xcshareddata/xcschemes/OpenTodoReleaseUI.xcscheme
             /Tests/OpenTodoUITests/*.swift
             wrangler.jsonc
             website/changelog.html

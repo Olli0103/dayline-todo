@@ -144,19 +144,19 @@
         }
       }
     },
-    "Opens Dayline on your Apple Watch to dictate a task." : {
+    "Opens Dayline to dictate a task." : {
       "comment" : "Description of the Watch's New Task control's action.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffnet Dayline auf deiner Apple Watch, um eine Aufgabe zu diktieren."
+            "value" : "Öffnet Dayline, um eine Aufgabe zu diktieren."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Opens Dayline on your Apple Watch to dictate a task."
+            "value" : "Opens Dayline to dictate a task."
           }
         }
       }

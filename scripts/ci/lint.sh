@@ -14,7 +14,8 @@
 # on merge conflict markers left in any tracked file (one reached docs/ on main once), on
 # a workflow job that runs on a self-hosted runner without the fork guard (issue #260), on
 # a UI test class outside a top-level `#if os(iOS)` or `#if os(macOS)` block (issue #224), and
-# on `accentColor` in the app's and the Watch's code (issue #319).
+# on `accentColor` in the app's and the Watch's code (issue #319), and on an App Intent text that
+# contains "Apple", which App Store Connect refuses after the upload (ITMS-90626; intent_texts.py).
 #
 # Usage: scripts/ci/lint.sh            (from anywhere; needs `swift format`, Swift 6 toolchains ship it)
 #        LINT_LAYOUT=strict scripts/ci/lint.sh
@@ -114,6 +115,11 @@ if [[ -n "$accent_findings" ]]; then
     fi
 fi
 
+# App Intent texts with "Apple": App Store Connect refuses the build after the upload
+# (ITMS-90626, TestFlight build 20261218.350), so they fail here (scripts/ci/intent_texts.py).
+intent_status=0
+python3 scripts/ci/intent_texts.py || intent_status=$?
+
 # Shared components migrated to the design-system grid. Zero is deliberate adjacency,
 # and hit targets or pixel corrections are metrics, not stack spacing or content insets.
 design_components='Packages/OpenTodoKit/Sources/OpenTodoDesignSystem/Components'
@@ -201,7 +207,7 @@ if [[ $status -ne 0 && -z "$blocking" && -z "$layout" ]]; then
 fi
 
 if [[ -n "$blocking" || -n "$launch_findings" || -n "$conflict_findings" || -n "$runner_findings" || -n "$ui_platform_findings" \
-    || -n "$accent_findings" || -n "$spacing_findings" ]]; then
+    || -n "$accent_findings" || -n "$spacing_findings" || $intent_status -ne 0 ]]; then
     exit 1
 fi
 if [[ -n "$layout" && "${LINT_LAYOUT:-advisory}" == "strict" ]]; then
