@@ -1,27 +1,158 @@
-Dayline build 20261216.1053 (iPhone, iPad, Mac, Apple Watch)
+Dayline build 20261218.635 (iPhone, iPad, Mac, Apple Watch)
 
 NEW IN THIS BUILD
-- Dayline now runs natively on iPad. Resize the window to switch between the sidebar and tabs.
-- Expand subtasks, add tasks inside project sections and see progress across projects.
-- Archive and restore projects. Find labels, activity reports, missed notifications and searchable help.
-- Choose sidebar icons, task text size and completion sounds in Appearance.
-- Compare conflicting task notes and recover from interrupted offline sync.
+- Explore Caschys Blog alongside everyday tasks in the English and German demo.
+- A long press on Dayline's icon on iPhone and iPad offers Add Task, Today with the number of open tasks, and Upcoming. App Store versions also offer Report a Problem.
+- On iPad, the open task shows beside its list, Dayline's commands are in the menu bar, and a task can open in a window of its own.
+- On iPad, pressing Esc in a list closes the open task.
+- The Apple Watch face shows your open tasks for today: how many there are, the next ones, or a single line, depending on the complication.
+- Around a task's due time, the Smart Stack on Apple Watch shows it.
+- A New Task control for the Apple Watch's Control Center and Action Button opens dictation.
+- On Apple Watch, tasks you dictate before your iPhone is signed in are listed as "Not assigned yet" until you choose where they go, and can be deleted.
+- On the Mac, File › Print prints the list in the window, with due dates, projects and subtasks.
+- On the Mac, the Services menu sends selected tasks to other apps as text.
+- On the Mac, Services › New Task in Dayline makes a task from text selected in any app, with the first line as its title and the rest in its notes.
+- Dayline can open when you log in to your Mac: turn on Open at Login in Settings › Shortcuts & Siri.
+- The Mac's Dock menu offers New Task, Today, Upcoming and Inbox.
+- On the Mac, Copy, Delete, Move Up, Move Down and the project commands are in the menu bar.
+- With Button Shapes turned on, Undo, the add button beside it and a section's Add Task show a button shape.
+- Settings › Privacy and the welcome screen link to the privacy policy, and Settings › About shows the licence of the open-source code Dayline uses.
+- Dayline preserves unfinished edits, handles calendar and time zone changes more reliably, and supports working with tasks side by side on iPad.
+- Dayline starts saving as soon as you check off a task and confirms success after the change is saved.
+- The Today widget keeps text at your chosen size with stronger contrast and never cuts off its heading or the number of other tasks.
+- Tinted and clear Home Screens show the priority of important tasks in the Today widget.
+- The widget gallery shows its sample tasks in your language, and the Today widget keeps words whole when they fit on a line.
+- Apple Watch hides task titles in Always On and uses Dayline's accent colour.
+- The Cloudflare Access step now offers Continue in Browser, which works with every sign-in method of your server, including passkeys and your own identity provider.
+- The demo, the licence notes and the privacy policy now describe Dayline accurately.
+- Text you are typing into a task's title, notes, a subtask or a comment is kept when Dayline quits or goes to the background, and comes back when you open the task again. On the Mac, Quit asks first if something could be neither saved nor kept.
+- Dayline follows a time zone change while it is running: lists, counts, sync and snoozed reminders move to the new zone.
+- Apple Watch and the widgets now cover the next seven days, move tasks into Today on their day, and say "As of" when their data is old. The Watch asks your iPhone for new data when its own is old.
+- In the Today widget you can undo a completion that hasn't synced yet, tap targets are larger, and priorities no longer rely on colour alone.
+- Siri and Shortcuts keep the time of a due date, and new tasks, projects and labels go to the workspace you chose.
+- Complete Task and Reopen in Shortcuts now need an unlocked device. Add Task still works on a locked one.
+- Show task titles can be changed while reminders are off, and it now also applies to notifications about shared tasks.
+- New installs show task titles in notifications by default.
+- At launch, Dayline opens your tasks in the background and shows that it is doing so.
+- Lists stay usable when a single task can't be read, and show a notice with Retry while reading fails.
+- When your device can't save a change, Dayline says so and offers Retry instead of reporting a conflict.
+- A problem with your server's certificate is named as such instead of showing as offline.
+- When the Cloudflare Access sign-in moves to your own identity provider, Dayline offers to continue in your browser, where passkeys work.
+- After you sign out, the sign-in screen offers the demo data and the privacy policy again, as on first launch.
+- Signing out on iPhone and iPad forgets the last search.
+- Completing or editing a task on a large account no longer counts your whole completed history again, so lists and the sidebar's counts update faster.
+- Today responds faster with long lists, and windows share subtask lists instead of each reading them.
+- On iPad, a task in its own window does less work in the background.
+- Dragging a selected row moves all selected tasks, and one Undo puts them back.
+- A reminder or an entry in the notification bell opens its task from any list, Trash and Projects included.
+- Task notes now appear in regular text and the empty Notes field in grey, so an empty field no longer looks like a written note.
+- On iPad, the Add Task bar turns into the selection bar when you select tasks, and back when you tap Done.
+- On iPhone, Select mode now animates in and out.
+- With Reduce Motion on, Quick Add and the Add task button fade instead of zooming or blurring.
+- Undo and the add button in the bottom bar are clearly separated.
+- At large text sizes, a long press on the undo message shows it in full.
+- Overdue dates and error messages are easier to read in dark mode, and error and secondary texts have more contrast everywhere.
+- Voice Control can tap a task by saying its title.
+- VoiceOver can open links in comments, reads subtask progress as "1 of 3 done", says whether subtasks are expanded, and reads the priority of subtasks and of tasks in the Today widget.
+- VoiceOver confirmations are spoken right away instead of waiting.
+- Each task window on iPad is named after its task.
+- The task panel beside the list on iPad grows wider with larger text.
+- On iPad, tasks in Filters & Labels can be chosen with the keyboard, and VoiceOver hears which one is open.
+- On the Mac, a filter's or label's tasks can be selected with the keyboard, and the Task menu and inspector work on them.
+- On the Mac, → and ← show and hide a task's subtasks in the lists.
+- On the Mac, menu and key commands act only on the list in front, and are dimmed while Quick Add or a sheet covers it.
+- On the Mac, Undo and Redo work without a main window, and ⌘N opens Quick Entry when no window is open.
+- A Mac window opens with the sidebar shown or hidden as you left it.
+- On the Mac, buttons that show only an icon name themselves when you hover over them, including in Filters & Labels and the subtask count.
+- On Apple Watch at large text sizes, a dictated task's date no longer breaks in the middle of a word.
+- The widgets, the Share extension and the Watch complication are named Dayline.
+- The website and the welcome screen now mention iPad.
+- Going back to an earlier TestFlight build keeps working after future updates that only speed up the database.
+- Labs, the trial of browsing two servers together, is no longer part of TestFlight builds.
+- Fixed: On Mac, the app now appears as Dayline in the Dock, Finder and search results.
+- Fixed: The cursor stays in place when you edit the middle of a task title on iPhone or iPad.
+- Fixed: Going back after signing in through Access returns to the expected step.
+- Fixed: The Today widget no longer repeats the total when no tasks fit at large text sizes.
+- Fixed: Opening a reminder from its notification no longer closes Dayline.
+- Fixed: Upcoming, the Today screen's calendar events and the Completed headings now move to the new day at your day start, even when no task changed.
+- Fixed: The widgets and the Watch now count the days ahead in your current time zone after you travel.
+- Fixed: Tapping a repeating task twice no longer completes its next occurrence too, and no longer shows an error.
+- Fixed: Quick Add after midnight keeps the same date for "today" and "tomorrow" when your day starts later.
+- Fixed: A time you pick for a task in another time zone is now saved as the time you see.
+- Fixed: Dates saved by earlier versions on devices set to another calendar are corrected once.
+- Fixed: When the server asks Dayline to slow down, syncs in the background, from Siri and from notifications now wait as asked, also after the clock changes or the app restarts, and stop after a few tries.
+- Fixed: An answer from the server that is too large no longer shows as offline.
+- Fixed: On the Mac, Quick Entry appears while Dayline is hidden, and a reminder opens a window when none is open.
+- Fixed: The Today widget no longer shows tasks assigned to teammates while "Show tasks assigned to others" is off, and unchecking a task in the widget now always reopens it.
+- Fixed: Before your day starts, the Today widget no longer shows last evening's tasks as overdue.
+- Fixed: A task you dictate on Apple Watch is no longer lost when your iPhone switches account or signs out, and it shows the date you said.
+- Fixed: Options meant only for testing no longer work in released builds.
+- Fixed: Completing a repeating task in two windows at the same moment, or from a screen that was out of date, no longer also completes its next occurrence, and no longer shows an error.
+- Fixed: Completing a repeating task from a reminder or from Siri, after its occurrence already moved on, no longer shows an error.
+- Fixed: Quick Add after midnight but before your day start no longer dates "9pm" or "in 2 hours" a day early, and "every day at 9pm" starts on the right day.
+- Fixed: Dates are now stored correctly on devices set to the Buddhist, Japanese or another non-Gregorian calendar.
+- Fixed: Moving a task with its own time zone to another day lands on the day you see.
+- Fixed: A task, project or label created from Siri or Shortcuts while no Dayline window is open no longer lands in the default workspace.
+- Fixed: Tapping Save more than once in the share sheet no longer saves the task twice.
+- Fixed: If the signed-in account changes while the share sheet is open, your text stays on screen with Copy Text instead of going to the wrong account.
+- Fixed: Signing out now counts unsaved task titles, notes, comments and subtasks, and says so when it can't tell what would be lost.
+- Fixed: A task title changed on another device while you type is no longer overwritten.
+- Fixed: A comment you are writing stays when its task moves into or out of a shared project.
+- Fixed: A subtask is no longer added twice when the app closed right after you added it.
+- Fixed: Text you type into Quick Add while a task is being saved is kept.
+- Fixed: Each window's Quick Add keeps its own draft.
+- Fixed: Completing a task no longer freezes the app when the device's audio is busy.
+- Fixed: Reminder buttons no longer wait forever when Dayline can't open your tasks, for example before the first unlock after a restart.
+- Fixed: Snoozed reminders keep task titles hidden while Show task titles is off.
+- Fixed: Snoozed reminders count against the system's limit of 64 notifications, so no reminder is dropped without notice.
+- Fixed: After a restart, Location Reminders no longer offer an access request that iOS won't show again.
+- Fixed: Done and Dismiss on a location reminder ask for Face ID or your passcode on a locked iPhone.
+- Fixed: Siri says it can't open your tasks right now instead of saying you're not signed in.
+- Fixed: When you name a project, Siri's answer to Add Task also says the due date.
+- Fixed: The feedback forms report an iPad as iPad.
+- Fixed: Changes made on Apple Watch are no longer lost when their queue can't be read for a moment.
+- Fixed: Deadline-only and started tasks no longer say "Inbox" on Apple Watch.
+- Fixed: The Watch app no longer wakes every second while your iPhone is out of reach.
+- Fixed: The Trash keeps working when one deleted task can't be read or a read fails, and refreshes on its own.
+- Fixed: Compare Versions and Keep Server's Version stay open when you turn your iPhone or resize an iPad window.
+- Fixed: On iPad, a sheet such as When stays open when you resize the window or change the layout.
+- Fixed: On iPad, menu commands are dimmed while any sheet is open, not just some.
+- Fixed: In a task's title, Return or Esc gives the keyboard back to the list, and Esc puts back the saved title.
+- Fixed: The arrow keys now reach the Labels and Archived headings in the iPad sidebar and can open or close them.
+- Fixed: Select mode shows one bar instead of three.
+- Fixed: After you complete a task from the keyboard, the next task no longer opens long afterwards out of nowhere.
+- Fixed: Project and section chevrons point the right way in right-to-left languages.
+- Fixed: A stray vertical line next to project section headings on iPad is gone.
+- Fixed: With Increase Contrast, the iPad Add Task bar and the Mac Quick Entry panel no longer show a double border.
+- Fixed: At the largest text sizes, the assignee's name lines up with a task's other details.
+- Fixed: In the member picker, the lines between people start at the name, not inside the picture.
+- Fixed: In the Mac inspector, encrypted subtask titles show a placeholder, and VoiceOver says each subtask's priority.
+- Fixed: On the Mac, the Task menu no longer acts on tasks hidden by Upcoming's Waiting switch.
+- Fixed: On the Mac, Task › Delete chosen with the mouse now deletes the selected tasks, not the text in a field.
+- Fixed: On the Mac, Show Inspector is dimmed where a list has none, and the File and View commands are dimmed while a sheet is open.
+- Fixed: A task opened from a notification on the Mac scrolls into view.
+- Fixed: In the Mac's Move to Project sheet, the list follows the highlighted project.
+- Fixed: Mac sidebar rows no longer show through behind the window buttons when scrolled.
+- Fixed: On the Mac, Help no longer floats over sidebar rows.
+- Fixed: A closed Mac window no longer keeps its data in memory.
+- Fixed: ⌥⇧⌘V, used by Paste and Match Style, can no longer be chosen as the Quick Entry shortcut.
 
 PLEASE TEST
-1. On iPad or a wide iPhone, switch lists and resize or rotate the screen. Check that you can reach Labels, Archived and Trash.
-2. In a test project, collapse one section and add a task inside another. Archive and restore the project. Check that the task is still in the right section.
-3. On Mac, use Quick Entry to save a long title. Check that the full title appears in the intended project.
-4. Expand subtasks, change the text size and sidebar icons, then reopen Dayline. Check that your choices persist.
-5. Create and complete a task offline. Reconnect and verify its title and completion on a second device.
-6. Edit the same test note on two devices. Check that you can compare both versions before saving.
-7. If you have unread notifications, mark all as read and check that the bell clears.
-8. With a paired Apple Watch, check that Dayline installs and that a task completed in Today updates on iPhone.
+1. Update Dayline on Mac, search for Dayline and check the Dock name. Confirm your account and tasks are still available.
+2. Type a time into the middle of an existing task title. Save a corrected Quick Add entry immediately. Try completing a task with subtasks offline, then undo it and reconnect.
+3. Open a reminder from its notification, both while Dayline is in the background and after you quit it.
+4. On Apple Watch, dictate a task with a date such as "Call Sam tomorrow at 3pm", check that the row shows the date, then lower your wrist and check that task titles are hidden.
+5. If your server uses Cloudflare Access with passkeys or your own sign-in provider, choose Continue in Browser and check you come back signed in.
+6. Long-press Dayline's icon on iPhone or iPad and try Add Task, Today and Upcoming.
+7. On Apple Watch, add a Dayline complication to a watch face and check that it shows your open tasks for today.
+8. On the Mac, select a few lines in Notes, choose Services › New Task in Dayline, and check that the first line is the title and the rest is in the task's notes.
 
 KNOWN LIMITS
 - No push: reminders and team notifications come from synced data and are refreshed in the background.
-- Apple Watch: Today list, complete and dictated capture only.
+- Apple Watch: Today only (the list, completing, dictated capture, complications and the Smart Stack); no other lists and no editing.
 - Completing or skipping a repeating task needs a connection.
 - Local http servers: only addresses on your own network (localhost, .local, private IP ranges).
 - Apple Watch at the largest text sizes: only a word wider than a whole line is split with a hyphen; shorter words stay whole.
+- Going back to an earlier build: if it says your tasks were saved by a newer version of Dayline, install the newest build again.
 
 Feedback: TestFlight screenshot feedback or https://dayline-todo.app/support
