@@ -24,10 +24,13 @@ Prepare two archives for the same revision. The universal iOS app, widgets and S
 
 On Apple Watch, open Today with a connected account. Check that the top-right button shows a distinct plus on the Iris fill and opens dictation. Check the live toolbar on small and large displays. The list snapshots cover only the sections below it.
 
+On Mac, click in the middle of a wrapped title and insert a space, a word and a time. Check the insertion point after each key, including when a date suggestion appears. Repeat in notes. If it jumps, record the build, macOS version, keyboard layout and whether a suggestion, resize or sync coincided with the jump.
+
 On iPad, check with a hardware keyboard and a trackpad:
 
 - Show and hide the sidebar, open a task beside its list and close it, in portrait and landscape.
 - Edit a title, then resize the window to its narrowest and back. The text and the keyboard stay in the field.
+- Type a period in the title. Cancel with `⌘.` and press ↓ once. The saved title returns and the next task opens. Repeat with Return to save the edit and ↑ to move back.
 - Hold `⌘` for the list of commands and try those in [the iPad keyboard reference](help/ipad-keyboard.md). `⌘⌫` in a text field deletes text, not the task.
 - Move through a list with the arrow keys and rest the pointer on rows, chips and sidebar items.
 - Open two windows side by side and one task in a window of its own. A tapped reminder opens in the window used last.

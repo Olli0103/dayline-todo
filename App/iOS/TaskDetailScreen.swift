@@ -373,12 +373,11 @@ struct TaskDetailScreen: View {
             case .assignee: TaskDetailAssigneeList(model: model)
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                // A title and an image, like every bar item on iOS: where iPhone Duo
-                // stands bars vertically, only items with an image icon are drawn
-                // (issue #291). The bar shows the symbol; VoiceOver reads "Done".
+        // A keyboard ToolbarItem creates an invalid frame in SwiftUI's InputAccessoryBar
+        // on iOS 26.1, even if installed only on focus. Let the keyboard safe area place
+        // Done above the keyboard and reserve its space in the form.
+        .safeAreaBar(edge: .bottom, alignment: .trailing, spacing: 0) {
+            if focusedField != nil {
                 Button {
                     focusedField = nil
                 } label: {
@@ -388,6 +387,13 @@ struct TaskDetailScreen: View {
                         Image(systemName: "keyboard.chevron.compact.down")
                     }
                 }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .accessibilityIdentifier("task-detail-end-editing")
+                .padding(.horizontal)
+                .padding(.vertical, 4)
             }
         }
     }

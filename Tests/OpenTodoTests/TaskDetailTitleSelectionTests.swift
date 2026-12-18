@@ -71,9 +71,13 @@ struct TaskDetailTitleSelectionTests {
 
     private struct Host: View {
         @Bindable var title: Title
+        let savedTitle: String
         var body: some View {
-            TaskDetailTitleField(text: $title.text, isFocused: true) { _ in }
-                .frame(width: 320, alignment: .topLeading)
+            TaskDetailTitleField(
+                text: $title.text, isFocused: true, onFocusChange: { _ in },
+                onEscape: { title.text = savedTitle }
+            )
+            .frame(width: 320, alignment: .topLeading)
         }
     }
 
@@ -99,7 +103,7 @@ struct TaskDetailTitleSelectionTests {
         let title = Title("Anna anrufen")
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 320, height: 200)
-        window.rootViewController = UIHostingController(rootView: Host(title: title))
+        window.rootViewController = UIHostingController(rootView: Host(title: title, savedTitle: title.text))
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
         try await settle(window)
@@ -121,7 +125,14 @@ struct TaskDetailTitleSelectionTests {
         try await settle(window)
         #expect(field.text == "Anna 9 Uhr anrufen")
         #expect(field.selectedRange == NSRange(location: 11, length: 0))
-        field.resignFirstResponder()
+
+        // The list checks for a text responder as soon as the draft is restored.
+        // This must hold even before the next SwiftUI layout pass.
+        let escape = try #require(field.keyCommands?.first { $0.input == UIKeyCommand.inputEscape })
+        let action = try #require(escape.action)
+        try #require(UIApplication.shared.sendAction(action, to: field, from: escape, for: nil))
+        #expect(title.text == "Anna anrufen")
+        #expect(!field.isFirstResponder)
     }
     #endif
 }

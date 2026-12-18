@@ -145,6 +145,9 @@ private struct TitleTextView: UIViewRepresentable {
         @objc private func escape() {
             guard markedTextRange == nil else { return }
             onEscape?()
+            // Restore the draft first. As with Return, release the text responder before
+            // the list checks whether a field still owns the keyboard.
+            resignFirstResponder()
         }
     }
 
