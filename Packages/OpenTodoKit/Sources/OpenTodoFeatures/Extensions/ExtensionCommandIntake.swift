@@ -15,6 +15,8 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
     /// Commands that can never be applied (another account's, an unknown or repeating task,
     /// an empty title): removed, nothing written.
     public var dropped: [CommandID] = []
+    /// Old shares that need a shorter title or note. They remain queued for editing.
+    public var needsEditing: [CommandID] = []
     /// `true` when the intake stopped at a command it could not store (the database could
     /// not be written); that command and the ones after it stay queued for the next intake.
     public var stoppedEarly = false
@@ -112,10 +114,24 @@ public actor ExtensionCommandIntake {
     /// The IDs of every command taken in, oldest first (tests, diagnostics).
     public var takenInCommandIDs: [CommandID] { ledger.entries.map(\.id) }
 
+    /// Only the oldest draft is presented. A successful edit starts another pass.
+    /// Keep the text out of the report, which is also used for diagnostics.
+    public private(set) var shareForReview: ExtensionCommand?
+
+    public func reviseShare(_ original: ExtensionCommand, with draft: SharedTaskDraft) throws -> Bool {
+        guard shareForReview == original,
+            try container.reviseShare(original, for: accountID, with: draft)
+        else { return false }
+        shareForReview = nil
+        return true
+    }
+
     /// A call came while an intake ran: the running intake takes one more pass (tests).
     var hasFollowUpPass: Bool { runAgain }
 
     private func pass(into report: inout ExtensionIntakeReport) async {
+        shareForReview = nil
+        report.needsEditing.removeAll()
         for command in container.queuedCommands() {
             if ledger.contains(command.id) {
                 // Only once the ledger on disk knows it (a write that failed before): the
@@ -130,6 +146,10 @@ public actor ExtensionCommandIntake {
                 continue
             }
             switch await perform(command) {
+            case .needsEditing:
+                // Never discard an older share as refused or block unrelated saves.
+                if shareForReview == nil { shareForReview = command }
+                report.needsEditing.append(command.id)
             case .stored:
                 // No suspension from here to the removal: the ledger is on disk before the
                 // file goes, and the file stays when it could not be written.
@@ -162,6 +182,7 @@ public actor ExtensionCommandIntake {
 
     private enum Outcome {
         case stored
+        case needsEditing
         /// The task's completion was stored, but a subtask's could not be; try that again
         /// later.
         case partiallyStored([TaskID])
@@ -183,11 +204,13 @@ public actor ExtensionCommandIntake {
         case let .create(taskID, title, notes):
             let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             let draft = TaskDraft(title: title, notes: trimmedNotes?.isEmpty == false ? trimmedNotes : nil)
-            guard draft.canSave, taskID.isWellFormed else { return .refused }
-            let task = TaskItem(draft: draft, id: taskID, createdAt: command.issuedAt)
+            guard taskID.isWellFormed else { return .refused }
             do {
                 // Created by an earlier intake (the ID was generated in the extension).
                 if try await repository.currentTask(taskID) != nil { return .nothingToDo }
+                if command.source == .share, !draft.fieldsTooLongToSync.isEmpty { return .needsEditing }
+                guard draft.canSave else { return .refused }
+                let task = TaskItem(draft: draft, id: taskID, createdAt: command.issuedAt)
                 try await repository.perform(.create(id: command.id, task: task))
                 return .stored
             } catch CommandError.taskAlreadyExists(_) {

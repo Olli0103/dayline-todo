@@ -6,7 +6,7 @@ import OpenTodoExtensionBridge
 /// ``ServiceTaskDraft``), line breaks included. Quick Add says that it is attached and offers to remove it
 /// (``QuickAddModel/attachedNotes``).
 public struct QuickAddNotes: Hashable, Sendable {
-    /// At most ``SharedTaskDraft/maximumNotesBytes``, the server's note size.
+    /// Within both the Quick Entry text budget and the encoded sync limit.
     public let text: String
     /// The text was longer than a note can be, and ``text`` is its beginning.
     public let wasShortened: Bool

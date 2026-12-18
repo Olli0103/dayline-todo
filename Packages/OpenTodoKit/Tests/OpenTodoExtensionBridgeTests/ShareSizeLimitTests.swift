@@ -20,6 +20,37 @@ private let address = URL(string: "https://example.com/article?id=7")!
 struct ShareSizeLimitTests {
     // MARK: - Import
 
+    @Test("An abbreviated page title is kept in full even when the host repeats it as the selection")
+    func longPageTitle() throws {
+        let title = String(repeating: "quote ", count: 12_000) + "end"
+        for texts in [[], [title], ["Selection"]] {
+            let draft = try #require(SharedTaskDraft(items: SharedItems(texts: texts, title: title)))
+            let notes = try #require(draft.notes)
+            #expect(notes.components(separatedBy: title).count == 2)
+            #expect(draft.fieldsTooLongToSync == [.notes])
+            if texts == ["Selection"] { #expect(notes.hasSuffix("Selection")) }
+        }
+    }
+
+    @Test("Shortening cannot put a removed shared address back into edited notes")
+    func deletedAddress() throws {
+        let text = String(repeating: "a", count: 70_000)
+        let draft = SharedTaskDraft(title: "Private", notes: text, addresses: [address])
+        let shortened = try #require(draft.shortenedToFit().notes)
+        #expect(!shortened.contains(address.absoluteString))
+        #expect(SyncValueSize.encodedBytes(of: shortened) == SyncValueSize.maximumBytes)
+    }
+
+    @Test("Mac Services also bounds Quick Entry notes after JSON escaping")
+    func serviceEscapes() throws {
+        let quotes = String(repeating: "\"", count: 40_000)
+        let draft = try #require(ServiceTaskDraft(text: "Task\n" + quotes))
+        let notes = try #require(draft.notes)
+        #expect(draft.notesWereShortened)
+        #expect(SyncValueSize.fits(notes))
+        #expect(!SyncValueSize.fits(notes + "\""))
+    }
+
     @Test("Shared notes are kept whole, however long, and a draft over the limit says so and cannot be saved")
     func importKeepsEverything() throws {
         let quotes = String(repeating: "\"", count: 40_000)
@@ -131,6 +162,36 @@ struct ShareSizeLimitTests {
     }
 
     // MARK: - The final write
+
+    @Test("An older draft can be repaired only once, for the current account and before retirement")
+    func reviseLegacyShare() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        let large = String(repeating: "\"", count: 40_000)
+        let original = ExtensionCommand(
+            accountID: "A", action: .create(taskID: "t", title: "Title", notes: large),
+            issuedAt: referenceNow, source: .share)
+        try container.enqueue(original)
+        let valid = SharedTaskDraft(title: " Edited ", notes: " Short ")
+        let invalid = SharedTaskDraft(title: "Edited", notes: large)
+        #expect(try !container.reviseShare(original, for: "B", with: valid))
+        #expect(try !container.reviseShare(original, for: "A", with: invalid))
+        #expect(container.queuedCommands() == [original])
+        #expect(try container.reviseShare(original, for: "A", with: valid))
+        #expect(try !container.reviseShare(original, for: "A", with: SharedTaskDraft(title: "Late", notes: nil)))
+        var expected = original
+        expected.action = .create(taskID: "t", title: "Edited", notes: "Short")
+        #expect(container.queuedCommands() == [expected])
+        container.removeCommand(original.id)
+        #expect(throws: (any Error).self) { try container.reviseShare(original, for: "A", with: valid) }
+        #expect(container.queuedCommands().isEmpty)
+
+        try container.enqueue(original)
+        try container.retire("A") { _ in true }
+        #expect(try !container.reviseShare(original, for: "A", with: valid))
+        #expect(container.queuedCommands().isEmpty)
+    }
 
     @Test("Saving a draft too long to sync queues nothing and says which text is too long")
     func queueRefusesTooLong() throws {

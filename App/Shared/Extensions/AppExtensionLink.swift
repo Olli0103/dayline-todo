@@ -30,6 +30,8 @@ import WidgetKit
 final class AppExtensionLink {
     static let shared = AppExtensionLink()
 
+    let shareReview = ShareReview()
+
     /// Set by the first ``follow(_:account:ledger:)``; `nil` before, and when the build has
     /// no App Group.
     private var container: SharedContainer?
@@ -75,6 +77,7 @@ final class AppExtensionLink {
         publishing?.cancel()
         publishing = nil
         intake = nil
+        shareReview.show(nil)
         self.repository = nil
         guard let container else { return }
         let previous = publisher
@@ -146,9 +149,24 @@ final class AppExtensionLink {
     func takeIn(sendsChanges: Bool = true) async {
         guard let intake else { return }
         let report = await intake.takeIn()
+        let draft = await intake.shareForReview
+        guard self.intake === intake else { return }
+        shareReview.show(draft)
         if report.hasChanges, sendsChanges {
             AppIntentBridge.shared.syncAfterWrite()
         }
+    }
+
+    /// Settings may be open in more than one window. Only the intake that presented
+    /// this share can replace its file, and only while it belongs to the live account.
+    func reviseShare(_ original: ExtensionCommand, with draft: SharedTaskDraft) async -> Bool {
+        guard let intake, followedAccount == original.accountID,
+            (try? await intake.reviseShare(original, with: draft)) == true,
+            self.intake === intake
+        else { return false }
+        shareReview.show(nil)
+        await takeIn()
+        return true
     }
 
     /// After a background sync (issue #377): writes the open account's Today list as it is

@@ -12,8 +12,8 @@ import Glibc
 /// - `today.json`: the latest ``SharedTodayState``. Only the app writes it.
 /// - `queue/<command id>.json`: one ``ExtensionCommand`` per file. An extension adds a
 ///   file; only the app removes it, after the command is stored in the account's database.
-///   One file per command means nobody ever rewrites a file another process may be
-///   writing: every write is a new file put in place atomically.
+///   An edit to a share from an older app replaces its original file under the queue
+///   lock only if it still matches the draft shown to the user.
 /// - `open-request.json`: the latest ``SharedOpenRequest``.
 /// - `retired-accounts.json`: the accounts signed out on this device (``retire(_:if:)``).
 ///   An account ID is generated at sign-in and never reused, so it is the account's one
@@ -146,6 +146,30 @@ public struct SharedContainer: Hashable, Sendable {
         try withQueueLock {
             guard !isRetired(command.accountID) else { throw SharedContainerError.accountSignedOut }
             try write(data, to: queueFile(command.id))
+        }
+    }
+
+    /// Repairs a share queued before the size check. A second window cannot overwrite
+    /// a newer edit, re-create a consumed command or move the draft to another account.
+    public func reviseShare(_ original: ExtensionCommand, for account: String, with draft: SharedTaskDraft) throws
+        -> Bool
+    {
+        guard original.id.isWellFormed, original.version == ExtensionSchema.version,
+            original.accountID == account, original.source == .share,
+            case let .create(taskID, _, _) = original.action, taskID.isWellFormed,
+            !original.fieldsTooLongToSync.isEmpty, draft.canSave
+        else { return false }
+        let task = draft.taskDraft
+        var updated = original
+        updated.action = .create(taskID: taskID, title: task.trimmedTitle, notes: task.notes)
+        let file = queueFile(original.id)
+        let data = try ExtensionCoder.encode(updated)
+        return try withQueueLock {
+            guard !isRetired(account),
+                try ExtensionCoder.decode(ExtensionCommand.self, from: Data(contentsOf: file)) == original
+            else { return false }
+            try write(data, to: file)
+            return true
         }
     }
 

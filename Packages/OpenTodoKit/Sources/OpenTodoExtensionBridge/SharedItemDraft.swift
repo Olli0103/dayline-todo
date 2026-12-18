@@ -103,8 +103,16 @@ public struct SharedTaskDraft: Hashable, Sendable {
         if let itemTitle = Self.oneLine(items.title ?? ""), !itemTitle.isEmpty, Self.webURL(fromText: itemTitle) == nil
         {
             (title, titleWasShortened) = Self.shortened(itemTitle)
-            // Safari repeats the page title as the content text: not again in the notes.
-            if texts.count == 1, Self.oneLine(texts[0]) == itemTitle { bodyLines = [] }
+            // Safari may repeat the page title as content. Keep one full copy whenever
+            // the displayed title is abbreviated, even if the host sent only metadata.
+            if titleWasShortened {
+                if !texts.contains(where: { Self.oneLine($0) == itemTitle }) {
+                    bodyLines.insert(itemTitle, at: 0)
+                    if bodyLines.count > 1 { bodyLines.insert("", at: 1) }
+                }
+            } else if texts.count == 1, Self.oneLine(texts[0]) == itemTitle {
+                bodyLines = []
+            }
         } else if let index = bodyLines.firstIndex(where: { !Self.isBlank($0) }) {
             (title, titleWasShortened) = Self.shortened(Self.oneLine(bodyLines[index]) ?? "")
             if !titleWasShortened { bodyLines.removeSubrange(...index) }
@@ -173,7 +181,8 @@ public struct SharedTaskDraft: Hashable, Sendable {
     }
 
     static func notesToFit(_ notes: String, keeping addresses: [URL]) -> String {
-        let urls = addresses.map(\.absoluteString)
+        // Never restore a link that the user removed while editing the imported draft.
+        let urls = addresses.map(\.absoluteString).filter { notes.contains($0) }
         // Room for the addresses below the text: a blank line, then one address a line.
         let room = urls.isEmpty ? 0 : SyncValueSize.encodedBytes(of: "\n\n" + urls.joined(separator: "\n")) - 2
         var text = SyncValueSize.longestFittingPrefix(of: notes, maximumBytes: SyncValueSize.maximumBytes - room)

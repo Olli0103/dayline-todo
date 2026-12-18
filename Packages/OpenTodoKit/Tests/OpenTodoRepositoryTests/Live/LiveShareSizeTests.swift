@@ -55,6 +55,64 @@ struct LiveShareSizeTests {
         return (repository, store)
     }
 
+    @Test(
+        "An oversized legacy share survives relaunch, allows later saves and syncs once edited",
+        arguments: StoreKind.allCases)
+    func legacyRecovery(kind: StoreKind) async throws {
+        let now = Fixtures.referenceDate
+        let h = try await Harness(kind)
+        refuseOverLimit(h.server)
+        let container = SharedContainer(
+            url: FileManager.default.temporaryDirectory.appendingPathComponent("ShareReview-\(UUID().uuidString)"))
+        defer { try? FileManager.default.removeItem(at: container.url) }
+        let ledger = container.url.appendingPathComponent("ledger.json")
+        let original = ExtensionCommand(
+            accountID: account,
+            action: .create(taskID: "older", title: "Keep", notes: String(repeating: "\"", count: 40_000)),
+            issuedAt: now, source: .share)
+        let later = ExtensionCommand(
+            accountID: account, action: .create(taskID: "later", title: "New", notes: nil),
+            issuedAt: now.addingTimeInterval(1), source: .share)
+        try container.enqueue(original)
+        try container.enqueue(later)
+        func launch() async -> ExtensionIntakeReport {
+            await ExtensionCommandIntake(
+                container: container, accountID: account, repository: h.repository, ledgerFile: ledger, now: { now }
+            ).takeIn()
+        }
+        let report = await launch()
+        #expect(report.needsEditing == [original.id])
+        #expect(report.stored == [later.id])
+        #expect(report.dropped.isEmpty)
+        #expect(!report.stoppedEarly)
+        #expect(try await h.repository.currentTask(original.taskID) == nil)
+        #expect(container.queuedCommandIDs(for: account) == [original.id])
+        let relaunched = ExtensionCommandIntake(
+            container: container, accountID: account, repository: h.repository, ledgerFile: ledger, now: { now })
+        let retry = await relaunched.takeIn()
+        #expect(!retry.hasChanges)
+        #expect(await relaunched.shareForReview == original)
+        #expect(container.queuedCommands() == [original])
+        let edited = SharedTaskDraft(title: "Keep", notes: "Reviewed")
+        try #require(try await relaunched.reviseShare(original, with: edited))
+        #expect(try await !relaunched.reviseShare(original, with: edited))
+        #expect(await launch().stored == [original.id])
+        #expect(container.queuedCommands().isEmpty)
+        #expect(await launch().stored.isEmpty)
+        await h.repository.flush()
+        #expect(h.server.task(original.taskID)?["description"] == .string("Reviewed"))
+        #expect(try await h.repository.commandSyncStateSnapshot(original.id) == .confirmed)
+
+        // A restored copy of the old queue without its ledger must not offer a save
+        // that would be silently ignored because the task is already there.
+        try container.enqueue(original)
+        let restored = ExtensionCommandIntake(
+            container: container, accountID: account, repository: h.repository, ledgerFile: nil)
+        #expect(await restored.takeIn().alreadyTakenIn == [original.id])
+        #expect(await restored.shareForReview == nil)
+        #expect(try await h.repository.currentTask(original.taskID)?.notes == "Reviewed")
+    }
+
     @Test("Title and notes of 65,536 bytes as sent arrive whole on another device", arguments: StoreKind.allCases)
     func roundTrip(kind: StoreKind) async throws {
         let now = Fixtures.referenceDate
