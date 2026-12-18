@@ -422,20 +422,20 @@ struct LargeAccountPerformanceTests {
         // Open subtasks have odd indexes. Completions take the first ones, titles later ones.
         try await measureCommits(
             "subtask title edit", in: store, rounds: rounds, profile: profile, windows: subtasks,
-            shows: { task, rows in rows.contains { $0.id == task.id && $0.title == task.title } }
-        ) { round in
-            var task = history.subtask(2 * (2 * rounds + round) + 1)
-            task.title = "Synthetic subtask title \(round)"
-            return task
-        }
+            shows: { task, rows in rows.contains { $0.id == task.id && $0.title == task.title } },
+            { round in
+                var task = history.subtask(2 * (2 * rounds + round) + 1)
+                task.title = "Synthetic subtask title \(round)"
+                return task
+            })
         try await measureCommits(
             "subtask completion", in: store, rounds: rounds, profile: profile, windows: subtasks,
-            shows: { task, rows in rows.contains { $0.id == task.id && $0.isCompleted } }
-        ) { round in
-            var task = history.subtask(2 * round + 1)
-            task.completedAt = Fixtures.referenceDate
-            return task
-        }
+            shows: { task, rows in rows.contains { $0.id == task.id && $0.isCompleted } },
+            { round in
+                var task = history.subtask(2 * round + 1)
+                task.completedAt = Fixtures.referenceDate
+                return task
+            })
         #expect(subtasks.allSatisfy { $0.value?.count == history.visibleSubtaskCount })
         try await waitUntil { page.value?.totalCount == before + 2 * rounds }
 

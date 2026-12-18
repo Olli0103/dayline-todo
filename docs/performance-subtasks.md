@@ -19,7 +19,7 @@ DAYLINE_LARGE_ACCOUNT=1 swift test --package-path Packages/OpenTodoKit -j 2 \
 
 - Run this one function on its own. Swift Testing runs a suite's tests in parallel, so a whole-suite run measures overlapping tests.
 - Run nothing else on the host while measuring: no build, test, simulator or Xcode. Check with `uptime` and `pgrep -fl "swift-build|swift-test|xcodebuild|simctl"` before and after.
-- For the before numbers, check out `cdb1d300`, build with the same command and run it. `cdb1d300` has the sources of `5223eeb1` plus this measurement.
+- The measurements used a local branch based on `5223eeb1`. To repeat the comparison on the integrated branch, run the command on `bc2bc53f` (benchmark only) and `d12681bd` (cache and prepared statements). Both integrated revisions also include the intervening background and sign-in changes. The original measurements below predate those integrations.
 - Debug build, the default of `swift test`. No release numbers were taken.
 
 Workload: one SQLite store (`DatabasePool`) with 35,000 completed tasks, 1,000 open tasks and 3,000 subtasks (three for every open task) in 200 projects, all synthetic. One `LiveRepository` has two subscribers to `subtaskRows()`, as two windows would have, plus two to `completedTaskCounts()` and one Completed › All page.

@@ -426,9 +426,9 @@ public final class SQLiteLocalStore: LocalStore {
     public func observeSubtaskRows() -> AsyncStream<[TaskItem]> {
         let rows = subtaskRows
         rows.retain()
-        let stream = observe(ended: { rows.release() }) { db, unreadable in
-            try rows.rows(db, unreadable: unreadable)
-        }
+        let stream = observe(
+            ended: { rows.release() },
+            { db, unreadable in try rows.rows(db, unreadable: unreadable) })
         rows.prepare(in: writer)
         return stream
     }

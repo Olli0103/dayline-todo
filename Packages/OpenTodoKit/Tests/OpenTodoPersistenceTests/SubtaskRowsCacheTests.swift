@@ -127,21 +127,21 @@ struct SubtaskRowsCacheTests {
         let rows = Received(store.observeSubtaskRows())
         #expect(await rows.received { $0.contains { $0.id == "a1" } })
 
-        // Each health check reads a stream of its own to its end; none is cancelled while
-        // the store may report a change.
+        let health = Received(store.observeDataHealth())
+        #expect(await health.received { $0 == .healthy })
         try await queue.write { db in try db.execute(sql: "UPDATE tasks SET label_ids = '[{}]' WHERE id = 'a1'") }
         #expect(await rows.received { !$0.contains { $0.id == "a1" } && $0.contains { $0.id == "a2" } })
-        #expect(await value(from: store.observeDataHealth()) { $0.unreadableTaskCount == 1 } != nil)
+        #expect(await health.received { $0.unreadableTaskCount == 1 })
 
         // Another parent's children are read again; the damaged one stays counted.
         try await Self.edit("d1") { $0.title = "Changed" }(store)
         #expect(await rows.received { $0.contains { $0.id == "d1" && $0.title == "Changed" } })
-        #expect(await value(from: store.observeDataHealth())?.unreadableTaskCount == 1)
+        #expect(health.values.last?.unreadableTaskCount == 1)
 
         // Written whole again, as a sync does, it is back.
         try await store.write { try $0.upsertTask(Self.task("a1", parent: "a", position: 2)) }
         #expect(await rows.received { $0.contains { $0.id == "a1" } })
-        #expect(await value(from: store.observeDataHealth()) { $0 == .healthy } != nil)
+        #expect(await health.latest(is: .healthy))
     }
 
     // MARK: - Data
