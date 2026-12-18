@@ -16,6 +16,21 @@ struct StructureNamePresentationTests {
     /// Every format version is encrypted, also one this client doesn't know yet.
     static let secrets = [secret, "enc:v2:abc", "enc:v12:", "enc:v1:a:b:c"]
 
+    @Test("If sync locks an open field, only a new readable draft can be copied")
+    func interruptedEdit() throws {
+        typealias Edit = StructureNamePresentation.InterruptedEdit
+        let draft = " Neue Idee "
+        let edit = try #require(Edit(original: "Idee", draft: draft, locale: Self.german))
+        #expect(edit.draft == draft)
+        #expect(edit.copyTitle == "Namen kopieren")
+        #expect(Edit(original: "Idee", draft: " Idee ") == nil)
+        #expect(Edit(original: "Idee", draft: "  ") == nil)
+        for secret in Self.secrets {
+            #expect(Edit(original: secret, draft: draft) == nil)
+            #expect(Edit(original: "Idee", draft: " " + secret) == nil)
+        }
+    }
+
     @Test(
         "A readable name is shown as stored",
         arguments: StructureNameKind.allCases,

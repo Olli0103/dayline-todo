@@ -94,6 +94,25 @@ public struct StructureNamePresentation: Hashable, Sendable {
     public static func noticeAccessibilityLabel(_ kind: StructureNameKind, locale: Locale = .current) -> String {
         placeholder(kind, locale: locale) + ". " + explanation(locale: locale)
     }
+
+    /// A sync can replace the field with the lock while the person is typing. Offer
+    /// only their own unsaved edit, never a stored name or an encrypted value.
+    public struct InterruptedEdit {
+        public let title: String
+        public let draft: String
+        public let copyTitle: String
+
+        public init?(original: String, draft: String, locale: Locale = .current) {
+            let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed != original, !EncryptedValue.isEncrypted(original),
+                !EncryptedValue.isEncrypted(trimmed)
+            else { return nil }
+            let text = Localizer(locale: locale)
+            title = text(.refusedChangeYours)
+            self.draft = draft
+            copyTitle = text(.refusedStructureCopy)
+        }
+    }
 }
 
 #if canImport(SwiftUI)

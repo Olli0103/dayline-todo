@@ -41,6 +41,7 @@ struct StructureEditorSheet: View {
     @State private var isSaving = false
     @FocusState private var isNameFocused: Bool
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @Environment(\.sheetFocusesField) private var focusesField
 
     init(route: StructureEditorRoute, structure: StructureModel) {
@@ -72,6 +73,19 @@ struct StructureEditorSheet: View {
                     if let encryptedKind {
                         EncryptedNameNotice(encryptedKind)
                             .accessibilityIdentifier("structure-name-encrypted")
+                        if let edit = interruptedEdit {
+                            LabeledContent {
+                                Text(verbatim: edit.draft).textSelection(.enabled)
+                            } label: {
+                                Text(verbatim: edit.title)
+                            }
+                            Button {
+                                SettingsPasteboard.copy(edit.draft)
+                            } label: {
+                                Text(verbatim: edit.copyTitle)
+                            }
+                            .accessibilityIdentifier("structure-copy-draft")
+                        }
                     } else {
                         TextField(text: $name, prompt: Text("Name", tableName: "Structure").foregroundColor(.readablePrompt)) {
                             Text("Name", tableName: "Structure")
@@ -145,6 +159,14 @@ struct StructureEditorSheet: View {
         }
     }
 
+    private var interruptedEdit: StructureNamePresentation.InterruptedEdit? {
+        switch route {
+        case let .editProject(project): .init(original: project.name, draft: name, locale: locale)
+        case let .editLabel(label): .init(original: label.name, draft: name, locale: locale)
+        case .newProject, .newLabel: nil
+        }
+    }
+
     private var isLabel: Bool {
         switch route {
         case .newLabel, .editLabel: true
@@ -175,7 +197,10 @@ struct StructureEditorSheet: View {
     private func save() {
         guard canSave else { return }
         isSaving = true
-        Task {
+        // Decide what Save means at the tap. A sync before the task starts must
+        // not turn a rename into a successful colour-only save that loses the draft.
+        let savingName = encryptedKind == nil
+        Task { [name, color] in
             let failure: StructureFailure?
             switch route {
             case let .newProject(parent):
@@ -183,11 +208,11 @@ struct StructureEditorSheet: View {
             case let .editProject(project):
                 // An encrypted name is passed on as stored: only the colour changes.
                 failure = await structure.editProject(
-                    project, name: encryptedKind == nil ? name : project.name, color: color)
+                    project, name: savingName ? name : project.name, color: color)
             case .newLabel:
                 failure = await structure.createLabel(name: name, color: color)
             case let .editLabel(label):
-                failure = await structure.editLabel(label, name: encryptedKind == nil ? name : label.name, color: color)
+                failure = await structure.editLabel(label, name: savingName ? name : label.name, color: color)
             }
             isSaving = false
             if let failure {
