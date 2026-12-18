@@ -14,7 +14,7 @@ import Darwin
 // Run one scenario per process (`--filter`), so the peak of one does not hide another's:
 //
 //     DAYLINE_R7_BENCH=1 swift test --package-path Packages/OpenTodoKit -j 2 \
-//         --filter "WidgetFootprintBenchmarks/timelineLargeShares"
+//         --filter 'WidgetFootprintBenchmarks/timelineLargeShares\b'
 //
 // The "before" scenarios run what the widget did before R7 on the queue as a build before R7
 // left it (every command in `queue/`); the others run ``WidgetTodayTimeline/read(from:now:calendar:)``.
@@ -22,53 +22,26 @@ import Darwin
 // Synthetic data only. SwiftPM Debug on a Mac: compare runs of the same machine, never with a
 // device or a Release build.
 
-/// The resident footprint of this process, and its peak since ``reset()`` (Darwin; `nil`
-/// elsewhere).
-struct FootprintProbe {
-    private(set) var start: UInt64 = 0
+/// Increase in the process's resident high-water mark, in bytes on Darwin. An earlier
+/// peak (including test setup) can mask allocations. Run each scenario in a fresh process.
+private struct FootprintProbe {
+    private var start: UInt64 = 0
 
-    static var isAvailable: Bool {
+    private static func maximumRSS() -> UInt64 {
         #if canImport(Darwin)
-        resetFunction != nil
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
+        return UInt64(max(0, usage.ru_maxrss))
         #else
-        false
+        return 0
         #endif
     }
 
-    #if canImport(Darwin)
-    private typealias Reset = @convention(c) (pid_t) -> Int32
-    private static let resetFunction: Reset? = {
-        guard let symbol = dlsym(dlopen(nil, RTLD_NOW), "proc_reset_footprint_interval") else { return nil }
-        return unsafeBitCast(symbol, to: Reset.self)
-    }()
+    mutating func reset() { start = Self.maximumRSS() }
 
-    private static func usage() -> rusage_info_v6 {
-        var info = rusage_info_v6()
-        withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-                _ = proc_pid_rusage(getpid(), RUSAGE_INFO_V6, $0)
-            }
-        }
-        return info
-    }
-    #endif
-
-    /// Starts a new interval: its peak is what the next ``peakIncrease`` reports.
-    mutating func reset() {
-        #if canImport(Darwin)
-        _ = Self.resetFunction?(getpid())
-        start = Self.usage().ri_phys_footprint
-        #endif
-    }
-
-    /// The highest footprint since ``reset()`` above the footprint then, in bytes.
     var peakIncrease: UInt64 {
-        #if canImport(Darwin)
-        let peak = Self.usage().ri_interval_max_phys_footprint
+        let peak = Self.maximumRSS()
         return peak > start ? peak - start : 0
-        #else
-        0
-        #endif
     }
 }
 
@@ -187,7 +160,7 @@ struct WidgetFootprintBenchmarks {
         if isBenchmark {
             print(
                 "R7 widget \(label): shares \(shares), entries \(result.count), \(timings.summary), "
-                    + "peak +\(megabytes(peak))\(FootprintProbe.isAvailable ? "" : " (no probe)")")
+                    + "RSS high-water increase \(megabytes(peak))")
         }
         return result
     }

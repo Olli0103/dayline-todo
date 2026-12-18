@@ -240,6 +240,38 @@ struct WidgetCompletionQueueTests {
         #expect(container.queuedCommands() == [replacement])
     }
 
+    @Test("A failed reopen keeps the queued completion and a retry protects another account's replacement")
+    func retryReopen() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        let done = completion("a", at: referenceNow.addingTimeInterval(-60))
+        try queueAsEarlierBuild(done, in: container)
+        let undo = WidgetCompletion.Reopening(command: reopening("a"), withdrawn: [done.id])
+        try makeUnlistable(container.completionsFolder)
+        #expect(throws: (any Error).self) { try container.enqueueReopening(undo) }
+        #expect(container.queuedCommands() == [done])
+        try FileManager.default.removeItem(at: container.completionsFolder)
+        let replacement = completion("a", account: "B", at: done.issuedAt, id: done.id)
+        try queueAsEarlierBuild(replacement, in: container)
+        try container.enqueueReopening(undo)
+        #expect(container.queuedCommands() == [replacement, undo.command])
+    }
+
+    @Test("The most recent action wins when a completion and its reopen coexist")
+    func overlappingReopen() {
+        let state = todayState(items: [item("a")])
+        var commands = [completion("a", at: referenceNow.addingTimeInterval(-60)), reopening("a")]
+        func completed() -> Bool? {
+            WidgetTodayContent.make(state: state, queued: commands, now: referenceNow, calendar: utcCalendar)
+                .rows.first?.isCompleted
+        }
+        #expect(completed() == false)
+        commands.append(completion("a", at: referenceNow.addingTimeInterval(1)))
+        commands.append(reopening("a", account: "B", at: referenceNow.addingTimeInterval(2)))
+        #expect(completed() == true)
+    }
+
     @Test("A reopen tapped before the move withdraws the earlier build's completion")
     func reopenWithdrawsLegacyCompletion() throws {
         let temporary = TemporaryContainer()
@@ -254,8 +286,7 @@ struct WidgetCompletionQueueTests {
             queued: container.queuedCompletions().commands ?? [], at: referenceNow
         ).get()
         #expect(reopening.withdrawn == [done.id])
-        for id in reopening.withdrawn { container.removeCommand(id) }
-        try container.enqueue(reopening.command)
+        try container.enqueueReopening(reopening)
         #expect(container.queuedCommands() == [reopening.command])
     }
 }
@@ -375,6 +406,9 @@ struct LegacyCompletionMoveTests {
         let done = completion("a")
         try queueAsEarlierBuild(done, in: container)
         try FileManager.default.createDirectory(at: container.url, withIntermediateDirectories: true)
+        try Data(#"{"version":99,"completionsApart":true}"#.utf8).write(to: container.layoutFile)
+        #expect(!container.hasMovedLegacyCompletions())
+        #expect(container.queuedCompletions() == .read([done]))
         try Data("{".utf8).write(to: container.layoutFile)
         #expect(!container.hasMovedLegacyCompletions())
         #expect(container.queuedCompletions() == .read([done]))

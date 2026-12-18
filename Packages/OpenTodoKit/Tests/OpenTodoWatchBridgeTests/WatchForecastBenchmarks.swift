@@ -20,42 +20,26 @@ import Darwin
 //
 // Synthetic data only. SwiftPM Debug on a Mac, not a Watch: compare runs of the same machine.
 
-/// The resident footprint of this process and its peak since ``reset()`` (Darwin only).
+/// Increase in the process's resident high-water mark, in bytes on Darwin. An earlier
+/// peak (including test setup) can mask allocations. Run each scenario in a fresh process.
 private struct FootprintProbe {
-    private(set) var start: UInt64 = 0
+    private var start: UInt64 = 0
 
-    #if canImport(Darwin)
-    private typealias Reset = @convention(c) (pid_t) -> Int32
-    private static let resetFunction: Reset? = {
-        guard let symbol = dlsym(dlopen(nil, RTLD_NOW), "proc_reset_footprint_interval") else { return nil }
-        return unsafeBitCast(symbol, to: Reset.self)
-    }()
-
-    private static func usage() -> rusage_info_v6 {
-        var info = rusage_info_v6()
-        withUnsafeMutablePointer(to: &info) { pointer in
-            pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
-                _ = proc_pid_rusage(getpid(), RUSAGE_INFO_V6, $0)
-            }
-        }
-        return info
-    }
-    #endif
-
-    mutating func reset() {
+    private static func maximumRSS() -> UInt64 {
         #if canImport(Darwin)
-        _ = Self.resetFunction?(getpid())
-        start = Self.usage().ri_phys_footprint
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return 0 }
+        return UInt64(max(0, usage.ru_maxrss))
+        #else
+        return 0
         #endif
     }
+
+    mutating func reset() { start = Self.maximumRSS() }
 
     var peakIncrease: UInt64 {
-        #if canImport(Darwin)
-        let peak = Self.usage().ri_interval_max_phys_footprint
+        let peak = Self.maximumRSS()
         return peak > start ? peak - start : 0
-        #else
-        0
-        #endif
     }
 }
 
@@ -138,7 +122,7 @@ struct WatchForecastBenchmarks {
         let median = samples.sorted()[samples.count / 2]
         print(
             "R7 watch \(label): dictations \(ForecastWorkload.dictationCount), first \(milliseconds(samples[0])), "
-                + "median \(milliseconds(median)) of \(samples.count), peak +\(megabytes(peak))\(extra)")
+                + "median \(milliseconds(median)) of \(samples.count), RSS high-water increase \(megabytes(peak))\(extra)")
     }
 
     private func measure(_ label: String, repetitions: Int = ForecastWorkload.repetitions, _ body: () -> Void) {

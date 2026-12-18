@@ -208,6 +208,23 @@ public struct SharedContainer: Hashable, Sendable {
         }
     }
 
+    /// Persist the undo before withdrawing any completion. A failed write must leave
+    /// the original action intact. An old widget may have read it before a layout move.
+    public func enqueueReopening(_ reopening: WidgetCompletion.Reopening) throws {
+        let command = reopening.command
+        try enqueue(command)
+        guard case let .reopen(task) = command.action else { return }
+        for id in reopening.withdrawn where id.isWellFormed {
+            for file in files(of: id) {
+                guard case let .found(original) = Self.completion(in: file, peeking: true),
+                    original.accountID == command.accountID, original.source == .widget,
+                    original.action == .complete(task), original.issuedAt <= command.issuedAt
+                else { continue }
+                removeCommand(ifMatching: original)
+            }
+        }
+    }
+
     /// Repairs a share queued before the size check. A second window cannot overwrite
     /// a newer edit, re-create a consumed command or move the draft to another account.
     public func reviseShare(_ original: ExtensionCommand, for account: String, with draft: SharedTaskDraft) throws
@@ -332,9 +349,19 @@ public struct SharedContainer: Hashable, Sendable {
         return (try? withQueueLock { () -> Bool in
             for candidate in candidates {
                 // Taken in, withdrawn or removed at sign-out since the folder was listed: gone.
-                guard case let .found(current) = Self.completion(in: candidate.file, peeking: true),
-                    current == candidate.command
-                else { continue }
+                let current: ExtensionCommand
+                switch Self.completion(in: candidate.file, peeking: true) {
+                case .absent: continue
+                case .unreadable:
+                    complete = false
+                    continue
+                case let .found(value):
+                    guard value == candidate.command else {
+                        complete = false
+                        continue
+                    }
+                    current = value
+                }
                 let target = completionsFolder.appendingPathComponent(candidate.file.lastPathComponent)
                 do {
                     try manager.createDirectory(at: completionsFolder, withIntermediateDirectories: true)
@@ -365,7 +392,7 @@ public struct SharedContainer: Hashable, Sendable {
         guard let data = try? Data(contentsOf: layoutFile),
             let layout = try? ExtensionCoder.decode(QueueLayout.self, from: data)
         else { return false }
-        return layout.completionsApart
+        return layout.version == ExtensionSchema.version && layout.completionsApart
     }
 
     /// `queue-layout.json`.

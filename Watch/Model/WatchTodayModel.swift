@@ -30,6 +30,7 @@ final class WatchTodayModel {
     /// The account's day on the Watch; a new value re-renders the list re-bucketed when the
     /// day turns (at the day start the iPhone sent, else midnight).
     private(set) var day: CalendarDay
+    private var timeZoneID: String
 
     @ObservationIgnored private let store: WatchTodayStore
     @ObservationIgnored private let link: any WatchPhoneLink
@@ -49,6 +50,7 @@ final class WatchTodayModel {
         queue = store.queue
         updateNotice = store.updateNotice
         day = store.day
+        timeZoneID = store.calendar.timeZone.identifier
         link.inboundHandler = { [weak self] inbound in
             self?.receive(inbound)
         }
@@ -69,7 +71,7 @@ final class WatchTodayModel {
     /// The snapshot, re-bucketed with this Watch's clock, with this Watch's changes applied.
     var content: WatchTodayContent {
         // Read the observed copies, so the view updates when any of them changes.
-        _ = (snapshot, queue, day)
+        _ = (snapshot, queue, day, timeZoneID)
         return store.content()
     }
 
@@ -248,6 +250,12 @@ final class WatchTodayModel {
             changed = true
         }
         if updateNotice != store.updateNotice { updateNotice = store.updateNotice }
+        // Travelling can change the forecast without changing the account day.
+        let zone = store.calendar.timeZone.identifier
+        if timeZoneID != zone {
+            timeZoneID = zone
+            changed = true
+        }
         if day != store.day {
             day = store.day
             changed = true

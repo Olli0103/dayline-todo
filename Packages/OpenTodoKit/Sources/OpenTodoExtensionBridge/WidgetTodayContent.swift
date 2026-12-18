@@ -100,13 +100,18 @@ public struct WidgetTodayContent: Hashable, Sendable {
         guard let state, state.version == ExtensionSchema.version else { return WidgetTodayContent(status: .notReady) }
         guard let account = state.account else { return WidgetTodayContent(status: .signedOut) }
         let context = state.today.dayContext(at: now, in: calendar)
-        let completions = queued.compactMap { command -> (id: TaskID, isToday: Bool)? in
-            guard command.accountID == account.id, case let .complete(id) = command.action else { return nil }
-            return (id, context.day(of: command.issuedAt) >= context.today)
+        // A reopen can coexist with a completion while a withdrawal is retrying or
+        // the earlier folder was unreadable. Apply the queue in the intake's order.
+        var checks: [TaskID: Bool] = [:]
+        for command in queued where command.accountID == account.id {
+            switch command.action {
+            case let .complete(id): checks[id] = context.day(of: command.issuedAt) >= context.today
+            case let .reopen(id): checks[id] = nil
+            case .create: continue
+            }
         }
-        let completed = Set(completions.map(\.id))
-        // Like a task completed in the app: gone once the day turned.
-        let completedEarlier = completed.subtracting(completions.filter(\.isToday).map(\.id))
+        let completed = Set(checks.keys)
+        let completedEarlier = Set(checks.compactMap { $0.value ? nil : $0.key })
         let blocked = Set(state.notCompletableTaskIDs)
         let snapshot = state.today.rebucketed(now: now, calendar: calendar)
         let open = snapshot.items.filter { !$0.isCompleted && !completedEarlier.contains($0.id) }

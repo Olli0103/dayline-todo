@@ -80,8 +80,7 @@ struct ReopenTaskWidgetIntent: AppIntent {
                 taskID: taskID, drawnFor: accountID, state: container.readState(),
                 queued: container.queuedCompletions().commands ?? [], at: Date())
         else { return .result() }
-        for id in reopening.withdrawn { container.removeCommand(id) }
-        try container.enqueue(reopening.command)
+        try container.enqueueReopening(reopening)
         AppGroup.notifyApp()
         return .result()
     }
