@@ -23,18 +23,22 @@ extension LiveRepository {
             if case let .rejected(reason) = prior.syncState { throw WatchCommandRefusal(reason: reason) }
             return false
         }
-        guard log[id] == nil else { throw AppError.offline }
-        log[id] = LogEntry(command: command)
-        var retainsUndo = false
-        defer { if !retainsUndo { log[id] = nil } }
+        // The Watch delivers again later while the command is being performed here.
+        guard log[id] == nil, runningCommands[id] == nil else { throw AppError.offline }
+        return try await startRun(id) { repository in try await repository.performWatchNow(command) }.wait()
+    }
+
+    /// The run of ``performFromWatch(_:)``, whose ID is reserved: ``log`` or
+    /// ``occurrenceSteps`` get the command once it is written.
+    private func performWatchNow(_ command: Command) async throws -> Bool {
+        let id = command.id
         do {
             if let attempt = try await watchOccurrenceAttempt(id) {
                 try await performWatchOccurrence(attempt.action, retrying: attempt)
             } else if let action = try await occurrenceAction(for: command) {
                 try await performWatchOccurrence(action)
             } else {
-                retainsUndo = try await applyWatchLocalChange(command)
-                return retainsUndo
+                return try await applyWatchLocalChange(command)
             }
             return true
         } catch let refusal as WatchCommandRefusal {

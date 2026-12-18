@@ -26,28 +26,28 @@ struct StructureStep: Sendable {
 extension LiveRepository {
     // MARK: - Projects, sections and labels (issue #320)
 
+    /// A call with the ID of a structure change being performed waits for its result
+    /// (``performOnce(_:start:)``).
     @discardableResult
     public func perform(_ command: StructureCommand) async throws -> CommandID {
-        if structureSteps[command.id] != nil { return command.id }
-        // Reserve the ID before the first suspension, so a concurrent duplicate returns.
-        structureSteps[command.id] = StructureStep(writes: [])
+        try await performOnce(command.id) { { repository in try await repository.performStructureNow(command) } }
+    }
+
+    /// The run of ``perform(_:)-(StructureCommand)`` and of a move across sharing scopes
+    /// (``perform(_:)-(Command)``), whose ID is reserved: the step is recorded once written.
+    func performStructureNow(_ command: StructureCommand) async throws -> Bool {
         let now = clock.now()
         let me = identity.current
-        do {
-            let writes = try await store.write { tx in
-                let snapshot = try LocalStructure.snapshot(for: command.intent, me: me, in: tx)
-                let writes = try StructurePlanner.plan(command.intent, in: snapshot, now: now)
-                if !writes.isEmpty { try LocalStructure.apply(writes, commandID: command.id, now: now, in: tx) }
-                return writes
-            }
-            structureSteps[command.id] = StructureStep(writes: writes)
-            if writes.isEmpty { return command.id }
-        } catch {
-            structureSteps[command.id] = nil
-            throw error
+        let writes = try await store.write { tx in
+            let snapshot = try LocalStructure.snapshot(for: command.intent, me: me, in: tx)
+            let writes = try StructurePlanner.plan(command.intent, in: snapshot, now: now)
+            if !writes.isEmpty { try LocalStructure.apply(writes, commandID: command.id, now: now, in: tx) }
+            return writes
         }
+        structureSteps[command.id] = StructureStep(writes: writes)
+        if writes.isEmpty { return false }
         await syncEngine.trigger(.localChange)
-        return command.id
+        return true
     }
 
     /// The copy that took the place of `id` in a move across scopes made here, or the

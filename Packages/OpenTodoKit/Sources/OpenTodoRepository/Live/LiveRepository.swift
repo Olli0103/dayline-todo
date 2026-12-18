@@ -85,7 +85,8 @@ public struct RejectedChange: Hashable, Sendable {
 ///   field ops in one ``LocalStoreTransaction/applyLocalChange(_:)`` transaction. Op IDs
 ///   are generated there once and persisted; they are not command IDs. The UI sees the
 ///   change at once; sending happens afterwards, through the ``syncEngine``
-///   (debounced after each change unless ``Options/autoSync`` is off).
+///   (debounced after each change unless ``Options/autoSync`` is off). A call with the ID
+///   of a command still being performed waits for its result (``performOnce(_:start:)``).
 /// - **Sync** is the official protocol (``SyncEngine``, WP-30): every exchange of
 ///   `POST /api/v1/sync` pushes outbox ops and pulls other devices' ops from the stored
 ///   cursor, and the answer is applied field by field with the winner rule. A resend
@@ -189,9 +190,15 @@ public actor LiveRepository: Repository {
     /// (``SyncEngine/trigger(_:)``); local changes are reported by the repository.
     public nonisolated let syncEngine: SyncEngine
 
-    /// Commands performed in this session, for undo and duplicate detection. Commands
-    /// still in the outbox are also recognised after a restart.
+    /// Commands performed in this session, for undo and duplicate detection: only those
+    /// whose change was written (a command still being performed is in
+    /// ``runningCommands``). Commands still in the outbox are also recognised after a
+    /// restart.
     var log: [CommandID: LogEntry] = [:]
+    /// Commands being performed, by ID (``performOnce(_:start:)``): reserved before the
+    /// first suspension, so that a second call with the same ID waits for the same result
+    /// instead of returning before the change was written or performing it again.
+    var runningCommands: [CommandID: CommandRun] = [:]
     /// Occurrence actions of repeating series and their undos performed in this session
     /// (issue #221, LiveRepository+Occurrences.swift).
     var occurrenceSteps: [CommandID: OccurrenceStep] = [:]
@@ -1033,86 +1040,156 @@ public actor LiveRepository: Repository {
     }
 
     private func perform(_ command: Command, expected: CompletionRevision?) async throws -> CommandID {
-        if log[command.id] != nil || occurrenceSteps[command.id] != nil { return command.id }
+        try await performOnce(command.id) {
+            // C-3: one completion of an occurrence at a time, taken before the first suspension.
+            let taken = try takeOccurrence(of: command)
+            return { repository in
+                defer { if let taken { repository.completingOccurrences[taken] = nil } }
+                return try await repository.performNow(command, expected: expected)
+            }
+        }
+    }
+
+    /// The run of ``perform(_:)``: its ID is reserved, and ``log`` gets the command
+    /// once its change is written.
+    private func performNow(_ command: Command, expected: CompletionRevision?) async throws -> Bool {
         // Issue #334: a move into another sharing scope is a copy plus tombstones, planned
         // and undone like a structure change.
-        if structureSteps[command.id] != nil { return command.id }
-        // C-3: one completion of an occurrence at a time, taken before the first suspension.
-        let taken = try takeOccurrence(of: command)
-        defer { if let taken { completingOccurrences[taken] = nil } }
         if case let .move(_, taskID, _, to) = command, try await isMoveAcrossSharing(command) {
-            return try await perform(StructureCommand(.moveTaskAcrossScopes(taskID, to: to), id: command.id))
+            return try await performStructureNow(
+                StructureCommand(.moveTaskAcrossScopes(taskID, to: to), id: command.id))
         }
         // Issue #221: completing an open series is an occurrence action the server plans.
         if let action = try await occurrenceAction(for: command, expected: expected) {
-            return try await actOnOccurrence(action)
+            return try await actOnOccurrenceNow(action)
         }
-        // Reserve the ID before the first suspension, so a concurrent duplicate returns.
-        log[command.id] = LogEntry(command: command)
-        do {
-            if try await !store.pendingOps(.command(command.id), limit: 1).isEmpty {
-                // Still queued from an earlier run (for example a repeated Watch delivery).
-                return command.id
-            }
-            let now = clock.now()
-            let calendar = calendar
-            // A due date brings a task back from Someday, and dating a task clears its time
-            // sector, a series keeps its dates together or ends without one, judged on the
-            // stored task with its server facts (``Command/resolved(current:)``); the log
-            // keeps the resolved command so that undo restores every field.
-            let (resolved, carried) = try await store.write { tx in
-                let current = try WriteSafety.current(command.taskID, in: tx)
-                // Recheck inside the write transaction, after all suspensions.
-                if let expected, try Self.completionRevision(of: command.taskID, in: tx) != expected {
-                    throw CompletionSuperseded()
-                }
-                // A sync can change the destination after the editor checked it. Keep
-                // this final check in the same transaction as the outbox write.
-                switch command {
-                case let .create(_, task):
-                    // Every list hides a deleted project's tasks: one written there would be
-                    // out of sight with its changes queued (audit 5). A project without a row
-                    // here yet, read by the server from the typed line, still takes it.
-                    if let project = task.projectID,
-                        try tx.projectDeletedAt(project) != nil || tx.project(project)?.isArchived == true
-                    {
-                        throw CommandError.unsupported(task.id, .readOnlyProject)
-                    }
-                    if let id = task.sectionID {
-                        guard let section = try tx.section(id), section.deletedAt == nil,
-                            section.projectID == task.projectID
-                        else { throw CommandError.unsupported(task.id, .readOnlyProject) }
-                    }
-                case .uncomplete:
-                    if let project = current?.projectID, try tx.project(project)?.isArchived == true {
-                        throw CommandError.unsupported(command.taskID, .readOnlyProject)
-                    }
-                default: break
-                }
-                let resolved: Command
-                if case let .delete(id, deleted) = command, var fullTask = current {
-                    // Undo may need to recreate the task after a purge. Keep its full
-                    // stored contents even when the list supplied a projected row.
-                    fullTask.deletedAt = deleted.deletedAt
-                    resolved = .delete(id: id, task: fullTask)
-                } else {
-                    resolved = command.resolved(current: current)
-                }
-                let plan = try Self.plan(resolved, now: now, calendar: calendar, carry: .derive, in: tx)
-                try tx.applyLocalChange(
-                    LocalChange(
-                        commandID: command.id, tasks: [plan.updated] + plan.records, reminders: plan.reminders,
-                        comments: plan.comments, ops: plan.ops, now: now))
-                try WriteSafety.refreshReminderRows(touchedBy: plan.ops, except: resolved.reminderID, in: tx)
-                return (resolved, plan.carried)
-            }
-            log[command.id] = LogEntry(command: resolved, carried: carried)
-        } catch {
-            log[command.id] = nil
-            throw error
+        if try await !store.pendingOps(.command(command.id), limit: 1).isEmpty {
+            // Still queued from an earlier run (for example a repeated Watch delivery).
+            log[command.id] = LogEntry(command: command)
+            return false
         }
+        let now = clock.now()
+        let calendar = calendar
+        // A due date brings a task back from Someday, and dating a task clears its time
+        // sector, a series keeps its dates together or ends without one, judged on the
+        // stored task with its server facts (``Command/resolved(current:)``); the log
+        // keeps the resolved command so that undo restores every field.
+        let (resolved, carried) = try await store.write { tx in
+            let current = try WriteSafety.current(command.taskID, in: tx)
+            // Recheck inside the write transaction, after all suspensions.
+            if let expected, try Self.completionRevision(of: command.taskID, in: tx) != expected {
+                throw CompletionSuperseded()
+            }
+            // A sync can change the destination after the editor checked it. Keep
+            // this final check in the same transaction as the outbox write.
+            switch command {
+            case let .create(_, task):
+                // Every list hides a deleted project's tasks: one written there would be
+                // out of sight with its changes queued (audit 5). A project without a row
+                // here yet, read by the server from the typed line, still takes it.
+                if let project = task.projectID,
+                    try tx.projectDeletedAt(project) != nil || tx.project(project)?.isArchived == true
+                {
+                    throw CommandError.unsupported(task.id, .readOnlyProject)
+                }
+                if let id = task.sectionID {
+                    guard let section = try tx.section(id), section.deletedAt == nil,
+                        section.projectID == task.projectID
+                    else { throw CommandError.unsupported(task.id, .readOnlyProject) }
+                }
+            case .uncomplete:
+                if let project = current?.projectID, try tx.project(project)?.isArchived == true {
+                    throw CommandError.unsupported(command.taskID, .readOnlyProject)
+                }
+            default: break
+            }
+            let resolved: Command
+            if case let .delete(id, deleted) = command, var fullTask = current {
+                // Undo may need to recreate the task after a purge. Keep its full
+                // stored contents even when the list supplied a projected row.
+                fullTask.deletedAt = deleted.deletedAt
+                resolved = .delete(id: id, task: fullTask)
+            } else {
+                resolved = command.resolved(current: current)
+            }
+            let plan = try Self.plan(resolved, now: now, calendar: calendar, carry: .derive, in: tx)
+            try tx.applyLocalChange(
+                LocalChange(
+                    commandID: command.id, tasks: [plan.updated] + plan.records, reminders: plan.reminders,
+                    comments: plan.comments, ops: plan.ops, now: now))
+            try WriteSafety.refreshReminderRows(touchedBy: plan.ops, except: resolved.reminderID, in: tx)
+            return (resolved, plan.carried)
+        }
+        log[command.id] = LogEntry(command: resolved, carried: carried)
         await syncEngine.trigger(.localChange)
-        return command.id
+        return true
+    }
+
+    // MARK: - One run per command ID
+
+    /// What a ``CommandRun`` does, on the repository: `true` when it wrote the command,
+    /// `false` when it found it written before or had nothing to write.
+    typealias CommandWork = @Sendable (isolated LiveRepository) async throws -> Bool
+
+    /// `true` when this session wrote the command `id`: it is in the history that undo and
+    /// duplicate detection read. A command still being performed is not.
+    func isPerformed(_ id: CommandID) -> Bool {
+        log[id] != nil || occurrenceSteps[id] != nil || structureSteps[id] != nil
+    }
+
+    /// Performs the command `id` once for every caller with that ID: a double tap, two
+    /// windows, a repeated delivery.
+    ///
+    /// - A command this session wrote returns its ID at once (``isPerformed(_:)``).
+    /// - Otherwise the first caller reserves the ID in ``runningCommands`` before its first
+    ///   suspension. `start` runs before that, without suspending: it takes what must be
+    ///   taken first (C-3) or refuses the command. The work it returns runs in a task of the
+    ///   repository (``CommandRun``).
+    /// - A caller with the same ID that comes while the work runs waits for it. Every waiter
+    ///   gets the same result: the ID once the change is written, or the work's error. None
+    ///   is told of success earlier, and none performs the command again. After an error the
+    ///   ID is free, so a later call tries the command again.
+    /// - Cancelling one waiter neither ends its wait nor cancels the work for the others: it
+    ///   gets the work's result like them. Once every waiter is cancelled, the work is
+    ///   cancelled, as a lone caller's work always was. A later caller then waits for its
+    ///   end and starts it again unless the change was written.
+    /// - ``undo(_:)`` knows the command only once its change is written.
+    ///
+    /// The work must not perform its own ID through this method, or it would wait for itself:
+    /// it calls the run variants (``performStructureNow(_:)``, ``actOnOccurrenceNow(_:)``).
+    func performOnce(_ id: CommandID, start: () throws -> CommandWork) async throws -> CommandID {
+        while !isPerformed(id) {
+            let run: CommandRun
+            if let running = runningCommands[id] {
+                guard running.join() else {
+                    // Its waiters were all cancelled, and the work with them.
+                    await running.end()
+                    continue
+                }
+                run = running
+            } else {
+                run = startRun(id, try start())
+            }
+            _ = try await run.wait()
+            break
+        }
+        return id
+    }
+
+    /// Starts `work` as the run of the command `id`, which is not running, and joins it.
+    func startRun(_ id: CommandID, _ work: @escaping CommandWork) -> CommandRun {
+        assert(runningCommands[id] == nil, "One run per command ID")
+        let run = CommandRun(Task { try await self.execute(id, work) })
+        runningCommands[id] = run
+        _ = run.join()
+        return run
+    }
+
+    /// The task of a run: `work`, after which the ID is free. A caller that comes later
+    /// finds the command in the history, or performs it anew.
+    private func execute(_ id: CommandID, _ work: CommandWork) async throws -> Bool {
+        defer { runningCommands[id] = nil }
+        return try await work(self)
     }
 
     /// `true` when `command` moves a task into another sharing scope and the user may write
@@ -1381,6 +1458,62 @@ public actor LiveRepository: Repository {
             return later.isEmpty
         }
         return !later.contains { fields.contains($0.field) }
+    }
+}
+
+/// One performance of a command for all callers with its ID
+/// (``LiveRepository/performOnce(_:start:)``). The work runs in a task of its own, so that
+/// no single caller's cancellation cancels it for the others; it is cancelled once every
+/// waiter was.
+final class CommandRun: Sendable {
+    private struct Waiters {
+        var count = 0
+        /// Every waiter was cancelled, and the work with them: no one can join any more.
+        var isAbandoned = false
+    }
+
+    private let task: Task<Bool, any Error>
+    private let waiters = Mutex(Waiters())
+
+    init(_ task: Task<Bool, any Error>) {
+        self.task = task
+    }
+
+    /// The waiters that were not cancelled.
+    var waiterCount: Int { waiters.withLock { $0.count } }
+
+    /// Counts the caller as a waiter, before it waits (``wait()``); `false` once the run
+    /// was abandoned.
+    func join() -> Bool {
+        waiters.withLock { waiters in
+            guard !waiters.isAbandoned else { return false }
+            waiters.count += 1
+            return true
+        }
+    }
+
+    /// The work's result, for a caller that joined. Cancelling the caller does not end the
+    /// wait; when it was the last waiter, it cancels the work.
+    func wait() async throws -> Bool {
+        try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            leave()
+        }
+    }
+
+    /// Returns once the work has ended, whatever its result.
+    func end() async {
+        _ = await task.result
+    }
+
+    private func leave() {
+        let isAbandoned = waiters.withLock { waiters in
+            waiters.count -= 1
+            if waiters.count == 0 { waiters.isAbandoned = true }
+            return waiters.isAbandoned
+        }
+        if isAbandoned { task.cancel() }
     }
 }
 
