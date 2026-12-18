@@ -25,6 +25,18 @@ import OpenTodoPersistence
 /// retries with backoff (``SyncEngineConfiguration/retry``) until the policy gives up;
 /// `offline` waits for ``SyncTrigger/networkAvailable``.
 ///
+/// **Who a run is for** (audit R3, `SyncRunOwners`). A run belongs to the callers that wait
+/// for it (``sync(manual:)``, ``syncFollowingContinuations(manual:)``) and, when the engine
+/// started it for its own reasons (a trigger, the debounce, a retry, the rest of a yielded
+/// run), to the engine until ``cancelScheduledRuns()``. A caller whose task is cancelled
+/// gives its run up at once. A run left without an owner is abandoned: the request on the
+/// wire is cancelled, no further page is fetched, and a run that has not started never
+/// sends. A store transaction it started still commits, so an answer the server gave is
+/// kept, and the next run goes on from the stored cursor and outbox. Nothing is armed for an
+/// abandoned run (no retry, no continuation); a `Retry-After` it received is still kept. A
+/// caller that remains, such as the foreground's refresh, keeps the run going: the end of a
+/// background task never cancels another caller's work.
+///
 /// **How a run ends** (audit R2). An exchange moves the run forward when the stored cursor
 /// got newer, the answer is a catch-up page (`backfillSeq`) not acknowledged or seen before
 /// in the run, it settled sent ops the exchange before had not (acknowledged, refused, kept
@@ -69,8 +81,11 @@ public actor SyncEngine {
     private let broadcast = ActivityBroadcast()
     private let signals = TeamSignalBroadcast()
 
-    private var tail: Task<SyncRunReport, Never>?
+    /// The run queued last (it may be running or have ended).
+    private var tail: RunHandle?
     private var queued: QueuedRun?
+    /// Who each queued or running run is for (audit R3).
+    private let owners = SyncRunOwners()
     private var debounce: (id: UUID, task: Task<Void, Never>, firstRequest: Date)?
     private var retryTask: Task<Void, Never>?
     private var consecutiveFailures = 0
@@ -166,28 +181,73 @@ public actor SyncEngine {
     ///   changes.
     /// - Returns: the report of this run. ``SyncRunReport/Outcome/yielded`` says that work is
     ///   left; ``waitUntilIdle()`` also waits for the run queued after it.
+    ///
+    /// The caller owns the run while it waits (audit R3). When its task is cancelled it gives
+    /// the run up at once; a run nobody else owns then stops (``SyncRunReport/Outcome/cancelled``,
+    /// see "Who a run is for"), otherwise the call returns when the run ends. A caller that is
+    /// cancelled already asks for nothing.
     @discardableResult
     public func sync(manual: Bool = true) async -> SyncRunReport {
+        guard !Task.isCancelled else { return SyncRunReport(outcome: .cancelled) }
         continuationsStopped = false
-        return await enqueueRun(cursorHint: nil, manual: manual).value
+        let caller = UUID()
+        let run = enqueueRun(cursorHint: nil, manual: manual, claims: [.caller(caller, follows: false)])
+        return await wait(for: run, as: caller)
+    }
+
+    /// Runs like ``sync(manual:)``, then stays with the rest of a yielded run: the runs the
+    /// engine queues after it, at most ``SyncEngineConfiguration/maximumContinuations`` (with
+    /// automatic sync only), which belong to this caller from the moment they are queued. They
+    /// go on after ``cancelScheduledRuns()`` while the caller waits, and stop with it when its
+    /// task is cancelled (audit R3). For work that has only the time it was given: the
+    /// background refresh and flush, a notification's action, a series action.
+    ///
+    /// - Returns: the report of the last run it waited for; ``SyncRunReport/Outcome/yielded``
+    ///   when work is still left once the continuations are used up.
+    @discardableResult
+    public func syncFollowingContinuations(manual: Bool = true) async -> SyncRunReport {
+        guard !Task.isCancelled else { return SyncRunReport(outcome: .cancelled) }
+        continuationsStopped = false
+        let caller = UUID()
+        // What it still owns when it stops waiting (a continuation it does not wait for) is
+        // given up; a run nobody else owns then stops.
+        defer { owners.withdraw(caller) }
+        var observed = enqueueRun(cursorHint: nil, manual: manual, claims: [.caller(caller, follows: true)])
+        var report = await wait(for: observed, as: caller)
+        // The run queued after a yielded one is the newest (`tail`) and carries this caller
+        // already; a run somebody queued meanwhile is joined like any run that has not ended.
+        for _ in 0..<configuration.maximumContinuations {
+            guard report.outcome == .yielded, !Task.isCancelled, let next = tail, next != observed else { break }
+            _ = owners.claim(next.id, [.caller(caller, follows: true)])
+            observed = next
+            report = await wait(for: next, as: caller)
+        }
+        return report
     }
 
     /// A recurrence action needs a complete pull before it can interpret a missing record.
     /// Join the bounded follow-up work without issuing another manual request (which would
     /// reset the allowance and bypass Retry-After). A depleted allowance is not offline.
+    /// The action owns the follow-up runs (``syncFollowingContinuations(manual:)``): the end
+    /// of a background task elsewhere does not cut them off.
     @discardableResult
     package func syncForOccurrence() async throws -> SyncRunReport.Outcome {
-        var outcome = await sync().outcome
-        var observed: Task<SyncRunReport, Never>?
-        for _ in 0..<configuration.maximumContinuations {
-            guard outcome == .yielded, let next = tail, next != observed else { break }
-            try Task.checkCancellation()
-            observed = next
-            outcome = await next.value.outcome
-        }
+        let outcome = await syncFollowingContinuations().outcome
         try Task.checkCancellation()
         if outcome == .yielded { throw currentActivity.lastError ?? AppError.timeout() }
         return outcome
+    }
+
+    /// Waits for `run` as `caller`. When the caller's task is cancelled it gives up its runs
+    /// at once, from the cancelling thread (a run left without an owner is cancelled), and
+    /// returns when the run ends.
+    private func wait(for run: RunHandle, as caller: UUID) async -> SyncRunReport {
+        let owners = owners
+        return await withTaskCancellationHandler {
+            await run.task.value
+        } onCancel: {
+            owners.withdraw(caller)
+        }
     }
 
     /// Reports a reason to sync; returns at once.
@@ -231,49 +291,68 @@ public actor SyncEngine {
     }
 
     /// Waits until no run is queued or running and no debounced run is pending. Backoff
-    /// retries that are still sleeping are not waited for.
+    /// retries that are still sleeping are not waited for. It watches and owns nothing; a
+    /// cancelled waiter stops after the run it was waiting for.
     public func waitUntilIdle() async {
-        while true {
+        while !Task.isCancelled {
             if let debounce {
                 await debounce.task.value
                 continue
             }
             guard let current = tail else { return }
-            _ = await current.value
+            _ = await current.task.value
             if debounce == nil, tail == current { return }
         }
     }
 
-    /// Stops pending debounce and retry timers (sign-out) and the runs that would follow a
-    /// yielded one, also one queued already. A running exchange finishes.
+    /// Stops what the engine would run by itself (sign-out, the end of background time):
+    /// pending debounce and retry timers, the runs that would follow a yielded one, and the
+    /// runs it queued or started for its own reasons (audit R3). Such a run that no caller
+    /// waits for stops at its next safe point: its request on the wire is cancelled, a
+    /// transaction it started commits, no further page is fetched, and one that has not
+    /// started never sends. A run a caller still waits for goes on, and so does the rest of
+    /// a yielded run that a caller follows (``syncFollowingContinuations(manual:)``).
     public func cancelScheduledRuns() {
         debounce?.task.cancel()
         debounce = nil
         retryTask?.cancel()
         retryTask = nil
         continuationsStopped = true
+        owners.releaseEngine()
     }
 
+    /// The callers of the run queued now and whether the engine wants it itself (tests).
+    func queuedRunOwners() -> (callers: Int, engine: Bool)? {
+        queued.flatMap { owners.owners(of: $0.handle.id) }
+    }
+
+    /// Queues a run with `claims` as its owners (and the followers of `followersOf`), or
+    /// adds them to the run queued already, which then sees everything up to now. A queued
+    /// run that was abandoned meanwhile is not joined: a new one is queued after it.
     private func enqueueRun(
-        cursorHint: Int64?, manual: Bool = false, continuation: Bool = false
-    ) -> Task<SyncRunReport, Never> {
-        if let queued {
+        cursorHint: Int64?, manual: Bool = false, continuation: Bool = false,
+        claims: [SyncRunOwners.Claim] = [.engine], followersOf source: UUID? = nil
+    ) -> RunHandle {
+        if let queued, owners.claim(queued.handle.id, claims, followersOf: source) {
             // A run that has not started will see everything up to now.
             if queued.cursorHint != nil, cursorHint == nil { self.queued?.cursorHint = nil }
             if manual { self.queued?.manual = true }
             // Somebody else asked for it too: no longer only the rest of a yielded run.
             if !continuation { self.queued?.continuation = false }
-            return queued.task
+            return queued.handle
         }
         let previous = tail
         let id = UUID()
         let task = Task<SyncRunReport, Never> {
-            _ = await previous?.value
+            _ = await previous?.task.value
             return await self.performRun(id)
         }
-        tail = task
-        queued = QueuedRun(id: id, task: task, cursorHint: cursorHint, manual: manual, continuation: continuation)
-        return task
+        // Before the run can start: it needs this actor, which is busy until we return.
+        owners.register(id, task: task, claims: claims, followersOf: source)
+        let handle = RunHandle(id: id, task: task)
+        tail = handle
+        queued = QueuedRun(handle: handle, cursorHint: cursorHint, manual: manual, continuation: continuation)
+        return handle
     }
 
     private func scheduleDebounced() {
@@ -301,20 +380,24 @@ public actor SyncEngine {
         guard debounce?.id == id else { return }
         debounce = nil
         if deferredForServerRetryHint() { return }
-        _ = await enqueueRun(cursorHint: nil).value
+        _ = await enqueueRun(cursorHint: nil).task.value
     }
 
     private func performRun(_ id: UUID) async -> SyncRunReport {
+        defer { owners.finished(id) }
         await restoreServerRetryHint()
+        if Task.isCancelled {
+            // Abandoned before it started (audit R3): nobody wants it any more.
+            if queued?.handle.id == id { queued = nil }
+            return endWithoutExchange(.cancelled)
+        }
         var hint: Int64?
-        if let run = queued, run.id == id {
+        if let run = queued, run.handle.id == id {
             hint = run.cursorHint
             queued = nil
-            if run.continuation {
-                if continuationsStopped { return endWithoutExchange(.cancelled) }
-            } else {
-                continuations = 0
-            }
+            // Only the rest of a yielded run counts against the continuations allowed in a
+            // row; one stopped by cancelScheduledRuns() was abandoned unless a caller follows it.
+            if !run.continuation { continuations = 0 }
             // A preceding exchange may have received a 429 after this run was queued.
             if !run.manual, deferredForServerRetryHint() { return endWithoutExchange(.skipped) }
         }
@@ -323,9 +406,13 @@ public actor SyncEngine {
         }
         broadcast.update { $0.isSyncing = true }
         let (report, refusal) = await runLoop()
-        record(report, refusal: refusal)
+        // Abandoned on the way (audit R3): what it stored is kept, nothing is armed for it.
+        record(report, refusal: refusal, run: id, abandoned: Task.isCancelled)
         await storeServerRetryHint()
-        if report.opsPulled > 0, let afterPull { await afterPull(report) }
+        if report.opsPulled > 0, let afterPull {
+            // Part of storing what the run pulled: it ends even when the run was abandoned.
+            await Task { await afterPull(report) }.value
+        }
         return report
     }
 
@@ -336,15 +423,17 @@ public actor SyncEngine {
         return SyncRunReport(outcome: outcome)
     }
 
-    /// Queues the rest of a yielded run, at most ``SyncEngineConfiguration/maximumContinuations``
+    /// Queues the rest of the yielded run `id`, at most ``SyncEngineConfiguration/maximumContinuations``
     /// in a row; `true` when it did. Not before the server's `Retry-After`: the queued run is
-    /// automatic.
-    private func queueContinuation() -> Bool {
-        guard configuration.automaticSync, !continuationsStopped,
+    /// automatic. It belongs to the callers that follow run `id` and, unless
+    /// ``cancelScheduledRuns()`` stopped the continuations, to the engine (audit R3).
+    private func queueContinuation(after id: UUID) -> Bool {
+        guard configuration.automaticSync, !continuationsStopped || owners.isFollowed(id),
             continuations < configuration.maximumContinuations
         else { return false }
         continuations += 1
-        _ = enqueueRun(cursorHint: nil, continuation: true)
+        _ = enqueueRun(
+            cursorHint: nil, continuation: true, claims: continuationsStopped ? [] : [.engine], followersOf: id)
         return true
     }
 
@@ -358,7 +447,10 @@ public actor SyncEngine {
         return sendable.isEmpty
     }
 
-    private func record(_ report: SyncRunReport, refusal: OpenTodoErrorCode?) {
+    /// Takes in how run `id` ended. For a run its owners gave up (`abandoned`, audit R3) the
+    /// status, the server's `Retry-After` and what it stored are kept, but nothing is armed:
+    /// no retry and no continuation run without an owner; the next trigger runs.
+    private func record(_ report: SyncRunReport, refusal: OpenTodoErrorCode?, run id: UUID, abandoned: Bool) {
         for diagnostic in report.diagnostics where !recentDiagnostics.contains(diagnostic) {
             recentDiagnostics.append(diagnostic)
         }
@@ -375,14 +467,14 @@ public actor SyncEngine {
         case .yielded:
             // A manual page can succeed during Retry-After. The remaining pages are
             // automatic, so preserve the deadline (also on disk) and its wake-up.
-            if deferredForServerRetryHint() {
+            if deferredForServerRetryHint(arming: !abandoned) {
                 broadcast.update { $0.isSyncing = false }
                 return
             }
             consecutiveFailures = 0
             retryTask?.cancel()
             retryTask = nil
-            let continues = queueContinuation()
+            let continues = !abandoned && queueContinuation(after: id)
             broadcast.update { activity in
                 activity = SyncActivity(isSyncing: continues)
             }
@@ -408,6 +500,7 @@ public actor SyncEngine {
                 let wait = min(retryAfter, Self.maximumServerRetryHint)
                 holdAutomaticRuns(for: wait, retryAfter: wait)
             }
+            guard !abandoned else { return }
             scheduleRetry(after: error)
             // A hint longer than the policy waits for itself still gets its one retry, but
             // not once the policy has given up: the next trigger after the hint runs then.
@@ -457,15 +550,17 @@ public actor SyncEngine {
     /// `true` while the server's `Retry-After` has not passed (issue #31): the poll, a
     /// wake-up, the network path or a local change would only be refused again and could
     /// prolong the limit. The trigger is not lost: a retry is armed for the time the server
-    /// named, unless one is already waiting. The ops stay pending with their IDs.
-    private func deferredForServerRetryHint() -> Bool {
+    /// named, unless one is already waiting. The ops stay pending with their IDs. With
+    /// `arming` set to `false` (a run its owners gave up) nothing is armed: the next trigger
+    /// after the time arms it.
+    private func deferredForServerRetryHint(arming: Bool = true) -> Bool {
         guard let hint = serverRetryHint else { return false }
         let wait = Self.seconds(hint.deadline - clock.monotonicNow())
         guard wait > 0 else {
             clearServerRetryHint()
             return false
         }
-        guard configuration.automaticSync, retryTask == nil else { return true }
+        guard arming, configuration.automaticSync, retryTask == nil else { return true }
         let sleep = clock.sleep
         retryTask = Task {
             do {
@@ -501,9 +596,11 @@ public actor SyncEngine {
         restoredServerRetryHint = true
         let version = serverRetryHintVersion
         let key = Self.serverRetryHintKey
+        let store = store
         let data: Data?
         do {
-            data = try await store.read { tx in try tx.syncMetadata(key) }
+            // Read once per engine: a run abandoned meanwhile must not lose it (audit R3).
+            data = try await Task { try await store.read { tx in try tx.syncMetadata(key) } }.value
         } catch {
             return
         }
@@ -564,6 +661,17 @@ public actor SyncEngine {
 
     // MARK: - The client loop
 
+    /// A store transaction of the run that its cancellation does not interrupt (audit R3):
+    /// once started it commits, so a batch marked sent or an answer the server gave is
+    /// stored whole (the app's store, GRDB, would roll a cancelled task's write back and the
+    /// answer would be lost). The loop checks for cancellation between the steps.
+    private func commit<R: Sendable>(
+        _ body: @escaping @Sendable (any LocalStoreTransaction) throws -> R
+    ) async throws -> R {
+        let store = store
+        return try await Task { try await store.write(body) }.value
+    }
+
     private func runLoop() async -> (SyncRunReport, OpenTodoErrorCode?) {
         var report = SyncRunReport()
         var opLimit = configuration.opsPerRequest
@@ -583,11 +691,16 @@ public actor SyncEngine {
                 let bytes = configuration.bytesPerRequest
                 let zone = configuration.timeZone()
                 let now = clock.now()
-                plan = try await store.write { tx in
+                plan = try await commit { tx in
                     try ExchangePlan.prepare(in: tx, opLimit: limit, byteLimit: bytes, timeZone: zone, now: now)
                 }
             } catch {
                 report.outcome = .localStoreFailure
+                return (report, nil)
+            }
+            if Task.isCancelled {
+                // Abandoned while the batch was planned: it waits in the outbox with its IDs.
+                report.outcome = .cancelled
                 return (report, nil)
             }
             report.diagnostics += plan.caughtUp + plan.unsendable
@@ -652,7 +765,8 @@ public actor SyncEngine {
                 let receivedAt = clock.now()
                 let release = mayRelease
                 let mayRestore = progress.restores < Self.maximumRestoresPerRun
-                let applied: (ExchangeResult, Int)? = try await store.write { tx in
+                // The answer is in: it is stored whole even when the run is abandoned now.
+                let applied: (ExchangeResult, Int)? = try await commit { tx in
                     // A second restore within one run is two servers answering in turn, not a
                     // backup: re-emitting every register again would only send it all twice.
                     // Not applied, as if the answer had been lost; the sent ops stay queued.
@@ -708,7 +822,7 @@ public actor SyncEngine {
             if releasedNow > 0 { continue }
             do {
                 // Ops that wait behind a held op are not sent, so they do not keep the run going.
-                let more = try await store.write { tx in try ExchangePlan.hasOpsToSend(in: tx) }
+                let more = try await commit { tx in try ExchangePlan.hasOpsToSend(in: tx) }
                 if !more {
                     if released {
                         blockedReleases = 0
@@ -756,7 +870,7 @@ public actor SyncEngine {
     private func hold(_ ops: [PendingOp], error: AppError) async -> Bool {
         guard !ops.isEmpty else { return true }
         do {
-            try await store.write { tx in try HeldOps.hold(ops, error: error, in: tx) }
+            try await commit { tx in try HeldOps.hold(ops, error: error, in: tx) }
         } catch {
             return false
         }
@@ -770,8 +884,10 @@ public actor SyncEngine {
 
     private func markFailed(_ ops: [PendingOp], error: AppError) async -> Bool {
         guard !ops.isEmpty else { return true }
+        let ids = ops.map(\.id)
         do {
-            try await store.markOpsFailed(ops.map(\.id), error: error)
+            // The server's verdict on these ops: stored even when the run is abandoned now.
+            try await commit { tx in try tx.markOpsFailed(ids, error: error) }
             return true
         } catch {
             return false
@@ -794,10 +910,15 @@ public actor SyncEngine {
     }
 }
 
+/// A queued or running run (``SyncEngine``): its ID in ``SyncRunOwners`` and its task.
+private struct RunHandle: Equatable, Sendable {
+    let id: UUID
+    let task: Task<SyncRunReport, Never>
+}
+
 /// A run waiting for the one before it (``SyncEngine``).
 private struct QueuedRun {
-    var id: UUID
-    var task: Task<SyncRunReport, Never>
+    var handle: RunHandle
     /// The cursor of a wake-up: skipped when the store is there and nothing waits to be sent.
     var cursorHint: Int64?
     /// The user's own request: sent before the server's `Retry-After`.

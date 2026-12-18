@@ -92,6 +92,45 @@ struct BackgroundRefreshSessionTests {
         #expect(published.withLock { $0 } == 1)
     }
 
+    @Test("Time up while the database still opens: once it is open, nothing is taken in, sent or published")
+    func expiredWhileOpening() async throws {
+        let fixture = AccountFixture()
+        _ = fixture.manager().store(signInResult())
+        let databases = OpeningInBackgroundTests.Databases()
+        let session = AccountSession.openingInBackground(
+            manager: fixture.manager(),
+            signInService: LiveSignInService(
+                transport: fixture.transport, presenter: fixture.presenter, environment: testEnvironment),
+            transport: PausableTransport(fixture.transport), defaultServer: liveHost,
+            sync: SyncScheduler(clock: sleeper.clock)
+        ) { _, _, database in try await databases.open(database) }
+        let log = TargetLog()
+        let (coordinator, _) = coordinator(FakeReminderSource(snapshot()))
+        await coordinator.waitUntilIdle()
+        let order = Mutex<[String]>([])
+        let steps = BackgroundRefreshSteps.live(
+            session: session, reminders: coordinator,
+            beforeSync: { order.withLock { $0.append("queue") } },
+            publish: { order.withLock { $0.append("publish") } },
+            scheduleNext: { order.withLock { $0.append("next") } })
+
+        // The run's sync step waits for the database; the system's time ends meanwhile
+        // (``BackgroundRefreshRun/expire()`` cancels the step's task).
+        let sync = Task { await steps.sync() }
+        sync.cancel()
+        await steps.cancelSync()
+        for _ in 0..<10_000 where databases.attempts.isEmpty { await Task.yield() }
+        try #require(databases.attempts.count == 1)
+        try databases.finish(
+            0,
+            with: .success(OpenedRepository(repository: FixtureRepository(projects: [], tasks: []), sync: log.target)))
+        await sync.value
+
+        #expect(order.withLock { $0 }.isEmpty, "the extensions' queue stays where it is")
+        #expect(log.refreshes == 0)
+        #expect(session.repository != nil, "the database itself opened")
+    }
+
     @Test("Signed out: no sync; the reminders step still runs (it removes nothing more)")
     func signedOut() async {
         let fixture = AccountFixture()

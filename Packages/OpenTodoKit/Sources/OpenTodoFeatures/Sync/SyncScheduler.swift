@@ -9,9 +9,12 @@ package struct SyncTarget: Sendable {
     package var trigger: @Sendable (SyncTrigger) async -> Void
     /// Runs a full sync now and waits for it: `true` for the user's own request (pull to
     /// refresh, ⌘R), `false` for a run the app starts itself, which waits for the server's
-    /// `Retry-After` (``SyncEngine/sync(manual:)``).
+    /// `Retry-After` (``SyncEngine/sync(manual:)``) and stays with the rest of a yielded
+    /// run (``SyncEngine/syncFollowingContinuations(manual:)``, audit R3). Cancelling the
+    /// caller gives the run up: a run nobody else waits for stops.
     package var refresh: @Sendable (_ manual: Bool) async -> Void
-    /// Stops the engine's pending debounce and retry timers (sign-out).
+    /// Stops the engine's pending debounce and retry timers (sign-out), and the runs it
+    /// started itself that no caller waits for (``SyncEngine/cancelScheduledRuns()``).
     package var cancelScheduledRuns: @Sendable () async -> Void
 
     package init(
@@ -28,7 +31,16 @@ package struct SyncTarget: Sendable {
     package static func live(_ repository: LiveRepository) -> SyncTarget {
         SyncTarget(
             trigger: { await repository.syncEngine.trigger($0) },
-            refresh: { await repository.refresh(manual: $0) },
+            refresh: { manual in
+                if manual {
+                    await repository.refresh(manual: true)
+                } else {
+                    // The app's own runs often have only the time the system gave them (a
+                    // background task, a notification's action): the rest of a yielded run
+                    // belongs to them and ends with them, never fetching pages on its own.
+                    await repository.syncEngine.syncFollowingContinuations(manual: false)
+                }
+            },
             cancelScheduledRuns: { await repository.syncEngine.cancelScheduledRuns() })
     }
 }
@@ -219,7 +231,11 @@ public final class SyncScheduler {
     ///   notification's action, and the sync once the Keychain reads again when the app
     ///   becomes active (``AccountSession/recoverSignIn()``). It sends nothing before the
     ///   server's `Retry-After` has passed; the retry the engine armed for that time sends
-    ///   the changes (docs/architecture.md, "Error taxonomy").
+    ///   the changes (docs/architecture.md, "Error taxonomy"). It also waits for the rest of
+    ///   a yielded run, which belongs to it (``SyncTarget/refresh``).
+    ///
+    /// Cancelling the calling task gives the run up (audit R3): one nobody else waits for
+    /// cancels its request and fetches no further page; a transaction in progress commits.
     public func refresh(manual: Bool = true) async {
         guard let target, !isPaused else { return }
         await target.refresh(manual)

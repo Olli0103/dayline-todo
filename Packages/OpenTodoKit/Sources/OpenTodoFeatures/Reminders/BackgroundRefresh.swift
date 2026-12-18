@@ -8,10 +8,15 @@ import Synchronization
 /// `BGProcessingTask` (``BackgroundSyncKind``); on the Mac about hourly while the app runs.
 public struct BackgroundRefreshSteps: Sendable {
     /// A real sync run of the signed-in account, with the sync engine's own rules (runs
-    /// never overlap); nothing while signed out or while "Sign in again" is pending.
+    /// never overlap); nothing while signed out or while "Sign in again" is pending. The
+    /// run, and the rest of it when it yields, belongs to this step: cancelling the step
+    /// gives it up (audit R3).
     public var sync: @Sendable () async -> Void
-    /// Stops what the sync engine has scheduled when the time is up. A running exchange
-    /// finishes its own transaction or never applies; nothing is half written.
+    /// Stops what the sync engine has scheduled when the time is up, and the runs it started
+    /// itself (``SyncEngine/cancelScheduledRuns()``). A run nobody else waits for cancels its
+    /// request on the wire and fetches no further page; a transaction it started commits, so
+    /// nothing is half written and the next run goes on from the stored cursor and outbox. A
+    /// run a foreground caller waits for goes on.
     public var cancelSync: @Sendable () async -> Void
     /// Makes the reminder notifications, and the count on the app icon (issue #308), match
     /// the local copy.
@@ -48,10 +53,12 @@ public struct BackgroundRefreshSteps: Sendable {
 /// and the Watch, (4) the next refresh request; then it reports success.
 ///
 /// When the system says the time is up (``expire()``, from the task's expiration handler),
-/// the run stops at once: the remaining steps are skipped, the sync engine's scheduled runs
-/// are cancelled, the next refresh is still requested (so background refreshes go on),
-/// and ``run()`` returns `false` (`setTaskCompleted(success: false)`). ``run()`` returns
-/// exactly once.
+/// the run stops at once: the remaining steps are skipped, the step's task is cancelled
+/// (its sync run loses this owner at once), the sync engine's scheduled runs are cancelled,
+/// the next refresh is still requested (so background refreshes go on), and ``run()``
+/// returns `false` (`setTaskCompleted(success: false)`). ``run()`` returns exactly once, and
+/// the next refresh is requested exactly once, also when the time is up before the run
+/// started, while the account's database still opens, or as the last step ends.
 public final class BackgroundRefreshRun: Sendable {
     private struct State {
         var continuation: CheckedContinuation<Bool, Never>?
@@ -155,7 +162,9 @@ extension BackgroundRefreshSteps {
                 // iOS starts the app for this run: its database may still be opening.
                 await opened.waitUntilOpened()
                 let live = opened.live
-                guard session.account?.id == accountID, (session.repository as? LiveRepository) === live,
+                // The time may have ended while it opened (audit R3): nothing is taken in or sent.
+                guard !Task.isCancelled, session.account?.id == accountID,
+                    (session.repository as? LiveRepository) === live,
                     BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
                 else { return }
                 await beforeSync()
