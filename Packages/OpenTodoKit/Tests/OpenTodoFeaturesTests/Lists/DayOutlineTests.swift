@@ -124,8 +124,12 @@ struct DayOutlineTests {
         var synced = try #require(await repository.task("upcoming-0"))
         synced.due = .allDay(DayOutlineFixture.today)
         await repository.receiveRevision(synced)
-        #expect(await eventually { lists.todayOutline.taskIDs.contains("upcoming-0") })
-        #expect(!lists.upcomingOutline(showingWaiting: []).taskIDs.contains("upcoming-0"))
+        // Today and Upcoming each observe the store: one can hear of the sync before the other.
+        #expect(
+            await eventually {
+                lists.todayOutline.taskIDs.contains("upcoming-0")
+                    && !lists.upcomingOutline(showingWaiting: []).taskIDs.contains("upcoming-0")
+            })
         expectSameRows(lists, "moved to today by a sync")
 
         // Others' tasks shown, and hidden again.
