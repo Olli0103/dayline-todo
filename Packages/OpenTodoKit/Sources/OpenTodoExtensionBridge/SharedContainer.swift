@@ -9,7 +9,8 @@ import Glibc
 /// The folder the app and its extensions share: `OpenTodo/Extensions/` inside the App Group
 /// container (``appGroup(_:)``), or any folder in tests.
 ///
-/// - `today.json`: the latest ``SharedTodayState``. Only the app writes it.
+/// - `today.json`: the latest ``SharedTodayState``. Only the app writes it; a state of a
+///   retired account reads as signed out (``readState()``, audit 6).
 /// - `queue/<command id>.json`: one ``ExtensionCommand`` per file. An extension adds a
 ///   file; only the app removes it, after the command is stored in the account's database.
 ///   An edit to a share from an older app replaces its original file under the queue
@@ -17,7 +18,8 @@ import Glibc
 /// - `open-request.json`: the latest ``SharedOpenRequest``.
 /// - `retired-accounts.json`: the accounts signed out on this device (``retire(_:if:)``).
 ///   An account ID is generated at sign-in and never reused, so it is the account's one
-///   generation: once retired, nothing is queued and no Today state is written for it again.
+///   generation: once retired, nothing is queued and no Today state is written for it again,
+///   and what is still stored for it is not shown.
 /// - `queue.lock`: the queue's lock between the app and its extensions (``withQueueLock(waiting:_:)``).
 ///
 /// None of it is part of the device's backups (``keepOutOfBackups(_:)``), and all of it is
@@ -103,9 +105,23 @@ public struct SharedContainer: Hashable, Sendable {
 
     // MARK: - Today (app → extensions)
 
-    /// The latest Today state; `nil` when the app has not written one yet, or it is of
-    /// another schema version or damaged.
+    /// The latest Today state, as the extensions may show it; `nil` when the app has not
+    /// written one yet, or it is of another schema version or damaged.
+    ///
+    /// Bound to the account's generation (audit 6): a state that names an account that signed
+    /// out on this device (``isRetired(_:)``, also while that cannot be verified) reads as
+    /// ``SharedTodayState/signedOut``. Its titles are never shown again, also when the
+    /// signed-out state could not be written over them: the app writes it again later, and the
+    /// next account's list replaces it.
     public func readState() -> SharedTodayState? {
+        guard let stored = storedState() else { return nil }
+        if let account = stored.account, isRetired(account.id) { return .signedOut }
+        return stored
+    }
+
+    /// The state file as written, whichever account it names (``storeState(_:)`` compares with
+    /// it, so a state that only reads as signed out is still replaced).
+    private func storedState() -> SharedTodayState? {
         guard let data = try? Data(contentsOf: stateFile), Self.version(of: data) == ExtensionSchema.version else {
             return nil
         }
@@ -117,6 +133,7 @@ public struct SharedContainer: Hashable, Sendable {
     /// ``SharedContainerError/accountSignedOut``: a publisher that is still stopping never
     /// names the account to the extensions again.
     /// - Returns: `true` when the file changed (the widgets should reload).
+    /// - Throws: when nothing was written: the file still holds what it held.
     @discardableResult
     public func writeState(_ state: SharedTodayState) throws -> Bool {
         try withQueueLock {
@@ -127,7 +144,7 @@ public struct SharedContainer: Hashable, Sendable {
 
     /// ``writeState(_:)`` for a caller that holds the queue's lock.
     private func storeState(_ state: SharedTodayState) throws -> Bool {
-        if let stored = readState(), stored.hasSameContent(as: state) { return false }
+        if let stored = storedState(), stored.hasSameContent(as: state) { return false }
         try write(ExtensionCoder.encode(state), to: stateFile)
         return true
     }
@@ -302,7 +319,8 @@ public struct SharedContainer: Hashable, Sendable {
             guard confirm(queuedCommandIDs(for: account)) else { return false }
             try recordRetired(account)
             // The fence is up; a signed-out state that cannot be written now is written by
-            // the app's reset after the sign-out, which tries again.
+            // the app's reset after the sign-out, which tries again. Meanwhile the account's
+            // state reads as signed out (``readState()``, audit 6).
             _ = try? storeState(.signedOut)
             removeCommands(of: account)
             try? FileManager.default.removeItem(at: openRequestFile)
@@ -322,7 +340,13 @@ public struct SharedContainer: Hashable, Sendable {
     ///   queued is never removed by this one's cleanup. `nil` when the app did not have an
     ///   account open (a launch while signed out): then every command goes, as nobody can
     ///   take it in.
-    public func reset(retiring account: String? = nil) throws {
+    /// - Returns: `true` when the state file changed.
+    /// - Throws: when the lock could not be taken or the signed-out state could not be
+    ///   written: the cleanup is not done (audit 6). Until the app writes it
+    ///   (``writeState(_:)``), the state of a retired account reads as signed out
+    ///   (``readState()``).
+    @discardableResult
+    public func reset(retiring account: String? = nil) throws -> Bool {
         try withQueueLock {
             if let account {
                 try? recordRetired(account)
@@ -331,7 +355,7 @@ public struct SharedContainer: Hashable, Sendable {
                 removeAllCommands()
             }
             try? FileManager.default.removeItem(at: openRequestFile)
-            _ = try storeState(.signedOut)
+            return try storeState(.signedOut)
         }
     }
 

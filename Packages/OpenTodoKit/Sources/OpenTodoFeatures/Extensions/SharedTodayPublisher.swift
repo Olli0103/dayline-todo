@@ -12,6 +12,11 @@ import OpenTodoWatchBridge
 ///
 /// Each new Today list is written at most once per ``Timing/interval`` (the latest wins),
 /// and only when what the widget shows changed; then `onChange` asks WidgetKit to reload.
+///
+/// A write that fails (the folder's lock or file cannot be written, audit 6) is not taken
+/// for "unchanged": the latest list stays to be written, by the next list or by
+/// ``retryPending()``, which the app calls when it becomes active. Once it is in place, the
+/// widgets reload, also when the file turns out to hold it already.
 public actor SharedTodayPublisher {
     public struct Timing: Sendable {
         /// The shortest time between two writes.
@@ -44,6 +49,8 @@ public actor SharedTodayPublisher {
     private var latest: TodayAhead?
     private var pending: Task<Void, Never>?
     private var isStopped = false
+    /// The last write of ``latest`` failed: it is still to be written.
+    public private(set) var hasFailedWrite = false
 
     /// - Parameters:
     ///   - dayStartMinutes: the account's day start as the repository applies it
@@ -80,6 +87,7 @@ public actor SharedTodayPublisher {
         pending?.cancel()
         pending = nil
         latest = nil
+        hasFailedWrite = false
     }
 
     /// A new Today list.
@@ -106,11 +114,23 @@ public actor SharedTodayPublisher {
     /// issue #377: the app may be suspended before a waiting list has its turn). `true`
     /// when what the widgets show differs from the stored state: only then is the file
     /// written and `onChange` called (reload the widgets); an unchanged list reloads
-    /// nothing, which saves WidgetKit's reload budget.
+    /// nothing, which saves WidgetKit's reload budget. `false` also when the write failed:
+    /// then it stays to be written (``hasFailedWrite``).
     @discardableResult
     public func publishNow(_ ahead: TodayAhead) -> Bool {
         guard !isStopped else { return false }
         latest = ahead
+        pending?.cancel()
+        pending = nil
+        return publish() == .written
+    }
+
+    /// Writes the latest list again when its last write failed (audit 6): when the app
+    /// becomes active, the folder may take it again. `nil`, and no work, when nothing failed
+    /// or the publisher stopped; a write that fails again reloads nothing.
+    @discardableResult
+    public func retryPending() -> SharedTodayWrite? {
+        guard !isStopped, hasFailedWrite else { return nil }
         pending?.cancel()
         pending = nil
         return publish()
@@ -122,13 +142,24 @@ public actor SharedTodayPublisher {
     }
 
     @discardableResult
-    private func publish() -> Bool {
-        guard !isStopped, let latest else { return false }
+    private func publish() -> SharedTodayWrite? {
+        guard !isStopped, let latest else { return nil }
         let state = Self.state(
             account: account, ahead: latest, now: now(), calendar: calendar, dayStartMinutes: dayStartMinutes())
-        guard (try? container.writeState(state)) == true else { return false }
-        onChange()
-        return true
+        let outcome: SharedTodayWrite
+        do {
+            outcome = try container.writeState(state) ? .written : .unchanged
+        } catch {
+            // Also refused for an account that signed out: its publisher is stopped by then.
+            hasFailedWrite = true
+            return .failed
+        }
+        let settled = hasFailedWrite
+        hasFailedWrite = false
+        // After a failure the widgets may still show what they read before it: they read the
+        // file again once it is settled, also when this write found the list in place.
+        if outcome == .written || settled { onChange() }
+        return outcome
     }
 
     /// The state the widgets get for `ahead`: the open Overdue, Today and This Evening
@@ -143,6 +174,101 @@ public actor SharedTodayPublisher {
             listed.contains($0.id) && ($0.isRecurring || !$0.canChangeCompletion)
         }.map(\.id)
         return SharedTodayState(account: account, today: snapshot, notCompletableTaskIDs: blocked)
+    }
+}
+
+/// What became of a write of the widgets' Today state (audit 6). Three answers, so a failure
+/// is never taken for "nothing to do".
+public enum SharedTodayWrite: Hashable, Sendable {
+    /// The file already shows it: nothing was written.
+    case unchanged
+    /// Written: the widgets are to read the file again.
+    case written
+    /// Not written: the folder's lock or the file could not be written. The file still holds
+    /// what it held, so it is tried again.
+    case failed
+}
+
+/// The widgets' Today state while no account's list is published (audit 6): after a sign-out,
+/// and while the signed-in account has no open repository. `AppExtensionLink` runs one
+/// ``Step`` per change of account, once the previous account's publisher stopped.
+///
+/// - **Done once on disk.** A step is done once the signed-out state is in the file. One that
+///   failed stays open (``pending``) and is tried again by ``retryPending()``, which the app
+///   calls when it becomes active and after a background run. Meanwhile the widgets show
+///   nothing of an account that signed out (``SharedContainer/readState()``).
+/// - **Only the state, when tried again.** A sign-out's first try is the whole reset
+///   (``SharedContainer/reset(retiring:)``); a try again writes the signed-out state and
+///   nothing else, so no save is removed that the sign-out question did not count (audit 1).
+/// - **Never over the next account.** Once the next account's publisher takes over
+///   (``handOver()``), nothing open is tried again: its own list replaces the old state.
+/// - **Reloads.** The widgets reload after each step, so they read the folder again also when
+///   the write failed, and after a try again that settled the open step. A try again that
+///   fails again, or finds nothing open, reloads nothing.
+@MainActor
+public final class SharedTodayCleanup {
+    public enum Step: Hashable, Sendable {
+        /// The account signed out (``SharedContainer/reset(retiring:)``); `nil`: no account was
+        /// open (a launch while signed out).
+        case signOut(retiring: String?)
+        /// The signed-in account has no open repository: the widgets show the signed-out
+        /// state, and what it queued stays.
+        case hide
+    }
+
+    private let container: SharedContainer
+    private let reload: @MainActor () -> Void
+    /// The step whose signed-out state is not on disk yet; `nil` when nothing is open.
+    public private(set) var pending: Step?
+
+    /// - Parameter reload: asks the widgets to read the folder again.
+    public init(container: SharedContainer, reload: @escaping @MainActor () -> Void) {
+        self.container = container
+        self.reload = reload
+    }
+
+    /// Runs `step`; it stays open when it failed. Reloads the widgets either way.
+    @discardableResult
+    public func run(_ step: Step) -> SharedTodayWrite {
+        let outcome: SharedTodayWrite
+        do {
+            let changed: Bool
+            switch step {
+            case let .signOut(retiring): changed = try container.reset(retiring: retiring)
+            case .hide: changed = try container.writeState(.signedOut)
+            }
+            outcome = changed ? .written : .unchanged
+            pending = nil
+        } catch {
+            outcome = .failed
+            pending = step
+        }
+        reload()
+        return outcome
+    }
+
+    /// Writes the signed-out state of the open step again. `nil`, and no work, when nothing
+    /// is open.
+    @discardableResult
+    public func retryPending() -> SharedTodayWrite? {
+        guard pending != nil else { return nil }
+        let outcome: SharedTodayWrite
+        do {
+            outcome = try container.writeState(.signedOut) ? .written : .unchanged
+        } catch {
+            return .failed
+        }
+        pending = nil
+        // The widgets may still show what they read before: they read the file again, also
+        // when it turns out to hold the signed-out state already.
+        reload()
+        return outcome
+    }
+
+    /// The next account's publisher takes the folder over: what is open is dropped, never
+    /// written over its list.
+    public func handOver() {
+        pending = nil
     }
 }
 

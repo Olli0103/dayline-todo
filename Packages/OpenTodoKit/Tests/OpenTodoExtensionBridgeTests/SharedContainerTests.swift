@@ -479,6 +479,150 @@ struct SharedContainerSignOutTests {
     }
 }
 
+/// Audit 6 (A3): a sign-out whose cleanup failed must not leave the titles of the account that
+/// signed out to the Today widget, also once another account is signed in and after a relaunch.
+/// The data is invented; the marker makes any leftover title easy to find.
+@Suite("Shared container: the widgets' state after a failed sign-out cleanup")
+struct SharedContainerWidgetCleanupTests {
+    static let marker = "A3-MARKER"
+
+    /// The Today list of `account`, with a marked title.
+    static func state(of account: String) -> SharedTodayState {
+        SharedTodayState(
+            account: SharedAccount(id: account),
+            today: TodaySnapshot(
+                generatedAt: referenceNow,
+                items: [
+                    TodaySnapshot.Item(
+                        id: TaskID("\(account.lowercased())-1"), title: "\(marker) \(account) dentist",
+                        due: .allDay(CalendarDay(referenceNow, in: utcCalendar)), isOverdue: false)
+                ]))
+    }
+
+    /// What the Today widget's provider builds from the folder now.
+    static func shown(_ container: SharedContainer) -> WidgetTodayContent {
+        WidgetTodayContent.make(
+            state: container.readState(), queued: container.queuedCommands(), now: referenceNow, calendar: utcCalendar)
+    }
+
+    /// The titles the widget would draw for `account`.
+    static func titles(of account: String, in container: SharedContainer) -> [String] {
+        shown(container).rows.map(\.title).filter { $0.contains("\(marker) \(account)") }
+    }
+
+    /// Whether any byte of the state file still names A's marked title.
+    static func fileNamesA(_ container: SharedContainer) -> Bool {
+        guard let data = try? Data(contentsOf: container.stateFile) else { return false }
+        return String(decoding: data, as: UTF8.self).contains("\(marker) A")
+    }
+
+    /// Every write under the queue's lock fails while a folder takes the lock file's place (a
+    /// lock that cannot be taken; fails as root too). Reading needs no lock and still works.
+    static func blockWrites(_ container: SharedContainer, _ blocked: Bool) throws {
+        let files = FileManager.default
+        try? files.removeItem(at: container.lockFile)
+        if blocked { try files.createDirectory(at: container.lockFile, withIntermediateDirectories: true) }
+    }
+
+    @Test(
+        "A's titles stay hidden when the signed-out write, the reset or both fail; B, relaunch, recovery",
+        arguments: [(true, false), (false, true), (true, true)])
+    func failedCleanupHidesTitles(signedOutWriteFails: Bool, resetFails: Bool) throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(Self.state(of: "A"))
+        #expect(Self.titles(of: "A", in: container).count == 1, "A's list is on the widget")
+        let published = try Data(contentsOf: container.stateFile)
+
+        // The confirmation retires A (audit 1); its signed-out write fails: A's file stays.
+        try container.retire("A") { _ in true }
+        if signedOutWriteFails { try published.write(to: container.stateFile) }
+        // The app's reset after the sign-out.
+        try Self.blockWrites(container, resetFails)
+        if resetFails {
+            #expect(throws: (any Error).self) { try container.reset(retiring: "A") }
+        } else {
+            try container.reset(retiring: "A")
+        }
+        #expect(Self.titles(of: "A", in: container).isEmpty, "The widget shows nothing of A")
+        #expect(Self.shown(container).status != .ready)
+
+        // B signs in; its first write fails while the storage is still failing.
+        if resetFails {
+            #expect(throws: (any Error).self) { try container.writeState(Self.state(of: "B")) }
+        }
+        #expect(Self.titles(of: "A", in: container).isEmpty, "Not while B is signed in either")
+
+        // Relaunch: the app and the widget see the folder anew.
+        let relaunched = SharedContainer(url: container.url)
+        #expect(Self.titles(of: "A", in: relaunched).isEmpty, "Not after a relaunch")
+        #expect(relaunched.isRetired("A"))
+
+        // The storage recovers and B's list is written: nothing of A is left in the file.
+        try Self.blockWrites(relaunched, false)
+        #expect(try relaunched.writeState(Self.state(of: "B")))
+        #expect(Self.titles(of: "B", in: relaunched).count == 1)
+        #expect(Self.titles(of: "A", in: relaunched).isEmpty)
+        #expect(!Self.fileNamesA(relaunched))
+    }
+
+    @Test("A state that only reads as signed out is still written over: A's titles leave the file")
+    func hiddenStateIsReplaced() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(Self.state(of: "A"))
+        let published = try Data(contentsOf: container.stateFile)
+        try container.retire("A") { _ in true }
+        try published.write(to: container.stateFile)
+        #expect(container.readState() == .signedOut)
+        #expect(Self.fileNamesA(container))
+
+        // Compared with the file as written, not as read: the signed-out state is written.
+        #expect(try container.writeState(.signedOut))
+        #expect(!Self.fileNamesA(container))
+        #expect(try !container.writeState(.signedOut), "Then it is in place")
+        // The reset says whether it changed the file.
+        try published.write(to: container.stateFile)
+        #expect(try container.reset(retiring: "A"))
+        #expect(try !container.reset(retiring: "A"))
+        #expect(!Self.fileNamesA(container))
+    }
+
+    @Test("While the record of signed-out accounts cannot be read, no account's titles are shown")
+    func unverifiableAccount() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(Self.state(of: "B"))
+        #expect(Self.titles(of: "B", in: container).count == 1)
+
+        // A folder where the record belongs: it exists, but cannot be read (also as root).
+        try FileManager.default.createDirectory(at: container.retiredFile, withIntermediateDirectories: true)
+        #expect(container.readState() == .signedOut, "Whose list it is cannot be verified")
+        #expect(Self.titles(of: "B", in: container).isEmpty)
+        #expect(throws: SharedContainerError.accountSignedOut) { try container.writeState(Self.state(of: "B")) }
+
+        try FileManager.default.removeItem(at: container.retiredFile)
+        #expect(Self.titles(of: "B", in: container).count == 1, "Shown again once verified")
+    }
+
+    @Test("A late write of A after B signed in is refused; B's list stays")
+    func lateWriteAfterSwitch() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(Self.state(of: "A"))
+        try container.retire("A") { _ in true }
+        #expect(try container.writeState(Self.state(of: "B")))
+        #expect(throws: SharedContainerError.accountSignedOut) { try container.writeState(Self.state(of: "A")) }
+        #expect(container.readState()?.account == SharedAccount(id: "B"))
+        #expect(Self.titles(of: "B", in: container).count == 1)
+        #expect(!Self.fileNamesA(container))
+    }
+}
+
 @Suite("Widget links")
 struct ExtensionLinkTests {
     @Test("Every link survives its URL; a task with its account")

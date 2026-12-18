@@ -9,10 +9,13 @@ import WidgetKit
 /// (Mac), with a completion circle per task (WP-51).
 ///
 /// What it shows is ``WidgetTodayContent`` (tested on Linux) from the app's latest state
-/// and the completions still queued. The app reloads the widget whenever its Today list
-/// changes; the timeline itself adds an entry at each of the account's next day starts the
-/// state covers (a week), when tasks turn overdue and the day's tasks join without new data,
-/// and one for the day after, when the widget begins to say that it is too old.
+/// and the completions still queued. A state of an account that signed out on this device,
+/// or whose account cannot be verified, reads as signed out: no title of it is drawn, also
+/// when the app could not write over it yet (``SharedContainer/readState()``, audit 6).
+/// The app reloads the widget whenever its Today list changes; the timeline itself adds an
+/// entry at each of the account's next day starts the state covers (a week), when tasks turn
+/// overdue and the day's tasks join without new data, and one for the day after, when the
+/// widget begins to say that it is too old.
 struct TodayWidget: Widget {
     static let kind = "TodayWidget"
 
@@ -58,8 +61,8 @@ struct TodayProvider: TimelineProvider {
         let state = AppGroup.container?.readState()
         let dates = WidgetTodayContent.timelineDates(state: state, now: now, calendar: .autoupdatingCurrent)
         guard !dates.isEmpty else {
-            // Signed out or nothing from the app yet: the app reloads the widget when that
-            // changes.
+            // Signed out (also an account that signed out while its state is still stored)
+            // or nothing from the app yet: the app reloads the widget when that changes.
             completion(Timeline(entries: [Self.entry(at: now, state: state)], policy: .never))
             return
         }

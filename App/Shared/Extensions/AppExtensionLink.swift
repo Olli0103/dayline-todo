@@ -15,6 +15,9 @@ import WidgetKit
 ///   (``SharedTodayFeed``). Sign-out writes the signed-out state and removes the account's
 ///   commands; the sign-out question counted them and its confirmation retired the account
 ///   in the folder already (``ExtensionSaves``, audit 1). Another account's commands stay.
+///   A write that fails is tried again when the app becomes active and after a background
+///   run, the sign-out's (``SharedTodayCleanup``) until the next account's list takes its
+///   place; meanwhile the widgets show nothing of the retired account (audit 6).
 /// - **Queue:** a completion queued by a widget, or a task saved from the share sheet, is
 ///   taken into the account's repository (``ExtensionCommandIntake``), which sends it like
 ///   any other change. Taken in when the account opens, when a scene becomes active, at
@@ -37,6 +40,8 @@ final class AppExtensionLink {
     private var container: SharedContainer?
     private var isFollowing = false
     private var publisher: SharedTodayPublisher?
+    /// The widgets' state while no account's list is published (sign-out, no repository).
+    private var cleanup: SharedTodayCleanup?
     private var publishing: Task<Void, Never>?
     /// The latest change of account, in order: the previous publisher stops before the
     /// folder is reset and before the next account's Today list is written.
@@ -60,8 +65,11 @@ final class AppExtensionLink {
     ///     (signed-out state, the account's commands removed and the account retired; every
     ///     command when no account was followed, a launch while signed out). While the
     ///     account has no open repository (an account switch, a database that could not be
-    ///     opened) the widgets show the signed-out state and the queue is kept; the next
-    ///     account drops what is not its own.
+    ///     opened) the widgets show the signed-out state and the queue is kept. A command of
+    ///     another account is removed by the next account's intake only once that account is
+    ///     retired, or once the widgets show the next account (``ExtensionCommandIntake``,
+    ///     audit 4); a late intake of the previous account removes nothing of the next one's.
+    ///     A signed-out state that could not be written stays to be written (audit 6).
     ///   - ledger: where the IDs of the commands taken in are kept
     ///     (`AccountDataFolder.extensionCommandLedger`).
     func follow(_ repository: (any Repository)?, account: String?, ledger: URL?) {
@@ -72,6 +80,9 @@ final class AppExtensionLink {
             // account's data (security review S07).
             container?.keepOutOfBackups(AccountManager.excludeFromBackupOnDisk)
             container?.protectExistingFiles()
+            cleanup = container.map {
+                SharedTodayCleanup(container: $0, reload: { AppExtensionLink.reloadWidgets() })
+            }
             observeQueue()
         }
         publishing?.cancel()
@@ -79,23 +90,20 @@ final class AppExtensionLink {
         intake = nil
         shareReview.show(nil)
         self.repository = nil
-        guard let container else { return }
+        guard let container, let cleanup else { return }
         let previous = publisher
         publisher = nil
         let before = transition
         let retiring = followedAccount
         followedAccount = account
         guard let account, let repository else {
-            let signedOut = account == nil
+            let step: SharedTodayCleanup.Step = account == nil ? .signOut(retiring: retiring) : .hide
             transition = Task {
                 await before?.value
                 await previous?.stop()
-                if signedOut {
-                    try? container.reset(retiring: retiring)
-                } else {
-                    _ = try? container.writeState(.signedOut)
-                }
-                AppExtensionLink.reloadWidgets()
+                // Reloads the widgets also when the write failed: they read the folder
+                // again, and show nothing of a retired account (audit 6).
+                cleanup.run(step)
             }
             return
         }
@@ -110,6 +118,9 @@ final class AppExtensionLink {
         let started = Task {
             await before?.value
             await previous?.stop()
+            // From here on the account's own list replaces the folder's state: a sign-out
+            // cleanup that is still open is never written over it (audit 6).
+            cleanup.handOver()
         }
         transition = started
         publishing = Task {
@@ -123,13 +134,24 @@ final class AppExtensionLink {
         takeOpenRequest()
     }
 
-    /// The app's scene phase (`AppAccounts`). Becoming active takes in the queue and a
-    /// waiting New Task request.
+    /// The app's scene phase (`AppAccounts`). Becoming active writes the widgets' state again
+    /// when its last write failed, and takes in the queue and a waiting New Task request.
     func scenePhaseChanged(isActive: Bool) {
         self.isActive = isActive
         guard isActive else { return }
+        retryWidgetState()
         Task { await takeIn() }
         takeOpenRequest()
+    }
+
+    /// A write of the widgets' Today state that failed is tried again (audit 6): the open
+    /// account's latest list, or the signed-out state while no account's list is published.
+    /// Nothing, and no reload, when no write failed.
+    private func retryWidgetState() {
+        cleanup?.retryPending()
+        if let publisher {
+            Task { await publisher.retryPending() }
+        }
     }
 
     /// Opens Quick Add for a fresh New Task request, while the app is in front and an
@@ -173,10 +195,14 @@ final class AppExtensionLink {
     /// now, without the publisher's usual wait (the app may be suspended before it). The
     /// publisher compares it with the stored state and reloads the Today widget (its
     /// `onChange`) only when what the widget shows changed, which saves WidgetKit's reload
-    /// budget. Nothing while no account is open: the signed-out state was written when the
-    /// account closed.
+    /// budget. While no account is open, only a signed-out state whose write failed when the
+    /// account closed is written again (audit 6).
     func publishNow() async {
-        guard let publisher, let repository, let ahead = await SharedTodayFeed.current(of: repository) else { return }
+        guard let publisher, let repository else {
+            cleanup?.retryPending()
+            return
+        }
+        guard let ahead = await SharedTodayFeed.current(of: repository) else { return }
         await publisher.publishNow(ahead)
     }
 
