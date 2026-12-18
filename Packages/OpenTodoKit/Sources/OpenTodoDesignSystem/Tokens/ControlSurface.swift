@@ -21,6 +21,11 @@ import SwiftUI
 ///   of at least 3:1 against the fill and against every background the control floats
 ///   over (WCAG 1.4.11). Glass gets no line of its own: with Increase Contrast the
 ///   system's glass draws its own border, and a second one doubled it (audit H-8).
+///
+/// Something that only shows (``Role/decoration``), such as the badge after Move to
+/// Tomorrow, is never glass: glass marks the control layer (docs/design.md, "Visual
+/// language"; audit U1). It always gets the opaque fill and its line, so it does not look
+/// like a control and keeps the same contrast whatever is behind it.
 public enum ControlSurfacePalette {
     /// What the surface is made of.
     public enum Treatment: Hashable, Sendable {
@@ -30,8 +35,26 @@ public enum ControlSurfacePalette {
         case opaque
     }
 
+    /// What the surface is behind.
+    public enum Role: Hashable, Sendable {
+        /// A control the app floats on glass of its own (the Add Task bar, Quick Entry).
+        case control
+        /// Decoration that is neither hit nor read (the completion feedback's badge).
+        case decoration
+    }
+
+    /// The treatment of a control: glass, or the opaque fill with Reduce Transparency.
     public static func treatment(reduceTransparency: Bool) -> Treatment {
         reduceTransparency ? .opaque : .glass
+    }
+
+    /// The treatment of a surface for `role`: a control's
+    /// (``treatment(reduceTransparency:)``), or for decoration always the opaque fill.
+    public static func treatment(for role: Role, reduceTransparency: Bool) -> Treatment {
+        switch role {
+        case .control: treatment(reduceTransparency: reduceTransparency)
+        case .decoration: .opaque
+        }
     }
 
     /// The opaque fill that replaces glass: the grouped background in light mode, the
@@ -92,22 +115,23 @@ extension Color {
 
 private struct ControlSurfaceModifier<Surface: InsettableShape>: ViewModifier {
     let shape: Surface
+    let role: ControlSurfacePalette.Role
     let isInteractive: Bool
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
-        surface(content, isDark: colorScheme == .dark)
+        let treatment = ControlSurfacePalette.treatment(for: role, reduceTransparency: reduceTransparency)
+        surface(content, treatment: treatment, isDark: colorScheme == .dark)
             .overlay {
-                ControlSurfaceOutline(
-                    shape: shape, kind: .surface(ControlSurfacePalette.treatment(reduceTransparency: reduceTransparency)))
+                ControlSurfaceOutline(shape: shape, kind: .surface(treatment))
             }
     }
 
     @ViewBuilder
-    private func surface(_ content: Content, isDark: Bool) -> some View {
-        switch ControlSurfacePalette.treatment(reduceTransparency: reduceTransparency) {
+    private func surface(_ content: Content, treatment: ControlSurfacePalette.Treatment, isDark: Bool) -> some View {
+        switch treatment {
         case .glass:
             content.glassEffect(isInteractive ? .regular.interactive() : .regular, in: shape)
         case .opaque:
@@ -160,7 +184,16 @@ extension View {
     /// - Parameter isInteractive: The glass reacts to touch, for a surface that is one
     ///   control (the Add Task bar).
     public func controlSurface(in shape: some InsettableShape, isInteractive: Bool = false) -> some View {
-        modifier(ControlSurfaceModifier(shape: shape, isInteractive: isInteractive))
+        modifier(ControlSurfaceModifier(shape: shape, role: .control, isInteractive: isInteractive))
+    }
+
+    /// The opaque fill of ``ControlSurfacePalette`` behind something that only shows
+    /// (``ControlSurfacePalette/Role/decoration``), in `shape`, with its line: a hairline,
+    /// with Increase Contrast the 3:1 boundary. Never glass, also without Reduce
+    /// Transparency, so decoration does not look like a control (audit U1). Accent text
+    /// and symbols keep 4.5:1 on it in light and dark mode.
+    public func decorationSurface(in shape: some InsettableShape) -> some View {
+        modifier(ControlSurfaceModifier(shape: shape, role: .decoration, isInteractive: false))
     }
 
     /// The Increase Contrast outline of ``ControlSurfacePalette`` inside `shape`, for a

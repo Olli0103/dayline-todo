@@ -102,6 +102,12 @@ private struct TaskFeedbackHost: ViewModifier {
     }
 }
 
+/// The short badge after Move to Tomorrow or finishing a project. Decoration, neither hit
+/// nor read (the Undo toast and the list say what happened), so it sits on the opaque disc of
+/// `decorationSurface(in:)`, never on glass, which marks controls (audit U1): it does not
+/// look tappable, and the accent symbol keeps its contrast over any row, in light and dark,
+/// with Increase Contrast (a stronger outline) and Reduce Transparency alike. With Reduce
+/// Motion the symbol stands still and the badge only fades in and out.
 private struct ActionBadge: View {
     let project: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -125,7 +131,7 @@ private struct ActionBadge: View {
         .font(.title2)
         .foregroundStyle(.accentText)
         .frame(width: 76, height: 76)
-        .controlSurface(in: .circle)
+        .decorationSurface(in: .circle)
         .opacity(show ? 1 : 0)
         .task {
             withAnimation(reduced ? .easeIn(duration: 0.15) : .snappy(duration: 0.32)) { show = true }
