@@ -18,15 +18,19 @@ extension View {
 struct AccountSwitchConfirmation: ViewModifier {
     let gate: SignInGateModel
 
+    @ViewBuilder
     func body(content: Content) -> some View {
+        // Confirming can put a new question in place (something was saved meanwhile, audit
+        // 1); the dialog closing after the button must not cancel that one.
+        let presented = gate.accountSwitchRequest
         content.confirmationDialog(
             Text("Switch to another account?", tableName: "SignIn"),
             isPresented: Binding(
                 get: { gate.accountSwitchRequest != nil },
-                set: { if !$0 { gate.cancelAccountSwitch() } }
+                set: { if !$0 { gate.cancelAccountSwitch(presented) } }
             ),
             titleVisibility: .visible,
-            presenting: gate.accountSwitchRequest
+            presenting: presented
         ) { request in
             Button(role: .destructive) {
                 gate.confirmAccountSwitch()

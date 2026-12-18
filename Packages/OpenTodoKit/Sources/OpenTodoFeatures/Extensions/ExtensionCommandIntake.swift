@@ -118,7 +118,9 @@ public actor ExtensionCommandIntake {
     private func pass(into report: inout ExtensionIntakeReport) async {
         for command in container.queuedCommands() {
             if ledger.contains(command.id) {
-                container.removeCommand(command.id)
+                // Only once the ledger on disk knows it (a write that failed before): the
+                // sign-out question finds every save in the queue or in that file (audit 1).
+                if persistLedger() { container.removeCommand(command.id) }
                 report.alreadyTakenIn.append(command.id)
                 continue
             }
@@ -130,15 +132,13 @@ public actor ExtensionCommandIntake {
             switch await perform(command) {
             case .stored:
                 // No suspension from here to the removal: the ledger is on disk before the
-                // file goes.
+                // file goes, and the file stays when it could not be written.
                 ledger.record(command.id, at: now())
-                persistLedger()
-                container.removeCommand(command.id)
+                if persistLedger() { container.removeCommand(command.id) }
                 report.stored.append(command.id)
             case .nothingToDo:
                 ledger.record(command.id, at: now())
-                persistLedger()
-                container.removeCommand(command.id)
+                if persistLedger() { container.removeCommand(command.id) }
                 report.alreadyTakenIn.append(command.id)
             case .refused:
                 if ledger.isUnfinished(command.id) {
@@ -281,10 +281,12 @@ public actor ExtensionCommandIntake {
         }
     }
 
-    private func persistLedger() {
+    /// - Returns: `false` when the ledger file could not be written.
+    @discardableResult
+    private func persistLedger() -> Bool {
         ledger.prune(now: now())
-        guard let ledgerFile else { return }
-        ledger.save(to: ledgerFile)
+        guard let ledgerFile else { return true }
+        return ledger.save(to: ledgerFile)
     }
 }
 
@@ -340,10 +342,12 @@ struct ExtensionCommandLedger: Hashable, Sendable, Codable {
         return try? JSONDecoder().decode(ExtensionCommandLedger.self, from: data)
     }
 
-    func save(to file: URL) {
-        guard let data = try? JSONEncoder().encode(self) else { return }
+    /// - Returns: `false` when the file could not be written.
+    @discardableResult
+    func save(to file: URL) -> Bool {
+        guard let data = try? JSONEncoder().encode(self) else { return false }
         try? FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        return (try? data.write(to: file, options: .atomic)) != nil
     }
 }

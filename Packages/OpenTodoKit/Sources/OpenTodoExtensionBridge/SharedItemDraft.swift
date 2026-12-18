@@ -210,10 +210,13 @@ public enum ShareSaveResult: Hashable, Sendable {
 }
 
 extension SharedContainer {
-    /// Where a shared task would go now.
+    /// Where a shared task would go now. An account that signed out on this device
+    /// (``isRetired(_:)``) is signed out here too, also while its last Today state is still
+    /// in the folder.
     public func shareDestination() -> ShareDestination {
         if let state = readState() {
-            return state.account.map(ShareDestination.inbox) ?? .signedOut
+            guard let account = state.account, !isRetired(account.id) else { return .signedOut }
+            return .inbox(account)
         }
         // No state at all: the app has never written one on this device, so nobody is signed in.
         return FileManager.default.fileExists(atPath: stateFile.path) ? .openAppFirst : .signedOut
@@ -222,6 +225,10 @@ extension SharedContainer {
     /// Queues `draft` as a new Inbox task for the account signed in now (read again here: the
     /// user may have signed out while the share sheet was open). The task's and the command's
     /// IDs are generated here, so the app's intake recognises a repeat.
+    ///
+    /// Either the task is queued for good before a sign-out of the account looks at the queue
+    /// for the last time, or nothing is queued and the result is ``ShareSaveResult/notSignedIn``
+    /// (``SharedContainer/enqueue(_:)``, audit 1): the sheet then keeps the draft.
     /// - Parameter shownFor: the account the share sheet opened for (``shareDestination()``
     ///   then); when another one is signed in by now, nothing is queued. `nil` skips the check.
     public func queueSharedTask(
@@ -241,7 +248,11 @@ extension SharedContainer {
             id: commandID, accountID: account.id,
             action: .create(taskID: taskID, title: task.trimmedTitle, notes: task.notes), issuedAt: date,
             source: .share)
-        try enqueue(command)
+        do {
+            try enqueue(command)
+        } catch SharedContainerError.accountSignedOut {
+            return .notSignedIn
+        }
         return .queued(command)
     }
 }

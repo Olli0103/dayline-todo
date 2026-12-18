@@ -346,11 +346,11 @@ struct PhoneShell: View {
         afterSettings = nil
         switch followUp {
         case .signOut:
-            // Counted fresh from the store, refused changes included (issue #154), like the Mac.
+            // Counted fresh from the store, refused changes included (issue #154), like the Mac,
+            // with what the share sheet and the widgets saved and the app has not taken in (audit 1).
             let (repository, gate) = (lists.repository, gate)
             Task {
-                let count = await UnsentChanges.count(in: repository)
-                gate?.requestSignOut(unsentChangeCount: count)
+                await gate?.requestSignOut(counting: { await UnsentChanges.count(in: repository) })
             }
         case .showWelcome:
             onboarding?.showAgain(isSignedIn: gate?.account != nil)

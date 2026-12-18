@@ -112,11 +112,12 @@ struct SharedContainerTests {
             protected.append(file.lastPathComponent)
             throw Refused()
         }
+        // The queue's lock (audit 1) is a file of the folder too.
         #expect(
             Set(protected) == [
-                container.url.lastPathComponent, "today.json", "queue", "c1.json", "open-request.json",
+                container.url.lastPathComponent, "today.json", "queue", "c1.json", "open-request.json", "queue.lock",
             ])
-        #expect(protected.count == 5)
+        #expect(protected.count == 6)
 
         container.protectExistingFiles()
         #expect(container.readState()?.today.items.map(\.id) == ["a"])
@@ -245,6 +246,28 @@ struct SharedContainerTests {
         #expect(container.takeOpenRequest(now: referenceNow) == nil)
     }
 
+    @Test("After a sign-out, reset removes that account's commands only; without one, every command")
+    func resetForAccount() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        let forA = share("For A", account: "A")
+        let forB = share("For B", account: "B")
+        try container.enqueue(forA)
+        try container.enqueue(forB)
+        try container.requestOpen(.quickAdd, at: referenceNow)
+
+        try container.reset(retiring: "A")
+        #expect(container.queuedCommands() == [forB], "What B queued is never removed by A's cleanup")
+        #expect(container.isRetired("A"))
+        #expect(!container.isRetired("B"))
+        #expect(container.readState() == .signedOut)
+        #expect(container.takeOpenRequest(now: referenceNow) == nil)
+
+        try container.reset()
+        #expect(container.queuedCommands().isEmpty, "A launch while signed out: nobody can take them in")
+    }
+
     @Test("Commands survive encoding with every action")
     func commandCoding() throws {
         let commands = [
@@ -257,6 +280,184 @@ struct SharedContainerTests {
             let decoded = try ExtensionCoder.decode(ExtensionCommand.self, from: ExtensionCoder.encode(command))
             #expect(decoded == command)
         }
+    }
+}
+
+/// A Share save for `account`.
+private func share(_ title: String, account: String, id: CommandID = .generate()) -> ExtensionCommand {
+    ExtensionCommand(
+        id: id, accountID: account, action: .create(taskID: .generate(), title: title, notes: nil), issuedAt: referenceNow,
+        source: .share)
+}
+
+/// Gives `path` the POSIX permissions `mode` until `restore` runs.
+private func setPermissions(_ mode: Int, of path: String) throws {
+    try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
+}
+
+/// Audit 1: what the extensions saved is never lost unannounced at sign-out. The app and an
+/// extension are separate processes; the queue's lock and the retired accounts are what
+/// they share.
+@Suite("Shared container: sign-out and the extensions' saves")
+struct SharedContainerSignOutTests {
+    @Test("The queue is counted per account; a file of another version counts when it names the account")
+    func countsPerAccount() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        #expect(container.queuedCommandIDs(for: "A") == [], "No queue yet: nothing waiting")
+
+        let first = share("First", account: "A", id: "a1")
+        try container.enqueue(first)
+        try container.enqueue(share("Other account", account: "B", id: "b1"))
+        var newer = share("Newer build", account: "A", id: "a2")
+        newer.version = ExtensionSchema.version + 1
+        try container.enqueue(newer)
+        // Damaged, or named after another ID: never applied, so never lost either.
+        try Data("{\"version\": 1, \"id\": 3}".utf8).write(to: container.queueFolder.appendingPathComponent("x.json"))
+        try ExtensionCoder.encode(first).write(to: container.queueFolder.appendingPathComponent("misnamed.json"))
+
+        #expect(container.queuedCommandIDs(for: "A") == ["a1", "a2"])
+        #expect(container.queuedCommandIDs(for: "B") == ["b1"])
+        #expect(
+            FileManager.default.fileExists(atPath: container.queueFolder.appendingPathComponent("x.json").path),
+            "Counting removes nothing")
+
+        // Another version without an account this build can read: it may be anybody's.
+        try Data("{\"version\": 99, \"who\": \"A\"}".utf8).write(
+            to: container.queueFolder.appendingPathComponent("future.json"))
+        #expect(container.queuedCommandIDs(for: "A") == nil)
+    }
+
+    @Test("A queue that cannot be read is unknown, never empty")
+    func unreadableIsUnknown() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.enqueue(share("Read later", account: "A", id: "a1"))
+        let file = container.queueFolder.appendingPathComponent("a1.json")
+
+        try setPermissions(0, of: file.path)
+        defer { try? setPermissions(0o644, of: file.path) }
+        try #require(!FileManager.default.isReadableFile(atPath: file.path))
+        #expect(container.queuedCommandIDs(for: "A") == nil, "A file that can't be read")
+        try setPermissions(0o644, of: file.path)
+
+        try setPermissions(0, of: container.queueFolder.path)
+        defer { try? setPermissions(0o755, of: container.queueFolder.path) }
+        #expect(container.queuedCommandIDs(for: "A") == nil, "A folder that can't be read")
+        #expect(container.queuedCommands().isEmpty, "What the intake reads: nothing it could take in")
+        try setPermissions(0o755, of: container.queueFolder.path)
+        #expect(container.queuedCommandIDs(for: "A") == ["a1"])
+    }
+
+    @Test("Retiring an account fences it in every writer, removes its saves only, and keeps another account's")
+    func retireFences() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(todayState(account: "A", items: [item("a")]))
+        try container.enqueue(share("Waiting", account: "A", id: "a1"))
+        try container.enqueue(share("B's", account: "B", id: "b1"))
+        try container.requestOpen(.quickAdd, at: referenceNow)
+
+        var seen: Set<CommandID>?
+        #expect(try container.retire("A") { waiting in
+            seen = waiting
+            return true
+        })
+        #expect(seen == ["a1"], "Decided on exactly what was waiting")
+        #expect(container.isRetired("A"))
+        #expect(container.readState() == .signedOut)
+        #expect(container.queuedCommandIDs(for: "A") == [])
+        #expect(container.queuedCommandIDs(for: "B") == ["b1"])
+        #expect(container.takeOpenRequest(now: referenceNow) == nil)
+
+        // A save, a widget's completion and a publisher that is still stopping: refused.
+        #expect(throws: SharedContainerError.accountSignedOut) {
+            try container.enqueue(share("Late", account: "A"))
+        }
+        #expect(throws: SharedContainerError.accountSignedOut) {
+            try container.writeState(todayState(account: "A", items: [item("a")]))
+        }
+        #expect(container.readState() == .signedOut)
+        #expect(container.queuedCommandIDs(for: "A") == [])
+        // Another account works as before.
+        try container.writeState(todayState(account: "B", items: []))
+        try container.enqueue(share("B's next", account: "B", id: "b2"))
+        #expect(container.queuedCommandIDs(for: "B") == ["b1", "b2"])
+    }
+
+    @Test("A retirement the question did not cover changes nothing")
+    func refusedRetirement() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        let state = todayState(account: "A", items: [item("a")])
+        try container.writeState(state)
+        try container.enqueue(share("Waiting", account: "A", id: "a1"))
+
+        #expect(try !container.retire("A") { _ in false })
+        #expect(!container.isRetired("A"))
+        #expect(container.readState() == state)
+        #expect(container.queuedCommandIDs(for: "A") == ["a1"])
+        try container.enqueue(share("Still welcome", account: "A", id: "a2"))
+        #expect(container.queuedCommandIDs(for: "A") == ["a1", "a2"])
+    }
+
+    @Test("The Share extension saves nothing for a retired account, also while its state still names it")
+    func shareAfterRetirement() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(todayState(account: "A", items: []))
+        let draft = try #require(SharedTaskDraft(items: SharedItems(texts: ["Late"])))
+        // The sheet opened for A before the sign-out.
+        #expect(container.shareDestination() == .inbox(SharedAccount(id: "A")))
+
+        try container.retire("A") { _ in true }
+        #expect(container.shareDestination() == .signedOut)
+        let result = try container.queueSharedTask(draft, at: referenceNow, shownFor: SharedAccount(id: "A"))
+        #expect(result == .notSignedIn, "The sheet keeps the draft")
+        #expect(container.queuedCommandIDs(for: "A") == [])
+
+        // The signed-out state could not be written, the retirement was: still fenced.
+        let stale = SharedContainer(url: container.url)
+        try ExtensionCoder.encode(todayState(account: "A", items: [])).write(to: stale.stateFile)
+        #expect(stale.shareDestination() == .signedOut)
+        #expect(try stale.queueSharedTask(draft, at: referenceNow) == .notSignedIn)
+    }
+
+    @Test("The queue's lock excludes every other holder, also another process's view of the folder")
+    func lockIsExclusive() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let app = temporary.container
+        let extensionView = SharedContainer(url: app.url)
+        try app.withQueueLock {
+            #expect(throws: SharedContainerError.lockUnavailable) {
+                try extensionView.withQueueLock(waiting: false) {}
+            }
+        }
+        // Released: the next holder gets it at once.
+        try extensionView.withQueueLock(waiting: false) {}
+    }
+
+    @Test("A retirement that cannot be recorded removes nothing, and saving still works")
+    func unrecordableRetirement() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.writeState(todayState(account: "A", items: []))
+        try container.enqueue(share("Waiting", account: "A", id: "a1"))
+        // Where the retired accounts are kept is a folder: the file can't be written.
+        try FileManager.default.createDirectory(at: container.retiredFile, withIntermediateDirectories: true)
+
+        #expect(throws: (any Error).self) { try container.retire("A") { _ in true } }
+        #expect(container.queuedCommandIDs(for: "A") == ["a1"])
+        #expect(!container.isRetired("A"))
+        try container.enqueue(share("Next", account: "A", id: "a2"))
+        #expect(container.queuedCommandIDs(for: "A") == ["a1", "a2"])
     }
 }
 

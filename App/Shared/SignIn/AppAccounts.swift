@@ -435,6 +435,9 @@ final class AppAccounts {
             let session = LiveAccounts.makeSession(
                 presenter: webLogin, browserLogin: browserLogin,
                 defaultServer: SignInLaunchOptions.defaultServer)
+            // The sign-out and account-switch questions count what the Share extension and
+            // the widgets saved for the account and the app has not taken in (audit 1).
+            session.extensionContainer = AppGroup.container
             // Shown only while the live repository is not open (it never holds data).
             let empty = FixtureRepository(projects: [], tasks: [])
             let onboarding = OnboardingLaunchOptions.current.makeModel(

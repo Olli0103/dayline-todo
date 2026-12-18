@@ -106,17 +106,20 @@ private struct MacSettingsContent: View {
             Text("Sign out of OpenTodo?", tableName: "SignIn"),
             isPresented: Binding(
                 get: { signOutRequest != nil },
-                set: { if !$0 { signOutRequest = nil } }),
+                // Closing after the button must not cancel a question confirming put in place.
+                set: { [presented = signOutRequest] isPresented in
+                    if !isPresented, signOutRequest == presented { signOutRequest = nil }
+                }),
             titleVisibility: .visible,
             presenting: signOutRequest
         ) { request in
             // WP-21's sign-out: the gate forgets the account and the session wipes its
             // credentials and local copy. Asked here, over the Settings window, because
             // the main window may be closed; the main window's own question never shows.
+            // When something was saved meanwhile that it did not count (audit 1), the gate
+            // signs nothing out and the question shows again with the new count.
             Button(role: .destructive) {
-                signOutRequest = nil
-                gate.requestSignOut(unsentChangeCount: request.unsentChangeCount)
-                gate.confirmSignOut()
+                signOutRequest = gate.signOut(confirming: request)
             } label: {
                 if request.warnsAboutUnsentChanges {
                     Text("Sign Out and Discard Changes", tableName: "SignIn")
@@ -141,15 +144,14 @@ private struct MacSettingsContent: View {
             // The live account's count waits for a database that is still opening; Settings can
             // be open before it is. Without a live account, the model's.
             // `nil`: the live account's store could not be read (audit B-7).
-            let count: Int?
-            if let live = gate.unsentChangeCount {
-                count = await live()
-            } else {
-                count = await model.unsentChangeCount(status: status.status)
-            }
             // While the account's database cannot be used, the gate says what is known
-            // about its unsent changes instead of this count of no repository (issue #28).
-            signOutRequest = gate.signOutQuestion(unsentChangeCount: count)
+            // about its unsent changes instead of this count of no repository (issue #28),
+            // and it adds what the share sheet and the widgets saved (audit 1).
+            let (gate, model, status) = (gate, model, status)
+            signOutRequest = await gate.signOutQuestion(counting: {
+                if let live = gate.unsentChangeCount { return await live() }
+                return await model.unsentChangeCount(status: status.status)
+            })
         }
     }
 }

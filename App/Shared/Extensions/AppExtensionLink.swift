@@ -12,7 +12,9 @@ import WidgetKit
 /// - **Today state:** while a live account is open, its Today list is written to the
 ///   folder (``SharedTodayPublisher``) and the widgets reload when it changed. Like the
 ///   Watch's, it leaves out the tasks assigned to others while the lists do
-///   (``SharedTodayFeed``). Sign-out writes the signed-out state and empties the queue.
+///   (``SharedTodayFeed``). Sign-out writes the signed-out state and removes the account's
+///   commands; the sign-out question counted them and its confirmation retired the account
+///   in the folder already (``ExtensionSaves``, audit 1). Another account's commands stay.
 /// - **Queue:** a completion queued by a widget, or a task saved from the share sheet, is
 ///   taken into the account's repository (``ExtensionCommandIntake``), which sends it like
 ///   any other change. Taken in when the account opens, when a scene becomes active, at
@@ -37,6 +39,9 @@ final class AppExtensionLink {
     /// The latest change of account, in order: the previous publisher stops before the
     /// folder is reset and before the next account's Today list is written.
     private var transition: Task<Void, Never>?
+    /// The account the folder follows now (``SharedAccount/id``): its sign-out removes its
+    /// commands only.
+    private var followedAccount: String?
     private var intake: ExtensionCommandIntake?
     /// The repository the publisher follows, for ``publishNow()``.
     private var repository: (any Repository)?
@@ -50,9 +55,11 @@ final class AppExtensionLink {
     /// - Parameters:
     ///   - repository: the open account's repository; `nil` while none is open.
     ///   - account: the signed-in account's ID; `nil` once signed out, which resets the folder
-    ///     (signed-out state, empty queue). While the account has no open repository (an
-    ///     account switch, a database that could not be opened) the widgets show the
-    ///     signed-out state and the queue is kept; the next account drops what is not its own.
+    ///     (signed-out state, the account's commands removed and the account retired; every
+    ///     command when no account was followed, a launch while signed out). While the
+    ///     account has no open repository (an account switch, a database that could not be
+    ///     opened) the widgets show the signed-out state and the queue is kept; the next
+    ///     account drops what is not its own.
     ///   - ledger: where the IDs of the commands taken in are kept
     ///     (`AccountDataFolder.extensionCommandLedger`).
     func follow(_ repository: (any Repository)?, account: String?, ledger: URL?) {
@@ -73,13 +80,15 @@ final class AppExtensionLink {
         let previous = publisher
         publisher = nil
         let before = transition
+        let retiring = followedAccount
+        followedAccount = account
         guard let account, let repository else {
             let signedOut = account == nil
             transition = Task {
                 await before?.value
                 await previous?.stop()
                 if signedOut {
-                    try? container.reset()
+                    try? container.reset(retiring: retiring)
                 } else {
                     _ = try? container.writeState(.signedOut)
                 }

@@ -1,5 +1,10 @@
 import Foundation
 import OpenTodoModel
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// The folder the app and its extensions share: `OpenTodo/Extensions/` inside the App Group
 /// container (``appGroup(_:)``), or any folder in tests.
@@ -10,6 +15,10 @@ import OpenTodoModel
 ///   One file per command means nobody ever rewrites a file another process may be
 ///   writing: every write is a new file put in place atomically.
 /// - `open-request.json`: the latest ``SharedOpenRequest``.
+/// - `retired-accounts.json`: the accounts signed out on this device (``retire(_:if:)``).
+///   An account ID is generated at sign-in and never reused, so it is the account's one
+///   generation: once retired, nothing is queued and no Today state is written for it again.
+/// - `queue.lock`: the queue's lock between the app and its extensions (``withQueueLock(waiting:_:)``).
 ///
 /// None of it is part of the device's backups (``keepOutOfBackups(_:)``), and all of it is
 /// encrypted until the device is unlocked once after a restart (``protectExistingFiles(_:)``).
@@ -103,10 +112,21 @@ public struct SharedContainer: Hashable, Sendable {
         return try? ExtensionCoder.decode(SharedTodayState.self, from: data)
     }
 
-    /// Writes `state` unless the stored one already shows the same content.
+    /// Writes `state` unless the stored one already shows the same content. A state for an
+    /// account that signed out on this device (``retire(_:if:)``) is refused with
+    /// ``SharedContainerError/accountSignedOut``: a publisher that is still stopping never
+    /// names the account to the extensions again.
     /// - Returns: `true` when the file changed (the widgets should reload).
     @discardableResult
     public func writeState(_ state: SharedTodayState) throws -> Bool {
+        try withQueueLock {
+            if let account = state.account, isRetired(account.id) { throw SharedContainerError.accountSignedOut }
+            return try storeState(state)
+        }
+    }
+
+    /// ``writeState(_:)`` for a caller that holds the queue's lock.
+    private func storeState(_ state: SharedTodayState) throws -> Bool {
         if let stored = readState(), stored.hasSameContent(as: state) { return false }
         try write(ExtensionCoder.encode(state), to: stateFile)
         return true
@@ -115,9 +135,18 @@ public struct SharedContainer: Hashable, Sendable {
     // MARK: - Queue (extensions → app)
 
     /// Adds `command` to the queue. Adding the same command again replaces its file.
+    ///
+    /// Under the queue's lock, so it lands either before a sign-out looks at the queue for the
+    /// last time or not at all: once the command's account signed out on this device
+    /// (``retire(_:if:)``), it is refused with ``SharedContainerError/accountSignedOut`` and
+    /// nothing is written. The extension then keeps what the user typed (audit 1).
     public func enqueue(_ command: ExtensionCommand) throws {
         guard command.id.isWellFormed else { throw SharedContainerError.malformedCommandID }
-        try write(ExtensionCoder.encode(command), to: queueFile(command.id))
+        let data = try ExtensionCoder.encode(command)
+        try withQueueLock {
+            guard !isRetired(command.accountID) else { throw SharedContainerError.accountSignedOut }
+            try write(data, to: queueFile(command.id))
+        }
     }
 
     /// The queued commands of this schema version, oldest first (by ``ExtensionCommand/issuedAt``,
@@ -141,6 +170,43 @@ public struct SharedContainer: Hashable, Sendable {
             commands.append(command)
         }
         return commands.sorted { ($0.issuedAt, $0.id) < ($1.issuedAt, $1.id) }
+    }
+
+    /// The IDs of the commands queued for `account`, as the sign-out question counts them:
+    /// those of this schema version, and those of another version whose file names the
+    /// account (another build may still take them in). Damaged files and files named after
+    /// another ID are left out, as they can never be applied; nothing is removed here.
+    ///
+    /// - Returns: `nil` when the queue could not be read: a folder or file that cannot be
+    ///   read, or a file of another version that does not say whose it is, may hold the
+    ///   account's saves, which is not the same as nothing waiting.
+    public func queuedCommandIDs(for account: String) -> Set<CommandID>? {
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)
+        } catch {
+            return Self.isMissing(error) ? [] : nil
+        }
+        var ids: Set<CommandID> = []
+        for file in files where file.pathExtension == "json" {
+            let data: Data
+            do {
+                data = try Data(contentsOf: file)
+            } catch {
+                // Taken in and removed since the folder was listed.
+                if Self.isMissing(error) { continue }
+                return nil
+            }
+            switch Self.owner(of: data, in: file) {
+            case let .account(owner, id):
+                if owner == account { ids.insert(id) }
+            case .unknown:
+                return nil
+            case .neverApplied:
+                continue
+            }
+        }
+        return ids
     }
 
     /// Removes a command from the queue (the app stored it, or it can never be applied).
@@ -174,11 +240,158 @@ public struct SharedContainer: Hashable, Sendable {
 
     // MARK: - Sign-out
 
-    /// What sign-out leaves: the signed-out state, no queued commands and no open request.
-    public func reset() throws {
-        removeAllCommands()
-        try? FileManager.default.removeItem(at: openRequestFile)
-        try writeState(.signedOut)
+    /// Signs `account` out of the shared folder for good, when the user confirmed a sign-out
+    /// or an account switch (audit 1). Everything happens under the queue's lock, so no
+    /// extension can queue anything for the account in between:
+    /// 1. what the account has waiting is read (``queuedCommandIDs(for:)``, `nil` when
+    ///    unreadable) and `confirm` decides whether the user was warned about it; when it
+    ///    says no, nothing changes;
+    /// 2. the account is recorded as retired: from now on ``enqueue(_:)`` refuses its
+    ///    commands and ``writeState(_:)`` its Today state, in every process;
+    /// 3. the signed-out state is written, and the account's commands and the open request
+    ///    are removed. Other accounts' commands stay.
+    ///
+    /// - Parameter confirm: runs under the lock; it must not use this container.
+    /// - Returns: `true` once the account is retired; `false` when `confirm` said no.
+    /// - Throws: when the account could not be recorded as retired (the folder cannot be
+    ///   written): then nothing was removed, and it can still be saved for.
+    @discardableResult
+    public func retire(_ account: String, if confirm: (Set<CommandID>?) -> Bool) throws -> Bool {
+        try withQueueLock {
+            guard confirm(queuedCommandIDs(for: account)) else { return false }
+            try recordRetired(account)
+            // The fence is up; a signed-out state that cannot be written now is written by
+            // the app's reset after the sign-out, which tries again.
+            _ = try? storeState(.signedOut)
+            removeCommands(of: account)
+            try? FileManager.default.removeItem(at: openRequestFile)
+            return true
+        }
+    }
+
+    /// Whether `account` signed out on this device (``retire(_:if:)``).
+    public func isRetired(_ account: String) -> Bool {
+        retiredAccounts().contains(account)
+    }
+
+    /// What sign-out leaves, once the account closed in the app: the signed-out state and no
+    /// open request.
+    /// - Parameter account: the account that was open. It is retired (if the confirmation
+    ///   did not do that already), and only its commands are removed: what another account
+    ///   queued is never removed by this one's cleanup. `nil` when the app did not have an
+    ///   account open (a launch while signed out): then every command goes, as nobody can
+    ///   take it in.
+    public func reset(retiring account: String? = nil) throws {
+        try withQueueLock {
+            if let account {
+                try? recordRetired(account)
+                removeCommands(of: account)
+            } else {
+                removeAllCommands()
+            }
+            try? FileManager.default.removeItem(at: openRequestFile)
+            _ = try storeState(.signedOut)
+        }
+    }
+
+    // MARK: - Coordination with the extensions
+
+    /// Runs `body` while this process holds the queue's lock (`queue.lock`, `flock(2)`),
+    /// which the app and every extension take for each change of the queue and the Today
+    /// state, so a sign-out and a save never interleave (audit 1). Held only for `body`,
+    /// which must be short and must not wait for anything: a process suspended while it
+    /// holds a lock in the App Group container is ended by the system.
+    /// - Parameter waiting: `false` fails at once with ``SharedContainerError/lockUnavailable``
+    ///   while another holder has it (tests).
+    func withQueueLock<T>(waiting: Bool = true, _ body: () throws -> T) throws -> T {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let descriptor = open(lockFile.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw SharedContainerError.lockUnavailable }
+        defer { close(descriptor) }
+        let operation = waiting ? LOCK_EX : LOCK_EX | LOCK_NB
+        while flock(descriptor, operation) != 0 {
+            guard errno == EINTR else { throw SharedContainerError.lockUnavailable }
+        }
+        defer { flock(descriptor, LOCK_UN) }
+        return try body()
+    }
+
+    var lockFile: URL { url.appendingPathComponent("queue.lock", isDirectory: false) }
+    var retiredFile: URL { url.appendingPathComponent("retired-accounts.json", isDirectory: false) }
+
+    /// How many signed-out accounts are remembered; only a publisher or an extension that is
+    /// still finishing can name one, moments after its sign-out.
+    static let retiredLimit = 32
+
+    private struct RetiredAccounts: Codable {
+        var version = ExtensionSchema.version
+        var accounts: [String]
+    }
+
+    /// The retired accounts, oldest first; none when the file is missing or damaged.
+    private func retiredAccounts() -> [String] {
+        guard let data = try? Data(contentsOf: retiredFile),
+            let retired = try? ExtensionCoder.decode(RetiredAccounts.self, from: data)
+        else { return [] }
+        return retired.accounts
+    }
+
+    /// For a caller that holds the queue's lock.
+    private func recordRetired(_ account: String) throws {
+        var accounts = retiredAccounts().filter { $0 != account }
+        accounts.append(account)
+        if accounts.count > Self.retiredLimit { accounts.removeFirst(accounts.count - Self.retiredLimit) }
+        try write(ExtensionCoder.encode(RetiredAccounts(accounts: accounts)), to: retiredFile)
+    }
+
+    /// Removes the commands of `account`, of any schema version, and leaves the others. For a
+    /// caller that holds the queue's lock.
+    private func removeCommands(of account: String) {
+        let files = (try? FileManager.default.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)) ?? []
+        for file in files where file.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: file),
+                case let .account(owner, _) = Self.owner(of: data, in: file), owner == account
+            else { continue }
+            try? FileManager.default.removeItem(at: file)
+        }
+    }
+
+    /// Whose a queued file is.
+    private enum Owner {
+        case account(String, CommandID)
+        /// Of another schema version, without an account this build can read.
+        case unknown
+        /// Damaged, or named after another ID: never applied by anybody.
+        case neverApplied
+    }
+
+    private static func owner(of data: Data, in file: URL) -> Owner {
+        struct Envelope: Decodable {
+            var version: Int
+            var accountID: String?
+        }
+        guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { return .neverApplied }
+        guard envelope.version == ExtensionSchema.version else {
+            return envelope.accountID.map { .account($0, CommandID(file.deletingPathExtension().lastPathComponent)) }
+                ?? .unknown
+        }
+        guard let command = try? ExtensionCoder.decode(ExtensionCommand.self, from: data),
+            file.lastPathComponent == fileName(command.id)
+        else { return .neverApplied }
+        return .account(command.accountID, command.id)
+    }
+
+    /// Whether `error` says that a file or folder does not exist.
+    private static func isMissing(_ error: any Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSCocoaErrorDomain, [NSFileNoSuchFileError, NSFileReadNoSuchFileError].contains(error.code) {
+            return true
+        }
+        if error.domain == NSPOSIXErrorDomain, error.code == Int(ENOENT) { return true }
+        if let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError {
+            return isMissing(underlying)
+        }
+        return false
     }
 
     // MARK: - Files
@@ -207,4 +420,9 @@ public struct SharedContainer: Hashable, Sendable {
 public enum SharedContainerError: Error, Hashable, Sendable {
     /// A command ID that cannot be a file name (never generated by this app).
     case malformedCommandID
+    /// The account signed out on this device (``SharedContainer/retire(_:if:)``): nothing is
+    /// queued or published for it any more.
+    case accountSignedOut
+    /// The queue's lock could not be taken.
+    case lockUnavailable
 }

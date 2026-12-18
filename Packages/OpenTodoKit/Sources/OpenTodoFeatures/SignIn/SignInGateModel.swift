@@ -31,16 +31,37 @@ import OpenTodoModel
 public final class SignInGateModel {
     /// A pending sign-out question.
     public struct SignOutRequest: Hashable, Sendable {
-        /// Changes not yet confirmed by the server; they are lost on sign-out.
+        /// Changes not yet confirmed by the server; they are lost on sign-out. Saves of the
+        /// account's extensions that the app has not taken in yet count too (``extensionSaves``).
         public var unsentChangeCount: Int
         /// `true` when the unsent changes could not be counted, because the account's
-        /// database cannot be used and did not report them (issue #28). The question then
-        /// warns that changes may be lost, without a number.
+        /// database cannot be used and did not report them (issue #28), or the extensions'
+        /// queue could not be read (audit 1). The question then warns that changes may be
+        /// lost, without a number.
         public var unsentChangesAreUnknown: Bool
+        /// What the account's extensions saved that is not in its database yet (audit 1),
+        /// counted in ``unsentChangeCount``; `nil` without a shared folder to look in.
+        /// Confirming checks it again (``SignInGateModel/signOut(confirming:)``).
+        public private(set) var extensionSaves: PendingExtensionSaves?
+        /// The rest of the count, as asked: the repository's unsent changes and the edits.
+        private var otherChangeCount: Int
+        private var otherChangesAreUnknown: Bool
 
         public init(unsentChangeCount: Int, unsentChangesAreUnknown: Bool = false) {
-            self.unsentChangeCount = max(0, unsentChangeCount)
-            self.unsentChangesAreUnknown = unsentChangesAreUnknown
+            self.init(otherChanges: unsentChangeCount, otherChangesAreUnknown: unsentChangesAreUnknown, saves: nil)
+        }
+
+        init(otherChanges: Int, otherChangesAreUnknown: Bool, saves: PendingExtensionSaves?) {
+            otherChangeCount = max(0, otherChanges)
+            self.otherChangesAreUnknown = otherChangesAreUnknown
+            extensionSaves = saves
+            unsentChangeCount = otherChangeCount + (saves?.count ?? 0)
+            unsentChangesAreUnknown = otherChangesAreUnknown || saves?.isUnknown == true
+        }
+
+        /// The same question with what the extensions have waiting `now`; the rest as asked.
+        func replacingSaves(with now: PendingExtensionSaves) -> SignOutRequest {
+            SignOutRequest(otherChanges: otherChangeCount, otherChangesAreUnknown: otherChangesAreUnknown, saves: now)
         }
 
         /// Whether the question must warn that unsent changes will be lost.
@@ -62,16 +83,31 @@ public final class SignInGateModel {
 
         /// An unreadable database may still contain edits that switching will erase.
         public var unsentChangesAreUnknown: Bool
+        /// The question's count as the sign-out question has it, with the extensions'
+        /// saves (audit 1); checked again when the user confirms.
+        private(set) var question: SignOutRequest
 
         public init(
             newAccount: SignedInAccount, unsentChangeCount: Int, identityIsUnconfirmed: Bool = false,
             unsentChangesAreUnknown: Bool = false
         ) {
-            self.newAccount = newAccount
-            self.unsentChangeCount = max(0, unsentChangeCount)
-            self.identityIsUnconfirmed = identityIsUnconfirmed
-            self.unsentChangesAreUnknown = unsentChangesAreUnknown
+            self.init(
+                newAccount: newAccount, identityIsUnconfirmed: identityIsUnconfirmed,
+                question: SignOutRequest(
+                    unsentChangeCount: unsentChangeCount, unsentChangesAreUnknown: unsentChangesAreUnknown))
         }
+
+        init(newAccount: SignedInAccount, identityIsUnconfirmed: Bool, question: SignOutRequest) {
+            self.newAccount = newAccount
+            self.identityIsUnconfirmed = identityIsUnconfirmed
+            self.question = question
+            unsentChangeCount = question.unsentChangeCount
+            unsentChangesAreUnknown = question.unsentChangesAreUnknown
+        }
+
+        /// What the account's extensions saved that is not in its database yet, counted in
+        /// ``unsentChangeCount``.
+        public var extensionSaves: PendingExtensionSaves? { question.extensionSaves }
 
         /// Whether the question must warn that unsent changes will be lost.
         public var warnsAboutUnsentChanges: Bool { unsentChangeCount > 0 || unsentChangesAreUnknown }
@@ -145,6 +181,13 @@ public final class SignInGateModel {
     /// changes, so both questions count it with them (audit B-6). `nil` from it means the
     /// drafts could not be read.
     public var unsavedEditCount: (@MainActor () -> Int?)?
+    /// The signed-in account's saves in the folder shared with the extensions (audit 1;
+    /// ``AccountSession`` in the live app, also while the account's database is not open):
+    /// what the Share extension and the widgets saved and the app has not taken in. Both
+    /// questions count it, and confirming retires the account there only when nothing came
+    /// that the question did not count. `nil` from it, or without it, there is no such folder
+    /// (fixture data, tests).
+    @ObservationIgnored public var extensionSaves: (@MainActor () -> ExtensionSaves?)?
 
     /// The other account's sign-in, held while ``accountSwitchRequest`` asks.
     @ObservationIgnored private var pendingSwitch: SignInResult?
@@ -234,10 +277,32 @@ public final class SignInGateModel {
     // MARK: Sign out
 
     /// Asks before signing out. `unsentChangeCount` comes from the local store; `nil` when
-    /// it could not be read.
+    /// it could not be read. The extensions' saves are counted against what was taken in
+    /// now; ``requestSignOut(counting:)`` counts them against the moment before the store.
     public func requestSignOut(unsentChangeCount: Int?) {
         guard account != nil else { return }
         signOutRequest = signOutQuestion(unsentChangeCount: unsentChangeCount)
+    }
+
+    /// Asks before signing out, with the store's unsent changes counted fresh by `count`
+    /// (`nil`: unreadable), and what the extensions saved that the app has not taken in yet:
+    /// a save taken in while the store is counted is counted once (audit 1).
+    public func requestSignOut(counting count: @MainActor () async -> Int?) async {
+        guard account != nil else { return }
+        let question = await signOutQuestion(counting: count)
+        // Signed out or replaced meanwhile: there is nothing to ask about any more.
+        guard account != nil else { return }
+        signOutRequest = question
+    }
+
+    /// The sign-out question with the store's unsent changes counted by `count` (`nil`:
+    /// unreadable). What the intake had taken in is noted before `count` runs, so a save it
+    /// takes in meanwhile is counted here, and confirming notices any taken in after that.
+    public func signOutQuestion(counting count: @MainActor () async -> Int?) async -> SignOutRequest {
+        let saves = extensionSaves?()
+        let baseline = saves?.takenIn() ?? []
+        let unsent = await count()
+        return signOutQuestion(unsentChangeCount: unsent, saves: saves?.pending(since: baseline))
     }
 
     /// The sign-out question for `unsentChangeCount`, counted in the open repository, and
@@ -248,7 +313,15 @@ public final class SignInGateModel {
     /// database itself reported, or says that the unsent changes are unknown, so a sign-out
     /// never promises that nothing is lost when nobody could look. The same holds while the
     /// database is still being opened (``isOpeningDatabase``).
+    ///
+    /// The extensions' saves that the app has not taken in yet are counted too (audit 1;
+    /// ``extensionSaves``), each once: a save taken in is the repository's.
     public func signOutQuestion(unsentChangeCount: Int?) -> SignOutRequest {
+        let saves = extensionSaves?()
+        return signOutQuestion(unsentChangeCount: unsentChangeCount, saves: saves.map { $0.pending(since: $0.takenIn()) })
+    }
+
+    private func signOutQuestion(unsentChangeCount: Int?, saves: PendingExtensionSaves?) -> SignOutRequest {
         let unsent: Int? =
             if let databaseUnavailable {
                 databaseUnavailable.unsentChangeCount
@@ -259,7 +332,8 @@ public final class SignInGateModel {
             }
         let edits: Int? = if let unsavedEditCount { unsavedEditCount() } else { 0 }
         return SignOutRequest(
-            unsentChangeCount: (unsent ?? 0) + (edits ?? 0), unsentChangesAreUnknown: unsent == nil || edits == nil)
+            otherChanges: (unsent ?? 0) + (edits ?? 0), otherChangesAreUnknown: unsent == nil || edits == nil,
+            saves: saves)
     }
 
     /// The user kept the account.
@@ -267,9 +341,40 @@ public final class SignInGateModel {
         signOutRequest = nil
     }
 
-    /// The user confirmed: forget the account and start a new sign-in flow.
+    /// The question `presented` was dismissed: it closes, unless another question replaced
+    /// it meanwhile (confirming asked again, ``confirmSignOut(_:)``).
+    public func cancelSignOut(_ presented: SignOutRequest?) {
+        guard signOutRequest == presented else { return }
+        signOutRequest = nil
+    }
+
+    /// The user confirmed the question shown: see ``confirmSignOut(_:)``.
     public func confirmSignOut() {
-        guard signOutRequest != nil, let account else { return }
+        guard let signOutRequest else { return }
+        confirmSignOut(signOutRequest)
+    }
+
+    /// The user confirmed `question`: signs out (``signOut(confirming:)``), or shows the
+    /// question again when more would be lost now than it said.
+    public func confirmSignOut(_ question: SignOutRequest) {
+        signOutRequest = signOut(confirming: question)
+    }
+
+    /// The user confirmed `question`, shown here or by the Mac's Settings window: forget the
+    /// account and start a new sign-in flow.
+    ///
+    /// First the account's saves in the shared folder are looked at again, under the
+    /// folder's lock (audit 1): when something was saved or taken in that `question` did not
+    /// count, or the folder can no longer be read, nothing is signed out and the question to
+    /// ask instead is returned. Otherwise the account is retired there in the same step, so no
+    /// extension can save for it any more; what it had waiting is discarded, as the question said.
+    /// - Returns: `nil` once signed out, or when no account is signed in.
+    @discardableResult
+    public func signOut(confirming question: SignOutRequest) -> SignOutRequest? {
+        guard let account else { return nil }
+        if let saves = extensionSaves?(), case let .askAgain(now) = saves.confirm(question.extensionSaves) {
+            return question.replacingSaves(with: now)
+        }
         signOutRequest = nil
         pendingSwitch = nil
         accountSwitchRequest = nil
@@ -278,6 +383,7 @@ public final class SignInGateModel {
         signInAgainError = nil
         onSignedOut?(account)
         startSignIn()
+        return nil
     }
 
     // MARK: Sign in again
@@ -408,8 +514,19 @@ public final class SignInGateModel {
 
     /// The user confirmed the switch: the other account's sign-in goes on to the app, which
     /// deletes the signed-in account (credentials and local data) before storing the new one.
+    ///
+    /// Like ``signOut(confirming:)``, the signed-in account's saves in the shared folder are
+    /// looked at again first (audit 1): when more would be lost now than the question said,
+    /// it shows again with the new count instead, and nothing is switched. Otherwise the
+    /// account is retired there, so nothing of it ever reaches the new account.
     public func confirmAccountSwitch() {
-        guard accountSwitchRequest != nil, let result = pendingSwitch else { return }
+        guard let request = accountSwitchRequest, let result = pendingSwitch else { return }
+        if let saves = extensionSaves?(), case let .askAgain(now) = saves.confirm(request.extensionSaves) {
+            accountSwitchRequest = AccountSwitchRequest(
+                newAccount: request.newAccount, identityIsUnconfirmed: request.identityIsUnconfirmed,
+                question: request.question.replacingSaves(with: now))
+            return
+        }
         accountSwitchRequest = nil
         pendingSwitch = nil
         finish(result)
@@ -422,6 +539,13 @@ public final class SignInGateModel {
         accountSwitchRequest = nil
         pendingSwitch = nil
         signIn = nil
+    }
+
+    /// The question `presented` was dismissed: ``cancelAccountSwitch()``, unless confirming
+    /// replaced it with a new question meanwhile.
+    public func cancelAccountSwitch(_ presented: AccountSwitchRequest?) {
+        guard accountSwitchRequest == presented else { return }
+        cancelAccountSwitch()
     }
 
     /// Hides the last "Sign in again" failure.
@@ -461,13 +585,15 @@ public final class SignInGateModel {
         accountSwitchRequest = nil
         let count = unsentChangeCount
         let isUnconfirmed = hasUnconfirmedIdentity?(result) ?? false
+        // Noted before the store is counted, like the sign-out question (audit 1).
+        let saves = extensionSaves?()
+        let baseline = saves?.takenIn() ?? []
         Task { [weak self] in
             let unsent: Int? = if let count { await count() } else { 0 }
             guard let self, self.pendingSwitch == result else { return }
-            let question = self.signOutQuestion(unsentChangeCount: unsent)
+            let question = self.signOutQuestion(unsentChangeCount: unsent, saves: saves?.pending(since: baseline))
             self.accountSwitchRequest = AccountSwitchRequest(
-                newAccount: result.account, unsentChangeCount: question.unsentChangeCount,
-                identityIsUnconfirmed: isUnconfirmed, unsentChangesAreUnknown: question.unsentChangesAreUnknown)
+                newAccount: result.account, identityIsUnconfirmed: isUnconfirmed, question: question)
         }
     }
 

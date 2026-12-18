@@ -488,6 +488,37 @@ struct ExtensionIntakeTests {
         #expect(await app.takenInCommandIDs == [first.id, second.id])
     }
 
+    @Test("A save stays queued until the ledger on disk knows it, and is stored once (audit 1)")
+    func ledgerBeforeRemoval() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let repository = makeIntakeRepository()
+        let share = create("Read later")
+        try folders.container.enqueue(share)
+        // The account's folder can't take the ledger: a file stands where its folder goes.
+        let accountFolder = folders.root.appendingPathComponent("Account")
+        try FileManager.default.createDirectory(at: folders.root, withIntermediateDirectories: true)
+        try Data().write(to: accountFolder)
+
+        let first = intake(folders, repository)
+        #expect(await first.takeIn().stored == [share.id])
+        #expect(
+            folders.container.queuedCommands().map(\.id) == [share.id],
+            "In the queue or in the ledger file: the sign-out question finds it in one of them")
+
+        // The same intake again: it knows the save and still keeps the file.
+        #expect(await first.takeIn().alreadyTakenIn == [share.id])
+        #expect(folders.container.queuedCommands().map(\.id) == [share.id])
+
+        // The folder can be written again.
+        try FileManager.default.removeItem(at: accountFolder)
+        #expect(await first.takeIn().alreadyTakenIn == [share.id])
+        #expect(folders.container.queuedCommands().isEmpty)
+        #expect(ExtensionCommandLedger.load(from: folders.ledger)?.contains(share.id) == true)
+        let saved = await currentValue(of: repository.search("Read later")) ?? []
+        #expect(saved.count == 1)
+    }
+
     @Test("A ledger written before unfinished completions existed still loads")
     func oldLedgerLoads() throws {
         let folders = Folders()
