@@ -60,6 +60,8 @@ class IntentTextsTests(unittest.TestCase):
             "other": {"stringUnit": {"value": "%lld Aufgaben"}}}}}}}
         self.assertEqual(sorted(intent_texts.catalog_values(entry)), ["%lld Aufgaben", "eine Apple-Aufgabe"])
 
+    @unittest.skipUnless((intent_texts.ROOT / "App").is_dir(),
+                         "needs the app's sources; the CI-only job checks out scripts only")
     def test_repository_has_no_such_text(self) -> None:
         self.assertEqual(intent_texts.main(), 0)
 
