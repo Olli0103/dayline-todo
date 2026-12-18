@@ -116,6 +116,18 @@ extension HomeScreenQuickAction {
         return content.openCount
     }
 
+    /// ``todayCount(state:queued:now:calendar:)`` from the shared folder, read off the main
+    /// actor (audit R7): the Today state and the widget's own completions
+    /// (``SharedContainer/queuedCompletions()``), never a share. `nil` while the state cannot
+    /// be read now; while the completions cannot, the tasks checked off in the widget still
+    /// count as open.
+    @concurrent
+    public static func todayCount(in container: SharedContainer, now: Date, calendar: Calendar) async -> Int? {
+        guard let state = container.readState() else { return nil }
+        let queued = state.account == nil ? [] : container.queuedCompletions().commands ?? []
+        return todayCount(state: state, queued: queued, now: now, calendar: calendar)
+    }
+
     /// Whether the menu offers Report a Problem. Not in TestFlight, where iOS adds its own
     /// Send Beta Feedback to the menu: a Release build whose app transaction comes from the
     /// App Store's sandbox. Everywhere else it shows, and also when the environment could

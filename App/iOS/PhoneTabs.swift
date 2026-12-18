@@ -11,6 +11,8 @@ import SwiftUI
 /// tab with that project open after folding.
 struct PhoneTabs: View {
     @AppStorage(SidebarStyle.key) private var sidebarStyle = SidebarStyle.clear
+    // The system can cap Dynamic Type inside the tab bar before our accessory reads it.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let lists: TaskLists
     @Binding var navigation: NavigationState
     let account: SignedInAccount?
@@ -107,7 +109,7 @@ struct PhoneTabs: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .phoneBottomAccessory(isEnabled: showsAccessory, accessory)
+        .phoneBottomAccessory(isEnabled: showsAccessory, accessory.inTabBar(at: dynamicTypeSize))
         // The accessory offers Add Task on every list of the tabs (``CaptureEmptyState``).
         .environment(\.showsCaptureAccessory, showsAccessory)
     }
@@ -130,6 +132,8 @@ struct PhoneTabs: View {
         }
         // Row actions and the When sheet for every list of the tab (WP-35).
         .taskRowActionsHost(lists: lists)
+        // At the accessibility text sizes the accessory's status wraps above it (plan U2).
+        .phoneAccessoryStatus(accessory, isEnabled: showsAccessory)
     }
 
     private func path(_ destination: Destination) -> Binding<[ListRoute]> {

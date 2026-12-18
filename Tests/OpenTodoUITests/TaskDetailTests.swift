@@ -179,8 +179,13 @@ final class TaskDetailTests: XCTestCase {
             NSPredicate(format: "identifier BEGINSWITH 'task-detail-subtask-' AND label == 'Oat milk'")
         ).firstMatch
         XCTAssertTrue(added.waitForExistence(timeout: 5), "The subtask is in the checklist")
-        let done = app.toolbars.buttons["Done"].firstMatch
-        if done.waitForExistence(timeout: 2) { done.tap() }
+        let done = app.buttons["task-detail-end-editing"].firstMatch
+        guard waitForStableControl(done, "Done settles above the keyboard", in: app) else { return }
+        XCTAssertEqual(done.label, "Done")
+        done.tap()
+        waitUntil("Ending editing leaves the saved subtask in place", in: app) {
+            !done.exists && added.exists
+        }
     }
 
     @MainActor

@@ -3,22 +3,6 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
-/// Quick Entry on Mac can save in a separate panel. Only a row with the new
-/// locally generated ID can animate, even if it appears before the panel closes.
-@Observable @MainActor
-final class NewTaskArrival {
-    static let shared = NewTaskArrival()
-    private(set) var id: TaskID?
-
-    func show(_ id: TaskID) {
-        self.id = id
-        Task {
-            try? await Task.sleep(for: .milliseconds(850))
-            if self.id == id { self.id = nil }
-        }
-    }
-}
-
 extension View {
     func taskFeedback(_ lists: TaskLists) -> some View {
         modifier(TaskFeedbackHost(lists: lists))
@@ -75,7 +59,9 @@ private struct TaskFeedbackHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.taskHapticsEnabled, haptics)
-            .environment(\.arrivingTask, NewTaskArrival.shared.id)
+            // Only this window's Quick Add moves a new row here (`NewTaskArrival`, audit U3):
+            // the other windows of the account list the task without the motion.
+            .environment(\.arrivingTask, lists.undo.feedback.arrival.id)
             .environment(\.dayFinished, display.day)
             .environment(\.animateDaySun, display.animateSun)
             .environment(\.inboxEmptied, display.inbox)
@@ -102,6 +88,12 @@ private struct TaskFeedbackHost: ViewModifier {
     }
 }
 
+/// The short badge after Move to Tomorrow or finishing a project. Decoration, neither hit
+/// nor read (the Undo toast and the list say what happened), so it sits on the opaque disc of
+/// `decorationSurface(in:)`, never on glass, which marks controls (audit U1): it does not
+/// look tappable, and the accent symbol keeps its contrast over any row, in light and dark,
+/// with Increase Contrast (a stronger outline) and Reduce Transparency alike. With Reduce
+/// Motion the symbol stands still and the badge only fades in and out.
 private struct ActionBadge: View {
     let project: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -125,7 +117,7 @@ private struct ActionBadge: View {
         .font(.title2)
         .foregroundStyle(.accentText)
         .frame(width: 76, height: 76)
-        .controlSurface(in: .circle)
+        .decorationSurface(in: .circle)
         .opacity(show ? 1 : 0)
         .task {
             withAnimation(reduced ? .easeIn(duration: 0.15) : .snappy(duration: 0.32)) { show = true }

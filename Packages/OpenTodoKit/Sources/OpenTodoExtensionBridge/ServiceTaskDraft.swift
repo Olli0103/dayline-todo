@@ -1,4 +1,5 @@
 import Foundation
+import OpenTodoModel
 
 /// What Services › New Task in Dayline makes of the text another Mac app sends (audit F-20):
 /// what the Share extension's "Save as Task" on iPhone and iPad makes of the same text
@@ -10,8 +11,8 @@ import Foundation
 /// - **Notes:** the rest of the text, with every line as it was; the whole text when the title
 ///   had to be shortened; none when the text is that one line. Windows (CR LF) and old Mac (CR)
 ///   line ends become line breaks (LF) first, like every other note's. At most
-///   ``SharedTaskDraft/maximumNotesBytes``, cut at a whole character like the Share
-///   extension's notes; ``notesWereShortened`` then says so, so Quick Entry can tell the user.
+///   ``SharedTaskDraft/maximumNotesBytes``, also bounded by the encoded sync value limit.
+///   ``notesWereShortened`` tells Quick Entry when to warn the user.
 public struct ServiceTaskDraft: Hashable, Sendable {
     public var title: String
     public var notes: String?
@@ -32,11 +33,10 @@ public struct ServiceTaskDraft: Hashable, Sendable {
 }
 
 extension SharedTaskDraft {
-    /// `notes` cut to ``maximumNotesBytes``, as the Share extension cuts its notes: the
-    /// longest beginning of whole characters that fits. `wasShortened` is `true` when
-    /// something was cut off.
+    /// Services and Quick Entry keep the longest whole-character prefix within both
+    /// the local text budget and the encoded sync limit.
     public static func limitedNotes(_ notes: String) -> (notes: String, wasShortened: Bool) {
-        let limited = prefix(notes, maximumUTF8Bytes: maximumNotesBytes)
+        let limited = SyncValueSize.longestFittingPrefix(of: prefix(notes, maximumUTF8Bytes: maximumNotesBytes))
         return (limited, limited.utf8.count < notes.utf8.count)
     }
 }

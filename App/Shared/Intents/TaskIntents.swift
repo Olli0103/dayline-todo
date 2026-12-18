@@ -54,27 +54,25 @@ struct TaskEntityQuery: EntityStringQuery {
     /// Only tasks picked in the account that is open now: a task of another account, or a
     /// bare ID stored by an earlier build, is not found (and never looked up).
     func entities(for identifiers: [TaskEntity.ID]) async throws -> [TaskEntity] {
-        guard let target = await Self.target() else { return [] }
-        let ids = IntentRouting.tasks(identifiers, for: target.owner)
-        return await TaskShortcutQuery.tasks(for: ids, in: target.repository)
-            .map { TaskEntity($0, owner: target.owner) }
+        await QuickAddIntentBridge.shared.visibleEntities { target in
+            let ids = IntentRouting.tasks(identifiers, for: target.owner)
+            return await TaskShortcutQuery.tasks(for: ids, in: target.repository)
+                .map { TaskEntity($0, owner: target.owner) }
+        }
     }
 
     func entities(matching string: String) async throws -> [TaskEntity] {
-        guard let target = await Self.target() else { return [] }
-        return await TaskShortcutQuery.openTasks(matching: string, in: target.repository)
-            .map { TaskEntity($0, owner: target.owner) }
+        await QuickAddIntentBridge.shared.visibleEntities { target in
+            await TaskShortcutQuery.openTasks(matching: string, in: target.repository)
+                .map { TaskEntity($0, owner: target.owner) }
+        }
     }
 
     func suggestedEntities() async throws -> [TaskEntity] {
-        guard let target = await Self.target() else { return [] }
-        return await TaskShortcutQuery.suggestedTasks(in: target.repository)
-            .map { TaskEntity($0, owner: target.owner) }
-    }
-
-    @MainActor
-    private static func target() async -> IntentTarget? {
-        await QuickAddIntentBridge.shared.readyTarget()
+        await QuickAddIntentBridge.shared.visibleEntities { target in
+            await TaskShortcutQuery.suggestedTasks(in: target.repository)
+                .map { TaskEntity($0, owner: target.owner) }
+        }
     }
 }
 

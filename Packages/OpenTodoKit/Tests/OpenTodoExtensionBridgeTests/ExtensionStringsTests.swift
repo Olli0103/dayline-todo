@@ -2,9 +2,10 @@ import Foundation
 import Testing
 
 /// The String Catalogs of the Share extension (`Extensions/Share/Share.xcstrings`, table
-/// `Share`) and the Watch complication (`Extensions/WatchComplication/WatchComplication.xcstrings`,
-/// table `WatchComplication`), read from the repository: every string has English and German
-/// text, and every string the extension's code names is in its catalog (WP-51).
+/// `Share`), the Watch complication (`Extensions/WatchComplication/WatchComplication.xcstrings`,
+/// table `WatchComplication`) and the New Task control (`Extensions/Shared/Extensions.xcstrings`,
+/// table `Extensions`), read from the repository: every string has English and German text, and
+/// every string the extension's code names is in its catalog (WP-51).
 @Suite("Share extension and Watch complication strings")
 struct ExtensionStringsTests {
     /// Tests/OpenTodoExtensionBridgeTests/ → the repository root, four levels up.
@@ -51,6 +52,8 @@ struct ExtensionStringsTests {
         arguments: [
             ("Extensions/Share", "Share", "Save as Task"),
             ("Extensions/WatchComplication", "WatchComplication", "New Task"),
+            // The New Task control's intent and its error (audit R4).
+            ("Extensions/Shared", "Extensions", "Couldn't open a new task. Open Dayline and add it there."),
         ])
     func catalogs(folder: String, table: String, expected: String) throws {
         let catalog = try #require(Self.catalog("\(folder)/\(table).xcstrings"))

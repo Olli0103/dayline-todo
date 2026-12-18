@@ -1,3 +1,4 @@
+import OpenTodoFeatures
 import OpenTodoRepository
 import os
 
@@ -7,7 +8,8 @@ import os
 ///
 /// The repository runs it once per account, after the account's first completed sync, and
 /// keeps its report; this only starts it whenever an account opens and stops waiting when
-/// the account closes. The log holds counts only, nothing about the tasks.
+/// the account closes. The log holds counts and a fixed failure code only
+/// (``StoredDateRepairLog``): nothing about the tasks, and never an error's own text.
 @MainActor
 final class AppStoredDateRepair {
     static let shared = AppStoredDateRepair()
@@ -28,13 +30,12 @@ final class AppStoredDateRepair {
         running = Task {
             do {
                 guard let report = try await live.repairStoredDatesOnce() else { return }
-                Self.log.notice(
-                    "Stored dates: \(report.repaired.count) repaired, \(report.left.count) left, \(report.rederived.count) rows derived anew"
-                )
+                Self.log.notice("\(StoredDateRepairLog.line(for: report), privacy: .public)")
             } catch is CancellationError {
                 // The account closed before its first sync: it runs when it opens again.
             } catch {
-                Self.log.error("Stored dates could not be repaired; trying again at the next launch: \(error)")
+                let failure = StoredDateRepairLog.Failure(error)
+                Self.log.error("\(StoredDateRepairLog.line(for: failure), privacy: .public)")
             }
         }
     }

@@ -152,6 +152,13 @@ struct WatchCompletionCircle: View {
 
 /// The text block of a task: title, due, priority, status, in the order VoiceOver
 /// reads them (as the iPhone row).
+///
+/// At the accessibility text sizes a long title fills the first screen of a small Watch (the
+/// German plumber task at 40 mm and AX3: eight lines before "Heute", audit U5). There the
+/// lines that say how urgent the task is come first (``WatchSummaryUrgency``): when an open
+/// task is due, its "P1" or "P2" with Differentiate Without Color, and a change that did not
+/// sync. The whole title follows, then the rest; the Digital Crown scrolls the list as
+/// before. VoiceOver reads the same at every size, the title first (docs/design.md).
 struct WatchTaskSummary: View {
     let row: WatchTodayContent.Row
     /// The account's day (``WatchTodayModel/day``).
@@ -160,49 +167,191 @@ struct WatchTaskSummary: View {
 
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let priority = PriorityPresentation(priority: row.priority, locale: locale)
         // As on iPhone: with Differentiate Without Color the tinted levels also show
         // "P1" / "P2"; otherwise the priority is only read by VoiceOver.
         let shownPriority = differentiateWithoutColor && priority?.tint != nil ? priority : nil
-        VStack(alignment: .leading, spacing: 2) {
-            // Never the stored value of an encrypted title (``TaskTitlePresentation``). The
-            // strikethrough after the whole-words modifier, as a view modifier: a title with
-            // a word wider than the line is drawn word by word and still struck out.
-            Text(taskTitle: row.item.title, locale: locale)
-                .watchKeepsWordsWhole(TaskTitlePresentation.text(row.item.title, locale: locale))
-                .strikethrough(row.isCompleted)
-                .font(titleFont)
-                // Hidden in Always On (`watchAppearance()`, audit G-5), as in the widget.
-                .privacySensitive()
-            Group {
-                WatchDueText(due: row.due, today: today)
-                    .accessibilityLabel { label in
-                        label
-                        if shownPriority == nil, let priority {
-                            Text(verbatim: priority.accessibilityLabel)
-                        }
-                    }
-                if let shownPriority {
-                    Label(shownPriority.shortText, systemImage: "flag")
-                        .accessibilityLabel(Text(verbatim: shownPriority.accessibilityLabel))
+        Group {
+            if dynamicTypeSize.isAccessibilitySize {
+                WatchUrgentFirstLayout(spacing: 2) {
+                    lines(priority: priority, shownPriority: shownPriority, isTitleDrawnBelow: true)
                 }
-                if row.isCompleted {
-                    WatchCompletedLabel()
-                }
-                if row.unassignedCommandID != nil {
-                    WatchLabel("Not assigned yet", systemImage: "person.crop.circle.badge.questionmark")
-                        .foregroundStyle(.secondary)
-                } else if let change = row.change {
-                    WatchSyncStatusLabel(state: change)
-                        .foregroundStyle(.secondary)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    lines(priority: priority, shownPriority: shownPriority, isTitleDrawnBelow: false)
                 }
             }
-            .font(.footnote)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    /// The lines in the order VoiceOver reads them. ``WatchUrgentFirstLayout`` draws the
+    /// urgent ones first.
+    @ViewBuilder
+    private func lines(
+        priority: PriorityPresentation?, shownPriority: PriorityPresentation?, isTitleDrawnBelow: Bool
+    ) -> some View {
+        // Never the stored value of an encrypted title (``TaskTitlePresentation``). The
+        // strikethrough after the whole-words modifier, as a view modifier: a title with
+        // a word wider than the line is drawn word by word and still struck out.
+        Text(taskTitle: row.item.title, locale: locale)
+            .watchKeepsWordsWhole(TaskTitlePresentation.text(row.item.title, locale: locale))
+            .strikethrough(row.isCompleted)
+            .font(titleFont)
+            // Hidden in Always On (`watchAppearance()`, audit G-5), as in the widget. The
+            // urgent lines drawn above it name no word of it.
+            .privacySensitive()
+            // Read first also where it is drawn below the urgent lines.
+            .accessibilitySortPriority(isTitleDrawnBelow ? 1 : 0)
+        Group {
+            WatchDueText(due: row.due, today: today)
+                .accessibilityLabel { label in
+                    label
+                    if shownPriority == nil, let priority {
+                        Text(verbatim: priority.accessibilityLabel)
+                    }
+                }
+                .watchSummaryUrgent(WatchSummaryUrgency.leadsWithDue(row.due, isCompleted: row.isCompleted))
+            if let shownPriority {
+                Label(shownPriority.shortText, systemImage: "flag")
+                    .accessibilityLabel(Text(verbatim: shownPriority.accessibilityLabel))
+                    .watchSummaryUrgent(WatchSummaryUrgency.leadsWithPriority(isCompleted: row.isCompleted))
+            }
+            if row.isCompleted {
+                WatchCompletedLabel()
+            }
+            if row.unassignedCommandID != nil {
+                WatchLabel("Not assigned yet", systemImage: "person.crop.circle.badge.questionmark")
+                    .foregroundStyle(.secondary)
+            } else if let change = row.change {
+                WatchSyncStatusLabel(state: change)
+                    .foregroundStyle(.secondary)
+                    .watchSummaryUrgent(WatchSummaryUrgency.leadsWithStatus(change))
+            }
+        }
+        .font(.footnote)
+    }
+}
+
+/// Which lines of a task's summary say how urgent it is (audit U5). At the accessibility
+/// text sizes ``WatchTaskSummary`` draws them above the title, so a small Watch shows them
+/// before any scrolling. Short lines only, never a word of the title: they stay readable in
+/// Always On, where the title is redacted.
+enum WatchSummaryUrgency {
+    /// The due line of an open task that says when it is due: overdue, today (at a time), a
+    /// deadline, or the date a dictated task's words named. Not "Started" or "Inbox", which
+    /// name no time, and not for a completed task, which is no longer urgent.
+    static func leadsWithDue(_ due: WatchDueSummary, isCompleted: Bool) -> Bool {
+        guard !isCompleted else { return false }
+        switch due {
+        case .overdue, .todayAllDay, .today, .deadline, .dictated: return true
+        case .started, .noDueDate: return false
+        }
+    }
+
+    /// "P1" or "P2", shown with Differentiate Without Color: for an open task.
+    static func leadsWithPriority(isCompleted: Bool) -> Bool {
+        !isCompleted
+    }
+
+    /// A change that failed or was refused ("Not synced"), also of a completed task. A change
+    /// still on its way ("Saved on Watch", "Sent to iPhone", "Waiting to sync") or synced is
+    /// not urgent and stays below the title.
+    static func leadsWithStatus(_ state: SyncState) -> Bool {
+        switch state {
+        case .failed, .rejected: true
+        case .savedOnWatch, .sentToPhone, .synced, .notSynced: false
+        }
+    }
+}
+
+extension View {
+    /// Marks a line of a ``WatchTaskSummary`` that ``WatchUrgentFirstLayout`` draws above
+    /// the title.
+    fileprivate func watchSummaryUrgent(_ isUrgent: Bool) -> some View {
+        layoutValue(key: WatchUrgentLine.self, value: isUrgent)
+    }
+}
+
+/// Whether a line of a ``WatchTaskSummary`` is urgent (``WatchSummaryUrgency``).
+private struct WatchUrgentLine: LayoutValueKey {
+    static let defaultValue = false
+}
+
+/// The lines of a ``WatchTaskSummary`` at the accessibility text sizes, top to bottom: the
+/// urgent ones first, then the others (``drawingOrder(urgent:)``). Otherwise as a leading
+/// `VStack`: every line as tall as it needs at the width on offer, `spacing` apart.
+///
+/// The order the lines are written in stays the order VoiceOver reads them; only the
+/// drawing changes. The completion circle beside the summary lines up with the first line
+/// drawn.
+struct WatchUrgentFirstLayout: Layout {
+    var spacing: CGFloat = 2
+
+    /// The order lines are drawn in, as indices into `urgent`: the urgent lines, then the
+    /// others, each in the order written.
+    static func drawingOrder(urgent: [Bool]) -> [Int] {
+        urgent.indices.filter { urgent[$0] } + urgent.indices.filter { !urgent[$0] }
+    }
+
+    private struct Line {
+        /// The index of the line's subview.
+        var index: Int
+        /// The line's top, from the layout's top.
+        var top: CGFloat
+        var size: CGSize
+    }
+
+    private struct Arrangement {
+        var lines: [Line] = []
+        var size: CGSize = .zero
+    }
+
+    private func arrangement(width: CGFloat?, subviews all: Subviews) -> Arrangement {
+        // Indexed from zero: the subviews collection need not start at index 0 (as in
+        // `WordFlowLayout`).
+        let subviews = Array(all)
+        var result = Arrangement()
+        for index in Self.drawingOrder(urgent: subviews.map { $0[WatchUrgentLine.self] }) {
+            if !result.lines.isEmpty { result.size.height += spacing }
+            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            result.lines.append(Line(index: index, top: result.size.height, size: size))
+            result.size.height += size.height
+            result.size.width = max(result.size.width, size.width)
+        }
+        return result
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrangement(width: proposal.width, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews all: Subviews, cache: inout ()) {
+        let subviews = Array(all)
+        for line in arrangement(width: bounds.width, subviews: all).lines {
+            subviews[line.index].place(
+                at: CGPoint(x: bounds.minX, y: bounds.minY + line.top), anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: line.size.height))
+        }
+    }
+
+    /// The text baselines of the lines drawn first and last: the circle beside the summary
+    /// lines up with the first line drawn, as it does with the title in a `VStack`.
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews all: Subviews,
+        cache: inout ()
+    ) -> CGFloat? {
+        let isFirst = guide == .firstTextBaseline
+        guard isFirst || guide == .lastTextBaseline else { return nil }
+        let lines = arrangement(width: bounds.width, subviews: all).lines
+        guard let line = isFirst ? lines.first : lines.last else { return nil }
+        let dimensions = Array(all)[line.index].dimensions(
+            in: ProposedViewSize(width: bounds.width, height: line.size.height))
+        return bounds.minY + line.top + dimensions[guide]
     }
 }
 

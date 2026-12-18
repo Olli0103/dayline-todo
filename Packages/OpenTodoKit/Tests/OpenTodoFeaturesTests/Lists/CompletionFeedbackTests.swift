@@ -19,6 +19,30 @@ private final class Offered {
     var steps: [UndoToast] = []
 }
 
+/// The status timers of an ``UndoCoordinator``, in the order they started. Each runs out
+/// only when the test says so, also after it was cancelled.
+private final class StatusTimers: Sendable {
+    private let waiting = Mutex<[CheckedContinuation<Void, Never>?]>([])
+
+    /// How many timers have started.
+    var count: Int { waiting.withLock { $0.count } }
+
+    func sleep() async {
+        await withCheckedContinuation { continuation in
+            waiting.withLock { $0.append(continuation) }
+        }
+    }
+
+    /// Lets the timer that started `index`th (from 0) run out.
+    func runOut(_ index: Int) {
+        let continuation = waiting.withLock { waiting -> CheckedContinuation<Void, Never>? in
+            defer { waiting[index] = nil }
+            return waiting[index]
+        }
+        continuation?.resume()
+    }
+}
+
 /// Completion feedback as one sequence (issue #410): completions in a row share one undo
 /// step, and a repeating task's toast names the occurrence and the next one. English
 /// sample data at the reference date.
@@ -263,6 +287,79 @@ struct CompletionFeedbackTests {
             return
         }
         #expect(completion.next == CalendarDay(year: 2026, month: 3, day: 18))
+    }
+
+    // MARK: - Statuses in a row (plan U2)
+
+    /// The coordinator's side of the audit's case for a row that stays in its list:
+    /// complete, reopen and complete again while the second write is still being stored.
+    /// Each status's timer runs out only when the test says so, also after it was replaced
+    /// (the worst case of a stale timer).
+    @Test("Complete, reopen, complete again while the write waits: an older timeout leaves the newer status")
+    func olderTimeoutLeavesNewerStatus() async throws {
+        let timers = StatusTimers()
+        let gate = WriteGate()
+        let holdsWrites = Mutex(false)
+        let gated = FailingWritesRepository(
+            base: repository,
+            beforeWrite: { _ in if holdsWrites.withLock({ $0 }) { await gate.pass() } },
+            fails: { _ in false })
+        let clock = clock
+        let undo = UndoCoordinator(
+            repository: gated, toastDuration: .seconds(5), now: { clock.now }, sleep: { _ in await timers.sleep() })
+        let offered = Offered()
+        undo.onPerform = { [offered] in offered.steps.append($0) }
+        let milk = try await task(.buyMilk)
+
+        #expect(await undo.toggleCompletion(of: milk, playsFeedback: false))
+        #expect(await eventually { timers.count == 1 })
+        let done = try #require(await repository.task(milk.id))
+        #expect(await undo.toggleCompletion(of: done, playsFeedback: false))
+        #expect(undo.toast?.action == .reopened(title: milk.title))
+        #expect(await eventually { timers.count == 2 })
+
+        holdsWrites.withLock { $0 = true }
+        let reopened = try #require(await repository.task(milk.id))
+        let completing = Task { await undo.toggleCompletion(of: reopened, playsFeedback: false) }
+        await gate.reached()
+        #expect(undo.toast?.action == .reopened(title: milk.title), "Nothing is said before the completion is stored")
+        #expect(offered.steps.count == 2)
+
+        timers.runOut(0)
+        #expect(undo.toast?.action == .reopened(title: milk.title), "The first status's timer is not the reopening's")
+
+        await gate.open()
+        #expect(await completing.value)
+        #expect(undo.toast?.action == .completed(title: milk.title))
+        #expect(await eventually { timers.count == 3 })
+
+        timers.runOut(1)
+        #expect(undo.toast?.action == .completed(title: milk.title), "The reopening's timer leaves the newer status")
+
+        timers.runOut(2)
+        #expect(await eventually { undo.toast == nil }, "The status times out in its own time")
+        #expect(undo.latestUndo?.action == .completed(title: milk.title), "Undo stays reachable")
+        #expect(
+            offered.steps.map(\.action) == [
+                .completed(title: milk.title), .reopened(title: milk.title), .completed(title: milk.title),
+            ], "Each stored change is offered, and announced, once")
+    }
+
+    @Test("A completion that fails is not offered as done; its Retry is, once")
+    func failedCompletionIsOfferedOnceRetried() async throws {
+        let (undo, offered) = makeCoordinator(repository)
+        let milk = try await task(.buyMilk)
+        await repository.setFailure(.throwingOnce(.offline))
+        #expect(await undo.toggleCompletion(of: milk, playsFeedback: false) == false)
+        #expect(offered.steps.isEmpty, "No success is announced")
+        #expect(undo.toast == nil)
+        #expect(undo.latestUndo == nil)
+        #expect(undo.failure != nil)
+
+        await undo.retry()
+        #expect(offered.steps.map(\.action) == [.completed(title: milk.title)])
+        #expect(undo.latestUndo?.action == .completed(title: milk.title))
+        #expect(undo.failure == nil)
     }
 
     // MARK: - One haptic

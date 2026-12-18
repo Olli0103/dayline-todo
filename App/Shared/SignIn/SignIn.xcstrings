@@ -41,6 +41,38 @@
         }
       }
     },
+    "You’re still signed in": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist weiterhin angemeldet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’re still signed in"
+          }
+        }
+      }
+    },
+    "Dayline couldn’t stop new saves from Share and widgets. Try signing out again later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline konnte neue Speicherungen über das Teilen-Menü und Widgets nicht verhindern. Versuche später erneut, dich abzumelden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline couldn’t stop new saves from Share and widgets. Try signing out again later."
+          }
+        }
+      }
+    },
     "API Token": {
       "localizations": {
         "de": {
@@ -1381,6 +1413,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "Your tasks stay on your server. This device forgets your sign-in and its local copy. Any unsaved note drafts will be lost."
+          }
+        }
+      }
+    },
+    "Allow Unencrypted Connection to %@": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unverschlüsselte Verbindung zu %@ erlauben"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow Unencrypted Connection to %@"
+          }
+        }
+      }
+    },
+    "Allow the unencrypted connection to sign in.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube die unverschlüsselte Verbindung, um dich anzumelden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow the unencrypted connection to sign in."
           }
         }
       }

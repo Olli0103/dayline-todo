@@ -1,6 +1,8 @@
 import XCTest
 
 #if os(iOS)
+import UIKit
+
 /// Quick Add on iPhone (WP-12, #90), on the English fixture data: one-step capture into
 /// the Inbox, the draft surviving termination, "Discard this task?" only for edited
 /// drafts, a compact sheet on the keyboard with every chip visible (also at the largest
@@ -29,6 +31,20 @@ final class QuickAddTests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertFalse(heading.exists)
     }
+
+    #if DEBUG
+    /// The same launch flag must have no effect in Release (ReleaseBuildTests).
+    @MainActor
+    func testDebugRambleFlagOpensPlaceholderFromQuickAdd() {
+        let app = XCUIApplication.launchWithFixtures(flags: ["--ramble-available"])
+        let title = openQuickAdd(in: app)
+        let chip = app.buttons["quick-add-ramble"].firstMatch
+        guard waitForStableControl(chip, "The Ramble chip settles in Quick Add", in: app) else { return }
+        chip.tap()
+        let placeholder = element("ramble-placeholder", in: app)
+        waitUntil("Ramble replaces Quick Add", in: app) { placeholder.exists && !title.exists }
+    }
+    #endif
 
     // Parser tests reset the draft in teardown. The discard flow has its own UI test.
     @MainActor
@@ -349,7 +365,17 @@ final class QuickAddTests: XCTestCase {
             flags: [], resetsNavigation: true)
         let sheet = openSheet(in: app)
         let keyboardTopBeforeTyping = sheet.keyboard.frame.minY
-        app.typeText(typed)
+        // Insert the complete hint in one edit. XCUITest typeText swaps out the
+        // software keyboard as the AX5 sheet is resizing for the new hint.
+        UIPasteboard.general.string = typed
+        let paste = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label IN %@ AND (elementType == %d OR elementType == %d)",
+            ["Paste", "Einsetzen", "Einfügen"] as NSArray, XCUIElement.ElementType.menuItem.rawValue,
+            XCUIElement.ElementType.button.rawValue)).firstMatch
+        sheet.title.tap()
+        if !paste.waitForExistence(timeout: 3) { sheet.title.press(forDuration: 1) }
+        guard waitForStableControl(paste, "The title offers Paste", in: app) else { return }
+        paste.tap()
         waitForValue(typed, of: sheet.title, file: file, line: line)
 
         let hint = element("quick-add-project-hint", in: app)
@@ -357,7 +383,7 @@ final class QuickAddTests: XCTestCase {
         waitUntil("The hint names \(unknownProject) and p1 set a priority", in: app, file: file, line: line) {
             hint.exists && hint.label.contains(unknownProject) && clearPriority.exists
         }
-        // The keyboard leaves and comes back after typing (testLongTitleScrollsAtLargestTextSize).
+        // The hint changes the sheet height while the software keyboard stays up.
         waitUntilSettled(
             sheet, keyboardTop: keyboardTopBeforeTyping, "The sheet settles above the keyboard with the hint",
             in: app, file: file, line: line)

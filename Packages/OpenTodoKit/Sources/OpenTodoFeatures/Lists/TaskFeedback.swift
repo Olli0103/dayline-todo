@@ -10,6 +10,9 @@ public final class TaskFeedback {
     }
 
     public var play: ((Cue) -> Void)?
+    /// The task this window's Quick Add has just saved, whose row comes in with a motion here
+    /// and in no other window (audit U3).
+    public let arrival = NewTaskArrival()
     public weak var project: (any FeedbackProject)?
     weak var today: TodayModel?
     weak var inbox: InboxModel?

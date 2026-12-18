@@ -112,6 +112,65 @@ struct BackgroundRefreshTests {
         #expect(requests.withLock { $0 } == 1)
     }
 
+    @Test("Expiration cancels the sync step at once, so its run loses this owner before expire() returns")
+    func expirationLeavesSyncAtOnce() async throws {
+        let entered = AsyncStream.makeStream(of: Void.self)
+        let left = Mutex(false)
+        let parked = Mutex<CheckedContinuation<Void, Never>?>(nil)
+        let run = BackgroundRefreshRun(
+            steps: BackgroundRefreshSteps(
+                sync: {
+                    // Waits as SyncEngine's callers do: the cancellation handler gives the run up.
+                    await withTaskCancellationHandler {
+                        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                            let cancelled = parked.withLock { parked -> Bool in
+                                if Task.isCancelled { return true }
+                                parked = continuation
+                                return false
+                            }
+                            if cancelled { continuation.resume() }
+                            entered.continuation.yield()
+                        }
+                    } onCancel: {
+                        left.withLock { $0 = true }
+                        parked.withLock { parked in
+                            defer { parked = nil }
+                            return parked
+                        }?.resume()
+                    }
+                }, cancelSync: {}, reschedule: {}, scheduleNext: {}))
+        let result = Task { await run.run() }
+        var iterator = entered.stream.makeAsyncIterator()
+        try #require(await iterator.next() != nil)
+
+        run.expire()
+        #expect(left.withLock { $0 }, "the step was cancelled synchronously")
+        #expect(await result.value == false)
+    }
+
+    @Test("Expiration as the last step ends: one result, one next request, one cancel")
+    func expirationAsLastStepEnds() async {
+        let log = Mutex<[String]>([])
+        let slot = Mutex<BackgroundRefreshRun?>(nil)
+        let run = BackgroundRefreshRun(
+            steps: BackgroundRefreshSteps(
+                sync: {}, cancelSync: { log.withLock { $0.append("cancelSync") } }, reschedule: {},
+                publish: {
+                    // The system's expiration handler runs while the last step returns.
+                    slot.withLock { $0 }?.expire()
+                    log.withLock { $0.append("publish") }
+                }, scheduleNext: { log.withLock { $0.append("scheduleNext") } }))
+        slot.withLock { $0 = run }
+
+        #expect(await run.run() == false)
+        run.expire()
+        #expect(await run.run() == false)
+        // The cancel runs in a task of its own; it is the only thing left to come.
+        for _ in 0..<10_000 where !log.withLock({ $0.contains("cancelSync") }) { await Task.yield() }
+        #expect(log.withLock { $0.filter { $0 == "scheduleNext" }.count } == 1)
+        #expect(log.withLock { $0.filter { $0 == "cancelSync" }.count } == 1)
+    }
+
     @Test("Expired before it ran: it reports failure without running")
     func expiredBeforeRun() async {
         let steps = Steps()

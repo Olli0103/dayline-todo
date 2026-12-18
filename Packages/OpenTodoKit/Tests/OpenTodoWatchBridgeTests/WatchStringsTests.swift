@@ -53,6 +53,19 @@ struct WatchStringsTests {
         #expect(catalog["For an account that's no longer signed in on your iPhone."]?["de"]?.isEmpty == false)
     }
 
+    @Test("A dictated task the Watch could not save says so, with what the user can do (audit 3)")
+    func captureNotSaved() throws {
+        let catalog = try #require(Self.catalog)
+        #expect(catalog["Not saved"]?["de"] == ["Nicht gesichert"])
+        #expect(catalog["Try Again"]?["de"] == ["Erneut versuchen"])
+        #expect(catalog["Edit task"]?["de"] == ["Aufgabe bearbeiten"])
+        #expect(catalog["Cancel"]?["de"] == ["Abbrechen"])
+        let explanation =
+            "Try again or edit this draft. Closing may lose it."
+        #expect(catalog[explanation]?["en"] == [explanation])
+        #expect(catalog[explanation]?["de"]?.first?.contains("Entwurf") == true)
+    }
+
     @Test("A queued change waits to sync; only a failed one is not synced (design review E-2)")
     func pendingIsNotAFailure() throws {
         let catalog = try #require(Self.catalog)

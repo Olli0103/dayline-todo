@@ -453,13 +453,16 @@ struct MacShell: View {
         return Text("\(openCount) open tasks", tableName: "Mac")
     }
 
-    /// The rows the list column shows, in display order.
+    /// The rows the list column shows, in display order. Today's and Upcoming's come from the
+    /// window's outline the column shows (``DayOutline``), Upcoming's with the waiting tasks
+    /// the column shows (``MacShownTasks/upcomingWaiting``), so that the Task menu, Services,
+    /// the inspector and the selection after a removal never take a row that isn't on screen.
     private var visibleTasks: [TaskItem] {
         if isSearching { return lists.search.results }
         switch sidebarSelection {
-        case .today: return lists.todayRows
+        case .today: return lists.todayOutline.tasks
         case .inbox: return lists.inboxRows
-        case .upcoming: return lists.upcomingRows
+        case .upcoming: return lists.upcomingOutline(showingWaiting: shownTasks.upcomingWaiting).tasks
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []

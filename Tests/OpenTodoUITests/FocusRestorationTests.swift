@@ -30,6 +30,12 @@ final class FocusRestorationTests: XCTestCase {
         goBack(in: app)
         waitUntil("The detail closes", in: app) { !title.exists }
         waitUntil("The list is where it was, with the row on screen", in: app) { row.exists && row.isHittable }
+        // The returning accessory used to cover the last row, even though it
+        // was in the list's visible bounds. Check without scrolling it ourselves.
+        let add = app.buttons["quick-add-open"].firstMatch
+        waitUntil("The row is clear of Add Task", in: app) {
+            add.exists && add.isHittable && row.exists && row.isHittable && row.frame.maxY <= add.frame.minY + 1
+        }
     }
 
     @MainActor

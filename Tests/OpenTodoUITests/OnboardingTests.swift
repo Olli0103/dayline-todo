@@ -153,6 +153,34 @@ final class OnboardingTests: XCTestCase {
         XCTAssertTrue(tapAddTask(in: app).exists)
     }
 
+    /// At AX5 the demo action is in the scroll view. The primary action stays in the bar.
+    @MainActor
+    func testGermanDemoIsReachableAboveTheServerButtonAtLargestTextSize() {
+        let app = XCUIApplication.launchWithFixtures(
+            defaults: [
+                "AppleLanguages": "(de)", "AppleLocale": "de_DE", "OpenTodoResetOnboarding": "YES",
+                "UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL",
+            ],
+            flags: ["--onboarding"])
+        let next = app.buttons["onboarding.continue"]
+        guard waitForStableControl(next, "Continue settles", in: app) else { return }
+        next.tap()
+
+        let server = app.buttons["onboarding.connectServer"]
+        let demo = app.buttons["onboarding.tryDemo"]
+        guard waitForStableControl(server, "The server button settles after Continue", in: app) else { return }
+        for _ in 0..<4 {
+            if demo.exists && demo.isHittable && demo.frame.maxY <= server.frame.minY { break }
+            app.swipeUp()
+        }
+        guard waitForStableControl(demo, "The demo action settles after scrolling", in: app) else { return }
+        XCTAssertTrue(server.isHittable)
+        XCTAssertGreaterThanOrEqual(demo.frame.height, 44)
+        XCTAssertLessThanOrEqual(demo.frame.maxY, server.frame.minY)
+        demo.tap()
+        waitUntil("The demo opens", in: app) { app.buttons["onboarding.startDemo"].exists }
+    }
+
     // MARK: - Helpers
 
     @MainActor

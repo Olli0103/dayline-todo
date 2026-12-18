@@ -160,6 +160,50 @@ struct WatchTodayModelTests {
             title: title, isCompleted: true, isPersisted: false, locale: TaskActionFeedback.appLocale)])
     }
 
+    @Test("A dictated task that cannot be saved: not sent, no success, the failure said; a retry is one task (audit 3)")
+    func captureNotSaved() throws {
+        let link = RecordingLink()
+        var announcements: [ActionAnnouncement] = []
+        let model = WatchTodayModel(store: makeStore(), link: link) { announcements.append($0) }
+        link.receive(.snapshot(fixtureSnapshot()))
+        outboxStorage.setSaveFailure(CocoaError(.fileWriteUnknown))
+
+        #expect(model.capture(WatchDictation(line: "Buy stamps"), startedFor: model.phoneAccount) == .notSaved)
+        #expect(link.deliveries.isEmpty, "Nothing sent while it could be lost")
+        #expect(model.savedFeedback == 0, "No success haptic")
+        #expect(model.failureFeedback == 1)
+        #expect(announcements == [WatchTodayModel.notSavedAnnouncement])
+        #expect(announcements.first?.speechPriority == .high)
+        #expect(model.content.addedToInbox.isEmpty)
+
+        outboxStorage.setSaveFailure(nil)
+        #expect(model.capture(WatchDictation(line: "Buy stamps"), startedFor: model.phoneAccount) == nil)
+        #expect(model.savedFeedback == 1)
+        let id = try #require(link.deliveries.first?.commands.first?.id)
+        #expect(link.sentIDs == [[id]])
+        #expect(model.content.addedToInbox.map(\.item.title) == ["Buy stamps"])
+
+        let relaunched = RecordingLink()
+        let restarted = WatchTodayModel(store: makeStore(), link: relaunched)
+        #expect(restarted.content.addedToInbox.map(\.item.title) == ["Buy stamps"])
+        #expect(relaunched.sentIDs == [[id]], "Sent again under the same ID, once")
+    }
+
+    @Test("Offline before the first snapshot, the write fails: listed only once a retry saves it (audit 3)")
+    func captureNotSavedBeforeFirstSnapshot() {
+        let link = RecordingLink(isPhoneReachable: false)
+        let model = WatchTodayModel(store: makeStore(), link: link) { _ in }
+        outboxStorage.setSaveFailure(CocoaError(.fileWriteUnknown))
+        #expect(!model.addFromDictation("Buy stamps"))
+        #expect(model.content.unassigned.isEmpty)
+        #expect(model.savedFeedback == 0)
+        outboxStorage.setSaveFailure(nil)
+        #expect(model.addFromDictation("Buy stamps"))
+        #expect(model.content.unassigned.map(\.item.title) == ["Buy stamps"])
+        #expect(model.savedFeedback == 1)
+        #expect(link.deliveries.isEmpty, "For no account: never sent unasked")
+    }
+
     @Test("Dictation is trimmed; a blank title is refused and nothing is sent")
     func dictationTrimsAndRejectsBlank() {
         let (model, link) = makeModel()

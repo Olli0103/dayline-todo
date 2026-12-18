@@ -156,6 +156,20 @@ struct QuickAddAttachedNotesTests {
         #expect(model.attachedNotes?.wasShortened == false)
     }
 
+    @Test("Appending notes rechecks the encoded size including the blank line")
+    func appendedEscapes() throws {
+        let (model, run) = makeModel()
+        defer { run.cancel() }
+        model.present(in: .inbox)
+        let first = String(repeating: "\"", count: 20_000)
+        model.attachNotes(QuickAddNotes(first))
+        model.attachNotes(QuickAddNotes(first))
+        let notes = try #require(model.attachedNotes)
+        #expect(notes.wasShortened)
+        #expect(notes.text.hasPrefix(first + "\n\n"))
+        #expect(SyncValueSize.encodedBytes(of: notes.text) == SyncValueSize.maximumBytes)
+    }
+
     @Test("Notes are cut to the server's note size, and say so")
     func limit() throws {
         let (model, run) = makeModel()

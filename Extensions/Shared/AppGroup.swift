@@ -33,6 +33,12 @@ enum AppGroup {
         "\(identifier).extension-queue"
     }
 
+    /// Set by the app while it runs (`AppExtensionLink.receiveControlRequests()`): the New Task
+    /// control's intent, when the system runs it in the app's process, hands its request to the
+    /// app directly instead of through the folder (``SharedOpenRequestHandoff``, audit R4).
+    /// `nil` in the extensions.
+    @MainActor static var openRequested: (@MainActor (SharedOpenRequest) -> Void)?
+
     /// Tells a running app that the queue changed. Carries no data; nothing happens when
     /// the app does not run (it takes the queue in when it next becomes active).
     static func notifyApp() {

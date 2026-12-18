@@ -4,6 +4,8 @@ set -euo pipefail
 export TEST_RUNNER_TZ=Europe/Berlin
 export TEST_RUNNER_SNAPSHOT_ARTIFACTS="$GITHUB_WORKSPACE/$RESULTS/snapshot-artifacts"
 mkdir -p "$TEST_RUNNER_SNAPSHOT_ARTIFACTS"
+# Wait for SpringBoard before launching the test host, including on a fresh runner.
+xcrun simctl bootstatus "${DESTINATION##*id=}" -b
 status=0
 passes=(current)
 if [[ "${REPEAT_SNAPSHOTS:-false}" == true ]]; then passes+=(baseline); fi

@@ -166,6 +166,8 @@ public final class AccountManager: Sendable {
     private let dataDirectory: URL?
     private let removeFolder: RemoveFolder
     private let excludeFromBackup: ExcludeFromBackup
+    /// Signposts of the launch's steps, and the launch measurement's durations (audit R8).
+    private let launchSteps: AccountLaunchSteps
     // A profile change spans several state accesses and Keychain operations. Serialize
     // the whole check-and-write without holding the state mutex across those calls.
     // Always acquire this lock before the state mutex, never across an await.
@@ -200,7 +202,7 @@ public final class AccountManager: Sendable {
     ///   - excludeFromBackup: keeps the data directory out of backups (tests: a recorder).
     ///   - allowsMultipleAccounts: stores more than one account (issue #53). Until the app
     ///     enables it, every launch keeps one account per device.
-    public init(
+    public convenience init(
         registry: any AccountRegistry,
         credentials: any CredentialStore,
         presenter: (any AccessLoginPresenter)?,
@@ -212,6 +214,28 @@ public final class AccountManager: Sendable {
         excludeFromBackup: @escaping ExcludeFromBackup = AccountManager.excludeFromBackupOnDisk,
         allowsMultipleAccounts: Bool = false
     ) {
+        self.init(
+            registry: registry, credentials: credentials, presenter: presenter, browserPresenter: browserPresenter,
+            transport: transport, environment: environment, dataDirectory: dataDirectory, removeFolder: removeFolder,
+            excludeFromBackup: excludeFromBackup, allowsMultipleAccounts: allowsMultipleAccounts,
+            launchSteps: .signposts)
+    }
+
+    /// The same, with `launchSteps` timing the launch's steps (the launch measurement,
+    /// audit R8); the public initializer uses signposts only.
+    package init(
+        registry: any AccountRegistry,
+        credentials: any CredentialStore,
+        presenter: (any AccessLoginPresenter)?,
+        browserPresenter: (any AccessLoginPresenter)? = nil,
+        transport: any HTTPTransport,
+        environment: ClientEnvironment = .live,
+        dataDirectory: URL? = nil,
+        removeFolder: @escaping RemoveFolder = AccountManager.removeFolderFromDisk,
+        excludeFromBackup: @escaping ExcludeFromBackup = AccountManager.excludeFromBackupOnDisk,
+        allowsMultipleAccounts: Bool = false,
+        launchSteps: AccountLaunchSteps
+    ) {
         self.registry = registry
         self.credentials = credentials
         self.presenter = presenter
@@ -222,13 +246,16 @@ public final class AccountManager: Sendable {
         self.removeFolder = removeFolder
         self.excludeFromBackup = excludeFromBackup
         self.allowsMultipleAccounts = allowsMultipleAccounts
-        let loaded = Self.loadList(from: registry, allowingMultipleAccounts: allowsMultipleAccounts)
+        self.launchSteps = launchSteps
+        let loaded = launchSteps.measure(.registry) {
+            Self.loadList(from: registry, allowingMultipleAccounts: allowsMultipleAccounts)
+        }
         state = Mutex(State(list: Self.withoutSignedOut(loaded ?? AccountList()), isAvailable: loaded != nil))
         // Existing installs too: the folder an earlier build created is marked at every launch.
-        keepDataOutOfBackups(creating: false)
-        checkCurrentAccount()
+        launchSteps.measure(.backupExclusion) { keepDataOutOfBackups(creating: false) }
+        launchSteps.measure(.credentials) { checkCurrentAccount() }
         // Only with a list that was read: an unreadable one must not cost credentials or data.
-        if loaded != nil { finishLaunch() }
+        if loaded != nil { launchSteps.measure(.cleanup) { finishLaunch() } }
     }
 
     /// `list` without the accounts whose sign-out is on record: they are never opened again.
@@ -271,9 +298,10 @@ public final class AccountManager: Sendable {
     @discardableResult
     public func reloadStore() -> Bool {
         if isStoreAvailable { return true }
-        guard let loaded = Self.loadList(from: registry, allowingMultipleAccounts: allowsMultipleAccounts) else {
-            return false
+        let loaded = launchSteps.measure(.registry) {
+            Self.loadList(from: registry, allowingMultipleAccounts: allowsMultipleAccounts)
         }
+        guard let loaded else { return false }
         let adopted = state.withLock { state -> Bool in
             guard !state.isAvailable, state.list.accounts.isEmpty else { return state.isAvailable }
             state.list = Self.withoutSignedOut(loaded)
@@ -282,8 +310,8 @@ public final class AccountManager: Sendable {
             return true
         }
         guard adopted else { return false }
-        checkCurrentAccount()
-        finishLaunch()
+        launchSteps.measure(.credentials) { checkCurrentAccount() }
+        launchSteps.measure(.cleanup) { finishLaunch() }
         return true
     }
 
@@ -333,7 +361,9 @@ public final class AccountManager: Sendable {
         if let existing = state.withLock({ $0.auths[account] }) { return existing }
         // A Keychain that cannot be read is not "no token": the provider reads again before
         // its first request and sends nothing until it can (issue #387).
-        let auth = AccountAuth(accountID: account, readingFrom: credentials, now: environment.now)
+        let auth = launchSteps.measure(.credentials) {
+            AccountAuth(accountID: account, readingFrom: credentials, now: environment.now)
+        }
         return state.withLock { state in
             if let existing = state.auths[account] { return existing }
             if let error = auth.readError { state.lastCredentialError = error }

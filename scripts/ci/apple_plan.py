@@ -109,7 +109,13 @@ REQUIRED_FLOWS = {
         "testMovingAnExpandedParentSelectsTheNextSurvivingRow",
         "testDeletingSeveralRowsWithAnExpandedParentSelectsTheNextSurvivingRow",
     ),
+    "FocusRestorationTests": ("testClosingTheDetailReturnsToItsRow",),
+    "OnboardingTests": ("testGermanDemoIsReachableAboveTheServerButtonAtLargestTextSize",),
+    "QuickAddTests": ("testDebugRambleFlagOpensPlaceholderFromQuickAdd",),
+    "SignInFlowTests": ("testLocalHTTPRequiresConsentBeforeSendingTheToken",),
+    "TaskDetailTests": ("testAddSubtaskWithReturnInInbox",),
     "PhoneShellUITests": (
+        "testStatusWrapsAboveTheAccessoryAtLargestTextSize",
         "testWorkspaceSwitchClosesDetailsInOtherTabs", "testRelaunchInAnotherWorkspaceDropsTheStoredDetail",
     ),
     "WideSidebarUITests": (

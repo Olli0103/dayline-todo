@@ -21,6 +21,9 @@ import OpenTodoModel
 /// - **Only newer.** The file follows the Watch's rule for snapshots
 ///   (``TodaySnapshot/supersedes(_:now:)``, audit G-6): one made from an older snapshot never
 ///   replaces it (``WatchComplicationFile/update(to:now:)``).
+/// - **Written, or tried again.** A write that failed is not taken for done: the Watch app
+///   tries it again until it is in place (``WatchComplicationPublisher``, audit 6), so a
+///   sign-out that could not be written does not leave the account's titles behind.
 public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
     /// The version of this file's layout. A file of another version reads as none.
     public static let schemaVersion = 1
@@ -150,6 +153,14 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
     ///     Watch leaves the count at once.
     ///   - now: the Watch's time.
     public init(snapshot: TodaySnapshot, queue: WatchCommandQueue, now: Date, calendar: Calendar) {
+        self.init(
+            inputs: Inputs(snapshot: snapshot, queue: queue, now: now, calendar: calendar), now: now, calendar: calendar)
+    }
+
+    /// The complication snapshot made of `inputs` (audit R7), which were taken at `now` in
+    /// `calendar`.
+    public init(inputs: Inputs, now: Date, calendar: Calendar) {
+        let snapshot = inputs.snapshot
         version = Self.schemaVersion
         source = Source(generatedAt: snapshot.generatedAt, order: snapshot.order)
         dayStartMinutes = snapshot.dayStartMinutes
@@ -162,12 +173,59 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
         } else {
             status = .ready
         }
-        days = status == .ready ? Self.days(of: snapshot, queue: queue, now: now, calendar: calendar) : []
+        days =
+            status == .ready
+            ? Self.days(of: snapshot, completions: inputs.completions, now: now, calendar: calendar) : []
     }
 
-    /// Today's list at `now`, and each later covered day's at its start.
+    /// Everything a complication snapshot is made of, and nothing else (audit R7): equal inputs
+    /// make an equal snapshot, so the Watch app compares these before it makes one
+    /// (``WatchComplicationPublisher/publish(_:now:make:)``).
+    ///
+    /// - The iPhone's snapshot, as received.
+    /// - What the Watch's completions and reopens leave of the snapshot's tasks (``completions``).
+    ///   Dictated tasks are not in the complications, so neither they nor send counts, retry
+    ///   times or acks matter: a resend changes nothing here.
+    /// - The account's day at `now`, not the time: the lists re-bucket by day, and a task due at
+    ///   a time keeps its time. The clock moving within the day changes nothing; the day turning
+    ///   (at the account's day start), or the clock set to another day, does.
+    /// - The calendar and its time zone, which say when each day starts and what time a task
+    ///   due at a time is due at.
+    public struct Inputs: Hashable, Sendable {
+        public let snapshot: TodaySnapshot
+        /// Per task of the snapshot (Today's and the days ahead), the completion the Watch's own
+        /// changes leave it with, where they leave one (``WatchCommandQueue/TaskIndex``).
+        public let completions: [TaskID: Bool]
+        /// The account's day at the moment they were taken.
+        public let day: CalendarDay
+        let calendarIdentifier: Calendar.Identifier
+        let timeZone: String
+
+        public init(snapshot: TodaySnapshot, queue: WatchCommandQueue, now: Date, calendar: Calendar) {
+            self.snapshot = snapshot
+            let index = queue.index(applied: Set(snapshot.appliedCommandIDs))
+            var completions: [TaskID: Bool] = [:]
+            if !index.completions.isEmpty {
+                let ids = snapshot.items.map(\.id) + (snapshot.ahead ?? []).flatMap { $0.items.map(\.id) }
+                for id in ids {
+                    if let completed = index.completions[id] { completions[id] = completed }
+                }
+            }
+            self.completions = completions
+            day = snapshot.dayContext(at: now, in: calendar).today
+            calendarIdentifier = calendar.identifier
+            // The identifier, not the calendar: an autoupdating calendar compares equal to
+            // itself after the time zone changed.
+            timeZone = calendar.timeZone.identifier
+        }
+    }
+
+    /// Today's list at `now`, and each later covered day's at its start: the open tasks under
+    /// Overdue, Today and This Evening with the Watch's completions over them, as the Today
+    /// list shows them (``WatchTodayContent``), without the Watch's dictated tasks, which the
+    /// complications do not show (audit R7).
     private static func days(
-        of snapshot: TodaySnapshot, queue: WatchCommandQueue, now: Date, calendar: Calendar
+        of snapshot: TodaySnapshot, completions: [TaskID: Bool], now: Date, calendar: Calendar
     ) -> [Day] {
         let context = snapshot.dayContext(at: now, in: calendar)
         let today = context.today
@@ -177,10 +235,14 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
         return (0...today.days(until: last)).compactMap { offset -> Day? in
             let day = today.adding(days: offset)
             guard let moment = offset == 0 ? now : context.start(of: day) else { return nil }
-            let content = WatchTodayContent(
-                snapshot: snapshot.rebucketed(now: moment, calendar: calendar), queue: queue, now: moment,
-                calendar: calendar)
-            let open = (content.overdue + content.today + content.evening).filter { !$0.isCompleted }
+            let listed = snapshot.rebucketed(now: moment, calendar: calendar)
+            let accountNow = listed.accountTime(moment, in: calendar)
+            let sections = WatchTodayContent.sections(of: listed.items) { item in
+                WatchTodayContent.row(
+                    item, isCompleted: completions[item.id] ?? item.isCompleted, change: nil, isInSnapshot: true,
+                    accountNow: accountNow, calendar: calendar)
+            }
+            let open = (sections.overdue + sections.today + sections.evening).filter { !$0.isCompleted }
             let items = open.map { row -> Item in
                 var dueAt: Date?
                 if case let .today(at) = row.due { dueAt = at }
@@ -189,7 +251,7 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
             let scheduled = items.filter { $0.dueAt != nil }
                 .sorted { ($0.dueAt ?? .distantFuture) < ($1.dueAt ?? .distantFuture) }
             return Day(
-                day: day, openCount: open.count + content.hiddenCount, next: Array(items.prefix(maximumNextCount)),
+                day: day, openCount: open.count + listed.hiddenCount, next: Array(items.prefix(maximumNextCount)),
                 scheduled: Array(scheduled.prefix(maximumScheduledCount)))
         }
     }
@@ -260,7 +322,21 @@ public struct WatchComplicationSnapshot: Hashable, Sendable, Codable {
     func replaces(_ stored: WatchComplicationSnapshot?, now: Date) -> Bool {
         guard let stored else { return true }
         guard self != stored else { return false }
-        return source == stored.source || source.supersedes(stored.source, now: now)
+        return source.replaces(stored.source, now: now)
+    }
+
+    /// Whether it says the iPhone has no account's tasks to show: signed out or its sample data.
+    /// Only such a snapshot is written over a file that cannot be read (audit 6): it shows no
+    /// one's task, so it can never put an older account's titles back.
+    var clearsAccount: Bool { status == .signedOut || status == .demo }
+}
+
+extension WatchComplicationSnapshot.Source {
+    /// Whether a complication snapshot made from this may follow one made from `other`: made
+    /// from the same snapshot (it differs by the Watch's own changes or the day), or from a
+    /// newer one (``supersedes(_:now:)``).
+    func replaces(_ other: Self, now: Date) -> Bool {
+        self == other || supersedes(other, now: now)
     }
 }
 
@@ -279,20 +355,168 @@ public struct WatchComplicationFile: Sendable {
         self.storage = storage
     }
 
-    /// The stored snapshot; `nil` when there is none, it does not decode or is of another
-    /// version.
+    /// The stored snapshot; `nil` when there is none, it cannot be read, does not decode or is
+    /// of another version. The complications then show the empty state, never a title.
     public func read() -> WatchComplicationSnapshot? {
-        storage.loadValue(WatchComplicationSnapshot.self).flatMap {
-            $0.version == WatchComplicationSnapshot.schemaVersion ? $0 : nil
-        }
+        try? stored()
+    }
+
+    /// The stored snapshot; `nil` when there is none, it does not decode or is of another
+    /// version (it is replaced on the next write). Throws when there is a file that cannot be
+    /// read right now (the folder cannot be found, the Watch was not unlocked since it started):
+    /// that is not the same as none.
+    func stored() throws -> WatchComplicationSnapshot? {
+        guard let data = try storage.load() else { return nil }
+        guard let stored = try? WatchMessageCoder.decode(WatchComplicationSnapshot.self, from: data),
+            stored.version == WatchComplicationSnapshot.schemaVersion
+        else { return nil }
+        return stored
     }
 
     /// Writes `snapshot` unless the stored one shows the same or was made from a newer
     /// snapshot (``WatchComplicationSnapshot/replaces(_:now:)``).
-    /// - Returns: `true` when the file changed: the complications should reload.
+    ///
+    /// When the file cannot be read, whether it is newer cannot be told: only a snapshot that
+    /// clears the account (signed out, sample data) is written then, which never shows anyone's
+    /// task; any other fails and is tried again once the file can be read (audit 6).
+    /// - Returns: what became of `snapshot`; only ``WatchComplicationWrite/written`` changed the
+    ///   file, and only ``WatchComplicationWrite/failed`` leaves something to do.
     @discardableResult
-    public func update(to snapshot: WatchComplicationSnapshot, now: Date) -> Bool {
-        guard snapshot.replaces(read(), now: now) else { return false }
-        return storage.saveValue(snapshot)
+    public func update(to snapshot: WatchComplicationSnapshot, now: Date) -> WatchComplicationWrite {
+        let stored: WatchComplicationSnapshot?
+        do {
+            stored = try self.stored()
+        } catch {
+            return snapshot.clearsAccount ? save(snapshot) : .failed
+        }
+        if stored == snapshot { return .unchanged }
+        guard snapshot.replaces(stored, now: now) else { return .stale }
+        return save(snapshot)
+    }
+
+    private func save(_ snapshot: WatchComplicationSnapshot) -> WatchComplicationWrite {
+        storage.saveValue(snapshot) ? .written : .failed
+    }
+}
+
+/// What became of a complication snapshot handed to its file (``WatchComplicationFile/update(to:now:)``)
+/// or to the Watch app's ``WatchComplicationPublisher`` (audit 6). Four answers, so a failure is
+/// never taken for "nothing to do".
+public enum WatchComplicationWrite: Hashable, Sendable {
+    /// The file already shows it: nothing was written.
+    case unchanged
+    /// Written: the complications are to read the file again.
+    case written
+    /// Not written: saving failed, or the file could not be read to tell that it is not newer.
+    /// The file still holds what it held, so it is tried again.
+    case failed
+    /// Not written, and never will be: it was made from an older snapshot than the file holds,
+    /// or than the Watch app already tried to write (a late snapshot of an account that has
+    /// signed out since).
+    case stale
+}
+
+/// Keeps the Watch's complication file in step with the Today list (audit G-20), and makes sure a
+/// failed write is not forgotten (audit 6). The Watch app's `WatchComplicationWriter` hands it
+/// each complication snapshot it makes; the publisher decides what to do with it:
+///
+/// - **Confirmed, then remembered.** Only a snapshot the file is known to hold (written, or
+///   found there) or known to be older than what it holds counts as done. Handing the same one
+///   over again then does nothing: no read, no write, no reload.
+/// - **Failed, then pending.** A snapshot that could not be written stays pending. Handing it
+///   over again writes it, also when nothing else changed, and so does ``retryPending(now:)``,
+///   which the app calls whenever it publishes without a change: when it becomes active, at
+///   every refresh and every message from the iPhone.
+/// - **Newest generation only.** A snapshot made from an older iPhone snapshot than the newest
+///   one handed over is dropped (``WatchComplicationWrite/stale``) without touching the file,
+///   whether that newest one was written or is still pending: a late snapshot of account A never
+///   takes the place of the sign-out that follows it.
+/// - **Reload after success.** When the file changed, and when a pending write was settled,
+///   `reload` asks the complications and the Smart Stack to read it again.
+/// - **Unchanged inputs, no work** (audit R7). Handed the inputs of a snapshot
+///   (``publish(_:now:make:)``), the publisher makes the snapshot only when they differ from
+///   those of the snapshot last settled, or while a write is pending: a resend, an ack or a
+///   dictated task changes nothing the complications show, and costs no forecast.
+@MainActor
+public final class WatchComplicationPublisher {
+    private let file: WatchComplicationFile
+    private let reload: @MainActor () -> Void
+    /// The last snapshot that needs no more work: the file holds it, or something newer.
+    private var settled: WatchComplicationSnapshot?
+    /// What ``settled`` was made of; `nil` when it was handed over made.
+    private var settledInputs: WatchComplicationSnapshot.Inputs?
+    /// The newest snapshot whose write failed; `nil` when nothing is left to do.
+    public private(set) var pending: WatchComplicationSnapshot?
+    /// What ``pending`` was made of.
+    private var pendingInputs: WatchComplicationSnapshot.Inputs?
+    /// What the newest snapshot handed over was made from: older ones are stale.
+    private var newest: WatchComplicationSnapshot.Source?
+
+    /// - Parameter reload: asks the complications to read the file again.
+    public init(file: WatchComplicationFile, reload: @escaping @MainActor () -> Void) {
+        self.file = file
+        self.reload = reload
+    }
+
+    /// Writes `snapshot`, made at `now`, unless it is what was last confirmed and nothing is
+    /// pending, or it was made from an older iPhone snapshot than the newest one handed over.
+    @discardableResult
+    public func publish(_ snapshot: WatchComplicationSnapshot, now: Date) -> WatchComplicationWrite {
+        publish(snapshot, inputs: nil, now: now)
+    }
+
+    /// ``publish(_:now:)`` for the snapshot `make` makes of `inputs`, made only when needed
+    /// (audit R7): not when `inputs` are those of the snapshot last settled and nothing is
+    /// pending, which is ``WatchComplicationWrite/unchanged`` without any work. Equal inputs
+    /// make an equal snapshot, so this answers what making it would have. A pending write is
+    /// tried again with the snapshot made now, as before.
+    @discardableResult
+    public func publish(
+        _ inputs: WatchComplicationSnapshot.Inputs, now: Date, make: () -> WatchComplicationSnapshot
+    ) -> WatchComplicationWrite {
+        if pending == nil, inputs == settledInputs { return .unchanged }
+        return publish(make(), inputs: inputs, now: now)
+    }
+
+    /// Tries again to write the pending snapshot. `nil`, and no work, when nothing is pending.
+    @discardableResult
+    public func retryPending(now: Date) -> WatchComplicationWrite? {
+        guard let pending else { return nil }
+        return write(pending, inputs: pendingInputs, now: now)
+    }
+
+    private func publish(
+        _ snapshot: WatchComplicationSnapshot, inputs: WatchComplicationSnapshot.Inputs?, now: Date
+    ) -> WatchComplicationWrite {
+        if let newest, !snapshot.source.replaces(newest, now: now) { return .stale }
+        if snapshot == settled, pending == nil {
+            // Other inputs, the same snapshot (the clock or a change the complications do
+            // not show): these inputs are settled too.
+            settledInputs = inputs
+            return .unchanged
+        }
+        newest = snapshot.source
+        return write(snapshot, inputs: inputs, now: now)
+    }
+
+    private func write(
+        _ snapshot: WatchComplicationSnapshot, inputs: WatchComplicationSnapshot.Inputs?, now: Date
+    ) -> WatchComplicationWrite {
+        let outcome = file.update(to: snapshot, now: now)
+        if outcome == .failed {
+            // Replaces an older pending one: only the newest generation is tried again.
+            pending = snapshot
+            pendingInputs = inputs
+            return outcome
+        }
+        let settledPending = pending != nil
+        settled = snapshot
+        settledInputs = inputs
+        pending = nil
+        pendingInputs = nil
+        // After a failure the complications may still show what they read before it, so they
+        // read the file again once it is settled, even when this write found it in place.
+        if outcome == .written || settledPending { reload() }
+        return outcome
     }
 }

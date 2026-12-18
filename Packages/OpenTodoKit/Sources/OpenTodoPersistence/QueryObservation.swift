@@ -144,6 +144,9 @@ final class ReadHealthMonitor: Sendable {
         var latest = LocalDataHealth.healthy
     }
 
+    // Serialize publishers so an older value cannot overtake a newer one. Termination
+    // needs only the state lock, which must be free while a stream is being resumed.
+    private let publication = Mutex<Void>(())
     private let state = Mutex(State())
 
     func add(_ id: UUID, restart: @escaping @Sendable () -> Void) {
@@ -173,27 +176,33 @@ final class ReadHealthMonitor: Sendable {
         let (stream, continuation) = AsyncStream.makeStream(
             of: LocalDataHealth.self, bufferingPolicy: .bufferingNewest(1))
         let id = UUID()
-        state.withLock { state in
-            state.observers[id] = continuation
-            continuation.yield(state.latest)
+        publication.withLock { _ in
+            let initial = state.withLock { state in
+                state.observers[id] = continuation
+                return state.latest
+            }
+            continuation.yield(initial)
         }
         continuation.onTermination = { [weak self] _ in
-            // Not inside `change`, which yields while it holds the lock.
             _ = self?.state.withLock { $0.observers.removeValue(forKey: id) }
         }
         return stream
     }
 
     private func change(_ edit: (inout [UUID: Query]) -> Void) {
-        state.withLock { state in
-            edit(&state.queries)
-            let health = LocalDataHealth(
-                unreadableTaskCount: state.queries.values.reduce(into: Set<String>()) { $0.formUnion($1.unreadable) }.count,
-                isReadFailing: state.queries.values.contains(where: \.isFailing))
-            guard health != state.latest else { return }
-            state.latest = health
-            // Under the lock, so observers get the changes in order.
-            for observer in state.observers.values { observer.yield(health) }
+        publication.withLock { _ in
+            let delivery = state.withLock { state -> (LocalDataHealth, [AsyncStream<LocalDataHealth>.Continuation])? in
+                edit(&state.queries)
+                let unreadable = state.queries.values.reduce(into: Set<String>()) { $0.formUnion($1.unreadable) }
+                let health = LocalDataHealth(
+                    unreadableTaskCount: unreadable.count,
+                    isReadFailing: state.queries.values.contains(where: \.isFailing))
+                guard health != state.latest else { return nil }
+                state.latest = health
+                return (health, Array(state.observers.values))
+            }
+            guard let (health, observers) = delivery else { return }
+            for observer in observers { observer.yield(health) }
         }
     }
 }

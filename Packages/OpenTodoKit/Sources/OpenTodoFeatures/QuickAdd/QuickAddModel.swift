@@ -201,6 +201,11 @@ public final class QuickAddModel {
     /// set. The Mac's Quick Entry panel hands it on to a window's undo stack
     /// (``QuickAddUndoHandoff``); windows observe ``lastSaved`` instead.
     @ObservationIgnored public var onSave: (@MainActor (QuickAddSavedTask) -> Void)?
+    /// Where a saved task's row comes in with a motion: the arrival of the window this Quick
+    /// Add belongs to (``TaskFeedback/arrival``), so no other window moves it (audit U3).
+    /// `nil` moves no row, as for the Mac's Quick Entry panel, whose saves come in only in the
+    /// window that takes them (``QuickAddUndoHandoff``).
+    @ObservationIgnored public weak var arrival: NewTaskArrival?
     /// Words of the line that look like an option but were not applied, with the reason
     /// (issue #427): a `#name` that names no project, several, or one the user may only view.
     public private(set) var hints: [QuickAddHint] = []
@@ -910,6 +915,7 @@ public final class QuickAddModel {
             // What was typed while the task was written is not part of it (audit D-9).
             reset(keeping: Self.typedWhileSaving(saving.title, line: draft.title))
             isPresented = false
+            arrival?.show(task.id)
             onSave?(saved)
             return true
         } catch is CancellationError {

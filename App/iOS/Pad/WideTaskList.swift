@@ -56,7 +56,8 @@ struct SelectableTaskList<Content: View>: View {
         if let wide, isSelectable {
             List(selection: selection(wide), content: content)
                 .focused($hasKeyboard)
-                .onKeyPress(keys: [.space, .return, .delete, .escape, "."], phases: .down) { press in
+                .onKeyPress(keys: [.space, .return, .delete, .escape, ".", .upArrow, .downArrow], phases: .down) {
+                    press in
                     handle(press, wide)
                 }
                 .onAppear {
@@ -103,6 +104,13 @@ struct SelectableTaskList<Content: View>: View {
             return .handled
         }
         switch press.key {
+        case .upArrow, .downArrow:
+            // The first arrow can arrive while focus is returning from the title.
+            // Once the list has focus, let its native keyboard navigation take over.
+            guard !hasKeyboard, let index = tasks.firstIndex(of: task) else { return .ignored }
+            let next = index + (press.key == .downArrow ? 1 : -1)
+            guard tasks.indices.contains(next) else { return .ignored }
+            wide.open(tasks[next])
         case .space: wide.completeOpenTask()
         case .return: wide.editOpenTaskTitle()
         case .delete: wide.deleteOpenTask()
