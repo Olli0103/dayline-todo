@@ -37,10 +37,10 @@ final class QuickAddTests: XCTestCase {
         let app = XCUIApplication.launchWithFixtures(flags: ["--ramble-available"])
         let title = openQuickAdd(in: app)
         let chip = app.buttons["quick-add-ramble"].firstMatch
-        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        guard waitForStableControl(chip, "The Ramble chip settles in Quick Add", in: app) else { return }
         chip.tap()
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(element("ramble-placeholder", in: app).waitForExistence(timeout: 5))
+        let placeholder = element("ramble-placeholder", in: app)
+        waitUntil("Ramble replaces Quick Add", in: app) { placeholder.exists && !title.exists }
     }
     #endif
 

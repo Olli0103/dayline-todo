@@ -180,12 +180,12 @@ final class TaskDetailTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(added.waitForExistence(timeout: 5), "The subtask is in the checklist")
         let done = app.buttons["task-detail-end-editing"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        guard waitForStableControl(done, "Done settles above the keyboard", in: app) else { return }
         XCTAssertEqual(done.label, "Done")
-        XCTAssertTrue(done.isHittable)
         done.tap()
-        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(added.exists, "Ending editing leaves the saved subtask in place")
+        waitUntil("Ending editing leaves the saved subtask in place", in: app) {
+            !done.exists && added.exists
+        }
     }
 
     @MainActor
