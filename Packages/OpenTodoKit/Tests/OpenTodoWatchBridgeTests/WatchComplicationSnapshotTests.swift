@@ -229,9 +229,9 @@ struct WatchComplicationFileTests {
         let file = file()
         let made = complication(snapshot())
         #expect(file.read() == nil)
-        #expect(file.update(to: made, now: Times.now))
+        #expect(file.update(to: made, now: Times.now) == .written)
         #expect(file.read() == made)
-        #expect(!file.update(to: made, now: Times.now))
+        #expect(file.update(to: made, now: Times.now) == .unchanged)
     }
 
     @Test("The same iPhone snapshot with the Watch's own change is written")
@@ -239,10 +239,10 @@ struct WatchComplicationFileTests {
     func sameSource() {
         let file = file()
         let store = WatchTodayStore.inMemory(snapshot: snapshot(), calendar: Times.calendar, now: { Times.now })
-        #expect(file.update(to: complication(store.snapshot, queue: store.queue), now: Times.now))
+        #expect(file.update(to: complication(store.snapshot, queue: store.queue), now: Times.now) == .written)
         #expect(store.complete(Tasks.timed.id))
         let changed = complication(store.snapshot, queue: store.queue)
-        #expect(file.update(to: changed, now: Times.now))
+        #expect(file.update(to: changed, now: Times.now) == .written)
         #expect(file.read()?.days.first?.openCount == 2)
     }
 
@@ -251,22 +251,22 @@ struct WatchComplicationFileTests {
         let file = file()
         let newer = complication(snapshot(at: Times.at(-60), order: .init(series: "a", number: 5)))
         let older = complication(snapshot(at: Times.now, order: .init(series: "a", number: 4)))
-        #expect(file.update(to: newer, now: Times.now))
-        #expect(!file.update(to: older, now: Times.now))
+        #expect(file.update(to: newer, now: Times.now) == .written)
+        #expect(file.update(to: older, now: Times.now) == .stale)
         #expect(file.read() == newer)
         let next = complication(snapshot(at: Times.at(-120), order: .init(series: "a", number: 6)))
-        #expect(file.update(to: next, now: Times.now))
+        #expect(file.update(to: next, now: Times.now) == .written)
     }
 
     @Test("Another series replaces it only when built no earlier by the iPhone's clock")
     func otherSeries() {
         let file = file()
         let held = complication(snapshot(at: Times.now, order: .init(series: "a", number: 9)))
-        #expect(file.update(to: held, now: Times.now))
+        #expect(file.update(to: held, now: Times.now) == .written)
         let replayed = complication(snapshot(at: Times.at(-3_600), order: .init(series: "b", number: 1)))
-        #expect(!file.update(to: replayed, now: Times.now))
+        #expect(file.update(to: replayed, now: Times.now) == .stale)
         let fresh = complication(snapshot(at: Times.at(60), order: .init(series: "b", number: 2)))
-        #expect(file.update(to: fresh, now: Times.at(60)))
+        #expect(file.update(to: fresh, now: Times.at(60)) == .written)
         #expect(file.read() == fresh)
     }
 
@@ -274,16 +274,16 @@ struct WatchComplicationFileTests {
     func placeholder() {
         let file = file()
         let held = complication(snapshot())
-        #expect(file.update(to: held, now: Times.now))
-        #expect(!file.update(to: complication(.none), now: Times.now))
+        #expect(file.update(to: held, now: Times.now) == .written)
+        #expect(file.update(to: complication(.none), now: Times.now) == .stale)
         #expect(file.read() == held)
     }
 
     @Test("Signing out on the iPhone replaces the titles with the empty state")
     func signOut() {
         let file = file()
-        #expect(file.update(to: complication(snapshot()), now: Times.now))
-        #expect(file.update(to: complication(.signedOut(at: Times.at(60))), now: Times.at(60)))
+        #expect(file.update(to: complication(snapshot()), now: Times.now) == .written)
+        #expect(file.update(to: complication(.signedOut(at: Times.at(60))), now: Times.at(60)) == .written)
         #expect(file.read()?.status == .signedOut)
         #expect(file.read()?.days.isEmpty == true)
     }
@@ -297,15 +297,39 @@ struct WatchComplicationFileTests {
         other.version = WatchComplicationSnapshot.schemaVersion + 1
         try storage.save(try WatchMessageCoder.encode(other))
         #expect(file.read() == nil)
-        #expect(file.update(to: complication(snapshot()), now: Times.now))
+        #expect(file.update(to: complication(snapshot()), now: Times.now) == .written)
         #expect(file.read()?.version == WatchComplicationSnapshot.schemaVersion)
     }
 
-    @Test("A failed save reports nothing written")
+    @Test("A failed save is reported as failed, not as unchanged (audit 6)")
     func saveFailure() {
         let storage = InMemoryWatchBridgeStorage()
+        let file = file(storage)
+        #expect(file.update(to: complication(snapshot()), now: Times.now) == .written)
         storage.setSaveFailure(TestFailure.diskFull)
-        #expect(!file(storage).update(to: complication(snapshot()), now: Times.now))
+        let signedOut = complication(.signedOut(at: Times.at(60)))
+        #expect(file.update(to: signedOut, now: Times.at(60)) == .failed)
+        #expect(file.read()?.status == .ready, "the file still holds what it held")
+        #expect(file.update(to: complication(snapshot()), now: Times.at(60)) == .unchanged)
+        storage.setSaveFailure(nil)
+        #expect(file.update(to: signedOut, now: Times.at(60)) == .written)
+    }
+
+    @Test("A file that cannot be read: only a snapshot without an account's tasks goes over it (audit 6)")
+    func unreadable() {
+        let storage = InMemoryWatchBridgeStorage()
+        let file = file(storage)
+        #expect(file.update(to: complication(snapshot()), now: Times.now) == .written)
+        storage.setLoadFailure(TestFailure.diskFull)
+        #expect(file.read() == nil, "the complications show the empty state, no title")
+        // It may hold something newer: a Today with titles, or one waiting for the iPhone, waits.
+        #expect(file.update(to: complication(snapshot(at: Times.at(30))), now: Times.at(30)) == .failed)
+        #expect(file.update(to: complication(.none), now: Times.at(30)) == .failed)
+        // Signed out, or the iPhone's sample data, shows no one's task: written.
+        #expect(file.update(to: complication(.signedOut(at: Times.at(60))), now: Times.at(60)) == .written)
+        storage.setLoadFailure(nil)
+        #expect(file.read()?.status == .signedOut)
+        #expect(file.read()?.days.isEmpty == true)
     }
 }
 

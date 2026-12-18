@@ -7,7 +7,7 @@ import OpenTodoWatchBridge
 ///
 /// - `complication.json`: what the complications and the Smart Stack card show
 ///   (``WatchComplicationSnapshot``). Only the Watch app writes it (`WatchComplicationWriter`),
-///   after every new snapshot, change and day.
+///   after every new snapshot, change and day, and again after a failed write (audit 6).
 /// - `open-request.json`: the New Task control's request to open dictation
 ///   (``WatchNewTaskIntent``), taken by the Watch app (`WatchQuickAddRequests`).
 ///
@@ -26,11 +26,16 @@ enum WatchAppGroup {
         SharedContainer.appGroup(identifier)
     }
 
-    /// What the Watch app wrote for the complications; `nil` without an App Group.
+    /// The name of the complications' file in the shared folder.
+    static let complicationFileName = "complication.json"
+
+    /// What the Watch app wrote for the complications, as the complication extension reads it;
+    /// `nil` without an App Group. A file that cannot be read reads as none: the empty state,
+    /// never a title. (The Watch app writes it through `WatchComplicationWriter.appGroup()`.)
     static var complicationFile: WatchComplicationFile? {
         container.map {
             WatchComplicationFile(
-                storage: FileWatchBridgeStorage(fileURL: $0.url.appendingPathComponent("complication.json")))
+                storage: FileWatchBridgeStorage(fileURL: $0.url.appendingPathComponent(complicationFileName)))
         }
     }
 

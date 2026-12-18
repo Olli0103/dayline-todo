@@ -15,7 +15,8 @@ import OpenTodoWatchBridge
 ///
 /// Complications: at launch and whenever the snapshot, the queue or the day changes, the
 /// ``WatchComplicationWriter`` brings what the complications and the Smart Stack card show
-/// up to date (audit G-20).
+/// up to date (audit G-20); a write that failed is tried again at the next publish without a
+/// change, such as the refresh when the app becomes active (audit 6).
 @Observable
 @MainActor
 final class WatchTodayModel {
@@ -232,7 +233,10 @@ final class WatchTodayModel {
     }
 
     /// Copies the store's state into the observed properties (only what changed), and brings
-    /// the complications up to date when what they show may have changed.
+    /// the complications up to date when what they show may have changed. Otherwise a write of
+    /// the complications that failed is tried again (audit 6): ``refresh()`` publishes when the
+    /// app becomes active and while it runs, and so does every message from the iPhone, also in
+    /// the background. With nothing pending that costs nothing.
     private func publish() {
         var changed = false
         if snapshot != store.snapshot {
@@ -248,7 +252,11 @@ final class WatchTodayModel {
             day = store.day
             changed = true
         }
-        if changed { updateComplications() }
+        if changed {
+            updateComplications()
+        } else {
+            complications?.retryPendingWrite()
+        }
     }
 
     private func updateComplications() {

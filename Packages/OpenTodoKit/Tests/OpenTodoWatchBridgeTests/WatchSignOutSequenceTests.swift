@@ -45,4 +45,59 @@ struct WatchSignOutSequenceTests {
         #expect(next.order?.series != series)
         #expect(next.supersedes(signedOut, now: Times.now))
     }
+
+    @Test(
+        "On the Watch's complications the sign-out is written even after a failed write, and A's late snapshot stays out (audit 6)"
+    )
+    func complicationsAfterSignOut() async throws {
+        let clock = TestClock()
+        let transport = FakeTransport()
+        let link = PhoneWatchAccountLink(
+            transport: transport, calendar: Times.calendar, timing: .immediate,
+            sequence: WatchSnapshotSequence(storage: InMemoryWatchBridgeStorage()), now: clock.closure)
+        let port = FakePort()
+        link.open(
+            PhoneWatchAccountLink.Account(key: "account-a", storage: InMemoryWatchBridgeStorage(), port: port.port),
+            feeds: feeds())
+        try await #require(link.bridge).todayChanged(Tasks.buckets)
+        let accountA = try #require(transport.snapshots.last)
+        clock.advance(by: 60)
+        link.signOut()
+        let signedOut = try #require(transport.snapshots.last)
+        clock.advance(by: 60)
+        link.open(
+            PhoneWatchAccountLink.Account(key: "account-b", storage: InMemoryWatchBridgeStorage(), port: port.port),
+            feeds: feeds())
+        try await #require(link.bridge).todayChanged(Tasks.buckets)
+        let accountB = try #require(transport.snapshots.last)
+        #expect(accountB.phoneAccount == .account("account-b"))
+
+        // The Watch, as its complication writer hands these on.
+        let storage = InMemoryWatchBridgeStorage()
+        let file = WatchComplicationFile(storage: storage)
+        let publisher = WatchComplicationPublisher(file: file) {}
+        func publish(_ snapshot: TodaySnapshot) -> WatchComplicationWrite {
+            let made = WatchComplicationSnapshot(
+                snapshot: snapshot, queue: WatchCommandQueue(), now: clock.now, calendar: Times.calendar)
+            return publisher.publish(made, now: clock.now)
+        }
+        #expect(publish(accountA) == .written)
+        #expect(file.read()?.days.first?.next.isEmpty == false)
+
+        storage.setSaveFailure(TestFailure.diskFull)
+        #expect(publish(signedOut) == .failed)
+        #expect(file.read()?.status == .ready, "A's titles are still there")
+        storage.setSaveFailure(nil)
+        #expect(publish(signedOut) == .written, "exactly the same sign-out again is written")
+        #expect(file.read()?.status == .signedOut)
+        #expect(file.read()?.days.isEmpty == true)
+        #expect(publish(signedOut) == .unchanged)
+        #expect(publish(accountA) == .stale, "A's snapshot, delivered late")
+        #expect(file.read()?.status == .signedOut)
+
+        #expect(publish(accountB) == .written)
+        #expect(publish(accountA) == .stale)
+        #expect(publish(signedOut) == .stale)
+        #expect(file.read()?.status == .ready)
+    }
 }

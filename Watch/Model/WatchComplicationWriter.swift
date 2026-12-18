@@ -8,19 +8,21 @@ import WidgetKit
 /// docs/architecture.md, "Watch"): ``WatchTodayModel`` calls ``update(snapshot:queue:calendar:)``
 /// at launch and whenever its snapshot, its queue of changes or the day changes. The writer
 /// makes a ``WatchComplicationSnapshot`` of the Today list, writes it to the Watch's App Group
-/// folder (``WatchAppGroup/complicationFile``) and reloads the complications, but only when it
-/// shows something else, and never over one made from a newer snapshot
+/// folder (``WatchAppGroup/complicationFileName``) and reloads the complications, but only when
+/// it shows something else, and never over one made from a newer snapshot
 /// (``WatchComplicationFile/update(to:now:)``: the series rule of audit G-6).
+///
+/// A write that failed is not forgotten (audit 6, ``WatchComplicationPublisher``): the same
+/// snapshot handed over again is written, and ``retryPendingWrite()`` tries it again whenever the
+/// model publishes without a change (when the app becomes active, at every refresh and message).
+/// What it says is "done" only once the file holds it; then the same Today again does nothing.
 ///
 /// Titles reach the file only for an account's Today: signed out on the iPhone, with its sample
 /// data or before the first snapshot it holds none.
 @MainActor
 final class WatchComplicationWriter {
-    private let file: WatchComplicationFile
+    private let publisher: WatchComplicationPublisher
     private let now: () -> Date
-    private let reload: @MainActor () -> Void
-    /// The last one made, so an unchanged Today does not read the file again.
-    private var lastMade: WatchComplicationSnapshot?
 
     /// - Parameter reload: asks the complications to read the file again (default: the Today
     ///   complication's timeline and the Smart Stack cards).
@@ -28,38 +30,56 @@ final class WatchComplicationWriter {
         file: WatchComplicationFile, now: @escaping () -> Date = { Date() },
         reload: @escaping @MainActor () -> Void = { WatchComplicationWriter.reloadComplications() }
     ) {
-        self.file = file
+        publisher = WatchComplicationPublisher(file: file, reload: reload)
         self.now = now
-        self.reload = reload
     }
 
-    /// The writer of the Watch's App Group folder; `nil` without one (an unsigned build). Keeps
-    /// the folder out of the backups and encrypted until the first unlock, like the Watch's
-    /// Today.
+    /// The writer of the Watch's App Group folder; `nil` when the build names no App Group.
+    ///
+    /// The folder is looked up when the file is used, and again at every use until it is found
+    /// (``LocatedFileWatchBridgeStorage``): while it cannot be found, writing fails and stays
+    /// pending instead of being taken for done. Once found, it is kept out of the backups and
+    /// encrypted until the first unlock, like the Watch's Today.
     static func appGroup() -> WatchComplicationWriter? {
-        guard let container = WatchAppGroup.container, let file = WatchAppGroup.complicationFile else { return nil }
-        container.keepOutOfBackups { url in
-            var url = url
-            var values = URLResourceValues()
-            values.isExcludedFromBackup = true
-            try url.setResourceValues(values)
+        guard !WatchAppGroup.identifier.isEmpty else { return nil }
+        let storage = LocatedFileWatchBridgeStorage(named: WatchAppGroup.complicationFileName) {
+            guard let container = WatchAppGroup.container else { throw CocoaError(.fileNoSuchFile) }
+            container.keepOutOfBackups { url in
+                var url = url
+                var values = URLResourceValues()
+                values.isExcludedFromBackup = true
+                try url.setResourceValues(values)
+            }
+            container.protectExistingFiles()
+            return container.url
         }
-        container.protectExistingFiles()
-        return WatchComplicationWriter(file: file)
+        return WatchComplicationWriter(file: WatchComplicationFile(storage: storage))
     }
 
     /// Writes what the complications show of `snapshot` with the Watch's own changes (`queue`)
-    /// at this moment, and reloads them when the file changed.
-    func update(snapshot: TodaySnapshot, queue: WatchCommandQueue, calendar: Calendar) {
+    /// at this moment, and reloads them when the file changed or a failed write was settled.
+    @discardableResult
+    func update(snapshot: TodaySnapshot, queue: WatchCommandQueue, calendar: Calendar) -> WatchComplicationWrite {
         let date = now()
         let made = WatchComplicationSnapshot(snapshot: snapshot, queue: queue, now: date, calendar: calendar)
-        guard made != lastMade else { return }
-        lastMade = made
-        if file.update(to: made, now: date) { reload() }
+        return publisher.publish(made, now: date)
     }
 
+    /// Whether a write failed and is still to be done.
+    var hasPendingWrite: Bool { publisher.pending != nil }
+
+    /// Tries a failed write again; `nil`, without any work, when nothing is pending.
+    @discardableResult
+    func retryPendingWrite() -> WatchComplicationWrite? {
+        guard hasPendingWrite else { return nil }
+        return publisher.retryPending(now: now())
+    }
+
+    /// The Today complication's timeline, and the Smart Stack: its cards ask for their entry
+    /// again (a card of a task that is gone shows Today), and the system for the tasks due soon.
     static func reloadComplications() {
         WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationKind.today)
+        WidgetCenter.shared.reloadTimelines(ofKind: WatchComplicationKind.dueTask)
         WidgetCenter.shared.invalidateRelevance(ofKind: WatchComplicationKind.dueTask)
     }
 }
