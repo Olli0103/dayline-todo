@@ -24,8 +24,21 @@ struct PhoneAccessory: View {
     @Environment(\.quickAdd) private var quickAdd
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.phoneUndo) private var phoneUndo
-    /// The user's text size: read here, outside the accessory's own cap below.
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// A wide capture bar has no tab bar. A tab bar gets the size of its enclosing
+    /// scene, before UIKit caps it for the accessory.
+    private var tabBarTextSize: DynamicTypeSize?
+
+    func inTabBar(at size: DynamicTypeSize) -> Self {
+        var copy = self
+        copy.tabBarTextSize = size
+        return copy
+    }
+
+    init(context: QuickAddContext, undo: UndoCoordinator, hidesQuickAddConfirmation: Bool = false) {
+        self.context = context
+        self.undo = undo
+        self.hidesQuickAddConfirmation = hidesQuickAddConfirmation
+    }
 
     var body: some View {
         let motion = AccessoryMotion(reduceMotion: reduceMotion)
@@ -34,7 +47,7 @@ struct PhoneAccessory: View {
         Group {
             if undo.latestUndo != nil, let message {
                 AccessoryStatus(
-                    message: message, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, context: context
+                    message: message, tabBarTextSize: tabBarTextSize, context: context
                 ) {
                     if phoneUndo?.undo() != true { Task { await undo.undo() } }
                 }
@@ -43,7 +56,7 @@ struct PhoneAccessory: View {
             } else if let quickAdd, let message {
                 // No change to undo: the message is Quick Add's last save (AccessoryMessage).
                 AccessoryStatus(
-                    message: message, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, context: context
+                    message: message, tabBarTextSize: tabBarTextSize, context: context
                 ) {
                     if phoneUndo?.undo() != true { Task { await quickAdd.undoLastSave() } }
                 }
@@ -115,22 +128,21 @@ private struct AccessoryMotion {
 /// the large content viewer (``CaptureStatusPlacement``).
 private struct AccessoryStatus: View {
     let message: AccessoryMessage
-    /// The user's text size is an accessibility size: read outside the accessory's cap.
-    let isAccessibilitySize: Bool
+    let tabBarTextSize: DynamicTypeSize?
     let context: QuickAddContext
     let onUndo: () -> Void
 
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
-    /// Outside a tab bar (no placement) the accessory is the wide layout's capture bar.
+    /// Outside a tab bar the accessory is the wide layout's capture bar.
     private var host: CaptureStatusPlacement.Host {
-        guard let placement else { return .captureBar }
+        guard tabBarTextSize != nil else { return .captureBar }
         return placement == .inline ? .tabBarInline : .tabBar
     }
 
     var body: some View {
         let layout = CaptureStatusPlacement(
-            host: host, showsText: message.isShown, isAccessibilitySize: isAccessibilitySize)
+            host: host, showsText: message.isShown, isAccessibilitySize: tabBarTextSize?.isAccessibilitySize == true)
         HStack(spacing: 8) {
             if layout.showsTextBesideUndo {
                 Image(systemName: "checkmark.circle.fill")
@@ -217,6 +229,10 @@ struct PhoneAccessoryStatusBar: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 8)
+                // Large letters in the list can still be read through the scroll edge.
+                // Cover only the message, leaving the system tab bar transparent.
+                .background(.background, ignoresSafeAreaEdges: [])
+                .overlay(alignment: .top) { Divider() }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("accessory-status-above")
                 .transition(motion.transition)
