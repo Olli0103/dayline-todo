@@ -175,7 +175,7 @@ final class WideSidebarUITests: XCTestCase {
     @MainActor
     func testKeyboardCommandsActOnTheListAndTheOpenTask() throws {
         let app = try launchWide()
-        app.typeKey("1", modifierFlags: .command)
+        typeShortcut("1", modifierFlags: .command, in: app)
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             XCTAssertFalse(element("task-row-fixture-en-buy-milk", in: app).waitForExistence(timeout: 2))
             XCTAssertTrue(element("wide-sidebar-today", in: app).isSelected, "Today stays")
@@ -184,21 +184,21 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The Inbox opens", in: app) {
             self.element("task-row-fixture-en-buy-milk", in: app).exists
         }
-        app.typeKey("2", modifierFlags: .command)
+        typeShortcut("2", modifierFlags: .command, in: app)
         let row = element("task-row-fixture-en-electricity-bill", in: app)
         waitUntil("Today opens", in: app) { row.exists }
 
         row.staticTexts["Pay the electricity bill"].firstMatch.tap()
         let title = element("task-title-field", in: app)
         waitUntil("The detail opens", in: app) { title.exists }
-        app.typeKey("d", modifierFlags: .command)
+        typeShortcut("d", modifierFlags: .command, in: app)
         waitUntil("The completed task leaves Today and the next one opens", in: app) {
             !row.exists && title.exists && (title.value as? String)?.contains("electricity") == false
         }
-        app.typeKey("i", modifierFlags: [.command, .option])
+        typeShortcut("i", modifierFlags: [.command, .option], in: app)
         waitUntil("The detail closes", in: app) { !title.exists }
 
-        app.typeKey("f", modifierFlags: .command)
+        typeShortcut("f", modifierFlags: .command, in: app)
         waitUntil("Search has the keyboard", in: app) { app.searchFields.firstMatch.exists }
         app.typeText("milk")
         waitUntil("The typed word is searched", in: app) {
@@ -212,10 +212,10 @@ final class WideSidebarUITests: XCTestCase {
     /// doesn't pass the Esc key on to a text field.
     @MainActor
     func testKeyboardReturnsToTheListAfterTheTitle() throws {
-        let app = try launchWide()
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("The list keys of a hardware keyboard are tested on iPad")
         }
+        let app = try launchWide()
         let row = element("task-row-fixture-en-electricity-bill", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.staticTexts["Pay the electricity bill"].firstMatch.tap()
@@ -227,14 +227,17 @@ final class WideSidebarUITests: XCTestCase {
             (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
         }
         app.typeText("zz")
-        app.typeKey(".", modifierFlags: .command)
+        waitUntil("The title contains the unsaved edit", in: app) {
+            (title.value as? String)?.contains("zz") == true
+        }
+        typeShortcut(".", modifierFlags: .command, in: app)
         waitUntil("Escape puts back the saved title", in: app) {
             (title.value as? String) == "Pay the electricity bill"
                 && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
         }
         app.typeKey(.downArrow, modifierFlags: [])
         waitUntil("The list has the keyboard: the next task opens", in: app) {
-            (title.value as? String)?.contains("passport") == true
+            title.exists && (title.value as? String)?.contains("passport") == true
         }
 
         title.tap()
@@ -248,7 +251,7 @@ final class WideSidebarUITests: XCTestCase {
         }
         app.typeKey(.upArrow, modifierFlags: [])
         waitUntil("The list has the keyboard: the task above opens", in: app) {
-            (title.value as? String)?.contains("electricity") == true
+            title.exists && (title.value as? String)?.contains("electricity") == true
         }
     }
 
@@ -258,10 +261,10 @@ final class WideSidebarUITests: XCTestCase {
     /// `ShellCommandsTests.escapeInTheList` covers the command behind both.
     @MainActor
     func testEscapeInTheListClosesTheOpenTask() throws {
-        let app = try launchWide()
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("The list keys of a hardware keyboard are tested on iPad")
         }
+        let app = try launchWide()
         let row = element("task-row-fixture-en-electricity-bill", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.staticTexts["Pay the electricity bill"].firstMatch.tap()
@@ -272,11 +275,11 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The title has the keyboard", in: app) {
             (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
         }
-        app.typeKey(".", modifierFlags: .command)
+        typeShortcut(".", modifierFlags: .command, in: app)
         waitUntil("The list has the keyboard again", in: app) {
             title.exists && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
         }
-        app.typeKey(".", modifierFlags: .command)
+        typeShortcut(".", modifierFlags: .command, in: app)
         waitUntil("The detail closes", in: app) { !title.exists }
         XCTAssertTrue(row.exists, "Today stays")
     }
@@ -287,23 +290,27 @@ final class WideSidebarUITests: XCTestCase {
     /// on Projects, the right arrow opens its projects.
     @MainActor
     func testKeyboardOpensTheSidebarGroups() throws {
-        let app = try launchWide()
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("The sidebar keys of a hardware keyboard are tested on iPad")
         }
+        let app = try launchWide()
         let projects = element("wide-sidebar-projects", in: app)
         let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
         XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
         element("wide-group-projects", in: app).tap()
         XCTAssertTrue(home.waitForNonExistence(timeout: 5), "The projects close")
         projects.tap()
-        waitUntil("Projects opens", in: app) { projects.isSelected }
+        waitUntil("Projects opens", in: app) {
+            projects.isSelected && app.navigationBars["Projects"].exists
+        }
 
         let labels = element("wide-group-labels", in: app)
         let errands = element("wide-sidebar-label-fixture-en-label-errands", in: app)
         XCTAssertFalse(errands.exists)
         app.typeKey(.downArrow, modifierFlags: [])
-        waitUntil("The down arrow stops on the Labels heading", in: app) { labels.isSelected }
+        waitUntil("The down arrow stops on the closed Labels heading", in: app) {
+            labels.isSelected && labels.isEnabled && (labels.value as? String) == "Collapsed"
+        }
         XCTAssertTrue(app.navigationBars["Projects"].exists, "The shown list stays")
         app.typeKey(.rightArrow, modifierFlags: [])
         waitUntil("The right arrow opens the labels", in: app) { errands.exists }
@@ -346,10 +353,10 @@ final class WideSidebarUITests: XCTestCase {
     /// ⌘D completes the task again.
     @MainActor
     func testCommandIsDimmedUnderTheWhenSheet() throws {
-        let app = try launchWide()
         guard UIDevice.current.userInterfaceIdiom == .pad else {
             throw XCTSkip("Only the iPad has the menu bar's commands")
         }
+        let app = try launchWide()
         let row = element("task-row-fixture-en-electricity-bill", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.staticTexts["Pay the electricity bill"].firstMatch.tap()
@@ -362,8 +369,8 @@ final class WideSidebarUITests: XCTestCase {
         let picker = element("when-picker", in: app)
         XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When chip opens the When sheet")
 
-        app.typeKey("d", modifierFlags: .command)
-        app.typeKey("1", modifierFlags: .command)
+        typeShortcut("d", modifierFlags: .command, in: app)
+        typeShortcut("1", modifierFlags: .command, in: app)
         XCTAssertFalse(
             element("task-row-fixture-en-buy-milk", in: app).waitForExistence(timeout: 2),
             "Inbox is dimmed under the sheet")
@@ -374,7 +381,7 @@ final class WideSidebarUITests: XCTestCase {
         XCTAssertTrue(row.exists, "Complete was dimmed under the sheet: the task is still in Today")
         XCTAssertTrue(element("wide-sidebar-today", in: app).isSelected, "Today stays")
 
-        app.typeKey("d", modifierFlags: .command)
+        typeShortcut("d", modifierFlags: .command, in: app)
         XCTAssertTrue(row.waitForNonExistence(timeout: 5), "Without the sheet ⌘D completes the task")
     }
 
