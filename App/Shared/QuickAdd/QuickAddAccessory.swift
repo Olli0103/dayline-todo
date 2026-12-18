@@ -38,8 +38,9 @@ struct QuickAddAccessoryButton: View {
                         if !isInline, let target = target(model) {
                             HStack(spacing: 8) {
                                 title
+                                // On glass, use the same adaptive foreground as the action.
+                                // The title’s semibold weight distinguishes the two.
                                 Text(verbatim: target)
-                                    .foregroundStyle(.secondaryText)
                             }
                         }
                         title

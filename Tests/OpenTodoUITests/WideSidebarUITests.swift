@@ -39,6 +39,8 @@ final class WideSidebarUITests: XCTestCase {
         let inbox = element("wide-sidebar-inbox", in: app)
         for _ in 0..<8 where !archive.isHittable { drag(from: point, by: -160) }
         XCTAssertTrue(archive.exists)
+        XCTAssertNotEqual(archive.elementType, .button, "An empty group has no disclosure action")
+        XCTAssertFalse(archive.label.isEmpty, "The empty group still has a spoken heading")
         XCTAssertTrue(element("wide-sidebar-completed", in: app).isHittable)
         XCTAssertTrue(element("sidebar-help", in: app).isHittable)
         XCTAssertEqual(trash.frame.midY, bottom, accuracy: 1)

@@ -102,6 +102,21 @@ final class AccessibilityVisualAuditTests: XCTestCase {
         let draftCleanup = addQuickAddDraftCleanup()
         guard let app = launchForAudit(in: language) else { return }
         let title = tapAddTask(in: app)
+        let priority = auditElement("quick-add-priority", in: app)
+        guard waitForStableControl(priority, "Quick Add controls have settled", in: app) else { return }
+        // On first use, iOS can cover the keyboard with a QuickPath tutorial.
+        // Dismiss only that introduction so the audit sees the usual editing state.
+        let tutorial = app.staticTexts.matching(
+            NSPredicate(format: "label CONTAINS[c] 'sliding your finger' OR label CONTAINS[c] 'mit dem Finger'")
+        ).firstMatch
+        if tutorial.exists {
+            let next = app.buttons.matching(NSPredicate(format: "label IN %@", ["Continue", "Fortfahren", "Weiter"]))
+                .firstMatch
+            guard waitForStableControl(next, "Keyboard tutorial can be dismissed", in: app) else { return }
+            next.tap()
+            XCTAssertTrue(tutorial.waitForNonExistence(timeout: 5))
+            guard waitForStableControl(priority, "Quick Add has its normal size", in: app) else { return }
+        }
         try audit(app, "Quick Add", for: types, outcome: .reported)
 
         app.buttons["quick-add-cancel"].firstMatch.tap()

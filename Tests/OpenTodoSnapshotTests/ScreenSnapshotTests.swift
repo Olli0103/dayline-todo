@@ -1830,12 +1830,14 @@ private struct TabRoot<Root: View>: View {
 
 /// A plain screen that presents `sheet` as a sheet, as the app's screens do.
 private struct SheetHost<Sheet: View>: View {
+    @State private var presented = false
     @ViewBuilder let sheet: () -> Sheet
 
     var body: some View {
         Color(uiColor: .systemBackground)
             .ignoresSafeArea()
-            .sheet(isPresented: .constant(true), content: sheet)
+            .sheet(isPresented: $presented, content: sheet)
+            .task { presented = true }
     }
 }
 
@@ -1894,15 +1896,24 @@ enum ScreenWindow {
             window.traitOverrides.horizontalSizeClass = sizeClasses.horizontal
             window.traitOverrides.verticalSizeClass = sizeClasses.vertical
         }
+        // A newly created controller starts with the device's traits. Attach it first
+        // so the split view and navigation stack only lay out for the requested window.
+        func install<Screen: View>(_ screen: Screen) async {
+            let host = UIHostingController<Screen?>(rootView: nil)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+            await Task.yield()
+            host.rootView = screen
+        }
+
         // Only the decoded image branch counts. Initials and placeholders never signal readiness.
         let pictures = SnapshotAvatarVisibility()
         if expectedPictures > 0 {
-            window.rootViewController = UIHostingController(
-                rootView: content.environment(\.snapshotAvatarVisibility, pictures))
+            await install(content.environment(\.snapshotAvatarVisibility, pictures))
         } else {
-            window.rootViewController = UIHostingController(rootView: content)
+            await install(content)
         }
-        window.makeKeyAndVisible()
         defer {
             window.rootViewController?.dismiss(animated: false)
             window.isHidden = true

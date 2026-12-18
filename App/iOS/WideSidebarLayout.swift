@@ -34,8 +34,6 @@ struct WideSidebarLayout: View {
     /// The shell's list actions, which close the inspector too.
     @Environment(\.wideTaskList) private var wide
     @State private var model: ProjectsOverviewModel
-    @State private var visibility: WideSidebarVisibility
-    @State private var height: CGFloat = 0
     @State private var showsHelp = false
     @State private var projectsOpen = true
     @State private var labelsOpen = false
@@ -63,34 +61,20 @@ struct WideSidebarLayout: View {
         self.continuity = continuity
         _prefersSidebar = prefersSidebar
         if case .label? = navigation.wrappedValue.wideSidebarItem { _labelsOpen = State(initialValue: true) }
-        var visibility = WideSidebarVisibility(prefersSidebar: prefersSidebar.wrappedValue)
-        visibility.inspectorChanged(isShown: navigation.wrappedValue.openTask != nil)
-        _visibility = State(initialValue: visibility)
         _model = State(initialValue: overview ?? lists.projectsOverviewModel())
         self.onOpenTask = onOpenTask
         self.onShowSettings = onShowSettings
     }
 
     var body: some View {
-        Group {
-            // Turned in with a task open, the split view would take a guess at the columns
-            // for the user's choice and close the task (``WideSidebarVisibility/isDecided``).
-            if visibility.isDecided { splitView } else { Color.clear }
+        // Decide both columns from the same proposal, before installing the split view.
+        // Feeding the measured split view back into @State reconfigured its navigation
+        // stack during the first frame, even when the visible columns did not change.
+        GeometryReader { proxy in
+            if proxy.size.width > 0 {
+                splitView(width: proxy.size.width, isShort: proxy.size.height > 0 && proxy.size.height < 680)
+            }
         }
-        .onGeometryChange(for: CGSize.self) { proxy in
-            proxy.size
-        } action: { size in
-            height = size.height
-            visibility.layoutChanged(
-                width: Double(size.width), sidebarWidth: Double(sidebarWidth), inspectorWidth: scaledInspectorWidth)
-        }
-        .onChange(of: typeSize) {
-            visibility.layoutChanged(sidebarWidth: Double(sidebarWidth), inspectorWidth: scaledInspectorWidth)
-        }
-        .onChange(of: navigation.openTask != nil) { _, isOpen in
-            visibility.inspectorChanged(isShown: isOpen)
-        }
-        .onChange(of: visibility.prefersSidebar) { _, prefers in prefersSidebar = prefers }
         .onChange(of: model.archivedItems, initial: true) {
             if case let .project(id) = shownItem, model.archivedItems.contains(where: { $0.id == id }) {
                 archiveOpen = true
@@ -105,16 +89,25 @@ struct WideSidebarLayout: View {
         .environment(\.showsCaptureAccessory, accessory != nil)
     }
 
-    private var splitView: some View {
-        NavigationSplitView(columnVisibility: columnVisibility) {
-            sidebar
+    private func layout(width: CGFloat) -> WideSidebarVisibility {
+        var layout = WideSidebarVisibility(prefersSidebar: prefersSidebar)
+        layout.inspectorChanged(isShown: navigation.openTask != nil)
+        layout.layoutChanged(
+            width: Double(width), sidebarWidth: Double(sidebarWidth), inspectorWidth: scaledInspectorWidth)
+        return layout
+    }
+
+    private func splitView(width: CGFloat, isShort: Bool) -> some View {
+        let visibility = layout(width: width)
+        return NavigationSplitView(columnVisibility: columnVisibility(width: width)) {
+            sidebar(isShort: isShort)
                 .navigationSplitViewColumnWidth(min: 240, ideal: sidebarWidth, max: max(360, sidebarWidth))
         } detail: {
             let item = shownItem
             // The system inspector can cover the list even when both columns fit.
             // Keep the list interactive so a tap selects the next task directly.
             HStack(spacing: 0) {
-                column(item).id(item)
+                column(item, sidebarShown: visibility.isShown).id(item)
                 if let task = navigation.openTask {
                     Divider()
                     inspector(task)
@@ -129,16 +122,15 @@ struct WideSidebarLayout: View {
 
     private var sidebarWidth: CGFloat { typeSize.isAccessibilitySize ? 384 : 288 }
 
-    /// A short window (an iPhone in landscape, the open Duo), where the pinned rows would
-    /// leave little room for the lists.
-    private var isShort: Bool { height > 0 && height < 680 }
-
-    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
+    private func columnVisibility(width: CGFloat) -> Binding<NavigationSplitViewVisibility> {
         Binding {
-            visibility.isShown ? .all : .detailOnly
+            layout(width: width).isShown ? .all : .detailOnly
         } set: { new in
             // Beside an open task there may be no room: the user asked for the lists.
-            if visibility.userChanged(to: new != .detailOnly) { navigation.inspectWideTask(nil) }
+            var visibility = layout(width: width)
+            let closeInspector = visibility.userChanged(to: new != .detailOnly)
+            if visibility.prefersSidebar != prefersSidebar { prefersSidebar = visibility.prefersSidebar }
+            if closeInspector { navigation.inspectWideTask(nil) }
         }
     }
 
@@ -186,14 +178,14 @@ struct WideSidebarLayout: View {
         return .handled
     }
 
-    private var sidebar: some View {
+    private func sidebar(isShort: Bool) -> some View {
         List(selection: selection) {
             if lists.workspaces.isVisible {
                 // The shell closes what belongs to the previous workspace (PhoneShell).
                 WorkspaceSwitcher(model: lists.workspaces)
                     .selectionDisabled()
             }
-            destinations
+            destinations(isShort: isShort)
             groups
         }
         .onKeyPress(keys: [.leftArrow, .rightArrow, .space, .return], phases: .down, action: openOrClose)
@@ -210,7 +202,7 @@ struct WideSidebarLayout: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private var destinations: some View {
+    private func destinations(isShort: Bool) -> some View {
         Section {
             row(.inbox, "inbox", Text("Inbox"), .inbox, lists.counts.badge(for: .inbox))
                 .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onProject: nil) }
@@ -293,33 +285,41 @@ struct WideSidebarLayout: View {
         .accessibilityValue(ProjectProgressRing.accessibilityValue(item.progress))
     }
 
-    /// A group's heading. It is a row of the list, so the arrow keys stop on it, but the
-    /// list it shows stays.
+    /// Arrow keys stop only on headings that can expand, keeping the shown list.
     private func heading(_ group: SidebarGroup, _ title: Text, _ count: Int, _ open: Binding<Bool>) -> some View {
-        Button {
-            open.wrappedValue.toggle()
-        } label: {
-            HStack(spacing: 8) {
-                title.font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text(count, format: .number).monospacedDigit()
-                if count > 0 {
-                    Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.forward")
-                        .accessibilityHidden(true)
-                }
+        let label = HStack(spacing: 8) {
+            title.font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Text(count, format: .number).font(.subheadline).monospacedDigit()
+            if count > 0 {
+                Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.forward")
+                    .accessibilityHidden(true)
             }
-            .font(.caption)
-            .foregroundStyle(.secondaryText)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .pointerHighlight()
-        .disabled(count == 0)
-        .tag(SidebarRow.heading(group))
+        .font(.caption)
+        .foregroundStyle(.secondaryTextOnFill)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+
+        return Group {
+            if count == 0 {
+                // A section with no rows has no disclosure action or keyboard stop.
+                label.accessibilityElement(children: .combine)
+                    .selectionDisabled()
+            } else {
+                Button {
+                    open.wrappedValue.toggle()
+                } label: {
+                    label
+                }
+                .buttonStyle(.plain)
+                .pointerHighlight()
+                .tag(SidebarRow.heading(group))
+                .accessibilityValue(Text(open.wrappedValue ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
+            }
+        }
         .accessibilityAddTraits(keyboardHeading == group ? [.isHeader, .isSelected] : .isHeader)
         .accessibilityIdentifier("wide-group-\(group.rawValue)")
-        .accessibilityValue(Text(open.wrappedValue && count > 0 ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
     }
 
     /// Completed, Trash and Help stay in reach under the rows. They are outside the list's
@@ -442,11 +442,11 @@ struct WideSidebarLayout: View {
     // MARK: - The list column
 
     /// The chosen list with what it has pushed. An inline title leaves the column for tasks.
-    private func column(_ item: WideSidebarItem) -> some View {
+    private func column(_ item: WideSidebarItem, sidebarShown: Bool) -> some View {
         let bar = WideCaptureBar(accessory: accessory)
         return NavigationStack(path: path(item)) {
             root(item)
-                .navigationBarTitleDisplayMode(visibility.isShown ? .inline : .automatic)
+                .navigationBarTitleDisplayMode(sidebarShown ? .inline : .automatic)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         NotificationBell(lists: lists, onOpen: onOpenTask)
@@ -460,7 +460,7 @@ struct WideSidebarLayout: View {
                 .phoneListRoutes(
                     lists: lists, onOpenTask: onOpenTask, anchor: anchor, captureBar: bar, continuity: continuity)
         }
-        .environment(\.taskListLeadingMargin, visibility.isShown ? 20 : nil)
+        .environment(\.taskListLeadingMargin, sidebarShown ? 20 : nil)
         .taskRowActionsHost(lists: lists)
         // Rows that scroll under the title or the Add Task bar are covered, not only
         // softened: they stayed readable behind "Today" and its date (issue #382) and

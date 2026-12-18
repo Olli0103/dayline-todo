@@ -176,7 +176,7 @@ struct TaskDetailChipRow: View {
                     valueLabel(
                         Text("Labels", tableName: "TaskDetail"), verbatim: StructureNamePresentation.text(.label, label.name, locale: locale),
                         symbol: "tag",
-                        symbolStyle: .teal)
+                        symbolStyle: .primary)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
@@ -554,7 +554,7 @@ struct TaskDetailChipRow: View {
                     }
                 } label: {
                     ChipLabel(
-                        title: Text("Add", tableName: "TaskDetail"), symbol: "plus", symbolStyle: .secondary)
+                        title: Text("Add", tableName: "TaskDetail"), symbol: "plus", symbolStyle: .secondaryTextOnFill)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)

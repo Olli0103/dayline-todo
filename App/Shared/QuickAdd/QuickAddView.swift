@@ -586,7 +586,7 @@ struct QuickAddView: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: model.projectID == nil ? "tray" : "folder")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryTextOnFill)
                 Text(verbatim: targetName)
                     .foregroundStyle(.primary)
                     .lineLimit(wraps ? nil : (dynamicTypeSize.isAccessibilitySize ? 2 : 1))
@@ -594,7 +594,7 @@ struct QuickAddView: View {
                     .fixedSize(horizontal: false, vertical: wraps)
                 Image(systemName: "chevron.up.chevron.down")
                     .imageScale(.small)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.secondaryTextOnFill)
             }
             .font(.subheadline.weight(.medium))
             .frame(minHeight: ControlMetrics.height)
@@ -945,7 +945,7 @@ struct QuickAddView: View {
                 chipLabel(
                     dueText.map { Text(verbatim: $0) } ?? Text("Date", tableName: "QuickAdd"),
                     symbol: planSymbol,
-                    symbolStyle: hasPlan ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondary))
+                    symbolStyle: hasPlan ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondaryTextOnFill))
             }
             .buttonStyle(.plain)
             .accessibilityLabel(
@@ -1010,7 +1010,7 @@ struct QuickAddView: View {
                 chipLabel(
                     hasPriority ? priorityName(model.priority) : Text("Priority", tableName: "QuickAdd"),
                     symbol: hasPriority ? "flag.fill" : "flag",
-                    symbolStyle: hasPriority ? prioritySymbolStyle : AnyShapeStyle(.secondary))
+                    symbolStyle: hasPriority ? prioritySymbolStyle : AnyShapeStyle(.secondaryTextOnFill))
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -1066,7 +1066,7 @@ struct QuickAddView: View {
                 chipLabel(
                     hasRepeat ? choices.valueText(locale: locale) : Text("Repeat", tableName: "Repeat"),
                     symbol: "repeat",
-                    symbolStyle: hasRepeat ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondary))
+                    symbolStyle: hasRepeat ? AnyShapeStyle(.accentText) : AnyShapeStyle(.secondaryTextOnFill))
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
