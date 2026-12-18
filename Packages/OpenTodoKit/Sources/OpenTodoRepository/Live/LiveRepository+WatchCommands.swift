@@ -23,18 +23,22 @@ extension LiveRepository {
             if case let .rejected(reason) = prior.syncState { throw WatchCommandRefusal(reason: reason) }
             return false
         }
-        guard log[id] == nil else { throw AppError.offline }
-        log[id] = LogEntry(command: command)
-        var retainsUndo = false
-        defer { if !retainsUndo { log[id] = nil } }
+        // The Watch delivers again later while the command is being performed here.
+        guard log[id] == nil, runningCommands[id] == nil else { throw AppError.offline }
+        return try await startRun(id) { repository in try await repository.performWatchNow(command) }.wait()
+    }
+
+    /// The run of ``performFromWatch(_:)``, whose ID is reserved: ``log`` or
+    /// ``occurrenceSteps`` get the command once it is written.
+    private func performWatchNow(_ command: Command) async throws -> Bool {
+        let id = command.id
         do {
             if let attempt = try await watchOccurrenceAttempt(id) {
                 try await performWatchOccurrence(attempt.action, retrying: attempt)
             } else if let action = try await occurrenceAction(for: command) {
                 try await performWatchOccurrence(action)
             } else {
-                retainsUndo = try await applyWatchLocalChange(command)
-                return retainsUndo
+                return try await applyWatchLocalChange(command)
             }
             return true
         } catch let refusal as WatchCommandRefusal {
@@ -52,7 +56,13 @@ extension LiveRepository {
         let calendar = calendar
         let result = try await store.write { tx -> (Command, [Command])? in
             guard try !tx.hasWatchCommandReceipt(command.id) else { return nil }
-            let resolved = command.resolved(current: try WriteSafety.current(command.taskID, in: tx))
+            let current = try WriteSafety.current(command.taskID, in: tx)
+            // A Watch create is a dictation, never an explicit restore. A fresh delivery ID
+            // after ledger loss must not let Command.apply clear an existing tombstone.
+            if case .create = command, current?.isDeleted == true {
+                throw CommandError.taskNotFound(command.taskID)
+            }
+            let resolved = command.resolved(current: current)
             let plan = try Self.plan(resolved, now: now, calendar: calendar, carry: .derive, in: tx)
             let ops = try tx.applyLocalChange(
                 LocalChange(
@@ -63,7 +73,7 @@ extension LiveRepository {
             return (resolved, plan.carried)
         }
         guard let (resolved, carried) = result else { return false }
-        log[command.id] = LogEntry(command: resolved, carried: carried)
+        log[command.id] = LogEntry(command: keepingLoggedNotes(resolved), carried: carried)
         await syncEngine.trigger(.localChange)
         return true
     }

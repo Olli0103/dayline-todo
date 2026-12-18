@@ -67,6 +67,14 @@ struct PhoneCommandLedger: Hashable, Sendable, Codable {
         var issuedAt: Date
         var receivedAt: Date
         var stage: Stage
+        /// For another delivery of a dictated task this account already took in (audit 2): the
+        /// command ID of the delivery the Repository performed, whose progress this entry
+        /// reports. `nil` for an entry performed itself. Optional on disk: ledgers saved before
+        /// audit 2 have none.
+        var progressID: CommandID?
+
+        /// The Repository command whose progress this entry follows.
+        var trackedID: CommandID { progressID ?? commandID }
 
         /// The ack that tells the Watch the current stage.
         var ack: Ack {
@@ -84,6 +92,13 @@ struct PhoneCommandLedger: Hashable, Sendable, Codable {
 
     func entry(_ id: CommandID) -> Entry? {
         entries.last { $0.commandID == id }
+    }
+
+    /// The latest entry of the dictated task `taskID`: a delivery of it this account took in
+    /// before, under another command ID (audit 2). Task IDs of dictations are generated on the
+    /// Watch, one per task.
+    func dictation(of taskID: TaskID) -> Entry? {
+        entries.last { $0.kind == .createFromDictation && $0.taskID == taskID }
     }
 
     mutating func record(_ entry: Entry) {

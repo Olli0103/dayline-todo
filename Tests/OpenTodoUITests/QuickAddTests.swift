@@ -30,6 +30,20 @@ final class QuickAddTests: XCTestCase {
         XCTAssertFalse(heading.exists)
     }
 
+    #if DEBUG
+    /// The same launch flag must have no effect in Release (ReleaseBuildTests).
+    @MainActor
+    func testDebugRambleFlagOpensPlaceholderFromQuickAdd() {
+        let app = XCUIApplication.launchWithFixtures(flags: ["--ramble-available"])
+        let title = openQuickAdd(in: app)
+        let chip = app.buttons["quick-add-ramble"].firstMatch
+        XCTAssertTrue(chip.waitForExistence(timeout: 5))
+        chip.tap()
+        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element("ramble-placeholder", in: app).waitForExistence(timeout: 5))
+    }
+    #endif
+
     // Parser tests reset the draft in teardown. The discard flow has its own UI test.
     @MainActor
     func testRecognisesPriorityOffline() {

@@ -172,6 +172,39 @@ struct ResilientObservationTests {
         #expect(await value(from: health) { !$0.isReadFailing } != nil)
     }
 
+    @Test("Health observers can leave during publication without blocking the other windows")
+    func concurrentHealthCancellation() async {
+        let monitor = ReadHealthMonitor()
+        let id = UUID()
+        monitor.add(id) {}
+        var window = monitor.stream().makeAsyncIterator()
+        #expect(await window.next() == .healthy)
+
+        for round in 1...64 {
+            let (ready, signal) = AsyncStream<Void>.makeStream()
+            let transient = monitor.stream()
+            let reader = Task {
+                for await _ in transient { signal.yield(()) }
+            }
+            var started = ready.makeAsyncIterator()
+            _ = await started.next()
+            // The reader has taken its initial value. Race its cancellation against
+            // the next delivery and verify that the surviving window stays current.
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { reader.cancel() }
+                group.addTask { monitor.update(id, unreadable: ["task-\(round)"], isFailing: true) }
+            }
+            await reader.value
+            signal.finish()
+            let failed = await window.next()
+            #expect(failed?.unreadableTaskCount == 1)
+            #expect(failed?.isReadFailing == true)
+            monitor.update(id, unreadable: [], isFailing: false)
+            #expect(await window.next() == .healthy)
+        }
+        monitor.remove(id)
+    }
+
     @Test("The pauses grow from half a second to 30 seconds")
     func delays() {
         #expect(

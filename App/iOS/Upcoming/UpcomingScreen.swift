@@ -40,27 +40,29 @@ struct UpcomingScreen: View {
     }
 
     /// The list's phase: a week without tasks but with events is not empty.
-    private var phase: ListPhase {
+    private func phase(of sections: [UpcomingSection]) -> ListPhase {
         model.phase.showingCalendarEvents(calendarEvents?.hasEvents(on: sections.map(\.day)) ?? false)
     }
 
     var body: some View {
         let sections = sections
-        let selectable = sections.flatMap { lists.dayRows($0.tasks, among: model.listedIDs).map(\.task) } + model.planned.flatMap { group in
-            let tasks = UpcomingPlannedSections.visibleTasks(of: group, showsWaiting: showsWaiting.contains(group.group))
-            return lists.dayRows(tasks, among: model.listedIDs).map(\.task)
-        }
+        let phase = phase(of: sections)
+        // The rows, Select mode, the iPad's selection and arrow keys, the focus given back after
+        // a detail and the scroll position take the same outline, worked out once per state of
+        // the list, of the window's open subtasks and of the waiting tasks shown (U6).
+        let outline = lists.upcomingOutline(showingWaiting: showsWaiting)
         TaskListScaffold(
             phase: phase,
             status: lists.status,
-            rowIDs: selectable.map(\.id.rawValue),
+            rowIDs: outline.rowIDs,
+            taskIDs: outline.taskIDs,
             scrollAnchor: $scrollAnchor,
             scrollRequest: $scrollRequest
         ) {
             emptyState
         } rows: {
             ForEach(sections) { section in
-                daySection(section)
+                daySection(section, rows: outline.rows(of: .day(section.day)))
             }
             // Issue #188: tasks planned by a time sector and no date, after the days.
             UpcomingPlannedSections(lists: lists, showsWaiting: $showsWaiting)
@@ -101,10 +103,12 @@ struct UpcomingScreen: View {
                 ListMoreMenu(team: lists.team)
             }
         }
-        .phoneTaskSelection(lists: lists, rows: selectable)
+        .phoneTaskSelection(lists: lists, rows: outline.tasks)
     }
 
-    private func daySection(_ section: UpcomingSection) -> some View {
+    /// `section` with `outline`, its rows in Upcoming's outline (none for a day with only
+    /// calendar events).
+    private func daySection(_ section: UpcomingSection, rows outline: [TaskTree.Row]) -> some View {
         let events = calendarEvents?.occurrences(on: section.day) ?? []
         return Section {
             // The day's events first, read-only, as in Things (issue #322); a day with
@@ -120,7 +124,6 @@ struct UpcomingScreen: View {
                         .taskDropDestination(lists: lists) { task in _ = await lists.drop(task, onDay: section.day) }
                 }
             } else {
-                let outline = lists.dayRows(section.tasks, among: model.listedIDs)
                 ForEach(outline) { entry in
                     let task = entry.task
                     TaskOutlineRow(entry: entry, tree: lists.tree) {

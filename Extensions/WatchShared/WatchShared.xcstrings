@@ -42,6 +42,23 @@
         }
       }
     },
+    "Couldn't open a new task. Open Dayline and add it there." : {
+      "comment" : "Error of the Watch's New Task control when its request could not reach the Watch app (no App Group, or the shared folder could not be written).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Aufgabe konnte nicht geöffnet werden. Öffne Dayline und füge sie dort hinzu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't open a new task. Open Dayline and add it there."
+          }
+        }
+      }
+    },
     "Due %@" : {
       "comment" : "Smart Stack card of a task due at a time; the placeholder is the time, e.g. 15:00.",
       "localizations" : {

@@ -551,12 +551,11 @@ struct SignInAPITokenStep: View {
             .onSubmit { Task { await model.submitAPIToken() } }
             .disabled(model.isWorking)
             .accessibilityIdentifier("signIn.apiToken")
-            SignInInputProblemRow(problem: model.inputProblem)
+            SignInInputProblemRow(problem: tokenProblem)
         } header: {
             Text("OpenTodo API token", tableName: "SignIn")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
-                if model.server?.usesHTTP == true { UnencryptedSignInWarning() }
                 Text(
                     "In the OpenTodo web app, open Settings › Integrations › API tokens and create a new token with Full access. Copy it and paste it here.",
                     tableName: "SignIn")
@@ -565,11 +564,42 @@ struct SignInAPITokenStep: View {
                     tableName: "SignIn")
             }
         }
+        if let server = model.server, server.usesHTTP {
+            SignInUnencryptedConsentSection(model: model, server: server)
+        }
         SignInErrorSection(model: model)
         SignInPrimaryButton(model: model, busyWith: .checkingToken, identifier: "signIn.signIn") {
             await model.submitAPIToken()
         } label: {
             Text("Sign In", tableName: "SignIn")
+        }
+    }
+
+    /// The token field's problem; a missing consent shows at its switch instead.
+    private var tokenProblem: SignInModel.InputProblem? {
+        model.inputProblem == .unencryptedConnectionNotAllowed ? nil : model.inputProblem
+    }
+}
+
+/// HTTP only (audit R5): the switch that allows the unencrypted connection to this server,
+/// with the warning under it. ``SignInModel`` sends the token nowhere until it is on, and
+/// asks again for another server.
+private struct SignInUnencryptedConsentSection: View {
+    @Bindable var model: SignInModel
+    let server: ServerAddress
+
+    var body: some View {
+        Section {
+            Toggle(isOn: $model.allowsUnencryptedConnection) {
+                Text("Allow Unencrypted Connection to \(server.displayName)", tableName: "SignIn")
+            }
+            .disabled(model.isWorking)
+            .accessibilityIdentifier("signIn.allowUnencrypted")
+            if model.inputProblem == .unencryptedConnectionNotAllowed {
+                SignInInputProblemRow(problem: model.inputProblem)
+            }
+        } footer: {
+            UnencryptedSignInWarning()
         }
     }
 }
@@ -818,6 +848,8 @@ enum SignInInputProblemText {
             String(
                 localized: "This token can't sync your tasks. Create a token with Full access in OpenTodo and paste it here.",
                 table: "SignIn")
+        case .unencryptedConnectionNotAllowed:
+            String(localized: "Allow the unencrypted connection to sign in.", table: "SignIn")
         }
     }
 }

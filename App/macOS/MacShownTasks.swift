@@ -6,11 +6,18 @@ import OpenTodoModel
 /// the filter or label open in Filters & Labels, and the task in the inspector. The Task
 /// menu acts on them as on the rows of any list: Reporting opens a task in the inspector,
 /// and a subtask stays selected when its task collapses, without a row of either in a list.
+/// Also which of Upcoming's planned groups show their waiting tasks, which the list column
+/// switches and the window reads for its rows.
 @MainActor
 @Observable
 final class MacShownTasks {
     /// The open filter's or label's rows, in display order; none elsewhere.
     var filterRows: [TaskItem] = []
+    /// Upcoming's planned groups switched to their waiting tasks (issue #188). The list
+    /// column shows them, and the window's Task menu, Services, inspector and selection after
+    /// a removal take the same rows: both read Upcoming's outline for this set
+    /// (``TaskLists/upcomingOutline(showingWaiting:)``), worked out once for both.
+    var upcomingWaiting: Set<SectorPlan.Group> = []
     /// The task the inspector shows, as it loaded.
     var inspected: TaskItem?
 

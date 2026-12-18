@@ -1,3 +1,5 @@
+import Foundation
+
 #if canImport(SwiftUI) && !os(watchOS)
 import OpenTodoModel
 import SwiftUI
@@ -68,7 +70,8 @@ public struct OnboardingFlowView: View {
 /// everything; at accessibility sizes the points stack their symbol above the text, the
 /// page scrolls, and only the main button stays in the bar: the second button and its
 /// footnote follow the content, because the whole stack would be taller than the screen
-/// and cover the text. Nothing is truncated.
+/// and cover the text. There the second button is bordered, not glass: the content is not
+/// the control layer (``OnboardingButtonsArrangement``). Nothing is truncated.
 public struct OnboardingPageView: View {
     private let page: OnboardingPage
     private let actions: [OnboardingAction]
@@ -98,7 +101,7 @@ public struct OnboardingPageView: View {
 
     public var body: some View {
         let presentation = OnboardingPagePresentation(page, actions: actions, locale: locale)
-        let barParts: OnboardingButtons.Parts = typeSize.isAccessibilitySize ? .primary : .all
+        let barParts: OnboardingButtonsArrangement.Parts = typeSize.isAccessibilitySize ? .primary : .all
         // Centred, except at accessibility sizes: there long centred paragraphs are hard
         // to read, so the column is leading-aligned (design review O-2).
         let alignment: HorizontalAlignment = typeSize.isAccessibilitySize ? .leading : .center
@@ -202,37 +205,51 @@ private struct OnboardingPointRow: View {
 
 /// The page's buttons: the prominent one full width, the second one under it, and the
 /// footnote that says what the second one does. Return triggers the prominent one on the
-/// Mac.
+/// Mac. Their styles, and the glass container the bar's two buttons share, come from
+/// ``OnboardingButtonsArrangement``.
 private struct OnboardingButtons: View {
-    /// Which buttons this stack shows: all of them in the bar; at accessibility text sizes
-    /// the main one in the bar and the rest at the end of the content.
-    enum Parts { case all, primary, secondary }
-
     let presentation: OnboardingPagePresentation
-    let parts: Parts
+    let parts: OnboardingButtonsArrangement.Parts
     let perform: (OnboardingAction) -> Void
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.glassButtonStandIn) private var standIn
 
     var body: some View {
-        VStack(spacing: Spacing.m) {
-            if parts != .secondary {
-                primaryButton
-            }
-            if parts != .primary {
-                secondaryButtonAndFootnote
-            }
-        }
-        .controlSize(.large)
-        .frame(maxWidth: OnboardingPageView.columnWidth)
-        // In the content the column already has its margins.
-        .padding(.horizontal, parts == .secondary ? 0 : 24)
-        .padding(.top, Spacing.s)
-        .padding(.bottom, parts == .secondary ? 0 : 16)
-        .frame(maxWidth: .infinity)
+        buttons
+            .controlSize(.large)
+            .frame(maxWidth: OnboardingPageView.columnWidth)
+            // In the content the column already has its margins.
+            .padding(.horizontal, parts == .secondary ? 0 : 24)
+            .padding(.top, Spacing.s)
+            .padding(.bottom, parts == .secondary ? 0 : 16)
+            .frame(maxWidth: .infinity)
     }
 
-    private var primaryButton: some View {
+    @ViewBuilder private var buttons: some View {
+        let arrangement = OnboardingButtonsArrangement(
+            parts: parts, hasSecondary: presentation.secondary != nil, standIn: standIn)
+        if let spacing = arrangement.glassGroupSpacing {
+            // The bar's two glass buttons in one container at the stack's own spacing:
+            // glass cannot sample glass, so apart they would each sample the other.
+            GlassEffectContainer(spacing: spacing) { stack(arrangement) }
+        } else {
+            stack(arrangement)
+        }
+    }
+
+    private func stack(_ arrangement: OnboardingButtonsArrangement) -> some View {
+        VStack(spacing: OnboardingButtonsArrangement.spacing) {
+            if parts != .secondary {
+                primaryButton(arrangement.primary)
+            }
+            if parts != .primary {
+                secondaryButtonAndFootnote(arrangement.secondary)
+            }
+        }
+    }
+
+    private func primaryButton(_ style: OnboardingButtonsArrangement.Style) -> some View {
         Button {
             perform(presentation.primary.action)
         } label: {
@@ -243,12 +260,13 @@ private struct OnboardingButtons: View {
                 .frame(maxWidth: .infinity)
                 .onAccentLabel()
         }
-        .modifier(OnboardingButtonGlass(prominent: true))
+        .modifier(OnboardingButtonLook(style: style))
         .keyboardShortcut(.defaultAction)
         .accessibilityIdentifier(presentation.primary.identifier)
     }
 
-    @ViewBuilder private var secondaryButtonAndFootnote: some View {
+    @ViewBuilder
+    private func secondaryButtonAndFootnote(_ style: OnboardingButtonsArrangement.Style) -> some View {
         if let secondary = presentation.secondary {
             Button {
                 perform(secondary.action)
@@ -256,7 +274,7 @@ private struct OnboardingButtons: View {
                 Text(verbatim: secondary.title)
                     .frame(maxWidth: .infinity)
             }
-            .modifier(OnboardingButtonGlass(prominent: false))
+            .modifier(OnboardingButtonLook(style: style))
             .accessibilityIdentifier(secondary.identifier)
         }
         if let footnote = presentation.footnote {
@@ -269,30 +287,78 @@ private struct OnboardingButtons: View {
     }
 }
 
-/// The buttons' Liquid Glass: `.glassProminent` for the main button, `.glass` for the
-/// second one. With ``EnvironmentValues/glassButtonStandIn`` (the snapshot tests only)
-/// `.borderedProminent` and `.bordered` instead: same place, size and text.
-private struct OnboardingButtonGlass: ViewModifier {
-    let prominent: Bool
-
-    @Environment(\.glassButtonStandIn) private var standIn
+/// A button in its ``OnboardingButtonsArrangement/Style``: the system's glass styles in the
+/// bar; the bordered ones in the content, and for the snapshot tests' stand-in
+/// (``EnvironmentValues/glassButtonStandIn``): same place, size and text.
+private struct OnboardingButtonLook: ViewModifier {
+    let style: OnboardingButtonsArrangement.Style
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        switch (prominent, standIn) {
-        case (true, false): content.buttonStyle(.glassProminent)
-        case (false, false): content.buttonStyle(.glass)
-        case (true, true): content.buttonStyle(.borderedProminent)
-        case (false, true): content.buttonStyle(.bordered)
+        switch style {
+        case .glassProminent: content.buttonStyle(.glassProminent)
+        case .glass: content.buttonStyle(.glass)
+        case .borderedProminent: content.buttonStyle(.borderedProminent)
+        case .bordered: content.buttonStyle(.bordered)
         }
     }
 }
 
 extension EnvironmentValues {
-    /// Draws Liquid Glass buttons as their bordered counterparts. Only the snapshot tests
+    /// Draws Liquid Glass buttons as their bordered counterparts, without the glass
+    /// container around them (``OnboardingButtonsArrangement``). Only the snapshot tests
     /// set it: their offscreen renderer cannot draw Liquid Glass, and a view that contains
     /// it records transparent, the content around it included (docs/workflow.md, "Snapshot
     /// tests"). The app never sets it.
     @Entry var glassButtonStandIn: Bool = false
 }
 #endif
+
+/// How a stack of an onboarding page's buttons draws them (docs/design.md, "Onboarding";
+/// audit U1). Pure, so the tests check it on every platform.
+///
+/// In the bar at the bottom, the control layer, the buttons are the system's Liquid Glass:
+/// the main one `.glassProminent` in the accent, the second one `.glass`, and the two share
+/// one `GlassEffectContainer` at the stack's own spacing. At accessibility text sizes the
+/// second button follows the content, which is not the control layer: there it is
+/// `.bordered`, as the empty lists' Add Task button, and the main button stays alone in the
+/// bar. The snapshot tests' stand-in draws `.borderedProminent` and `.bordered` without a
+/// container, since their renderer cannot draw glass.
+struct OnboardingButtonsArrangement: Hashable, Sendable {
+    /// Which buttons a stack shows: all of them in the bar; at accessibility text sizes the
+    /// main one in the bar and the rest at the end of the content.
+    enum Parts: Hashable, Sendable, CaseIterable {
+        case all, primary, secondary
+    }
+
+    /// A button's style.
+    enum Style: Hashable, Sendable {
+        case glassProminent, glass, borderedProminent, bordered
+
+        /// Drawn in the system's Liquid Glass.
+        var isGlass: Bool { self == .glassProminent || self == .glass }
+        /// Filled with the accent: the page's main action.
+        var isProminent: Bool { self == .glassProminent || self == .borderedProminent }
+    }
+
+    /// The space between the buttons and the footnote; also the glass container's spacing.
+    static let spacing: CGFloat = Spacing.m
+
+    /// The main button's style.
+    let primary: Style
+    /// The second button's style.
+    let secondary: Style
+    /// The spacing of the `GlassEffectContainer` around the stack, or `nil` for none: a
+    /// stack with fewer than two glass buttons has nothing to group.
+    let glassGroupSpacing: CGFloat?
+
+    /// - Parameters:
+    ///   - parts: Which buttons the stack shows.
+    ///   - hasSecondary: Whether the page has a second button.
+    ///   - standIn: The snapshot tests' bordered stand-in for glass.
+    init(parts: Parts, hasSecondary: Bool, standIn: Bool) {
+        primary = standIn ? .borderedProminent : .glassProminent
+        secondary = standIn || parts == .secondary ? .bordered : .glass
+        glassGroupSpacing = !standIn && parts == .all && hasSecondary ? Self.spacing : nil
+    }
+}

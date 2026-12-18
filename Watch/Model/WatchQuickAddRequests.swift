@@ -4,11 +4,12 @@ import OpenTodoExtensionBridge
 
 /// The New Task control's requests to open dictation (audit G-20; ``WatchNewTaskIntent``).
 ///
-/// The control's intent leaves a request in the Watch's App Group folder and opens the app.
-/// The app takes it when it becomes active (``check()``), or at once when the system ran the
-/// intent in the app's own process (``start()``). Today's list then opens dictation
-/// (``isPending``, taken by ``WatchTodayView``), exactly once: a request is taken once, and
-/// only while it is fresh (`SharedOpenRequest.isFresh(at:)`).
+/// The control's intent opens the app and hands its request over (`SharedOpenRequestHandoff`,
+/// audit R4): directly when the system runs it in the app's own process (``start()``,
+/// ``deliver(_:)``), otherwise through the Watch's App Group folder, which the app reads when it
+/// becomes active (``check()``). Today's list then opens dictation (``isPending``, taken by
+/// ``WatchTodayView``), exactly once: a request is taken once, and only while it is fresh
+/// (`SharedOpenRequest.isFresh(at:)`).
 @Observable
 @MainActor
 final class WatchQuickAddRequests {
@@ -24,9 +25,20 @@ final class WatchQuickAddRequests {
         self.now = now
     }
 
-    /// Listens for the control's intent in this process. At launch.
+    /// Listens for the control's intent in this process. At launch, before the intent can run.
     func start() {
-        WatchAppGroup.openRequested = { [weak self] in self?.check() }
+        WatchAppGroup.openRequested = { [weak self] request in self?.deliver(request) }
+    }
+
+    /// The control's intent ran in this process. A request it may have left in the folder
+    /// before is taken with it, so dictation opens once.
+    func deliver(_ request: SharedOpenRequest) {
+        let time = now()
+        _ = container?.takeOpenRequest(now: time)
+        guard request.isFresh(at: time) else { return }
+        switch request.place {
+        case .quickAdd: isPending = true
+        }
     }
 
     /// Takes the waiting request, if it is fresh. When the app becomes active.

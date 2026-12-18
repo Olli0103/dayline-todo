@@ -12,7 +12,10 @@ import Synchronization
 /// - **Dedupe.** A command ID taken in before, also before a restart (the ledger is kept
 ///   in a ``WatchBridgeStorage``), is not performed again; the Watch gets the current
 ///   ack instead. Should the ledger be lost, the Repository's own dedupe applies, and a
-///   repeated dictation is recognised by its task ID.
+///   repeated dictation is recognised by its task ID. A dictated task can also come again
+///   under a new command ID, when the Watch could not tell whether this account has it (audit
+///   2): the ledger finds it by its task ID, does not perform it again, and the new ID reports
+///   the progress of the command the Repository performed (``PhoneCommandLedger/Entry/progressID``).
 /// - **Acks.** `received` once the Repository stored the command (never before); then
 ///   `synced` only when ``Port/progress`` reports the server's confirmation, or `failed`
 ///   / `rejected`. Acks go through the queued channel and, when reachable, also as an
@@ -286,6 +289,17 @@ public actor PhoneWatchBridge {
                 send(known.ack)
                 continue
             }
+            if command.kind == .createFromDictation, let earlier = ledger.dictation(of: command.taskID) {
+                // The same dictated task under a new delivery ID (audit 2): this account took it
+                // in before. Not performed again; the new ID follows the earlier one's progress.
+                ledger.record(
+                    PhoneCommandLedger.Entry(
+                        commandID: command.id, taskID: command.taskID, kind: command.kind, issuedAt: command.issuedAt,
+                        receivedAt: now(), stage: earlier.stage, progressID: earlier.trackedID))
+                guard persistLedger() else { return }
+                if let entry = ledger.entry(command.id) { send(entry.ack) }
+                continue
+            }
             let stage: PhoneCommandLedger.Stage
             let result = await perform(command)
             // Closed meanwhile (signed out): the account's ledger is being deleted.
@@ -409,7 +423,7 @@ public actor PhoneWatchBridge {
         repeat {
             refreshAgain = false
             for entry in ledger.outstanding {
-                guard let progress = await port.progress(entry.commandID, entry.taskID) else { continue }
+                guard let progress = await port.progress(entry.trackedID, entry.taskID) else { continue }
                 apply(progress, to: entry.commandID)
             }
         } while refreshAgain

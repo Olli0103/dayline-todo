@@ -101,9 +101,15 @@ public final class BackgroundFlush {
     private let system: System
     private let mayRun: @MainActor @Sendable () -> Bool
     private let prepare: @MainActor @Sendable () async -> Void
-    private let hasPendingChanges: @MainActor @Sendable () async -> Bool
-    private let flush: @MainActor @Sendable () async -> Void
-    private let cancel: @MainActor @Sendable () async -> Void
+    private typealias Action = @MainActor @Sendable () async -> Void
+    private struct Run {
+        let sendIfNeeded: Action
+        let cancel: Action
+    }
+
+    /// Bind the send and the expiration to the same account before intake can suspend.
+    private let makeRun: @MainActor () -> Run
+    private var cancelRun: Action?
     private var work: Task<Void, Never>?
     private var token: Int?
     /// Changes with every flush, so a late expiration never ends a later flush's time.
@@ -131,9 +137,13 @@ public final class BackgroundFlush {
         self.system = system
         self.mayRun = mayRun
         self.prepare = prepare
-        self.hasPendingChanges = hasPendingChanges
-        self.flush = flush
-        self.cancel = cancel
+        makeRun = {
+            Run(
+                sendIfNeeded: {
+                    if await hasPendingChanges(), !Task.isCancelled { await flush() }
+                },
+                cancel: cancel)
+        }
     }
 
     /// The flush for a live account session: `before` (the extensions' queue), then, only
@@ -143,28 +153,30 @@ public final class BackgroundFlush {
     ///
     /// - Parameter hasPendingChanges: by default the open ``LiveRepository``'s
     ///   ``LiveRepository/hasChangesToSend()`` (`false` for any other repository).
-    public convenience init(
+    public init(
         system: System, session: AccountSession,
         before: @escaping @MainActor @Sendable () async -> Void = {},
         hasPendingChanges: (@MainActor @Sendable () async -> Bool)? = nil
     ) {
-        self.init(
-            system: system,
-            mayRun: {
-                BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
-            },
-            prepare: before,
-            hasPendingChanges: hasPendingChanges ?? {
-                await (session.repository as? LiveRepository)?.hasChangesToSend() ?? false
-            },
-            flush: {
-                // "Sign in again" may have become pending meanwhile: refresh() sends nothing then.
-                // Not the user's request: it waits for the server's Retry-After.
-                await session.sync.refresh(manual: false)
-            },
-            cancel: {
-                await (session.repository as? LiveRepository)?.syncEngine.cancelScheduledRuns()
-            })
+        self.system = system
+        mayRun = {
+            BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
+        }
+        prepare = before
+        makeRun = {
+            let account = session.account?.id
+            let live = session.repository as? LiveRepository
+            let pending = hasPendingChanges ?? { await live?.hasChangesToSend() ?? false }
+            return Run(
+                sendIfNeeded: {
+                    guard session.account?.id == account, (session.repository as? LiveRepository) === live,
+                        await pending(), !Task.isCancelled, session.account?.id == account,
+                        (session.repository as? LiveRepository) === live
+                    else { return }
+                    await session.sync.refresh(manual: false)
+                },
+                cancel: { await live?.syncEngine.cancelScheduledRuns() })
+        }
     }
 
     /// The app went to the background. `true` when the check for pending changes started
@@ -175,13 +187,16 @@ public final class BackgroundFlush {
         guard work == nil, mayRun() else { return false }
         generation += 1
         let id = generation
-        token = system.begin { [weak self] in self?.expired(id) }
-        let (prepare, hasPendingChanges, flush) = (prepare, hasPendingChanges, flush)
-        work = Task { [weak self] in
-            await prepare()
-            if !Task.isCancelled, await hasPendingChanges(), !Task.isCancelled { await flush() }
-            self?.finished(id)
+        let run = makeRun()
+        cancelRun = run.cancel
+        work = Task {
+            if !Task.isCancelled { await prepare() }
+            if !Task.isCancelled { await run.sendIfNeeded() }
+            finished(id)
         }
+        token = system.begin { [weak self] in self?.expired(id) }
+        // A system that expires the grant inside begin has only now returned its token.
+        if work == nil { endBackgroundTime() }
         return true
     }
 
@@ -193,6 +208,7 @@ public final class BackgroundFlush {
     private func finished(_ id: Int) {
         guard id == generation, work != nil else { return }
         work = nil
+        cancelRun = nil
         endBackgroundTime()
     }
 
@@ -200,9 +216,10 @@ public final class BackgroundFlush {
         guard id == generation, let work else { return }
         work.cancel()
         self.work = nil
+        let cancel = cancelRun
+        cancelRun = nil
         endBackgroundTime()
-        let cancel = cancel
-        Task { await cancel() }
+        Task { await cancel?() }
     }
 
     private func endBackgroundTime() {

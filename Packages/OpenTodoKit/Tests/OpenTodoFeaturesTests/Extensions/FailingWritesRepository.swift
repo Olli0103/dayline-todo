@@ -28,6 +28,10 @@ struct FailingWritesRepository: Repository {
         self.fails = fails
     }
 
+    func completionRevisions(of ids: [TaskID]) async throws -> [TaskID: CompletionRevision] {
+        try await base.completionRevisions(of: ids)
+    }
+
     func perform(_ command: Command) async throws -> CommandID {
         await beforeWrite(command)
         if fails(command) { throw error }

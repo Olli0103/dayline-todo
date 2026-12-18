@@ -1,5 +1,6 @@
 import Foundation
 import OpenTodoModel
+import OpenTodoRepository
 import Testing
 @testable import OpenTodoWatchBridge
 
@@ -9,6 +10,12 @@ import Testing
 private func snapshot(_ account: String?, at date: Date = Times.now) -> TodaySnapshot {
     TodaySnapshot(generatedAt: date, buckets: Tasks.buckets, accountKey: account)
 }
+
+/// Every order of the previous account's three kinds of answer (audit 2).
+private let lateStageOrders: [[Ack.Stage]] = [
+    [.received, .synced, .rejected], [.received, .rejected, .synced], [.synced, .received, .rejected],
+    [.synced, .rejected, .received], [.rejected, .received, .synced], [.rejected, .synced, .received],
+]
 
 @Suite("Watch: tasks not assigned yet")
 @MainActor
@@ -169,8 +176,202 @@ struct WatchUnassignedTests {
 
         #expect(store.assign(try #require(store.content().assignmentOffer)))
         let delivery = try #require(store.delivery(isPhoneReachable: true, force: true))
-        #expect(delivery.commands.map(\.id) == [kept.id], "The same command, created once")
+        #expect(delivery.commands.map(\.taskID) == [kept.taskID], "The same task")
+        #expect(delivery.commands.map(\.id) != [kept.id], "Under B's own delivery ID: A may have it (audit 2)")
         #expect(delivery.commands.first?.accountKey == "account-b")
+        #expect(delivery.commands.first?.recognised == dictation.recognised)
+    }
+
+    // MARK: Audit 2: a task the user moves to another account
+
+    /// When the previous account's late answers reach the Watch. The iPhone sends each answer
+    /// twice: queued (`transferUserInfo`, delivered even after the Watch restarted) and, while
+    /// the Watch is reachable, at once (`sendMessage`).
+    enum LateArrival: String, CaseIterable, Sendable {
+        /// The immediate copies while the task is for no account; the queued ones after the restart.
+        case immediateWhileUnassigned
+        /// The immediate copies once the task was added to B; the queued ones after the restart.
+        case immediateAfterAssignment
+        /// Both copies after the restart.
+        case bothAfterRestart
+    }
+
+    /// `ack` as WatchConnectivity hands it over.
+    private func carried(_ ack: Ack) throws -> WatchInbound {
+        WatchEnvelope.decode(try WatchEnvelope.ack(ack).dictionary)
+    }
+
+    @Test(
+        "A's late answers never settle the task the user added to B; only B's do (audit 2)",
+        arguments: lateStageOrders, LateArrival.allCases)
+    func lateAnswersOfPreviousAccount(stages: [Ack.Stage], arrival: LateArrival) throws {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        #expect(store.addFromDictation("Buy stamps"))
+        let toA = try #require(store.delivery(isPhoneReachable: true, force: true)?.commands.first)
+        // A's iPhone answers, but nothing arrives before it switches to B.
+        let late = try stages.map { stage in
+            try carried(Ack(id: toA.id, stage: stage, reason: stage == .rejected ? "forbidden" : nil))
+        }
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+        if arrival == .immediateWhileUnassigned {
+            for inbound in late { #expect(!store.receive(inbound)) }
+        }
+        #expect(store.assign(try #require(store.content().assignmentOffer)))
+        let toB = try #require(store.delivery(isPhoneReachable: true, force: true)?.commands.first)
+        #expect(toB.taskID == toA.taskID, "The same task")
+        #expect(toB.accountKey == "account-b")
+        #expect(toB.id != toA.id, "B's own delivery: no answer about A's can match it")
+        if arrival == .immediateAfterAssignment {
+            for inbound in late { #expect(!store.receive(inbound)) }
+        }
+
+        let restarted = makeStore()
+        for inbound in late {
+            #expect(!restarted.receive(inbound))
+            if arrival == .bothAfterRestart { #expect(!restarted.receive(inbound)) }
+        }
+        #expect(restarted.queue.changes.map(\.id) == [toB.id])
+        #expect(restarted.queue.changes.map(\.state) == [.savedOnWatch], "B has not answered")
+        #expect(restarted.content().addedToInbox.map(\.change) == [.savedOnWatch])
+        #expect(
+            restarted.delivery(isPhoneReachable: true, force: true)?.commands.map(\.id) == [toB.id],
+            "Still on its way to B")
+
+        // Only B's own answers settle it, and A's later copies change nothing after that.
+        #expect(restarted.receive(try carried(.received(toB.id))))
+        #expect(restarted.queue.changes.map(\.state) == [.sentToPhone])
+        #expect(restarted.receive(try carried(.synced(toB.id))))
+        for inbound in late { #expect(!restarted.receive(inbound)) }
+        #expect(restarted.queue.changes.map(\.state) == [.synced])
+    }
+
+    @Test("A, B, then A again: each account gets its own delivery, and only its own answers count (audit 2)")
+    func backAndForth() throws {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        #expect(store.addFromDictation("Buy stamps"))
+        let toA = try #require(store.delivery(isPhoneReachable: true, force: true)?.commands.first)
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+        #expect(store.assign(try #require(store.content().assignmentOffer)))
+        let toB = try #require(store.delivery(isPhoneReachable: true, force: true)?.commands.first)
+        // B does not answer either; the iPhone goes back to A.
+        store.receive(.snapshot(snapshot("account-a", at: Times.at(120))))
+        let kept = try #require(store.queue.unassigned.first)
+        #expect(
+            kept.earlierDeliveries == [
+                .init(accountKey: "account-a", commandID: toA.id), .init(accountKey: "account-b", commandID: toB.id),
+            ])
+        #expect(store.assign(try #require(store.content().assignmentOffer)))
+        let again = try #require(store.delivery(isPhoneReachable: true, force: true)?.commands.first)
+        #expect(again.id == toA.id, "A's own delivery again: A's iPhone knows it and answers with its copy")
+        #expect(again.taskID == toA.taskID)
+        #expect(again.accountKey == "account-a")
+
+        let restarted = makeStore()
+        for stage in Ack.Stage.allCases {
+            let ack = Ack(id: toB.id, stage: stage, failure: .offline, reason: "forbidden")
+            #expect(!restarted.receive(try carried(ack)), "B's answers are about B's delivery")
+        }
+        #expect(restarted.queue.changes.map(\.state) == [.savedOnWatch])
+        #expect(restarted.receive(try carried(.received(toA.id))), "A's answers are about this copy")
+        #expect(restarted.queue.changes.map(\.state) == [.sentToPhone])
+    }
+
+    @Test("Resends to the same account keep the delivery ID")
+    func resendsKeepTheID() throws {
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        #expect(store.addFromDictation("Buy stamps"))
+        let first = try #require(store.delivery(isPhoneReachable: true, force: true)?.commands.first)
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+        #expect(store.assign(try #require(store.content().assignmentOffer)))
+        let toB = try #require(store.delivery(isPhoneReachable: true, force: true)?.commands.first)
+        #expect(toB.id != first.id)
+        clock.advance(by: 30)
+        #expect(store.delivery(isPhoneReachable: true, force: false)?.commands.map(\.id) == [toB.id], "The retry")
+        let restarted = makeStore().delivery(isPhoneReachable: true, force: true)
+        #expect(restarted?.commands.map(\.id) == [toB.id], "After a restart")
+    }
+
+    // MARK: Audit 2 end to end, with each account's iPhone
+
+    private func repository() -> FixtureRepository {
+        FixtureRepository(tasks: Tasks.all, calendar: Times.calendar, now: { Times.now })
+    }
+
+    private func phone(
+        _ account: String, _ transport: FakeTransport, _ repository: FixtureRepository
+    ) -> PhoneWatchBridge {
+        PhoneWatchBridge(
+            transport: transport, storage: InMemoryWatchBridgeStorage(), port: fixturePort(repository),
+            accountKey: account, calendar: Times.calendar, timing: .immediate, now: clock.closure)
+    }
+
+    private func dictatedTasks(in repository: FixtureRepository) async -> [TaskID] {
+        await repository.inboxSnapshot().filter { $0.title == "Buy stamps" }.map(\.id)
+    }
+
+    @Test("End to end: A keeps what it stored; B gets its own delivery, and only B's answers settle it (audit 2)")
+    func endToEndAcrossAccounts() async throws {
+        let (transportA, transportB) = (FakeTransport(), FakeTransport())
+        let (repositoryA, repositoryB) = (repository(), repository())
+        let phoneA = phone("account-a", transportA, repositoryA)
+        let phoneB = phone("account-b", transportB, repositoryB)
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        #expect(store.addFromDictation("Buy stamps"))
+        let toA = try #require(store.delivery(isPhoneReachable: true, force: true))
+        await phoneA.receive(try WatchEnvelope.commands(toA.commands))
+        // A stored and synced it. Its answers, on both channels, are still on their way when
+        // the iPhone switches to B.
+        let fromA = transportA.drain()
+        #expect(Set(fromA.map(\.channel)) == [.transfer, .now])
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+        #expect(store.assign(try #require(store.content().assignmentOffer)))
+        let toB = try #require(store.delivery(isPhoneReachable: true, force: true))
+        await phoneB.receive(try WatchEnvelope.commands(toB.commands))
+        let fromB = transportB.drain()
+
+        let restarted = makeStore()
+        for sent in fromA.reversed() { #expect(!restarted.receive(sent.envelope.decode())) }
+        #expect(restarted.queue.changes.map(\.state) == [.savedOnWatch])
+        for sent in fromB { restarted.receive(sent.envelope.decode()) }
+        #expect(restarted.queue.changes.map(\.state) == [.synced])
+        for sent in fromA { #expect(!restarted.receive(sent.envelope.decode())) }
+
+        // What each iPhone derived: its own Repository command, for the one task ID.
+        let task = try #require(toA.commands.first?.taskID)
+        #expect(await dictatedTasks(in: repositoryA) == [task])
+        #expect(await dictatedTasks(in: repositoryB) == [task])
+        #expect(await phoneA.knownCommandIDs == toA.commands.map(\.id))
+        #expect(await phoneB.knownCommandIDs == toB.commands.map(\.id))
+        #expect(toA.commands.map(\.id) != toB.commands.map(\.id))
+    }
+
+    @Test("End to end, back on A: the same delivery again, so A creates the task once (audit 2)")
+    func endToEndBackOnTheSameAccount() async throws {
+        let transportA = FakeTransport()
+        let repositoryA = repository()
+        let phoneA = phone("account-a", transportA, repositoryA)
+        let store = makeStore()
+        store.receive(.snapshot(snapshot("account-a")))
+        #expect(store.addFromDictation("Buy stamps"))
+        let first = try #require(store.delivery(isPhoneReachable: true, force: true))
+        await phoneA.receive(try WatchEnvelope.commands(first.commands))
+        _ = transportA.drain()  // A's answers are lost.
+        store.receive(.snapshot(snapshot("account-b", at: Times.at(60))))
+        store.receive(.snapshot(snapshot("account-a", at: Times.at(120))))
+        #expect(store.assign(try #require(store.content().assignmentOffer)))
+
+        let restarted = makeStore()
+        let again = try #require(restarted.delivery(isPhoneReachable: true, force: true))
+        #expect(again.commands.map(\.id) == first.commands.map(\.id))
+        await phoneA.receive(try WatchEnvelope.commands(again.commands))
+        for sent in transportA.drain() { restarted.receive(sent.envelope.decode()) }
+        #expect(restarted.queue.changes.map(\.state) == [.synced], "A's answer about the copy it has")
+        #expect(await dictatedTasks(in: repositoryA) == first.commands.map(\.taskID), "Created once")
+        #expect(await phoneA.knownCommandIDs == first.commands.map(\.id))
     }
 }
 

@@ -38,6 +38,7 @@ private struct RowFocusRestoration: ViewModifier {
     @Environment(\.rowFocus) private var model
     @State private var history = RowFocusHistory()
     @State private var target: RowFocusTarget?
+    @State private var pendingInsetRequest: Int?
     @State private var serial = 0
     /// Only the list on screen answers: a list under a pushed screen or in another tab
     /// leaves the request alone.
@@ -62,16 +63,31 @@ private struct RowFocusRestoration: ViewModifier {
                 .onChange(of: model?.request) {
                     if isOnScreen { answer(history: history, rows: rowIDs, proxy: proxy) }
                 }
+                // Returning from detail on iOS 26.1 restores the tab accessory after
+                // the list appears. Its new inset can cover the row we just revealed.
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentInsets.bottom
+                } action: { previous, current in
+                    guard current > previous, isOnScreen, let target,
+                        let pendingInsetRequest, pendingInsetRequest == model?.request?.serial
+                    else { return }
+                    self.pendingInsetRequest = nil
+                    proxy.scrollTo(target.row)
+                }
                 .onAppear {
                     isOnScreen = true
                     answer(history: history, rows: rowIDs, proxy: proxy)
                 }
-                .onDisappear { isOnScreen = false }
+                .onDisappear {
+                    isOnScreen = false
+                    pendingInsetRequest = nil
+                }
         }
     }
 
     private func answer(history: RowFocusHistory, rows: [String], proxy: ScrollViewProxy?) {
         guard let row = model?.row(history: history, rows: rows) else { return }
+        pendingInsetRequest = proxy == nil ? nil : model?.request?.serial
         // Without an anchor the list scrolls only as far as the row needs to show.
         proxy?.scrollTo(row)
         let current = serial + 1

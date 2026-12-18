@@ -527,7 +527,11 @@ public struct WatchCommand: Hashable, Sendable, Codable, Identifiable {
         case dictation(taskID: TaskID, title: String)
     }
 
-    /// Generated once on the Watch, stable across retries. Becomes the Command ID.
+    /// Generated on the Watch, stable across retries. Becomes the Command ID. It names one
+    /// delivery to one account: a dictated task the user adds to another account after the
+    /// previous one never confirmed it goes there under a new ID, with the same task ID (audit
+    /// 2, ``WatchCommandQueue/Change/earlierDeliveries``), so an ack is only ever about one
+    /// account's copy.
     public let id: CommandID
     public let kind: Kind
     public let payload: Payload
@@ -595,13 +599,16 @@ public struct WatchCommand: Hashable, Sendable, Codable, Identifiable {
     /// An unassigned change cannot be applied by any account.
     public func belongs(toAccount key: String) -> Bool { accountKey == key }
 
-    /// The same change for the account `key`: the IDs stay, so it is still applied once. Only
-    /// for a change nobody owned, after the user said which account it is for
-    /// (``WatchTodayStore/assign(_:)``), and, with `nil`, for an unsent dictation whose
-    /// account the iPhone left (``WatchCommandQueue/discardChanges(notFor:now:)``).
-    func assigned(toAccount key: String?) -> WatchCommand {
+    /// The same change for the account `key`, under the command ID `id` (this one's when
+    /// `nil`). The task ID, the words and the time stay. Only for a change nobody owned, after
+    /// the user said which account it is for (``WatchTodayStore/assign(_:)``; the queue picks
+    /// the ID, ``WatchCommandQueue/Change/earlierDeliveries``), and, with `nil` and the same
+    /// ID, for an unsent dictation whose account the iPhone left
+    /// (``WatchCommandQueue/discardChanges(notFor:now:)``).
+    func assigned(toAccount key: String?, as id: CommandID? = nil) -> WatchCommand {
         WatchCommand(
-            id: id, kind: kind, payload: payload, issuedAt: issuedAt, accountKey: key, recognised: recognised)
+            id: id ?? self.id, kind: kind, payload: payload, issuedAt: issuedAt, accountKey: key,
+            recognised: recognised)
     }
 
     var fitsWireLimits: Bool {

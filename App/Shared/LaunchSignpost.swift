@@ -12,7 +12,11 @@ import os
 ///   measure that.
 /// - `LaunchAccounts`: `AppAccounts.make()`: the account list and the Keychain. A stored
 ///   account's database opens and migrates in the background from here on; its time is in
-///   `LaunchToFirstList`, not in this interval.
+///   `LaunchToFirstList`, not in this interval. OpenTodoKit splits it with intervals of its
+///   own in the same subsystem and category (`AccountLaunchSteps`, audit R8):
+///   `AccountsRegistry`, `AccountsBackupExclusion`, `AccountsCredentials` (the check of the
+///   stored account, and again for its client) and `AccountsCleanup`. The background
+///   opening of the database is `OpenDatabase`.
 /// - `LaunchConnect`: `AppAccounts.connect()`: notifications, App Intents, Spotlight, the
 ///   widgets' link, the Watch link, the network path and the background tasks. Inside it,
 ///   so that a trace says which of them takes the time: `LaunchReminders` (the

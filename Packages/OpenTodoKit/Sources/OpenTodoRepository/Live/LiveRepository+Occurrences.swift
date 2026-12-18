@@ -23,9 +23,8 @@ extension OpenTodoClient: OccurrenceTransport {}
 /// One occurrence action or its undo, for ``LiveRepository/undo(_:)``.
 struct OccurrenceStep: Sendable {
     enum Kind: Sendable {
-        /// Being sent: a duplicate returns at once.
-        case sending
-        /// Sent and answered. Undo writes ``OccurrenceUndo``.
+        /// Sent and answered. Undo writes ``OccurrenceUndo``. While it is being sent, the
+        /// action is in ``LiveRepository/runningCommands`` and not here.
         case action(OccurrenceAction, OccurrenceUndo)
         /// The undo of `action`. Undoing it sends the action again (redo).
         case undo(OccurrenceAction)
@@ -115,7 +114,9 @@ extension LiveRepository {
     /// The record fields an action writes on a record that already exists.
     static let recordFields = ["completed_at", "completed_by", "skipped", "deleted_at"]
 
-    /// Sends `action` to the server and pulls its result. See the extension's notes.
+    /// Sends `action` to the server and pulls its result. See the extension's notes. A
+    /// call with the ID of an action being sent waits for its result
+    /// (``performOnce(_:start:)``).
     ///
     /// - Throws: ``CommandError/taskNotFound(_:)`` for an unknown or deleted series;
     ///   ``CommandError/unsupported(_:_:)`` with ``UnsupportedWrite/recurringCompletion``
@@ -124,17 +125,17 @@ extension LiveRepository {
     ///   series has unsent changes; whatever the request throws.
     @discardableResult
     public func actOnOccurrence(_ action: OccurrenceAction) async throws -> CommandID {
-        if occurrenceSteps[action.id] != nil || log[action.id] != nil { return action.id }
+        try await performOnce(action.id) { { repository in try await repository.actOnOccurrenceNow(action) } }
+    }
+
+    /// The run of ``actOnOccurrence(_:)`` and of a completion of a series
+    /// (``perform(_:)``), whose ID is reserved: the step is recorded once the server
+    /// answered.
+    func actOnOccurrenceNow(_ action: OccurrenceAction) async throws -> Bool {
         guard let occurrences else { throw CommandError.unsupported(action.seriesID, .recurringCompletion) }
-        occurrenceSteps[action.id] = OccurrenceStep(kind: .sending)
-        do {
-            let (sent, undo) = try await send(action, through: occurrences)
-            occurrenceSteps[action.id] = OccurrenceStep(kind: .action(sent, undo))
-        } catch {
-            occurrenceSteps[action.id] = nil
-            throw error
-        }
-        return action.id
+        let (sent, undo) = try await send(action, through: occurrences)
+        occurrenceSteps[action.id] = OccurrenceStep(kind: .action(sent, undo))
+        return true
     }
 
     /// The occurrence action that a `complete` of an open series stands for, or `nil` for
@@ -150,7 +151,7 @@ extension LiveRepository {
     ///   ``UnsupportedWrite/recurringCompletion`` for a series without a due date, and for
     ///   a completion made more than a minute ago (a late delivery from the Watch) when
     ///   the series' due date has changed since: it would complete another occurrence.
-    func occurrenceAction(for command: Command) async throws -> OccurrenceAction? {
+    func occurrenceAction(for command: Command, expected: CompletionRevision? = nil) async throws -> OccurrenceAction? {
         guard case let .complete(id, taskID, completedAt, _) = command else { return nil }
         // Retry of a completion that got no answer: the same occurrence, whatever was
         // pulled since (issue #223).
@@ -161,6 +162,9 @@ extension LiveRepository {
             if command.missesOccurrence(of: current) { throw CommandError.occurrenceMoved(taskID) }
             guard let series = current, series.isRecurring, !series.isCompleted, !series.isDeleted else {
                 return nil
+            }
+            if let expected, try Self.completionRevision(of: taskID, in: tx) != expected {
+                throw CompletionSuperseded()
             }
             // A viewer completes nothing in a shared project (issue #159).
             if Team(me: nil, memberships: try TeamDirectory.read(tx)).isReadOnly(series) {
@@ -183,14 +187,14 @@ extension LiveRepository {
     }
 
     /// Takes the occurrence that `command` completes, when it names one
-    /// (``Command/occurrence``), for as long as ``perform(_:)`` performs it; the caller
-    /// gives it back. Taken before the first suspension, so that of two completions of one
+    /// (``Command/occurrence``), for as long as ``perform(_:)`` performs it; the run gives
+    /// it back. Taken before the first suspension, so that of two completions of one
     /// occurrence that come in at once (two windows, a row and the detail) the second finds
     /// it taken and is dropped (C-3): until the first one's result is pulled, the series as
     /// stored still stands on that occurrence, and the second would be sent as well.
     /// - Returns: The occurrence to give back, or `nil` when nothing was taken: `command`
-    ///   names no occurrence, or it is a repeat of the command that holds it, which
-    ///   ``perform(_:)`` recognises as such.
+    ///   names no occurrence, or it is a repeat of the command that holds it, which waits
+    ///   for that command's result (``performOnce(_:start:)``) and takes nothing.
     /// - Throws: ``CommandError/occurrenceMoved(_:)`` while another completion of the
     ///   occurrence is being performed.
     func takeOccurrence(of command: Command) throws(CommandError) -> CompletingOccurrence? {
@@ -209,8 +213,6 @@ extension LiveRepository {
         guard let step = occurrenceSteps[id] else { throw CommandError.unknownCommand(id) }
         guard !step.isUndone else { throw CommandError.alreadyUndone(id) }
         switch step.kind {
-        case .sending:
-            throw CommandError.unknownCommand(id)
         case let .action(action, undo):
             occurrenceSteps[id]?.isUndone = true
             do {
@@ -259,7 +261,7 @@ extension LiveRepository {
         let attempt: OccurrenceAttempt
         if let saved {
             attempt = saved
-            guard case .completed = await syncEngine.sync().outcome else {
+            guard case .completed = try await syncEngine.syncForOccurrence() else {
                 throw syncEngine.currentActivity.lastError ?? AppError.offline
             }
         } else {
@@ -289,7 +291,7 @@ extension LiveRepository {
             do {
                 answer = try await occurrences.actOnWatchOccurrence(action)
             } catch let refusal as OpenTodoRefusal {
-                guard case .completed = await syncEngine.sync().outcome else {
+                guard case .completed = try await syncEngine.syncForOccurrence() else {
                     throw syncEngine.currentActivity.lastError ?? AppError.offline
                 }
                 guard let reconciled = try await watchCompletionEvidence(attempt) else {
@@ -396,7 +398,7 @@ extension LiveRepository {
         let seriesID = action.seriesID
         if let attempt = occurrenceAttempts[action.id] {
             if !(try await checkSeries(seriesID)) {
-                await syncEngine.sync()
+                try await syncEngine.syncForOccurrence()
                 guard try await checkSeries(seriesID) else {
                     throw syncEngine.currentActivity.lastError ?? AppError.offline
                 }
@@ -410,7 +412,7 @@ extension LiveRepository {
             if try await checkSeries(seriesID) { break }
             guard runs < 3 else { throw syncEngine.currentActivity.lastError ?? AppError.offline }
             runs += 1
-            if case .completed = await syncEngine.sync().outcome { continue }
+            if case .completed = try await syncEngine.syncForOccurrence() { continue }
             // A run that stopped may still have sent the series' changes.
             guard try await checkSeries(seriesID) else {
                 throw syncEngine.currentActivity.lastError ?? AppError.offline
@@ -503,7 +505,7 @@ extension LiveRepository {
 
     private func writeUndo(_ undo: OccurrenceUndo) async throws -> CommandID {
         if !(try await isPulled(undo)) {
-            await syncEngine.sync()
+            try await syncEngine.syncForOccurrence()
             guard try await isPulled(undo) else { throw syncEngine.currentActivity.lastError ?? AppError.offline }
         }
         let undoID = CommandID.generate()

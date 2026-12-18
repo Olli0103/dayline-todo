@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import OpenTodoAPI
 import OpenTodoCredentials
+import OpenTodoExtensionBridge
 import OpenTodoModel
 import OpenTodoRepository
 
@@ -194,6 +195,13 @@ public final class AccountSession {
     /// re-registers what uses it. ``dataFolder``, ``quickAddDraftStore`` and
     /// ``quickEntryDraftStore`` are already set for the new state when it is called.
     @ObservationIgnored public var onRepositoryChange: (@MainActor ((any Repository)?) -> Void)?
+    /// The App Group folder the live app shares with its extensions
+    /// (``AppLaunchMode/sharesDataWithExtensions``), set once at launch: the sign-out and
+    /// account-switch questions count what the Share extension and the widgets saved there
+    /// for the signed-in account and the app has not taken in, also while its database is not
+    /// open, and confirming retires the account there (``ExtensionSaves``, audit 1). `nil` in
+    /// tests and on fixture data.
+    @ObservationIgnored public var extensionContainer: SharedContainer?
 
     private let manager: AccountManager
     private let channels: AccountSyncChannels
@@ -306,6 +314,8 @@ public final class AccountSession {
             guard let drafts = self?.taskEditDrafts else { return 0 }
             return drafts.unsavedEditCount
         }
+        // And what the extensions saved for it that is not taken in yet (audit 1).
+        gate.extensionSaves = { [weak self] in self?.extensionSaves }
         if let current {
             if let error = current.status.error { channels.pause(because: error) }
             open(current)
@@ -372,6 +382,15 @@ public final class AccountSession {
         case .signingProblem, .signInNotSaved, nil:
             break
         }
+    }
+
+    /// The signed-in account's saves in ``extensionContainer``, whether or not its database
+    /// is open; `nil` without a container or an account.
+    var extensionSaves: ExtensionSaves? {
+        guard let extensionContainer, let account else { return nil }
+        return ExtensionSaves(
+            container: extensionContainer, accountID: account.id.rawValue,
+            ledgerFile: manager.dataFolder(for: account.id)?.extensionCommandLedger)
     }
 
     /// `true` while no account shows only because the account list could not be read

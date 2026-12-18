@@ -72,8 +72,9 @@ enum LocationReminderText {
 /// dismissed) and **Delete**, then **At a Place** with **When I arrive** and **When I
 /// leave**, which open the reminder form.
 ///
-/// Location reminders fire on the iPhone only: on the iPhone the footer says they fire
-/// on this iPhone while Location Reminders is on, on the Mac "Fires on your iPhone".
+/// Location reminders fire on the device that watches them: on iPhone and iPad the footer
+/// says they fire on this device while Location Reminders is on (the catalog's English and
+/// German texts), on the Mac "Fires on your iPhone".
 ///
 /// The form opens through `form`: the screen that holds the sections presents it with
 /// ``SwiftUI/View/locationReminderForm(_:placeName:actions:)`` on its whole form, because

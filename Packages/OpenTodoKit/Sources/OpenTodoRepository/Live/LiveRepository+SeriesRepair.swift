@@ -86,6 +86,7 @@ extension LiveRepository {
             let candidates = try? await store.write({ tx in try Self.seriesOnRecordedDates(in: tx) })
         else { return }
         for id in candidates {
+            guard !Task.isCancelled else { return }
             _ = try? await repairSeries(id, beforeAction: false)
         }
     }
@@ -104,6 +105,7 @@ extension LiveRepository {
             let due = try await store.write({ tx in try Self.repairableSeries(seriesID, in: tx)?.due })
         else { return nil }
         if !beforeAction, seriesRepairs.unrepairable[seriesID] == due { return nil }
+        try Task.checkCancellation()
         let dates: SeriesOccurrences
         do {
             dates = try await occurrences.seriesOccurrences(
@@ -115,6 +117,7 @@ extension LiveRepository {
         } catch {
             return nil
         }
+        try Task.checkCancellation()
         guard
             let next = dates.occurrences.first(where: {
                 $0.isProjected && $0.seriesID == seriesID && $0.date > due.date
@@ -152,7 +155,7 @@ extension LiveRepository {
         let repair = SeriesRepair(from: due.date, to: next)
         seriesRepairs.moved[seriesID] = repair
         seriesRepairs.unrepairable[seriesID] = nil
-        await syncEngine.trigger(.localChange)
+        if !Task.isCancelled { await syncEngine.trigger(.localChange) }
         return repair
     }
 

@@ -148,6 +148,29 @@ final class SignInFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testLocalHTTPRequiresConsentBeforeSendingTheToken() {
+        let app = XCUIApplication.signIn(scenario: "tunnelOnly")
+        app.enterServer("http://nas.local:8080")
+        app.enterAPIToken()
+        let problem = app.descendants(matching: .any)["signIn.inputProblem"]
+        XCTAssertTrue(problem.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["signIn.start"].exists)
+        let consent = app.switches["signIn.allowUnencrypted"].firstMatch
+        XCTAssertTrue(consent.waitForExistence(timeout: 5))
+        XCTAssertTrue(consent.label.contains("nas.local:8080"))
+        if !consent.isHittable { app.swipeUp() }
+        // SwiftUI exposes the full row as a switch. Its centre is the label.
+        XCTAssertEqual(consent.value as? String, "0")
+        consent.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertTrue(problem.waitForNonExistence(timeout: 5))
+        let signIn = app.buttons["signIn.signIn"]
+        if !signIn.isHittable { app.swipeUp() }
+        signIn.tap()
+        XCTAssertTrue(app.buttons["signIn.start"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.element(containing: "Connected directly").exists)
+    }
+
+    @MainActor
     func testHTTPAddressIsRejected() {
         let app = XCUIApplication.signIn(scenario: "tunnelOnly")
         app.enterServer("http://opentodo.example.com")

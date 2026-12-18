@@ -192,6 +192,9 @@ final class AppAccounts {
             QuickAddIntentBridge.shared.isAccountDataPending = { [weak session] in
                 session?.isAccountDataPending ?? false
             }
+            // The New Task control can launch the app and run in its process while the database
+            // is still opening (audit R4).
+            if mode.sharesDataWithExtensions { AppExtensionLink.shared.receiveControlRequests() }
         } else {
             // Fixture data and the fake sign-in: the gate is the only thing that changes.
             gate.onSignedIn = { [weak self] _ in
@@ -435,6 +438,9 @@ final class AppAccounts {
             let session = LiveAccounts.makeSession(
                 presenter: webLogin, browserLogin: browserLogin,
                 defaultServer: SignInLaunchOptions.defaultServer)
+            // The sign-out and account-switch questions count what the Share extension and
+            // the widgets saved for the account and the app has not taken in (audit 1).
+            session.extensionContainer = AppGroup.container
             // Shown only while the live repository is not open (it never holds data).
             let empty = FixtureRepository(projects: [], tasks: [])
             let onboarding = OnboardingLaunchOptions.current.makeModel(

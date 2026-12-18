@@ -397,13 +397,14 @@ struct ReminderResponseHandlerTests {
     }
 
     @Test("Cold start: a response that arrives before the account is known waits for it")
-    func coldStart() async {
+    func coldStart() async throws {
+        let sleeper = ManualSleeper()
         let repository = repository()
-        let handler = ReminderResponseHandler(center: FakeNotificationCenter(), now: { reminderNow })
+        let handler = ReminderResponseHandler(
+            center: FakeNotificationCenter(), now: { reminderNow }, sleep: sleeper.clock.sleep)
         let open = Task { await handler.handle(response(.open, notification())) }
         let complete = Task { await handler.handle(response(.complete, notification())) }
-        // Let both start and wait.
-        for _ in 0..<10 { await Task.yield() }
+        try await waitUntil { sleeper.pending.count == 2 }
         #expect(await repository.task("t")?.isCompleted == false)
         handler.follow(repository, account: owner)
         #expect(await open.value == .opened("t"))
@@ -413,10 +414,12 @@ struct ReminderResponseHandlerTests {
     }
 
     @Test("Cold start while signed out: the waiting response is dropped")
-    func coldStartSignedOut() async {
-        let handler = ReminderResponseHandler(center: FakeNotificationCenter(), now: { reminderNow })
+    func coldStartSignedOut() async throws {
+        let sleeper = ManualSleeper()
+        let handler = ReminderResponseHandler(
+            center: FakeNotificationCenter(), now: { reminderNow }, sleep: sleeper.clock.sleep)
         let open = Task { await handler.handle(response(.open, notification())) }
-        for _ in 0..<10 { await Task.yield() }
+        try await waitUntil { sleeper.pending.count == 1 }
         handler.follow(nil, account: nil)
         #expect(await open.value == .ignored(.signedOut))
         #expect(handler.router.pendingTaskID == nil)

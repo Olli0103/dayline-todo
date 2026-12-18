@@ -2,9 +2,6 @@ import Foundation
 import Observation
 import OpenTodoFeatures
 import OpenTodoRepository
-#if os(iOS)
-import UIKit
-#endif
 
 /// Connects the App Intents of WP-50 (Complete Task, Open Today, Open Inbox) and Spotlight
 /// to the running app. The repository the intents use is ``QuickAddIntentBridge``'s, which
@@ -28,11 +25,20 @@ final class AppIntentBridge {
     private(set) var openRequests = PendingOpenRequests()
     /// The account's sync triggers (`AppAccounts.connect()`); `nil` on fixture data.
     @ObservationIgnored var sync: (any IntentSync)?
+    #if os(iOS)
+    @ObservationIgnored var backgroundTime = AppBackgroundSync.backgroundTime(named: "Sync after Shortcut")
+    @ObservationIgnored private weak var live: LiveRepository?
+    #endif
     @ObservationIgnored private let spotlight = SpotlightTaskIndexer(index: CoreSpotlightTaskIndex())
 
     /// The live account's repository, or `nil` while signed out or on fixture data: Spotlight
     /// follows it.
     func follow(_ repository: (any Repository)?, owner: RouteOwner) {
+        #if os(iOS)
+        // The capture bridge has a workspace wrapper. This bridge follows the
+        // underlying account repository, which owns the sync engine.
+        live = repository as? LiveRepository
+        #endif
         guard case .account = owner else { return spotlight.follow(nil) }
         spotlight.follow(repository, owner: owner)
     }
@@ -55,14 +61,17 @@ final class AppIntentBridge {
     func syncAfterWrite() {
         guard let sync, sync.isAttached else { return }
         #if os(iOS)
-        let time = BackgroundTime()
-        time.identifier = UIApplication.shared.beginBackgroundTask(withName: "Sync after Shortcut") {
-            MainActor.assumeIsolated { time.end() }
-        }
-        Task {
-            await sync.refresh(manual: false)
-            time.end()
-        }
+        let live = live
+        // Every write gets its own grant. An expiration releases this caller and
+        // stops scheduled work only on the repository that received the write.
+        let flush = BackgroundFlush(
+            system: backgroundTime, mayRun: { true }, hasPendingChanges: { true },
+            flush: { [self] in
+                guard self.live === live, self.sync === sync else { return }
+                await sync.refresh(manual: false)
+            },
+            cancel: { await live?.syncEngine.cancelScheduledRuns() })
+        flush.start()
         #else
         Task { await sync.refresh(manual: false) }
         #endif
@@ -81,17 +90,3 @@ protocol IntentSync: AnyObject {
 }
 
 extension SyncScheduler: IntentSync {}
-
-#if os(iOS)
-/// The background time the system grants for one sync after an intent.
-@MainActor
-private final class BackgroundTime {
-    var identifier: UIBackgroundTaskIdentifier = .invalid
-
-    func end() {
-        guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
-        identifier = .invalid
-    }
-}
-#endif

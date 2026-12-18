@@ -79,6 +79,9 @@ private struct TitleTextView: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.returnKeyType = .done
         view.delegate = context.coordinator
+        // On iOS 26 a SwiftUI identifier on the whole field can resolve to its
+        // zero-sized layout wrapper. Identify the editable accessibility element.
+        view.accessibilityIdentifier = "task-title-field"
         view.accessibilityLabel = String(localized: "Title")
         return view
     }
@@ -142,6 +145,9 @@ private struct TitleTextView: UIViewRepresentable {
         @objc private func escape() {
             guard markedTextRange == nil else { return }
             onEscape?()
+            // Restore the draft first. As with Return, release the text responder before
+            // the list checks whether a field still owns the keyboard.
+            resignFirstResponder()
         }
     }
 
@@ -166,16 +172,62 @@ private struct TitleTextView: UIViewRepresentable {
     }
 }
 #elseif os(macOS)
-/// The native editable AppKit field uses late word wrapping in the inspector.
+/// The native editable AppKit field uses late word wrapping in the inspector. The insertion
+/// point stays where the user put it when the title changes elsewhere (``SelectionKeepingTextField``).
 struct TaskDetailTitleField: View {
     @Binding var text: String
 
     var body: some View {
-        TextField(text: $text, prompt: Text("Title", tableName: "Mac"), axis: .vertical) {
+        SelectionKeepingTextField(text: $text, prompt: Text("Title", tableName: "Mac")) {
             Text("Title", tableName: "Mac")
         }
         .labelsHidden()
         .font(.title3.weight(.semibold))
+    }
+}
+
+/// A sync, Undo or edit in another window can replace the draft while the field has focus.
+/// SwiftUI then puts the insertion point at the end. Move it relative to the changed text
+/// with ``TitleSelection``, leaving the field in charge of selection during typing.
+struct SelectionKeepingTextField<Label: View>: View {
+    @Binding var text: String
+    var prompt: Text?
+    @ViewBuilder var label: () -> Label
+
+    /// Where the user's selection is, in ``text``, as the field reports it.
+    @State private var selection: TextSelection?
+    /// Only the next change can echo the field's edit. A later Undo can restore the same text.
+    @State private var pendingEdit: String?
+
+    var body: some View {
+        TextField(text: typing, selection: $selection, prompt: prompt, axis: .vertical, label: label)
+            .onChange(of: text) { old, new in
+                if let edit = pendingEdit {
+                    pendingEdit = nil
+                    if new == edit { return }
+                }
+                follow(from: old, to: new)
+            }
+    }
+
+    /// The field's own edits, told apart from changes made elsewhere. The field also hands
+    /// back every text it was given; that is no edit.
+    private var typing: Binding<String> {
+        Binding(
+            get: { text },
+            set: { newValue in
+                guard newValue != text else { return }
+                pendingEdit = newValue
+                text = newValue
+            })
+    }
+
+    /// Moves the selection over a change of `old` to `new` that the field did not type.
+    private func follow(from old: String, to new: String) {
+        guard let selection, case let .selection(range) = selection.indices, range.upperBound <= old.endIndex,
+            let moved = Range(TitleSelection.range(NSRange(range, in: old), from: old, to: new), in: new)
+        else { return }
+        self.selection = TextSelection(range: moved)
     }
 }
 #endif

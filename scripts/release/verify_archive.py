@@ -13,6 +13,8 @@ Called by scripts/release/archive.sh after each `xcodebuild archive`, and again 
 - test code, which belongs to Debug builds only, left a trace in any file of the app: the fake
   sign-in service or the launch arguments and defaults the UI tests start the app with (audit
   I-14);
+- the Ramble placeholder, which shows a Debug build where Ramble will start (WP-52, U7), left its
+  view in any file of the app. Its texts stay in the String Catalogs and do not count;
 - the app, the Watch app or an extension is not named Dayline (`CFBundleDisplayName`);
 - a text of an App Intent (a title, a description, a parameter or a phrase, in
   `Metadata.appintents` and its translations in the bundle's `.lproj` tables) contains
@@ -115,6 +117,11 @@ TEST_MARKERS = (
     b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted", b"OpenTodoResetNavigation",
     b"OpenTodoQuickAction", b"--quick-actions-fixture-count",
 )
+# The Ramble placeholder (App/Shared/QuickAdd/RamblePlaceholderView.swift) belongs to Debug builds
+# only (U7): the view's type name and its accessibility identifier. Not the word "Ramble": the
+# String Catalogs keep the placeholder's, the chip's and the menu's texts, and Settings keeps its
+# hidden Ramble row.
+RAMBLE_PLACEHOLDER_MARKERS = (b"RamblePlaceholderView", b"ramble-placeholder")
 USER_DEFAULTS_API = "NSPrivacyAccessedAPICategoryUserDefaults"
 USER_DEFAULTS_REASON = "CA92.1"
 FORBIDDEN_TEXT_ENV = "OPENTODO_RELEASE_FORBIDDEN_TEXT"
@@ -226,6 +233,14 @@ def check_no_test_code(report: Report, app: Path, platform: str) -> None:
         not hits, f"{platform}: test code is not in the app",
         "found in " + ", ".join(str(path) for path in hits)
         + " (Debug builds only: fake sign-in, UI test launch arguments)")
+
+
+def check_no_ramble_placeholder(report: Report, app: Path, platform: str) -> None:
+    hits = files_containing(app, list(RAMBLE_PLACEHOLDER_MARKERS))
+    report.check(
+        not hits, f"{platform}: the Ramble placeholder is not in the app",
+        "found in " + ", ".join(str(path) for path in hits)
+        + " (Debug builds only: App/Shared/QuickAdd/RamblePlaceholderView.swift)")
 
 
 def load_strings(path: Path) -> dict:
@@ -570,6 +585,7 @@ def verify(
         check_universal_ios(report, info, "app")
     check_no_labs(report, app, platform)
     check_no_test_code(report, app, platform)
+    check_no_ramble_placeholder(report, app, platform)
     check_intent_texts(report, app, platform)
     check_local_networking(report, info, platform)
 

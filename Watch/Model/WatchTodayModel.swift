@@ -15,7 +15,8 @@ import OpenTodoWatchBridge
 ///
 /// Complications: at launch and whenever the snapshot, the queue or the day changes, the
 /// ``WatchComplicationWriter`` brings what the complications and the Smart Stack card show
-/// up to date (audit G-20).
+/// up to date (audit G-20); a write that failed is tried again at the next publish without a
+/// change, such as the refresh when the app becomes active (audit 6).
 @Observable
 @MainActor
 final class WatchTodayModel {
@@ -29,6 +30,7 @@ final class WatchTodayModel {
     /// The account's day on the Watch; a new value re-renders the list re-bucketed when the
     /// day turns (at the day start the iPhone sent, else midnight).
     private(set) var day: CalendarDay
+    private var timeZoneID: String
 
     @ObservationIgnored private let store: WatchTodayStore
     @ObservationIgnored private let link: any WatchPhoneLink
@@ -48,6 +50,7 @@ final class WatchTodayModel {
         queue = store.queue
         updateNotice = store.updateNotice
         day = store.day
+        timeZoneID = store.calendar.timeZone.identifier
         link.inboundHandler = { [weak self] inbound in
             self?.receive(inbound)
         }
@@ -68,7 +71,7 @@ final class WatchTodayModel {
     /// The snapshot, re-bucketed with this Watch's clock, with this Watch's changes applied.
     var content: WatchTodayContent {
         // Read the observed copies, so the view updates when any of them changes.
-        _ = (snapshot, queue, day)
+        _ = (snapshot, queue, day, timeZoneID)
         return store.content()
     }
 
@@ -165,7 +168,7 @@ final class WatchTodayModel {
     }
 
     /// Adds a reviewed dictation to the Inbox, with its date and time. Returns `false`
-    /// and does nothing for a blank line.
+    /// and does nothing for a blank line, or when it could not be saved.
     @discardableResult
     func addFromDictation(_ dictation: WatchDictation) -> Bool {
         capture(dictation, startedFor: store.phoneAccount) == nil
@@ -173,11 +176,34 @@ final class WatchTodayModel {
 
     /// Adds a reviewed dictation to the Inbox of the account open when the capture began, or
     /// keeps it "Not assigned yet" without one. Returns why not, when it was refused.
+    ///
+    /// The success haptic and the send follow only a task saved on the Watch (audit 3). When it
+    /// cannot be saved (``WatchCaptureRefusal/notSaved``) nothing was queued or sent: the error
+    /// haptic plays, VoiceOver says so, and the review page keeps the words to try again.
     func capture(_ dictation: WatchDictation, startedFor account: WatchPhoneAccount) -> WatchCaptureRefusal? {
-        if let refusal = store.capture(dictation, startedFor: account) { return refusal }
+        if let refusal = store.capture(dictation, startedFor: account) {
+            if refusal == .notSaved {
+                failureFeedback += 1
+                announce(Self.notSavedAnnouncement)
+            }
+            publish()
+            return refusal
+        }
         savedFeedback += 1
         send(force: true)
         return nil
+    }
+
+    func endCapture() {
+        store.endCapture()
+    }
+
+    /// What VoiceOver says when a dictated task could not be saved: what the review page shows.
+    static var notSavedAnnouncement: ActionAnnouncement {
+        let title = String(localized: "Not saved")
+        let explanation = String(
+            localized: "Try again or edit this draft. Closing may lose it.")
+        return .failure("\(title). \(explanation)")
     }
 
     /// Notices a new day (the list re-buckets) and sends whatever the resend policy says
@@ -209,7 +235,10 @@ final class WatchTodayModel {
     }
 
     /// Copies the store's state into the observed properties (only what changed), and brings
-    /// the complications up to date when what they show may have changed.
+    /// the complications up to date when what they show may have changed. Otherwise a write of
+    /// the complications that failed is tried again (audit 6): ``refresh()`` publishes when the
+    /// app becomes active and while it runs, and so does every message from the iPhone, also in
+    /// the background. With nothing pending that costs nothing.
     private func publish() {
         var changed = false
         if snapshot != store.snapshot {
@@ -221,11 +250,21 @@ final class WatchTodayModel {
             changed = true
         }
         if updateNotice != store.updateNotice { updateNotice = store.updateNotice }
+        // Travelling can change the forecast without changing the account day.
+        let zone = store.calendar.timeZone.identifier
+        if timeZoneID != zone {
+            timeZoneID = zone
+            changed = true
+        }
         if day != store.day {
             day = store.day
             changed = true
         }
-        if changed { updateComplications() }
+        if changed {
+            updateComplications()
+        } else {
+            complications?.retryPendingWrite()
+        }
     }
 
     private func updateComplications() {

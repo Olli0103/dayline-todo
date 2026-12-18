@@ -69,40 +69,79 @@ public enum SpotlightTaskSet {
 
 /// Keeps the Spotlight index in step with the signed-in account (WP-50).
 ///
-/// - ``follow(_:)`` with the account's repository (``AccountSession/onRepositoryChange``,
+/// - ``follow(_:owner:)`` with the account's repository (``AccountSession/onRepositoryChange``,
 ///   like the intents): the index is cleared, then filled with the account's open tasks,
 ///   and afterwards changed with every change (a new or renamed task, a moved task or a
 ///   renamed project is replaced; a completed, deleted or no longer listed task is
 ///   removed).
-/// - ``follow(_:)`` with `nil` (sign-out, or the old account closing before another one
+/// - ``follow(_:owner:)`` with `nil` (sign-out, or the old account closing before another one
 ///   opens): the index is cleared and stays empty. Nothing of one account is ever left for
 ///   the next.
 ///
 /// Clearing first at every start also drops what an earlier launch left behind for tasks
 /// that changed while the app was not running. Updates never overlap: a new
-/// ``follow(_:)`` waits for the previous index call to end before it clears.
+/// ``follow(_:owner:)`` waits for the previous index call to end before it clears.
 ///
 /// **A purge that fails is never dropped** (security review S06). The clear is tried again,
-/// with growing pauses, until it succeeds or another ``follow(_:)`` takes over with a
+/// with growing pauses, until it succeeds or another ``follow(_:owner:)`` takes over with a
 /// clear of its own; nothing is indexed, and ``indexed`` is not reset, before it has
 /// succeeded. A purge the process did not live to finish needs no record of its own: the
-/// app calls ``follow(_:)`` at every launch (signed in, signed out or on fixture data), and
-/// every ``follow(_:)`` purges first, so each launch starts as if a purge were pending.
+/// app calls ``follow(_:owner:)`` at every launch (signed in, signed out or on fixture data),
+/// and every ``follow(_:owner:)`` purges first, so each launch starts as if a purge were
+/// pending.
+///
+/// **A change that fails is tried again without waiting for the next one** (audit R4). After
+/// a failed call the indexer pauses (``retryDelay(after:)``: 1, 2, 4, 8 and 16 seconds, then
+/// 30 seconds), and then brings the index to the account's latest tasks, not to the ones of
+/// the failed call: a task that came back is not removed, a task renamed meanwhile goes in
+/// with its new title. A newer list of tasks does not wait for the pause. A removal is tried
+/// until it succeeded, like the purge: a completed or deleted title must not stay in
+/// Spotlight while nothing else changes. A change that only adds or replaces items is given
+/// up after ``upsertAttempts`` failed attempts in a row, until the account's tasks change
+/// again or the app launches again. The next ``follow(_:owner:)`` ends every pause at once, so
+/// what one account's attempt still had to do never reaches the index after another
+/// account's purge.
 @MainActor
 public final class SpotlightTaskIndexer {
+    /// Waits for the given time before the next attempt; throws when its task was cancelled.
+    package typealias Wait = @Sendable (Duration) async throws -> Void
+
+    /// Failed attempts in a row after which a change that only adds or replaces items waits
+    /// for the next change of the account's tasks. A removal has no such limit.
+    public nonisolated static let upsertAttempts = 6
+
+    /// The pause after `failures` failed attempts in a row: 1, 2, 4, 8, 16, then 30 seconds.
+    public nonisolated static func retryDelay(after failures: Int) -> Duration {
+        .seconds(min(1 << min(max(failures - 1, 0), 5), 30))
+    }
+
     /// What the index holds, as far as the indexer knows (the calls that succeeded).
     public private(set) var indexed: [TaskID: TaskSummary] = [:]
     /// Called after the index was cleared or changed: the app updates Siri's phrases that
-    /// name a task.
+    /// name a task. Not after a call that failed.
     public var onChange: (@MainActor () -> Void)?
+    /// Failed attempts in a row to bring the index to the account's latest tasks; 0 once it
+    /// holds them.
+    private(set) var failedAttempts = 0
+    /// Whether another attempt waits for its pause to end.
+    var isRetryScheduled: Bool { retry != nil }
 
     private let index: any SpotlightTaskIndex
+    private let wait: Wait
     private var current: Task<Void, Never>?
+    /// The pause before the next attempt of the account followed now.
+    private var retry: Task<Void, Never>?
     private var followed: ObjectIdentifier??
     private var followedOwner: RouteOwner?
 
-    public init(index: any SpotlightTaskIndex) {
+    public convenience init(index: any SpotlightTaskIndex) {
+        self.init(index: index, wait: { try await Task.sleep(for: $0) })
+    }
+
+    /// - Parameter wait: the pauses between attempts (tests: pauses the test ends).
+    package init(index: any SpotlightTaskIndex, wait: @escaping Wait) {
         self.index = index
+        self.wait = wait
     }
 
     /// Indexes `repository`'s open tasks from now on, replacing what was indexed; `nil`
@@ -114,58 +153,101 @@ public final class SpotlightTaskIndexer {
         followed = .some(identity)
         let previous = current
         previous?.cancel()
-        current = Task { [weak self, index] in
+        // The previous account's next attempt never comes.
+        retry?.cancel()
+        retry = nil
+        failedAttempts = 0
+        current = Task { [weak self, index, wait] in
             await previous?.value
             guard !Task.isCancelled else { return }
             // A failed clear must never be followed by indexing another account.
-            guard await Self.clear(index), !Task.isCancelled else { return }
+            guard await Self.clear(index, wait: wait), !Task.isCancelled else { return }
             self?.indexed = [:]
             self?.onChange?()
             guard let repository else { return }
-            for await items in OpenTaskCatalog.items(of: repository) {
+            // The feed and retries share one wake-up. While Core Spotlight is busy,
+            // keep only the latest desired list, never a backlog of complete catalogs.
+            let (steps, input) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+            var latest: [TaskSummary] = []
+            let feed = Task { @MainActor in
+                for await items in OpenTaskCatalog.items(of: repository) {
+                    latest = items
+                    input.yield(())
+                }
+                input.finish()
+            }
+            defer { feed.cancel() }
+            for await _ in steps {
                 guard !Task.isCancelled, let self else { return }
-                await self.apply(items, owner: owner)
+                self.retry?.cancel()
+                self.retry = nil
+                let pending = await self.apply(latest, owner: owner)
+                guard !Task.isCancelled else { return }
+                self.attemptEnded(leaving: pending, input: input)
             }
         }
     }
 
-    /// Waits until the current work has ended (tests: after ``follow(_:)`` with `nil`).
+    /// Waits until the current work has ended (tests: after ``follow(_:owner:)`` with `nil`).
     public func waitUntilIdle() async {
         await current?.value
     }
 
-    private static func clear(_ index: any SpotlightTaskIndex) async -> Bool {
-        var delay = 1
+    private static func clear(_ index: any SpotlightTaskIndex, wait: Wait) async -> Bool {
+        var failures = 0
         while !Task.isCancelled {
             do {
                 try await index.removeAll()
                 return true
             } catch {
-                try? await Task.sleep(for: .seconds(delay))
-                delay = min(delay * 2, 30)
+                failures += 1
+                try? await wait(retryDelay(after: failures))
             }
         }
         return false
     }
 
-    private func apply(_ items: [TaskSummary], owner: RouteOwner?) async {
+    /// Counts a failed attempt and schedules the next one, or starts counting anew once the
+    /// index holds the account's latest tasks.
+    /// - Parameter pending: what the attempt left to do; `nil` when nothing.
+    private func attemptEnded(leaving pending: SpotlightIndexChanges?, input: AsyncStream<Void>.Continuation) {
+        guard let pending else {
+            failedAttempts = 0
+            return
+        }
+        failedAttempts += 1
+        guard !pending.removals.isEmpty || failedAttempts < Self.upsertAttempts else { return }
+        let delay = Self.retryDelay(after: failedAttempts)
+        retry = Task { [wait] in
+            guard (try? await wait(delay)) != nil else { return }
+            input.yield(())
+        }
+    }
+
+    /// Brings the index from ``indexed`` to `items`.
+    /// - Returns: what is left to do after a call failed; `nil` once the index holds `items`
+    ///   (or the work was cancelled).
+    private func apply(_ items: [TaskSummary], owner: RouteOwner?) async -> SpotlightIndexChanges? {
         // Keep repository IDs unchanged in the catalog and qualify only the system index.
         func indexID(_ id: TaskID) -> TaskID {
             guard let owner else { return id }
             return TaskID(TaskRef(id, owner: owner).spotlightIdentifier)
         }
         let changes = SpotlightIndexChanges.from(indexed, to: items)
-        guard !changes.isEmpty else { return }
-        defer { onChange?() }
+        guard !changes.isEmpty else { return nil }
+        var changed = false
+        defer { if changed { onChange?() } }
         if !changes.removals.isEmpty {
             do {
                 try await index.remove(changes.removals.map(indexID))
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return nil }
                 for id in changes.removals { indexed[id] = nil }
+                changed = true
             } catch {
-                // Kept in `indexed`: the next change tries again.
+                // Kept in `indexed`: the next attempt removes it.
             }
         }
+        guard !Task.isCancelled else { return nil }
         if !changes.upserts.isEmpty {
             do {
                 let entries = changes.upserts.map { item in
@@ -174,11 +256,14 @@ public final class SpotlightTaskIndexer {
                     return entry
                 }
                 try await index.index(entries)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled else { return nil }
                 for item in changes.upserts { indexed[item.id] = item }
+                changed = true
             } catch {
-                // Left out of `indexed`: the next change tries again.
+                // Left out of `indexed`: the next attempt adds it.
             }
         }
+        let remaining = SpotlightIndexChanges.from(indexed, to: items)
+        return remaining.isEmpty ? nil : remaining
     }
 }

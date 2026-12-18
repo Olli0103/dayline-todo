@@ -2,6 +2,9 @@ import Foundation
 import Observation
 import OpenTodoFeatures
 import OpenTodoRepository
+#if os(iOS)
+import UIKit
+#endif
 
 /// Connects the capture App Intents to the running app: the repository they write to,
 /// and requests to open Quick Add.
@@ -43,6 +46,18 @@ final class QuickAddIntentBridge {
     /// the account list could not be read before the first unlock); set by the app on live
     /// data. An intent then says so instead of "not signed in" (``requiredTarget()``).
     @ObservationIgnored var isAccountDataPending: (@MainActor () -> Bool)?
+    /// Protected data becoming unavailable is a reason to suppress names. It is not
+    /// proof of an unlocked screen when available, especially just after locking.
+    @ObservationIgnored var isDeviceLocked: @MainActor () -> Bool = QuickAddIntentBridge.isProtectedDataUnavailable
+
+    /// An additional privacy check for entity pickers, independent of intent authentication.
+    static func isProtectedDataUnavailable() -> Bool {
+        #if os(iOS)
+        return !UIApplication.shared.isProtectedDataAvailable
+        #else
+        return false
+        #endif
+    }
 
     /// ``intentTarget`` once it is known whether there is one: the system starts the app for
     /// an intent, which then runs while the account's database is still opening. That is not
@@ -50,6 +65,28 @@ final class QuickAddIntentBridge {
     func readyTarget() async -> IntentTarget? {
         await waitForAccount?()
         return intentTarget
+    }
+
+    /// Queries may suspend while the database opens or the local copy is read. Do not
+    /// return names from a previous repository or after protected data became unavailable.
+    func visibleEntities<Entity: Sendable>(
+        _ load: @MainActor (IntentTarget) async -> [Entity]
+    ) async -> [Entity] {
+        guard !isDeviceLocked(), let target = await readyTarget(), !isDeviceLocked() else { return [] }
+        let items = await load(target)
+        guard !isDeviceLocked(), target.isSame(as: intentTarget) else { return [] }
+        return items
+    }
+
+    /// Background Siri can run during the interval between locking and data protection.
+    /// Keep spoken replies neutral on iOS unless Dayline itself is in the foreground.
+    func mayNameProject(in target: IntentTarget) -> Bool {
+        guard target.isSame(as: intentTarget), !isDeviceLocked() else { return false }
+        #if os(iOS)
+        return UIApplication.shared.applicationState == .active
+        #else
+        return true
+        #endif
     }
 
     /// Makes `repository` the one intents use, replacing the previous one: the account's
