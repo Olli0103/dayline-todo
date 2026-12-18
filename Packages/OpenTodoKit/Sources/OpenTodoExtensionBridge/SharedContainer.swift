@@ -183,7 +183,12 @@ public struct SharedContainer: Hashable, Sendable {
     public func queuedCommandIDs(for account: String) -> Set<CommandID>? {
         let files: [URL]
         do {
-            files = try FileManager.default.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)
+            // Some Foundation implementations return an empty listing for a regular file.
+            // Only a missing queue or a readable directory can establish that no saves exist.
+            let manager = FileManager.default
+            let attributes = try manager.attributesOfItem(atPath: queueFolder.path)
+            guard attributes[.type] as? FileAttributeType == .typeDirectory else { return nil }
+            files = try manager.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)
         } catch {
             return Self.isMissing(error) ? [] : nil
         }

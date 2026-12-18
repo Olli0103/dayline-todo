@@ -134,6 +134,12 @@ struct SignOutQuestionTests {
             await gate.requestSignOut(counting: { await UnsentChanges.count(in: repository) })
         }
 
+        /// Permission bits alone cannot simulate an unreadable file as root in Linux CI.
+        func blockQueueRead() throws {
+            let item = container.url.appendingPathComponent("queue/blocked.json")
+            try FileManager.default.createDirectory(at: item, withIntermediateDirectories: true)
+        }
+
         func cleanUp() { setup.cleanUp() }
     }
 
@@ -248,9 +254,7 @@ struct SignOutQuestionTests {
         let shared = try await Shared.make()
         defer { shared.cleanUp() }
         _ = try shared.queued("Read later")
-        let queue = shared.container.url.appendingPathComponent("queue").path
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: queue)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: queue) }
+        try shared.blockQueueRead()
 
         await shared.ask()
         let question = try #require(shared.gate.signOutRequest)
@@ -270,9 +274,7 @@ struct SignOutQuestionTests {
         _ = try shared.queued("Read later")
         await shared.ask()
         #expect(shared.gate.signOutRequest?.unsentChangeCount == 1)
-        let queue = shared.container.url.appendingPathComponent("queue").path
-        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: queue)
-        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: queue) }
+        try shared.blockQueueRead()
 
         shared.gate.confirmSignOut()
         #expect(shared.gate.account != nil)

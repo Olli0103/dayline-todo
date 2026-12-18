@@ -291,11 +291,6 @@ private func share(_ title: String, account: String, id: CommandID = .generate()
         source: .share)
 }
 
-/// Gives `path` the POSIX permissions `mode` until `restore` runs.
-private func setPermissions(_ mode: Int, of path: String) throws {
-    try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
-}
-
 /// Audit 1: what the extensions saved is never lost unannounced at sign-out. The app and an
 /// extension are separate processes; the queue's lock and the retired accounts are what
 /// they share.
@@ -336,19 +331,21 @@ struct SharedContainerSignOutTests {
         defer { temporary.cleanUp() }
         let container = temporary.container
         try container.enqueue(share("Read later", account: "A", id: "a1"))
-        let file = container.queueFolder.appendingPathComponent("a1.json")
-
-        try setPermissions(0, of: file.path)
-        defer { try? setPermissions(0o644, of: file.path) }
-        try #require(!FileManager.default.isReadableFile(atPath: file.path))
+        // A directory in place of a file and vice versa fail even as root in Linux CI.
+        let files = FileManager.default
+        let unreadable = container.queueFolder.appendingPathComponent("blocked.json")
+        try files.createDirectory(at: unreadable, withIntermediateDirectories: false)
         #expect(container.queuedCommandIDs(for: "A") == nil, "A file that can't be read")
-        try setPermissions(0o644, of: file.path)
+        try files.removeItem(at: unreadable)
 
-        try setPermissions(0, of: container.queueFolder.path)
-        defer { try? setPermissions(0o755, of: container.queueFolder.path) }
+        let saved = container.url.appendingPathComponent("saved-queue")
+        try files.moveItem(at: container.queueFolder, to: saved)
+        let blocker = container.url.appendingPathComponent("queue", isDirectory: false)
+        try Data().write(to: blocker)
         #expect(container.queuedCommandIDs(for: "A") == nil, "A folder that can't be read")
         #expect(container.queuedCommands().isEmpty, "What the intake reads: nothing it could take in")
-        try setPermissions(0o755, of: container.queueFolder.path)
+        try files.removeItem(at: blocker)
+        try files.moveItem(at: saved, to: container.queueFolder)
         #expect(container.queuedCommandIDs(for: "A") == ["a1"])
     }
 
