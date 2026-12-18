@@ -52,7 +52,13 @@ extension LiveRepository {
         let calendar = calendar
         let result = try await store.write { tx -> (Command, [Command])? in
             guard try !tx.hasWatchCommandReceipt(command.id) else { return nil }
-            let resolved = command.resolved(current: try WriteSafety.current(command.taskID, in: tx))
+            let current = try WriteSafety.current(command.taskID, in: tx)
+            // A Watch create is a dictation, never an explicit restore. A fresh delivery ID
+            // after ledger loss must not let Command.apply clear an existing tombstone.
+            if case .create = command, current?.isDeleted == true {
+                throw CommandError.taskNotFound(command.taskID)
+            }
+            let resolved = command.resolved(current: current)
             let plan = try Self.plan(resolved, now: now, calendar: calendar, carry: .derive, in: tx)
             let ops = try tx.applyLocalChange(
                 LocalChange(
