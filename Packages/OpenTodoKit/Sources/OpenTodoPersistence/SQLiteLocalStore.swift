@@ -682,7 +682,10 @@ final class SQLiteTransaction: LocalStoreTransaction, SendableOutboxPaging {
 
     func upsertTask(_ task: TaskItem) throws {
         let labels = try String(decoding: JSONEncoder().encode(task.labelIDs.map(\.rawValue)), as: UTF8.self)
-        try db.execute(
+        // Prepared once per connection: preparing compiles every trigger on `tasks` again (the
+        // search index, the completed counts and the subtask rows), which made up about a third
+        // of a large first sync.
+        try db.cachedStatement(
             sql: """
                 INSERT INTO tasks (id, title, notes, due_date, due_time, due_tz, priority, label_ids,
                     completed_at, deleted_at, project_id, section_id, parent_id, created_at, position,
@@ -702,7 +705,8 @@ final class SQLiteTransaction: LocalStoreTransaction, SendableOutboxPaging {
                     deadline = excluded.deadline, start = excluded.start, evening = excluded.evening,
                     location = excluded.location, day_part = excluded.day_part, sector = excluded.sector,
                     workspace_id = excluded.workspace_id, assignee_id = excluded.assignee_id
-                """,
+                """
+        ).execute(
             arguments: [
                 task.id.rawValue, task.title, task.notes,
                 task.due?.date.description, task.due?.time?.description, task.due?.timeZoneIdentifier,
@@ -873,12 +877,14 @@ final class SQLiteTransaction: LocalStoreTransaction, SendableOutboxPaging {
     func insertPendingOp(_ op: PendingOp) throws -> PendingOp {
         guard try pendingOp(op.id) == nil else { throw LocalStoreError.duplicateOpID(op.id) }
         let (status, detail) = try SQLiteQueries.encodeStatus(op.status)
-        try db.execute(
+        // The outbox statements are prepared once per connection, like the task upsert.
+        try db.cachedStatement(
             sql: """
                 INSERT INTO pending_ops (id, command_id, entity, entity_id, field, value, ts, device,
                     status, status_detail, attempts, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
+                """
+        ).execute(
             arguments: [
                 op.id.rawValue, op.commandID?.rawValue, op.entity.kind.rawValue, op.entity.id,
                 op.field, op.value, op.ts, op.device, status, detail, op.attempts,
@@ -891,18 +897,17 @@ final class SQLiteTransaction: LocalStoreTransaction, SendableOutboxPaging {
     }
 
     func removePendingOps(_ ids: [OpID]) throws {
+        let statement = try db.cachedStatement(sql: "DELETE FROM pending_ops WHERE id = ?")
         for id in ids {
-            try db.execute(sql: "DELETE FROM pending_ops WHERE id = ?", arguments: [id.rawValue])
+            try statement.execute(arguments: [id.rawValue])
         }
     }
 
     func setStatus(_ status: PendingOpStatus, ofOps ids: [OpID]) throws {
         let (status, detail) = try SQLiteQueries.encodeStatus(status)
+        let statement = try db.cachedStatement(sql: "UPDATE pending_ops SET status = ?, status_detail = ? WHERE id = ?")
         for id in ids {
-            try db.execute(
-                sql: "UPDATE pending_ops SET status = ?, status_detail = ? WHERE id = ?",
-                arguments: [status, detail, id.rawValue]
-            )
+            try statement.execute(arguments: [status, detail, id.rawValue])
         }
     }
 
