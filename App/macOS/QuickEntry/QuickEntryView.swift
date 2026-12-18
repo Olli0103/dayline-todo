@@ -6,25 +6,57 @@ import SwiftUI
 /// The Quick Entry panel's content (docs/ux-concept.md §3.3): the app's Quick Add
 /// form, 560 pt wide, on system glass. Return saves and Esc cancels through the form's
 /// own Add and Cancel buttons; when the form closes (saved or discarded) the panel
-/// closes.
+/// closes. On a small screen the form keeps inside its visible frame and scrolls
+/// (``quickEntrySurface(_:)``).
 struct QuickEntryView: View {
     static let width: CGFloat = 560
 
     @Bindable var model: QuickAddModel
+    /// How large the form may get on the panel's screen.
+    let room: QuickEntryRoom
     let onClose: @MainActor () -> Void
 
     var body: some View {
         QuickAddView(model: model, style: .popover)
-            .frame(width: Self.width)
-            // Glass; opaque with Reduce Transparency, outlined with Increase Contrast (#413).
-            .controlSurface(in: .rect(cornerRadius: Radius.large))
-            // The panel's title bar is hidden and transparent; the glass fills it too.
-            .ignoresSafeArea()
+            .quickEntrySurface(room)
             .onChange(of: model.isPresented) { _, isPresented in
                 guard !isPresented else { return }
                 // Close after this update: the panel removes this view.
                 Task { @MainActor in onClose() }
             }
+    }
+}
+
+extension View {
+    /// The panel's surface, for the form and the sign-in message: 560 pt wide, or the
+    /// screen's room where that is narrower, and as tall as the content up to the room's
+    /// height (U4, issue #47). Taller content (a long pasted title, the attached notes, a
+    /// failure, a draft problem and a project hint together, a zoomed display) scrolls, so
+    /// Add and Cancel never end up behind the Dock or off the screen. Where it fits, nothing
+    /// scrolls or bounces, and the surface is exactly as tall as the content.
+    func quickEntrySurface(_ room: QuickEntryRoom) -> some View {
+        modifier(QuickEntrySurface(room: room))
+    }
+}
+
+private struct QuickEntrySurface: ViewModifier {
+    let room: QuickEntryRoom
+
+    func body(content: Content) -> some View {
+        // A scroll view is as tall as its content until a smaller height is proposed, so
+        // the panel still takes its content's height (`NSHostingController.sizingOptions`).
+        ScrollView {
+            content
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        // The title starts under the hidden title bar; no edge effect may soften it there.
+        .scrollEdgeEffectHidden(true, for: .all)
+        .frame(width: min(QuickEntryView.width, room.maxSize.width))
+        .frame(maxHeight: room.maxSize.height)
+        // Glass; opaque with Reduce Transparency, outlined with Increase Contrast (#413).
+        .controlSurface(in: .rect(cornerRadius: Radius.large))
+        // The panel's title bar is hidden and transparent; the glass fills it too.
+        .ignoresSafeArea()
     }
 }
 #endif

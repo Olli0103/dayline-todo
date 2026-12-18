@@ -6,6 +6,8 @@ import SwiftUI
 /// window has opened yet): a short message and Open Dayline, where the user can sign
 /// in. Return opens the app, Esc closes the panel.
 struct QuickEntrySignInView: View {
+    /// How large the message may get on the panel's screen.
+    let room: QuickEntryRoom
     let openApp: @MainActor () -> Void
     let onClose: @MainActor () -> Void
 
@@ -48,12 +50,11 @@ struct QuickEntrySignInView: View {
             }
         }
         .padding(20)
-        .frame(width: QuickEntryView.width, alignment: .leading)
-        .controlSurface(in: .rect(cornerRadius: Radius.large))
-        // The panel's title bar is hidden and transparent; the glass fills it too.
-        .ignoresSafeArea()
+        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("quick-entry-sign-in")
+        // The form's surface: inside the screen's visible frame too (U4).
+        .quickEntrySurface(room)
     }
 }
 #endif
