@@ -1021,7 +1021,12 @@ public actor LiveRepository: Repository {
                 // this final check in the same transaction as the outbox write.
                 switch command {
                 case let .create(_, task):
-                    if let project = task.projectID, try tx.project(project)?.isArchived == true {
+                    // Every list hides a deleted project's tasks: one written there would be
+                    // out of sight with its changes queued (audit 5). A project without a row
+                    // here yet, read by the server from the typed line, still takes it.
+                    if let project = task.projectID,
+                        try tx.projectDeletedAt(project) != nil || tx.project(project)?.isArchived == true
+                    {
                         throw CommandError.unsupported(task.id, .readOnlyProject)
                     }
                     if let id = task.sectionID {
