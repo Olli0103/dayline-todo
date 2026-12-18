@@ -26,6 +26,8 @@ On Apple Watch, open Today with a connected account. Check that the top-right bu
 
 On Mac, click in the middle of a wrapped title and insert a space, a word and a time. Check the insertion point after each key, including when a date suggestion appears. Repeat in notes. If it jumps, record the build, macOS version, keyboard layout and whether a suggestion, resize or sync coincided with the jump.
 
+Open the same task on another device. Place the caret between two words on Mac without typing. Add a prefix on the other device, wait for the change to appear on Mac and type a space. The space should land between the same two words. Repeat with a suffix, then undo the remote edit before typing. Check notes as well as the title. Also check a change received while an input method is composing text.
+
 On iPad, check with a hardware keyboard and a trackpad:
 
 - Show and hide the sidebar, open a task beside its list and close it, in portrait and landscape.
