@@ -1,0 +1,71 @@
+import Accessibility
+import OpenTodoExtensionBridge
+import OpenTodoFeatures
+import SwiftUI
+
+/// Earlier versions of Share could save a task too large to send. Only show this section
+/// while the active account has such a draft. The queue retains the original until Save.
+struct SharedDraftSection: View {
+    var body: some View {
+        if let editor = AppExtensionLink.shared.shareReview.editor {
+            SharedDraftEditor(editor: editor).id(editor.command.id)
+        }
+    }
+}
+
+private struct SharedDraftEditor: View {
+    @Bindable var editor: ShareReview.Editor
+    @State private var copied = false
+
+    var body: some View {
+        let draft = SharedTaskDraft(title: editor.title, notes: editor.notes)
+        Section {
+            Text("This shared task is waiting on this device. Edit it to fit before saving.", tableName: "Settings")
+            TextField(text: $editor.title, axis: .vertical) {
+                Text("Task title", tableName: "Settings")
+            }
+            .lineLimit(1...4)
+            TextField(text: $editor.notes, axis: .vertical) {
+                Text("Task notes", tableName: "Settings")
+            }
+            .lineLimit(2...6)
+            ForEach(draft.fieldsTooLongToSync, id: \.self) { field in
+                switch field {
+                case .title: Text("The title is too long to sync.", tableName: "Settings")
+                case .notes: Text("The notes are too long to sync.", tableName: "Settings")
+                }
+            }
+            Button {
+                SettingsPasteboard.copy(editor.notes.isEmpty ? editor.title : editor.title + "\n\n" + editor.notes)
+                copied = true
+                AccessibilityNotification.Announcement(String(localized: "Copied", table: "Settings")).post()
+            } label: {
+                if copied {
+                    Text("Copied", tableName: "Settings")
+                } else {
+                    Text("Copy Text", tableName: "Settings")
+                }
+            }
+            .onChange(of: editor.title) { copied = false }
+            .onChange(of: editor.notes) { copied = false }
+            Button {
+                guard !editor.saving else { return }
+                editor.saving = true
+                Task {
+                    editor.failed = !(await AppExtensionLink.shared.reviseShare(editor.command, with: draft))
+                    editor.saving = false
+                }
+            } label: {
+                Text("Save to Inbox", tableName: "Settings")
+            }
+            .disabled(!draft.canSave)
+        } header: {
+            Text("Review Shared Task", tableName: "Settings")
+        } footer: {
+            if editor.failed {
+                Text("Couldn’t update the shared task. Copy your edits before leaving.", tableName: "Settings")
+            }
+        }
+        .disabled(editor.saving)
+    }
+}

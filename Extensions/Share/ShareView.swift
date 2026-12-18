@@ -1,3 +1,5 @@
+import Accessibility
+import OpenTodoModel
 import SwiftUI
 #if os(iOS)
 import UIKit
@@ -13,7 +15,8 @@ import AppKit
 ///
 /// Signed out, it says so and offers only Cancel: nothing is queued for nobody. When the
 /// account changed while the sheet was open, Save queued nothing, and the draft stays with
-/// Copy Text, so nothing typed is lost (audit G-13).
+/// Copy Text, so nothing typed is lost (audit G-13). A draft too long to sync stays whole, says
+/// which text is too long and offers Shorten to Fit and Copy Text; Save stays off (audit 7).
 struct ShareView: View {
     @Bindable var model: ShareModel
 
@@ -122,6 +125,7 @@ private struct ShareForm: View {
     @FocusState private var titleFocused: Bool
 
     var body: some View {
+        let tooLong = model.fieldsTooLong
         Form {
             Section {
                 TextField(text: $model.title, axis: .vertical) {
@@ -134,6 +138,15 @@ private struct ShareForm: View {
                 }
                 .lineLimit(2...6)
                 .foregroundStyle(.secondary)
+            } footer: {
+                // Under the fields it is about; in words, not only in color.
+                if !tooLong.isEmpty {
+                    Text(verbatim: TooLong.message(tooLong))
+                        .foregroundStyle(ErrorText())
+                }
+            }
+            if model.canShorten {
+                TooLongSection(model: model)
             }
             if model.phase == .accountChanged {
                 NotSavedSection(text: model.draftText)
@@ -162,6 +175,49 @@ private struct ShareForm: View {
         // Saved: an edit made while the sheet closes would be lost.
         .disabled(model.isSaved)
         .onAppear { titleFocused = true }
+        // VoiceOver hears why Save went off: when the sheet opens with a draft too long, and
+        // when an edit makes it so. Not again while it stays the same.
+        .onChange(of: tooLong, initial: true) { _, fields in
+            guard !fields.isEmpty, model.phase == .editing else { return }
+            AccessibilityNotification.Announcement(TooLong.message(fields)).post()
+        }
+    }
+}
+
+/// What says that a draft is too long to sync (audit 7).
+private enum TooLong {
+    static func message(_ fields: [TaskTextField]) -> String {
+        switch (fields.contains(.title), fields.contains(.notes)) {
+        case (true, true): String(localized: "The title and notes are too long to sync.", table: "Share")
+        case (true, false): String(localized: "The title is too long to sync.", table: "Share")
+        default: String(localized: "The notes are too long to sync.", table: "Share")
+        }
+    }
+}
+
+/// The draft is too long to sync (audit 7): Shorten to Fit, which the user sees and can edit
+/// before Save, and Copy Text for all of it. Nothing is cut without the user.
+private struct TooLongSection: View {
+    let model: ShareModel
+
+    var body: some View {
+        Section {
+            Button {
+                model.shortenToFit()
+                AccessibilityNotification.Announcement(
+                    String(localized: "The text was shortened.", table: "Share")
+                ).post()
+            } label: {
+                Label {
+                    Text("Shorten to Fit", tableName: "Share")
+                } icon: {
+                    Image(systemName: "scissors")
+                }
+            }
+            CopyTextButton(text: model.draftText)
+        } footer: {
+            Text("Shortening keeps the beginning of the text. Copy it first to keep all of it.", tableName: "Share")
+        }
     }
 }
 
@@ -170,24 +226,9 @@ private struct ShareForm: View {
 private struct NotSavedSection: View {
     let text: String
 
-    @State private var isCopied = false
-
     var body: some View {
         Section {
-            Button {
-                copy()
-            } label: {
-                Label {
-                    if isCopied {
-                        Text("Copied", tableName: "Share")
-                    } else {
-                        Text("Copy Text", tableName: "Share")
-                    }
-                } icon: {
-                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
-                }
-            }
-            .disabled(text.isEmpty)
+            CopyTextButton(text: text)
         } header: {
             Text("Not Saved", tableName: "Share")
         } footer: {
@@ -195,6 +236,31 @@ private struct NotSavedSection: View {
                 "The signed-in account changed while this was open, so nothing was saved. Copy the text, then share again.",
                 tableName: "Share")
         }
+    }
+}
+
+/// Copy Text: the title and the notes on the clipboard, then Copied until the text changes.
+private struct CopyTextButton: View {
+    let text: String
+
+    @State private var isCopied = false
+
+    var body: some View {
+        Button {
+            copy()
+        } label: {
+            Label {
+                if isCopied {
+                    Text("Copied", tableName: "Share")
+                } else {
+                    Text("Copy Text", tableName: "Share")
+                }
+            } icon: {
+                Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+            }
+        }
+        .disabled(text.isEmpty)
+        .onChange(of: text) { isCopied = false }
     }
 
     private func copy() {
@@ -205,6 +271,7 @@ private struct NotSavedSection: View {
         NSPasteboard.general.setString(text, forType: .string)
         #endif
         isCopied = true
+        AccessibilityNotification.Announcement(String(localized: "Copied", table: "Share")).post()
     }
 }
 

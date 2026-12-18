@@ -87,8 +87,6 @@ struct MacTaskListColumn: View {
     /// and the list is wider (issue #411).
     var revealRequest = 0
 
-    /// Upcoming's planned groups switched to their waiting tasks (issue #188).
-    @State private var showsWaiting: Set<SectorPlan.Group> = []
     /// A reveal waiting for its row (audit F-14).
     @State private var rowReveal = MacRowReveal()
     /// The device's calendar events above Today's and each Upcoming day's tasks, when
@@ -179,6 +177,9 @@ struct MacTaskListColumn: View {
         let model = lists.today
         let today = lists.upcoming.today
         let events = calendarEvents?.occurrences(on: today) ?? []
+        // The rows, the selection, ← and → and the window's Task menu take the same outline,
+        // worked out once per state of the list and of the window's open subtasks (U6).
+        let outline = lists.todayOutline
         return scaffold(phase: model.phase.showingCalendarEvents(!events.isEmpty)) {
             EmptyState(.today, onAddTask: actions.newTask)
         } rows: {
@@ -189,12 +190,12 @@ struct MacTaskListColumn: View {
                 }
             }
             if !events.isEmpty && model.buckets.isEmpty { CalendarDayFinish() }
-            ForEach(model.sections) { section in
+            ForEach(outline.sections) { section in
                 Section {
                     if section.group == .overdue {
-                        rows(section.tasks, context: .overdueGroup)
+                        rows(section.rows, of: section.tasks, context: .overdueGroup)
                     } else {
-                        rows(section.tasks, context: .today, drops: .dayOrder)
+                        rows(section.rows, of: section.tasks, context: .today, drops: .dayOrder)
                     }
                 } header: {
                     todayHeader(section.group)
@@ -242,6 +243,10 @@ struct MacTaskListColumn: View {
         // events (issue #322).
         let sections = model.sections(addingEventDays: calendarEvents?.eventDays(after: model.today) ?? [])
         let hasEvents = calendarEvents?.hasEvents(on: sections.map(\.day)) ?? false
+        // The rows, the selection, ← and → and the window's Task menu take the same outline,
+        // worked out once per state of the list, of the window's open subtasks and of the
+        // waiting tasks shown (U6).
+        let outline = lists.upcomingOutline(showingWaiting: showsWaiting)
         return scaffold(phase: model.phase.showingCalendarEvents(hasEvents)) {
             ContentUnavailableView {
                 Label {
@@ -285,7 +290,9 @@ struct MacTaskListColumn: View {
                                 }
                         }
                     } else {
-                        rows(section.tasks, context: .upcoming(section.day), drops: .day(section.day))
+                        rows(
+                            outline.rows(of: .day(section.day)), of: section.tasks, context: .upcoming(section.day),
+                            drops: .day(section.day))
                     }
                 } header: {
                     MacDayHeading(day: section.day, today: model.today)
@@ -305,7 +312,7 @@ struct MacTaskListColumn: View {
                         .selectionDisabled()
                 }
                 ForEach(model.planned) { group in
-                    plannedSection(group)
+                    plannedSection(group, rows: outline.rows(of: .planned(group.group)))
                 }
             }
         }
@@ -314,20 +321,22 @@ struct MacTaskListColumn: View {
         .calendarEventDays(calendarEvents, through: model.sections.last?.day ?? model.today)
     }
 
-    /// A planned group (issue #188): its heading with the count, its available tasks (or
-    /// its waiting ones), and the "2 waiting" switch.
-    private func plannedSection(_ group: SectorPlanGroup) -> some View {
-        let waiting = showsWaiting.contains(group.group)
+    /// A planned group (issue #188): its heading with the count, `outline`, the rows of its
+    /// available tasks (or of its waiting ones) in Upcoming's outline, and the "2 waiting"
+    /// switch.
+    private func plannedSection(_ group: SectorPlanGroup, rows outline: [TaskTree.Row]) -> some View {
+        let waiting = group.showsWaiting(in: showsWaiting)
         return Section {
-            rows(waiting ? group.waiting : group.tasks, context: .planned(group.group))
+            rows(outline, of: waiting ? group.waiting : group.tasks, context: .planned(group.group))
             if !group.waiting.isEmpty {
                 Button {
-                    // The tasks the switch hides leave the selection.
-                    selection = Self.selection(selection, hiding: waiting ? group.waiting : group.tasks)
+                    // The rows the switch hides, open subtasks included, leave the selection.
+                    selection = Self.selection(selection, hiding: outline.map(\.task))
+                    // The window's, so that its Task menu takes the rows shown (MacShell).
                     if waiting {
-                        showsWaiting.remove(group.group)
+                        shownTasks.upcomingWaiting.remove(group.group)
                     } else {
-                        showsWaiting.insert(group.group)
+                        shownTasks.upcomingWaiting.insert(group.group)
                     }
                 } label: {
                     Label {
@@ -758,10 +767,9 @@ struct MacTaskListColumn: View {
     /// ← and → on the selected row (``OutlineKeyAction``): the subtasks toggle of its outline,
     /// or up to its parent task. Ignored elsewhere, so the list keeps the key.
     private func outlineKey(_ key: KeyEquivalent) -> KeyPress.Result {
-        guard selection.count == 1, let id = selection.first else { return .ignored }
-        let entries = outlineEntries
-        guard let entry = entries.first(where: { $0.id == id }) else { return .ignored }
-        let parent = entry.task.parentID.flatMap { parent in entries.contains { $0.id == parent } ? parent : nil }
+        guard selection.count == 1, let id = selection.first,
+            let (entry, parent) = outlineEntries.outlineKeyTarget(id)
+        else { return .ignored }
         guard
             let action = OutlineKeyAction(
                 forward: OutlineKeyAction.isForward(key, layoutDirection: layoutDirection),
@@ -776,20 +784,15 @@ struct MacTaskListColumn: View {
         return .handled
     }
 
-    /// The outline rows the list shows, its sections' rows one after the other, as ``rows(_:context:drops:)``
-    /// builds them; none for a list without an outline.
+    /// The outline rows the list shows, its sections' rows one after the other, as the rows
+    /// have them; none for a list without an outline.
     private var outlineEntries: [TaskTree.Row] {
         guard !isSearching else { return [] }
         switch item {
         case .today:
-            let ids = Set(lists.today.tasks.map(\.id))
-            return lists.today.sections.flatMap { lists.dayRows($0.tasks, among: ids) }
+            return lists.todayOutline.rows
         case .upcoming:
-            let model = lists.upcoming
-            let groups =
-                model.sections.map(\.tasks)
-                + model.planned.map { showsWaiting.contains($0.group) ? $0.waiting : $0.tasks }
-            return groups.flatMap { lists.dayRows($0, among: model.listedIDs) }
+            return lists.upcomingOutline(showingWaiting: showsWaiting).rows
         case .project:
             guard let project else { return [] }
             let reserved = Set(project.tasks.map(\.id))
@@ -940,12 +943,19 @@ struct MacTaskListColumn: View {
         }
     }
 
-    /// The rows of `tasks`. Every open task can be dragged (to the sidebar, for example);
-    /// `drops` says what a drop between the rows does and which moves VoiceOver offers
-    /// (issue #336).
-    @ViewBuilder
+    /// The rows of `tasks`, in the list's outline of them (``outlineRows(_:)``).
     private func rows(_ tasks: [TaskItem], context: TaskRowContext, drops: MacRowDrops = .keepsOrder) -> some View {
-        let outline = outlineRows(tasks)
+        rows(outlineRows(tasks), of: tasks, context: context, drops: drops)
+    }
+
+    /// `outline`, the rows of `tasks` as the list shows them: Today's and Upcoming's from the
+    /// window's outline (``DayOutline``). Every open task can be dragged (to the sidebar, for
+    /// example); `drops` says what a drop between the rows does and which moves VoiceOver
+    /// offers (issue #336).
+    @ViewBuilder
+    private func rows(
+        _ outline: [TaskTree.Row], of tasks: [TaskItem], context: TaskRowContext, drops: MacRowDrops = .keepsOrder
+    ) -> some View {
         if case .keepsOrder = drops {
             taskRows(outline, tasks: tasks, context: context, drops: drops)
         } else {
@@ -956,11 +966,12 @@ struct MacTaskListColumn: View {
         }
     }
 
+    /// The outline of `tasks` in a project's heading or the Inbox; flat in search results and
+    /// the other lists. Today and Upcoming take their rows from the window's outline
+    /// (``TaskLists/todayOutline``, ``TaskLists/upcomingOutline(showingWaiting:)``).
     private func outlineRows(_ tasks: [TaskItem]) -> [TaskTree.Row] {
         if isSearching { return lists.tree.flatRows(tasks) }
         switch item {
-        case .today: return lists.dayRows(tasks, among: Set(lists.today.tasks.map(\.id)))
-        case .upcoming: return lists.dayRows(tasks, among: lists.upcoming.listedIDs)
         case .project: return lists.tree.rows(tasks, reserving: Set(project?.tasks.map(\.id) ?? []))
         case .inbox: return lists.tree.rows(tasks)
         default: return lists.tree.flatRows(tasks)
@@ -1054,13 +1065,19 @@ struct MacTaskListColumn: View {
         }
     }
 
-    /// The rows this column shows, in display order.
+    /// Upcoming's planned groups switched to their waiting tasks (issue #188), kept with the
+    /// window so that its Task menu takes the rows the list shows
+    /// (``MacShownTasks/upcomingWaiting``).
+    private var showsWaiting: Set<SectorPlan.Group> { shownTasks.upcomingWaiting }
+
+    /// The rows this column shows, in display order: Today's and Upcoming's from the
+    /// window's outline, as the rows and the window (``MacShell``) take them.
     private var visibleRows: [TaskItem] {
         if isSearching { return lists.search.results }
         switch item {
-        case .today: return lists.todayRows
+        case .today: return lists.todayOutline.tasks
         case .inbox: return lists.inboxRows
-        case .upcoming: return lists.upcomingRows
+        case .upcoming: return lists.upcomingOutline(showingWaiting: showsWaiting).tasks
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (projectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []

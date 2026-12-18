@@ -63,8 +63,14 @@ public struct SyncEngineConfiguration: Sendable {
     /// Backoff between automatic runs after a transient failure (1 s doubling to 30 s).
     /// `offline` waits for ``SyncTrigger/networkAvailable``; a `Retry-After` is honoured.
     public var retry: RetryPolicy
-    /// A guard against a server that never says `hasMore: false`.
+    /// Requests per run. A run that reaches it without stalling reports
+    /// ``SyncRunReport/Outcome/yielded`` and the next run goes on from the stored cursor
+    /// and outbox; a server that repeats itself stops the run long before
+    /// (``SyncRunReport/Outcome/stalled``).
     public var maximumExchangesPerRun: Int
+    /// Runs queued in a row after a yielded one, with ``automaticSync`` only. A run that a
+    /// trigger or ``SyncEngine/sync(manual:)`` started has the full number again.
+    public var maximumContinuations: Int
     /// After changes that were held for a blocked request (a challenge, an HTML or proxy
     /// answer, a sign-in) were sent again and blocked again: how long the next attempt
     /// waits, doubling up to ``heldRetryMaximumDelay``. The first attempt of an engine and
@@ -84,6 +90,7 @@ public struct SyncEngineConfiguration: Sendable {
         automaticSync: Bool = true,
         retry: RetryPolicy = RetryPolicy(maximumAttempts: 6),
         maximumExchangesPerRun: Int = 10_000,
+        maximumContinuations: Int = 3,
         heldRetryDelay: TimeInterval = 20,
         heldRetryMaximumDelay: TimeInterval = 900,
         jitter: @escaping @Sendable () -> Double = { Double.random(in: 0...1) },
@@ -96,6 +103,7 @@ public struct SyncEngineConfiguration: Sendable {
         self.automaticSync = automaticSync
         self.retry = retry
         self.maximumExchangesPerRun = max(1, maximumExchangesPerRun)
+        self.maximumContinuations = max(0, maximumContinuations)
         self.heldRetryDelay = max(0, heldRetryDelay)
         self.heldRetryMaximumDelay = max(self.heldRetryDelay, heldRetryMaximumDelay)
         self.jitter = jitter
@@ -170,6 +178,20 @@ public struct SyncRunReport: Hashable, Sendable {
     public enum Outcome: Hashable, Sendable {
         /// The server had nothing more and nothing sendable was left.
         case completed
+        /// The run used its requests (``SyncEngineConfiguration/maximumExchangesPerRun``)
+        /// without stalling, and work is left: the server has more pages, or changes wait to
+        /// be sent. Not complete and not a failure: what was applied is
+        /// stored (cursor, catch-up acknowledgement, outbox), so the next run, also after a
+        /// restart, goes on from there and sends no op twice. With automatic sync the engine
+        /// queues that run at once (``SyncEngineConfiguration/maximumContinuations``).
+        case yielded
+        /// Two exchanges in a row moved nothing forward: the server answered with the same
+        /// cursor and no new catch-up page and settled no sent op (a repeated page, for
+        /// example from a cache in front of it), or named a second new generation within the
+        /// run. Stopped as a failure of the server's answers: the status shows
+        /// ``AppError/contract(serverVersion:minimumVersion:)`` and no timer retries it; ops
+        /// it did not settle stay queued with their IDs.
+        case stalled
         /// A ``SyncTrigger/pushHint(cursor:)`` for a cursor already reached, or an
         /// automatic run before the server's `Retry-After` has passed (the retry armed for
         /// that time sends the changes).

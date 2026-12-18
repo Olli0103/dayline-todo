@@ -264,6 +264,57 @@
         }
       }
     },
+    "Shorten to Fit" : {
+      "comment" : "Button: shortens the title or notes that are too long to sync, so the task can be saved. The result stays editable.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passend kürzen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shorten to Fit"
+          }
+        }
+      }
+    },
+    "Shortening keeps the beginning of the text. Copy it first to keep all of it." : {
+      "comment" : "Footer under Shorten to Fit and Copy Text when the task's text is too long to sync.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beim Kürzen bleibt der Anfang des Textes erhalten. Kopiere ihn vorher, um alles zu behalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shortening keeps the beginning of the text. Copy it first to keep all of it."
+          }
+        }
+      }
+    },
+    "The notes are too long to sync." : {
+      "comment" : "Under the task's title and notes in the share sheet, and announced by VoiceOver: the notes are longer than the server takes, so Save is off.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Notizen sind zu lang zum Synchronisieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The notes are too long to sync."
+          }
+        }
+      }
+    },
     "The signed-in account changed while this was open, so nothing was saved. Copy the text, then share again." : {
       "comment" : "Footer under Copy Text: the account that was signed in when the share sheet opened signed out, or another one signed in.",
       "localizations" : {
@@ -293,6 +344,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "The task could not be saved. Try again."
+          }
+        }
+      }
+    },
+    "The text was shortened." : {
+      "comment" : "VoiceOver announcement after Shorten to Fit.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Text wurde gekürzt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The text was shortened."
+          }
+        }
+      }
+    },
+    "The title and notes are too long to sync." : {
+      "comment" : "Under the task's title and notes in the share sheet, and announced by VoiceOver: both are longer than the server takes, so Save is off.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Titel und Notizen sind zu lang zum Synchronisieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The title and notes are too long to sync."
+          }
+        }
+      }
+    },
+    "The title is too long to sync." : {
+      "comment" : "Under the task's title and notes in the share sheet, and announced by VoiceOver: the title is longer than the server takes, so Save is off.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Titel ist zu lang zum Synchronisieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The title is too long to sync."
           }
         }
       }

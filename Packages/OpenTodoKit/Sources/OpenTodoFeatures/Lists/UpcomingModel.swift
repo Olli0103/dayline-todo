@@ -131,8 +131,6 @@ public final class UpcomingModel {
     /// row on the screen; its row there shows the sector too. Tasks assigned to someone else
     /// are left out as in ``days``.
     public var planned: [SectorPlanGroup] { derived.planned }
-    /// The planned tasks no day lists, others' tasks included.
-    private var plannedTasks: [TaskItem] = []
     /// The account's first day of the week (`user_prefs.week_start`), which "This week"
     /// and "Next week" count from; ``WeekStart/system`` until it is read.
     public private(set) var weekStart = WeekStart.system
@@ -180,8 +178,16 @@ public final class UpcomingModel {
     @ObservationIgnored private var storedDerived: Derived?
     /// How often ``derived`` was built: the tests check that reading builds nothing.
     @ObservationIgnored private(set) var derivedBuildCount = 0
-    /// The repository's latest planned tasks, before grouping.
-    @ObservationIgnored private var latestPlanned: [TaskItem] = []
+    /// The repository's latest planned tasks, before grouping. Observed: a change of the
+    /// planned tasks alone leaves ``allDays`` as it is, and an equal value tells no one.
+    private var latestPlanned: [TaskItem] = []
+    /// Counts the states of ``allDays``: ``show()`` makes a new one.
+    @ObservationIgnored private var listRevision = 0
+    /// The listed IDs and the planned tasks of one state of the list, built on first use
+    /// (``listing``).
+    @ObservationIgnored private var storedListing: Listing?
+    /// For tests: how often ``listedIDs`` was worked out.
+    @ObservationIgnored private(set) var listedIDsBuilds = 0
 
     public init(
         repository: any Repository,
@@ -352,16 +358,35 @@ public final class UpcomingModel {
         if today != context.today { today = context.today }
     }
 
+    /// What shapes the rows the screen shows besides the rows themselves.
+    struct Conditions: Equatable {
+        var hidesOthersTasksFor: UserID?
+        var today: CalendarDay
+        var firstWeekday: Int
+    }
+
+    /// One state of what the list shows: the rows and their ``Conditions``.
+    struct Revision: Equatable {
+        var list: Int
+        var conditions: Conditions
+    }
+
+    /// Names the state of what the list shows (``derived``, ``listedIDs``): another value after
+    /// every change of the rows, of the team's switch, of the day or of the week start, so that
+    /// what is worked out from them can be kept until then (``TaskLists/upcomingOutline(showingWaiting:)``).
+    /// Read, it follows them as ``sections`` does.
+    var revision: Revision {
+        _ = (allDays, latestPlanned)
+        return Revision(list: listRevision, conditions: conditions)
+    }
+
+    private var conditions: Conditions {
+        Conditions(hidesOthersTasksFor: team?.hidesOthersTasksFor, today: today, firstWeekday: firstWeekday)
+    }
+
     /// Everything the screen derives from the rows. A body reads several of these, some of
     /// them once per section, so they are built once per state of the list.
     private struct Derived {
-        /// What shapes the rows besides the rows themselves.
-        struct Conditions: Equatable {
-            var hidesOthersTasksFor: UserID?
-            var today: CalendarDay
-            var firstWeekday: Int
-        }
-
         let conditions: Conditions
         let days: [UpcomingDay]
         let planned: [SectorPlanGroup]
@@ -387,10 +412,11 @@ public final class UpcomingModel {
     /// hidden, a new day and another week start.
     private var derived: Derived {
         // Read also when the value is there, so that whoever asks follows the rows.
-        let (days, plannedTasks) = (allDays, plannedTasks)
-        let conditions = Derived.Conditions(
-            hidesOthersTasksFor: team?.hidesOthersTasksFor, today: today, firstWeekday: firstWeekday)
+        let days = allDays
+        _ = latestPlanned
+        let conditions = conditions
         if let storedDerived, storedDerived.conditions == conditions { return storedDerived }
+        let plannedTasks = listing.plannedTasks
         let value = Derived(
             days: team?.visible(days) ?? days, planned: team?.visible(plannedTasks) ?? plannedTasks,
             conditions: conditions)
@@ -399,8 +425,38 @@ public final class UpcomingModel {
         return value
     }
 
-    /// Fast membership test when rendering many days with nested rows.
-    public private(set) var listedIDs: Set<TaskID> = []
+    /// The tasks Upcoming lists, on a day or in the planned part, others' tasks included: an
+    /// outline shows such a task in its own place and not under its parent as well
+    /// (``TaskLists/dayRows(_:among:expandingAll:)``). Built once per state of the list, when
+    /// first read.
+    public var listedIDs: Set<TaskID> { listing.ids }
+
+    /// What Upcoming lists of one state of the list apart from the days' order.
+    private struct Listing {
+        let list: Int
+        /// ``listedIDs``.
+        let ids: Set<TaskID>
+        /// The planned tasks no day lists, others' tasks included.
+        let plannedTasks: [TaskItem]
+    }
+
+    /// The listing of the current state, worked out on first use: a window showing another
+    /// list does not work it out for every update a sync brings (U6).
+    private var listing: Listing {
+        // Read also when the value is there, so that whoever asks follows the rows.
+        _ = (allDays, latestPlanned)
+        if let storedListing, storedListing.list == listRevision { return storedListing }
+        var ids = Set<TaskID>()
+        for day in latest {
+            for task in day.tasks { ids.insert(task.id) }
+        }
+        let plannedTasks = latestPlanned.filter { !ids.contains($0.id) }
+        ids.formUnion(plannedTasks.lazy.map(\.id))
+        let value = Listing(list: listRevision, ids: ids, plannedTasks: plannedTasks)
+        storedListing = value
+        listedIDsBuilds += 1
+        return value
+    }
 
     private func show() {
         allDays = (usesDayParts ? latest.map { $0.orderedByDayPart(calendar: calendar) } : latest).map { day in
@@ -409,10 +465,10 @@ public final class UpcomingModel {
             return day
         }
         storedDayOrderIndex = nil
-        let listed = Set(latest.flatMap { $0.tasks.map(\.id) })
-        plannedTasks = latestPlanned.filter { !listed.contains($0.id) }
-        listedIDs = listed.union(plannedTasks.map(\.id))
-        // Last, once the days and the planned tasks are both the new ones.
+        // Last, once the days are the new ones: the listed IDs, the planned tasks and what is
+        // derived from them follow.
+        listRevision &+= 1
+        storedListing = nil
         storedDerived = nil
     }
 

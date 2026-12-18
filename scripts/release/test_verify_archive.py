@@ -379,6 +379,37 @@ class VerifyArchiveTests(unittest.TestCase):
             self.assertEqual(failures, 0, output)
             self.assertIn(f"ok    {platform}: test code is not in the app", output)
 
+    def test_ramble_placeholder_code_fails_but_its_catalog_texts_pass(self) -> None:
+        # The Ramble placeholder shows a Debug build where Ramble will start (WP-52, U7): its view
+        # must not be in an archive. Its texts stay in the String Catalogs and are no sign of code.
+        for platform, binary, resources in (
+            ("ios", "Dayline", ""), ("macos", "Contents/MacOS/Dayline", "Contents/Resources/"),
+        ):
+            self.archive = self.root / f"{platform}.xcarchive"
+            self.make_ios() if platform == "ios" else self.make_mac()
+            for data in (b"\x00RamblePlaceholderView\x00", b"\x00ramble-placeholder\x00"):
+                with self.subTest(platform=platform, data=data):
+                    (self.app / binary).write_bytes(b"\x00binary\x00" + data)
+                    failures, output = self.run_verify(platform)
+                    self.assertEqual(failures, 1, output)
+                    self.assertIn(f"FAIL  {platform}: the Ramble placeholder is not in the app", output)
+                    self.assertIn(f"found in {binary} (Debug builds only", output)
+            (self.app / binary).write_bytes(b"\x00binary\x00")
+            for table, texts in (
+                ("QuickAdd", (
+                    "Ramble", "Ramble is coming",
+                    "Speak several tasks at once and review them before they're saved. This placeholder "
+                    "only shows where Ramble will start.")),
+                ("Settings", ("Ramble",)),
+                ("Mac", ("New Task with Ramble…",)),
+            ):
+                path = self.app / f"{resources}en.lproj" / f"{table}.strings"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(plistlib.dumps({text: text for text in texts}))
+            failures, output = self.run_verify(platform)
+            self.assertEqual(failures, 0, output)
+            self.assertIn(f"ok    {platform}: the Ramble placeholder is not in the app", output)
+
     def test_everything_installed_is_named_dayline(self) -> None:
         app, watch = app_info(), watch_info()
         old = {"CFBundleDisplayName": "OpenTodo"}

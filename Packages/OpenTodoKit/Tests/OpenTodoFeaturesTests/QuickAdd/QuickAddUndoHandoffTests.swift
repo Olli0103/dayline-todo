@@ -120,6 +120,59 @@ struct QuickAddUndoHandoffTests {
         #expect(await repository.task(saved.task.id)?.isDeleted == false)
     }
 
+    // MARK: - Failures keep what the user has (plan U2)
+
+    /// A long German title, as at AX5 on iPhone.
+    private static let longGermanTitle =
+        "Urlaubsfotos für Oma ausdrucken, rahmen und zum Geburtstag am Wochenende mitbringen"
+
+    /// `onSave` is where the iPhone shell announces a save and offers its Undo.
+    @Test("A failed save keeps the long draft and offers no Undo; the retry offers it once")
+    func failedSaveKeepsTheDraft() async {
+        let (model, _, run) = makeModel()
+        defer { run.cancel() }
+        let recorder = SaveRecorder()
+        model.onSave = { recorder.saves.append($0) }
+
+        model.present(in: .inbox)
+        model.title = Self.longGermanTitle
+        await repository.setFailure(.throwingOnce(.offline))
+        #expect(await !model.save())
+        #expect(model.title == Self.longGermanTitle, "The draft stays, every word of it")
+        #expect(model.isPresented, "The draft stays in sight")
+        #expect(model.failure == .error(.offline))
+        #expect(model.lastSaved == nil, "No confirmation, no Undo")
+        #expect(recorder.saves.isEmpty, "Nothing is announced as added")
+
+        #expect(await model.save())
+        #expect(model.lastSaved?.task.title == Self.longGermanTitle)
+        #expect(recorder.saves == [model.lastSaved].compactMap { $0 }, "The save is announced, and offered, once")
+    }
+
+    @Test("A failed undo keeps the save and its Undo; undoing again removes the task")
+    func failedUndoKeepsUndo() async {
+        let (model, _, run) = makeModel()
+        defer { run.cancel() }
+        let recorder = SaveRecorder()
+        model.onSave = { recorder.saves.append($0) }
+        guard let saved = await save(Self.longGermanTitle, with: model) else {
+            Issue.record("The task was not saved")
+            return
+        }
+
+        await repository.setFailure(.throwingOnce(.offline))
+        #expect(await !model.undoLastSave())
+        #expect(model.undoFailure == .error(.offline), "The confirmation says Couldn't undo")
+        #expect(model.lastSaved == saved, "Undo stays for another try")
+        #expect(await repository.task(saved.task.id)?.isDeleted == false)
+
+        #expect(await model.undoLastSave())
+        #expect(model.undoFailure == nil)
+        #expect(model.lastSaved == nil)
+        #expect(await repository.task(saved.task.id)?.isDeleted ?? true)
+        #expect(recorder.saves == [saved], "Undoing announces no new save")
+    }
+
     @Test("Discarded saves are not offered for undo, and the tasks stay")
     func discardPending() async {
         let (model, _, run) = makeModel()

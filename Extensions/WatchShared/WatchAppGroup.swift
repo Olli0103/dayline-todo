@@ -7,9 +7,10 @@ import OpenTodoWatchBridge
 ///
 /// - `complication.json`: what the complications and the Smart Stack card show
 ///   (``WatchComplicationSnapshot``). Only the Watch app writes it (`WatchComplicationWriter`),
-///   after every new snapshot, change and day.
+///   after every new snapshot, change and day, and again after a failed write (audit 6).
 /// - `open-request.json`: the New Task control's request to open dictation
-///   (``WatchNewTaskIntent``), taken by the Watch app (`WatchQuickAddRequests`).
+///   (``WatchNewTaskIntent``) when its intent ran in the complication extension, taken by the
+///   Watch app (`WatchQuickAddRequests`).
 ///
 /// The identifier comes only from the build settings: `OPENTODO_WATCH_APP_GROUP` in
 /// `Config/Base.xcconfig`, put into both Info.plists as `OpenTodoAppGroup`.
@@ -26,17 +27,23 @@ enum WatchAppGroup {
         SharedContainer.appGroup(identifier)
     }
 
-    /// What the Watch app wrote for the complications; `nil` without an App Group.
+    /// The name of the complications' file in the shared folder.
+    static let complicationFileName = "complication.json"
+
+    /// What the Watch app wrote for the complications, as the complication extension reads it;
+    /// `nil` without an App Group. A file that cannot be read reads as none: the empty state,
+    /// never a title. (The Watch app writes it through `WatchComplicationWriter.appGroup()`.)
     static var complicationFile: WatchComplicationFile? {
         container.map {
             WatchComplicationFile(
-                storage: FileWatchBridgeStorage(fileURL: $0.url.appendingPathComponent("complication.json")))
+                storage: FileWatchBridgeStorage(fileURL: $0.url.appendingPathComponent(complicationFileName)))
         }
     }
 
     /// Set by the Watch app while it runs: the New Task control's intent, when the system runs
-    /// it in the app's process, tells the app at once instead of when it next becomes active.
-    @MainActor static var openRequested: (@MainActor () -> Void)?
+    /// it in the app's process, hands its request to the app directly instead of through the
+    /// folder (``SharedOpenRequestHandoff``, audit R4).
+    @MainActor static var openRequested: (@MainActor (SharedOpenRequest) -> Void)?
 }
 
 /// The kinds of the Watch's widgets, which the Watch app reloads by name.

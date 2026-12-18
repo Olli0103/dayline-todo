@@ -35,6 +35,40 @@ struct LiveWatchReceiptTests {
         try .commands([.complete(task.id, id: id, issuedAt: Fixtures.referenceDate, accountKey: key)])
     }
 
+    @Test("A redelivered dictation cannot restore a deleted task after ledger loss", arguments: StoreKind.allCases)
+    func redeliveryAfterDeletion(kind: StoreKind) async throws {
+        let h = try await Harness(kind)
+        func dictation(_ id: CommandID) throws -> WatchEnvelope {
+            try .commands([
+                .createFromDictation(
+                    title: task.title, taskID: task.id, id: id, issuedAt: task.createdAt, accountKey: key)
+            ])
+        }
+        let first = AckRecorder()
+        await bridge(h.repository, first, storage: InMemoryWatchBridgeStorage()).receive(try dictation("original"))
+        #expect(first.stages(of: "original") == [.received])
+        await h.repository.flush()
+        let saved = try #require(try await h.task(task.id))
+        try await h.repository.perform(.delete(saved))
+        let deleted = try #require(try await h.task(task.id))
+        try #require(deleted.isDeleted)
+        let pending = try await h.outbox()
+
+        // A pre-upgrade queue may use a fresh delivery ID when assigned back to this account.
+        let second = AckRecorder()
+        let restarted = repository(h, store: h.store)
+        let phone = bridge(restarted, second, storage: InMemoryWatchBridgeStorage())
+        await phone.receive(try dictation("reassigned"))
+        #expect(second.stages(of: "reassigned") == [.rejected])
+        let retry = AckRecorder()
+        let reopened = repository(h, store: h.store)
+        await bridge(reopened, retry, storage: InMemoryWatchBridgeStorage()).receive(try dictation("reassigned"))
+        #expect(retry.stages(of: "reassigned") == [.rejected])
+        #expect(try await reopened.commandSyncStateSnapshot("reassigned") == .rejected(reason: "not_found"))
+        #expect(try await h.task(task.id) == deleted)
+        #expect(try await h.outbox() == pending)
+    }
+
     @Test("A receipt write failure rolls back the task and its outbox together")
     func receiptRollback() async throws {
         let h = try await Harness()

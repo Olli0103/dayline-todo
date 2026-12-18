@@ -2,6 +2,20 @@ import Foundation
 import OpenTodoAPI
 import OpenTodoModel
 
+/// An opaque identity for a task's completion field. An open task can have a newer
+/// identity than another open snapshot of the same task after a completion and reopen.
+public struct CompletionRevision: Hashable, Codable, Sendable {
+    private let timestamp: Int64?
+    private let device: String?
+
+    static let initial = Self(timestamp: nil, device: nil)
+    static func edited(timestamp: Int64, device: String) -> Self {
+        Self(timestamp: timestamp, device: device)
+    }
+}
+
+struct CompletionSuperseded: Error {}
+
 /// The only data API the UI layer uses (docs/architecture.md, "Data flow").
 ///
 /// - **Reads** are observable queries. Each returns an `AsyncStream` that yields the
@@ -358,6 +372,13 @@ public protocol Repository: Sendable {
     @discardableResult
     func perform(_ command: Command) async throws -> CommandID
 
+    /// Opaque versions of the completion field, including pending local edits. Used only
+    /// when a group of completions can outlive the process that planned it.
+    func completionRevisions(of ids: [TaskID]) async throws -> [TaskID: CompletionRevision]
+
+    /// Returns false when a newer edit superseded the planned completion.
+    func performCompletion(_ command: Command, ifUnchangedSince revision: CompletionRevision) async throws -> Bool
+
     /// Undoes a performed command by applying its inverse.
     /// - Returns: the ID of the inverse command. Undoing that ID redoes the original.
     /// - Throws: ``CommandError/unknownCommand(_:)``, ``CommandError/alreadyUndone(_:)``,
@@ -468,6 +489,19 @@ public struct RepositoryStatus: Hashable, Sendable {
 }
 
 extension Repository {
+    /// Simple test doubles have no persistent field history.
+    public func completionRevisions(of ids: [TaskID]) async throws -> [TaskID: CompletionRevision] { [:] }
+
+    public func performCompletion(_ command: Command, ifUnchangedSince revision: CompletionRevision) async throws
+        -> Bool
+    {
+        guard case .complete = command,
+            try await completionRevisions(of: [command.taskID])[command.taskID] == revision
+        else { return false }
+        try await perform(command)
+        return true
+    }
+
     public func reminderSnapshot() async throws -> ReminderSnapshot { ReminderSnapshot() }
     public var reminderRevision: UInt64 { 0 }
     public func reminderChanges() -> AsyncStream<Void> { AsyncStream { $0.finish() } }

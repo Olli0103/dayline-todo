@@ -15,8 +15,10 @@ import OpenTodoPersistence
 ///   (256 KB for a document field such as `task.notes_doc`), 4 MB per request body".
 package enum OutboxBatchPlanner {
     package static let serverMaximumOps = 1_000
-    package static let maximumValueBytes = 64 * 1_024
-    package static let maximumDocumentValueBytes = 256 * 1_024
+    /// The limits a text is checked against before it is written (``SyncValueSize``, audit 7),
+    /// so a draft that passes is never left out here.
+    package static let maximumValueBytes = SyncValueSize.maximumBytes
+    package static let maximumDocumentValueBytes = SyncValueSize.maximumDocumentBytes
     /// Document fields ("a document field such as `task.notes_doc`").
     package static let documentFields: Set<String> = ["notes_doc"]
 

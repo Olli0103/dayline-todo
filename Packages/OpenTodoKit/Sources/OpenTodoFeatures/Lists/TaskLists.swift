@@ -14,6 +14,9 @@ public final class TaskLists {
     public let status: StatusModel
     public let undo: UndoCoordinator
     public let tree = TaskTree()
+    /// Today's and Upcoming's outlines in this window, each kept for the state it was worked
+    /// out for (``todayOutline``, ``upcomingOutline(showingWaiting:)``).
+    let outlines = DayOutlines()
     public let projects: ProjectsModel
     /// The label names the task rows show.
     public let labels: LabelsModel

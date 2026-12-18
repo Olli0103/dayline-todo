@@ -10,7 +10,8 @@ import OpenTodoModel
 /// for an empty one and never overwritten:
 /// - **Cannot be read right now** (the file is there, reading it fails): it stays where it is
 ///   and is tried again (``retryLoading()``). A change made meanwhile moves it aside first; if
-///   even that fails, the change is only in memory (``isPersisted``).
+///   even that fails, the change is only in memory (``isPersisted``), or, for a dictated task,
+///   not taken at all (``submit(_:requiresSaving:)``).
 /// - **Damaged, or of a newer app version** (read, but does not decode): it is set aside at once.
 /// - Copies set aside are tried again at every launch, and their changes taken over once they
 ///   can be read (after an app update, for example), in time order with the queue's own
@@ -61,13 +62,24 @@ public final class WatchCommandOutbox {
         WatchCommandOutbox(storage: InMemoryWatchBridgeStorage(), now: now)
     }
 
-    /// Queues a new command ("Saved on Watch") and saves. Returns `false` for a
-    /// duplicate ID. Send it with ``delivery(isPhoneReachable:force:)`` (`force: true`).
+    /// Queues a new command ("Saved on Watch") and saves, and says which of the two happened
+    /// (audit 3): only ``WatchSubmission/saved`` is on disk. Send a queued command with
+    /// ``delivery(isPhoneReachable:force:forAccount:)`` (`force: true`).
+    ///
+    /// - Parameter requiresSaving: `true` for a change that exists nowhere else, a dictated
+    ///   task: it joins the queue only together with its save, so it is never sent, nor called
+    ///   saved, while it could still be lost. When saving fails nothing changes
+    ///   (``WatchSubmission/notSaved``), and the caller keeps it to try again under the same
+    ///   IDs. `false` (completing, reopening): queued and sent in any case, and
+    ///   ``WatchSubmission/memoryOnly`` when saving failed.
     @discardableResult
-    public func submit(_ command: WatchCommand) -> Bool {
-        guard queue.enqueue(command, now: now()) else { return false }
+    public func submit(_ command: WatchCommand, requiresSaving: Bool = false) -> WatchSubmission {
+        var next = queue
+        guard next.enqueue(command, now: now()) else { return .duplicate }
+        if requiresSaving { return save(next) ? .saved : .notSaved }
+        queue = next
         persist()
-        return true
+        return isPersisted ? .saved : .memoryOnly
     }
 
     /// Applies an ack from the iPhone and saves. Returns `true` when a state changed.
@@ -226,14 +238,47 @@ public final class WatchCommandOutbox {
     }
 
     private func persist() {
+        if !save(queue) { isPersisted = false }
+    }
+
+    /// Saves `next` and makes it the queue. `false` when saving failed: the queue stays as it
+    /// was, and so does the file (it is written whole, atomically). A stored queue that could
+    /// not be read is moved out of the way first, never overwritten.
+    private func save(_ next: WatchCommandQueue) -> Bool {
+        var next = next
         if isStoredQueueUnread {
-            guard setStoredAside() else {
-                isPersisted = false
-                return
-            }
+            guard setStoredAside() else { return false }
             isStoredQueueUnread = false
             retriesCopies = true
+            // The notice, also when saving fails now: the copy is set aside either way.
+            next.unreadableSince = queue.unreadableSince
         }
-        isPersisted = storage.saveValue(queue)
+        guard let data = try? WatchMessageCoder.encode(next) else { return false }
+        do {
+            try storage.save(data)
+        } catch {
+            // An atomic replacement can have completed before an error was reported.
+            // Only the exact bytes for this attempt prove what a restart will deliver.
+            guard (try? storage.load()) == data else { return false }
+        }
+        queue = next
+        isPersisted = true
+        return true
     }
+}
+
+/// What became of a change handed to the ``WatchCommandOutbox`` (audit 3). A change held in
+/// memory only is never reported as saved: the app can stop at any moment, and the Watch may
+/// be the only place it exists.
+public enum WatchSubmission: Hashable, Sendable {
+    /// Queued and on disk: it survives the app stopping.
+    case saved
+    /// Queued, but in memory only: saving failed. It is sent all the same and saved with the
+    /// next change that saves; lost if the app stops before that.
+    case memoryOnly
+    /// Not queued, and nothing changed: saving failed for a change that was to be queued only
+    /// once saved (``WatchCommandOutbox/submit(_:requiresSaving:)``). Nothing is sent.
+    case notSaved
+    /// Not queued: a change with this ID is queued already.
+    case duplicate
 }

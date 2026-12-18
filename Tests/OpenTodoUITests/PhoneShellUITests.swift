@@ -179,6 +179,41 @@ final class PhoneShellUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 5), "The persistent button reopens the task")
     }
 
+    /// At the largest text size the accessory's status leaves its one line for a bar above
+    /// it, where it wraps (plan U2): the whole status is on screen, Undo carries it for
+    /// VoiceOver, and Undo and Add task stay side by side in the accessory.
+    @MainActor
+    func testStatusWrapsAboveTheAccessoryAtLargestTextSize() {
+        let app = XCUIApplication.launchWithFixtures(
+            defaults: ["UIPreferredContentSizeCategoryName": "UICTContentSizeCategoryAccessibilityXXXL"])
+        // Use the first Inbox row, as in the accessory snapshots. At AX5 Today can
+        // leave its later rows outside the list's initial set of loaded cells.
+        selectTab("Inbox", in: app)
+        let row = element("task-row-fixture-en-buy-milk", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        scrollClearOfBottomBars(row, in: app)
+        let checkmark = row.buttons.matching(identifier: "completion-button").firstMatch
+        XCTAssertTrue(checkmark.isHittable, "The checkmark can be tapped")
+        checkmark.tap()
+
+        let undo = app.buttons["undo-button"]
+        let status = element("accessory-status-above", in: app)
+        checkTransientUI(undo, "Completing offers Undo at the largest text size") {
+            XCTAssertTrue(status.waitForExistence(timeout: 5), "The status shows above the accessory")
+            XCTAssertEqual(status.label, "Completed: Buy milk")
+            XCTAssertEqual(undo.value as? String, status.label, "Undo carries the status for VoiceOver")
+            XCTAssertFalse(element("undo-status-message", in: app).exists, "The accessory's one line gives way")
+            XCTAssertLessThanOrEqual(
+                status.frame.maxY, undo.frame.minY + 1, "The status sits above the accessory (\(status.frame))")
+            XCTAssertTrue(undo.isHittable, "Undo can be tapped")
+            XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.isHittable, "Add task stays next to Undo")
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The completed task leaves Inbox")
+        }
+        undo.tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo brings the task back")
+        XCTAssertTrue(status.waitForNonExistence(timeout: 5), "The status goes with Undo")
+    }
+
     @MainActor
     func testFiveTabsAndUpcomingReachable() {
         let app = launch()

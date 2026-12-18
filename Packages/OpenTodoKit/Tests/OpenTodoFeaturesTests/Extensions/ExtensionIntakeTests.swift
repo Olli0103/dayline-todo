@@ -189,6 +189,9 @@ struct ExtensionIntakeTests {
         series.serverFacts.recurrence = "every day"
         #expect(series.canChangeCompletion)
         let repository = makeIntakeRepository(extra: [series])
+        // The widgets show this account: nobody else can take another account's command in.
+        try folders.container.writeState(
+            SharedTodayState(account: SharedAccount(id: account), today: TodaySnapshot(generatedAt: now, items: [])))
         let commands = [
             complete(T.callPlumber.en, account: "someone-else"),
             complete("unknown-task"),
@@ -213,11 +216,15 @@ struct ExtensionIntakeTests {
         defer { folders.cleanUp() }
         let (a, b) = (makeIntakeRepository(), makeIntakeRepository())
         let ledgerB = folders.root.appendingPathComponent("AccountB/Extensions/intake-ledger.json")
-        // Queued in the widget while A was open; the app has switched to B since.
+        // Queued in the widget while A was open; the app has switched to B since, and the
+        // widgets show B.
         let forA = complete(T.callPlumber.en, account: "account-a")
         let forB = complete(T.buyMilk.en, account: "account-b", at: now.addingTimeInterval(1))
         try folders.container.enqueue(forA)
         try folders.container.enqueue(forB)
+        let showsB = SharedTodayState(
+            account: SharedAccount(id: "account-b"), today: TodaySnapshot(generatedAt: now, items: []))
+        try folders.container.writeState(showsB)
 
         let intakeB = ExtensionCommandIntake(
             container: folders.container, accountID: "account-b", repository: b, ledgerFile: ledgerB, now: { now })
@@ -247,10 +254,15 @@ struct ExtensionIntakeTests {
         let genuine = complete(T.callPlumber.en)
         try folders.container.enqueue(genuine)
         let queue = folders.container.url.appendingPathComponent("queue", isDirectory: true)
-        // The genuine command's content under another command's name, and a damaged file.
-        let copied = queue.appendingPathComponent("\(CommandID.generate().rawValue).json")
+        let completions = folders.container.url.appendingPathComponent("completions", isDirectory: true)
+        // The genuine command's content under another command's name, in its own folder and in
+        // the one an earlier build used (audit R7), and a damaged file.
+        let copied = completions.appendingPathComponent("\(CommandID.generate().rawValue).json")
         try FileManager.default.copyItem(
-            at: queue.appendingPathComponent("\(genuine.id.rawValue).json"), to: copied)
+            at: completions.appendingPathComponent("\(genuine.id.rawValue).json"), to: copied)
+        try FileManager.default.createDirectory(at: queue, withIntermediateDirectories: true)
+        let copiedEarlier = queue.appendingPathComponent("\(CommandID.generate().rawValue).json")
+        try FileManager.default.copyItem(at: copied, to: copiedEarlier)
         let damaged = queue.appendingPathComponent("\(CommandID.generate().rawValue).json")
         try Data("{\"version\":1,\"accountID\":\"account-1\"}".utf8).write(to: damaged)
 
@@ -258,6 +270,7 @@ struct ExtensionIntakeTests {
         #expect(report.stored == [genuine.id], "Performed once, under its own ID")
         #expect(report.dropped.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: copied.path))
+        #expect(!FileManager.default.fileExists(atPath: copiedEarlier.path))
         #expect(!FileManager.default.fileExists(atPath: damaged.path))
         #expect(folders.container.queuedCommands().isEmpty)
     }
@@ -486,6 +499,37 @@ struct ExtensionIntakeTests {
         #expect(await running.value == flushed)
         #expect(folders.container.queuedCommands().isEmpty)
         #expect(await app.takenInCommandIDs == [first.id, second.id])
+    }
+
+    @Test("A save stays queued until the ledger on disk knows it, and is stored once (audit 1)")
+    func ledgerBeforeRemoval() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let repository = makeIntakeRepository()
+        let share = create("Read later")
+        try folders.container.enqueue(share)
+        let first = intake(folders, repository)
+        // The account's folder can't take the ledger: a file stands where its folder goes.
+        let accountFolder = folders.root.appendingPathComponent("Account")
+        try FileManager.default.createDirectory(at: folders.root, withIntermediateDirectories: true)
+        try Data().write(to: accountFolder)
+
+        #expect(await first.takeIn().stored == [share.id])
+        #expect(
+            folders.container.queuedCommands().map(\.id) == [share.id],
+            "In the queue or in the ledger file: the sign-out question finds it in one of them")
+
+        // The same intake again: it knows the save and still keeps the file.
+        #expect(await first.takeIn().alreadyTakenIn == [share.id])
+        #expect(folders.container.queuedCommands().map(\.id) == [share.id])
+
+        // The folder can be written again.
+        try FileManager.default.removeItem(at: accountFolder)
+        #expect(await first.takeIn().alreadyTakenIn == [share.id])
+        #expect(folders.container.queuedCommands().isEmpty)
+        #expect(ExtensionCommandLedger.load(from: folders.ledger)?.contains(share.id) == true)
+        let saved = await currentValue(of: repository.search("Read later")) ?? []
+        #expect(saved.count == 1)
     }
 
     @Test("A ledger written before unfinished completions existed still loads")

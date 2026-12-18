@@ -420,9 +420,9 @@ struct QuickAddView: View {
             return
         }
         Task {
-            if await model.save(), let saved = model.lastSaved {
+            // The model moves the new row in its own window only (`QuickAddModel.arrival`).
+            if await model.save(), model.lastSaved != nil {
                 TaskSounds.shared.play(.plus)
-                NewTaskArrival.shared.show(saved.task.id)
             }
         }
     }
@@ -868,9 +868,11 @@ struct QuickAddView: View {
             if model.isRecognised(.project) {
                 recognisedProjectChip
             }
+            #if DEBUG
             if model.showsRambleButton {
                 rambleChip
             }
+            #endif
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1101,6 +1103,9 @@ struct QuickAddView: View {
         }
     }
 
+    #if DEBUG
+    /// Opens the Ramble placeholder (`--ramble-available`). Debug builds only, like the
+    /// placeholder (U7): Ramble itself (WP-52) brings the chip to Release builds.
     private var rambleChip: some View {
         chip {
             Button {
@@ -1112,6 +1117,7 @@ struct QuickAddView: View {
             .accessibilityIdentifier("quick-add-ramble")
         }
     }
+    #endif
 }
 
 /// The height of the target menu (docs/design.md, "Quick Add"; the chips' own sizes are

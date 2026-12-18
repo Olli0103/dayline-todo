@@ -13,7 +13,9 @@ import UniformTypeIdentifiers
 /// account's Inbox and sends it, like a widget completion; the extension holds no
 /// credentials, uses no network and opens no database.
 ///
-/// What becomes the title and the notes is ``SharedTaskDraft`` (tested on Linux).
+/// What becomes the title and the notes is ``SharedTaskDraft`` (tested on Linux). A draft too
+/// long to sync, as shared or as edited, stays whole on screen and cannot be saved until it is
+/// shortened, on purpose or by editing; it can always be copied (audit 7).
 @Observable
 @MainActor
 final class ShareModel {
@@ -45,6 +47,8 @@ final class ShareModel {
     private let container: SharedContainer?
     /// The account the sheet opened for (``load()``); the task is queued only for it.
     @ObservationIgnored private var destination: SharedAccount?
+    /// The web addresses that were shared: Shorten to Fit keeps them in the notes.
+    @ObservationIgnored private var addresses: [URL] = []
     /// One sheet saves one task: every attempt uses the same IDs, so a retry replaces what a
     /// failed attempt may have left in the queue instead of adding a second task.
     private let taskID = TaskID.generate()
@@ -57,7 +61,18 @@ final class ShareModel {
 
     /// The draft as the user edited it.
     var draft: SharedTaskDraft {
-        SharedTaskDraft(title: title, notes: notes)
+        SharedTaskDraft(title: title, notes: notes, addresses: addresses)
+    }
+
+    /// The fields too long to sync as they read now, title first: what was shared, then every
+    /// edit. Save stays off while there are any.
+    var fieldsTooLong: [TaskTextField] {
+        draft.fieldsTooLongToSync
+    }
+
+    /// The draft can be shortened to fit: it is being edited and is too long.
+    var canShorten: Bool {
+        phase == .editing && !isSaved && !fieldsTooLong.isEmpty
     }
 
     /// The title and the notes as one text, for Copy once nothing can be saved.
@@ -94,7 +109,17 @@ final class ShareModel {
         }
         title = draft.title
         notes = draft.notes ?? ""
+        addresses = draft.addresses
         phase = .editing
+    }
+
+    /// Shortens each text that is too long to sync so it fits (``SharedTaskDraft/shortenedToFit()``),
+    /// when the user chooses to. The result stays on screen to check and edit before Save.
+    func shortenToFit() {
+        guard canShorten else { return }
+        let shortened = draft.shortenedToFit()
+        title = shortened.title
+        notes = shortened.notes ?? ""
     }
 
     /// Queues the task and closes the share sheet; tells a running app to take it in at once.
@@ -116,7 +141,9 @@ final class ShareModel {
                 phase = .accountChanged
             case .openAppFirst:
                 phase = .openAppFirst
-            case .titleMissing:
+            // Save is off for these, so only a draft changed in between gets here: it stays on
+            // screen, saying why.
+            case .titleMissing, .tooLong:
                 break
             }
         } catch {

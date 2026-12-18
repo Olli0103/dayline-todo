@@ -67,6 +67,16 @@ final class Device: Sendable {
         self.box = box
     }
 
+    /// The same with the app's SQLite store (GRDB, in memory): like the app's, a write that a
+    /// cancelled task starts is rolled back there. The store picks its own device ID.
+    init(sqlite deviceID: String, clock: TestClock = TestClock()) throws {
+        self.deviceID = deviceID
+        self.clock = clock
+        let box = FaultBox()
+        self.store = try SQLiteLocalStore.inMemory(faultInjector: { step in try box.check(step) })
+        self.box = box
+    }
+
     /// The next transaction that reaches `step` fails there (and is rolled back).
     func crash(at step: WriteStep?) {
         box.arm(step)

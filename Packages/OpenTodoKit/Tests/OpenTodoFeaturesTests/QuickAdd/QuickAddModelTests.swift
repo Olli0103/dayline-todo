@@ -133,6 +133,47 @@ struct QuickAddModelTests {
         #expect(await repository.allTasks().contains { $0.title == "Buy milk" && $0.id == model.lastSaved?.task.id })
     }
 
+    @Test("A project refused by the write after the check keeps the draft with its date and options (audit 5)")
+    func refusedAtWrite() async {
+        // The write refuses the project, as when another device deleted it after the check.
+        let refusing = FailingWritesRepository(
+            base: repository, error: CommandError.unsupported("refused", .readOnlyProject)
+        ) { command in
+            guard case let .create(_, task) = command else { return false }
+            return task.projectID == P.garden.en
+        }
+        let (lists, run) = makeLists(repository)
+        defer { run.cancel() }
+        let model = QuickAddModel(
+            repository: refusing, projects: lists.projects, store: store,
+            calendar: Fixtures.referenceCalendar, now: { Fixtures.referenceDate })
+        var announced = 0
+        model.onSave = { _ in announced += 1 }
+        model.present(in: .inbox)
+        model.title = "Water the tomatoes"
+        model.projectID = P.garden.en
+        model.setDueDay(model.tomorrow)
+        model.priority = 2
+        let commandID = model.draft.commandID
+        let before = await repository.allTasks().count
+
+        #expect(await !model.save())
+        #expect(model.failure == .projectUnavailable)
+        #expect(model.isPresented && model.lastSaved == nil && announced == 0, "No success")
+        #expect(model.title == "Water the tomatoes" && model.projectID == P.garden.en)
+        #expect(model.due == .allDay(today.adding(days: 1)) && model.priority == 2)
+        #expect(store.draft?.title == "Water the tomatoes")
+        #expect(await repository.allTasks().count == before)
+
+        model.projectID = P.home.en
+        #expect(model.failure == nil, "Another target was chosen")
+        #expect(await model.save())
+        #expect(model.lastSaved?.id == commandID && announced == 1)
+        let saved = await repository.allTasks().filter { $0.title == "Water the tomatoes" }
+        #expect(saved.map(\.projectID) == [P.home.en])
+        #expect(saved.first?.due == .allDay(today.adding(days: 1)) && saved.first?.priority == 2)
+    }
+
     @Test("Saving while offline stores the task locally and closes")
     func offlineSave() async {
         let (model, _, run) = makeModel()

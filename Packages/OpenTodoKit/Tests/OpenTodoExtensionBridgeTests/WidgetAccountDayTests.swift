@@ -77,3 +77,49 @@ struct WidgetAccountDayTests {
         #expect(WidgetTodayContent.make(state: .signedOut, queued: [], now: referenceNow, calendar: calendar).dayStart == .midnight)
     }
 }
+
+// Audit 6 (A3): the Today widget's provider and its buttons read the app's state through
+// `SharedContainer.readState()`. The state of an account that signed out on this device is still
+// in the folder when the signed-out write failed; the provider then draws neutral content, a
+// single entry without a week of the account's titles, and a tap queues nothing for it.
+@Suite("Today widget: the account whose list it may show")
+struct WidgetAccountGenerationTests {
+    private let calendar = utcCalendar
+
+    /// A's list is in the folder, A signed out, and the signed-out state could not be written.
+    private func folderAfterFailedSignOut() throws -> TemporaryContainer {
+        let temporary = TemporaryContainer()
+        let container = temporary.container
+        try container.writeState(SharedContainerWidgetCleanupTests.state(of: "A"))
+        let published = try Data(contentsOf: container.stateFile)
+        try container.retire("A") { _ in true }
+        try published.write(to: container.stateFile)
+        return temporary
+    }
+
+    @Test("The provider draws one neutral entry, without A's titles or a week of A's entries")
+    func neutralTimeline() throws {
+        let temporary = try folderAfterFailedSignOut()
+        defer { temporary.cleanUp() }
+        let state = temporary.container.readState()
+        #expect(WidgetTodayContent.timelineDates(state: state, now: referenceNow, calendar: calendar).isEmpty)
+        let content = WidgetTodayContent.make(state: state, queued: [], now: referenceNow, calendar: calendar)
+        #expect(content.status == .signedOut)
+        #expect(content.rows.isEmpty)
+        #expect(content.account == nil, "No row link or button names A")
+        #expect(WidgetTodayContent.nextDayStart(state: state, now: referenceNow, calendar: calendar) == nil)
+    }
+
+    @Test("A tap on a row still on screen queues nothing for the account that signed out")
+    func buttonsQueueNothing() throws {
+        let temporary = try folderAfterFailedSignOut()
+        defer { temporary.cleanUp() }
+        let state = temporary.container.readState()
+        #expect(
+            WidgetCompletion.command(taskID: "a-1", drawnFor: "A", state: state, at: referenceNow)
+                == .failure(.notReady))
+        #expect(
+            WidgetCompletion.reopen(taskID: "a-1", drawnFor: "A", state: state, queued: [], at: referenceNow)
+                == .failure(.notReady))
+    }
+}

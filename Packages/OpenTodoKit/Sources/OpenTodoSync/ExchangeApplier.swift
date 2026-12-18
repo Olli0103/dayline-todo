@@ -13,6 +13,19 @@ struct ExchangePlan: Sendable {
     /// Values skipped while deriving rows of kinds this version added (``ExchangeApplier/catchUpRows(in:)``).
     var caughtUp: [SyncDiagnostic] = []
 
+    /// A response only identifies rejected operations. Check all available evidence before
+    /// treating the remaining sent IDs as acknowledged, including when a proxy replays a
+    /// pull-only response to a push. Equal-sized batches cannot be distinguished by counts.
+    func accountsForBatch(_ response: SyncResponse) -> Bool {
+        guard (0...sent.count).contains(response.applied),
+            (0...(sent.count - response.applied)).contains(response.duplicates),
+            response.rejected.count == sent.count - response.applied - response.duplicates
+        else { return false }
+        guard !response.rejected.isEmpty else { return true }
+        var remaining = Set(sent.map(\.id))
+        return response.rejected.allSatisfy { remaining.remove(OpID($0.id)) != nil }
+    }
+
     /// The features every request names (docs/sync.md v1.15.0, "Exchange"; docs/
     /// build-a-client.md, "Send the right features"): `clock_skew` (refused instead of
     /// clamped, then restamped), `invalid_ops` (one bad op refused alone), `backfill_ack`

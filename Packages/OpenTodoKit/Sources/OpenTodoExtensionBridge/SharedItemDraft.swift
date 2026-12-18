@@ -35,33 +35,49 @@ public struct SharedItems: Hashable, Sendable {
 ///   become one space. A title longer than ``maximumTitleLength`` is shortened at a word with
 ///   "…", and the whole text stays in the notes.
 /// - **Notes:** the shared text without the line used as the title, then each address on a
-///   line of its own (unless the text already contains it). At most ``maximumNotesBytes``.
+///   line of its own (unless the text already contains it).
 /// - A text that is only a web address counts as an address.
+/// - **Size (audit 7):** nothing is cut without the user. The server takes a title or a note
+///   of at most 64 KB as it is sent (``SyncValueSize``: quotes, backslashes and line breaks
+///   count twice). A draft over that, as shared or as edited, stays whole and says so
+///   (``fieldsTooLongToSync``); it cannot be saved until it is shortened on purpose
+///   (``shortenedToFit()``, which keeps the shared addresses) or edited, and it can be copied.
 public struct SharedTaskDraft: Hashable, Sendable {
     /// The longest title taken from shared text, in characters.
     public static let maximumTitleLength = 200
-    /// The longest notes, in UTF-8 bytes: the server keeps a note of at most 64 KB
-    /// (docs/server-contract.md, "Task fields").
+    /// The longest notes Services › New Task in Dayline keeps, in UTF-8 bytes
+    /// (``limitedNotes(_:)``). The Share sheet keeps its notes whole and checks them as they are
+    /// sent (``fieldsTooLongToSync``).
     public static let maximumNotesBytes = 64_000
 
     public var title: String
     public var notes: String?
+    /// The web addresses that were shared, in order: ``shortenedToFit()`` keeps them.
+    public var addresses: [URL]
 
-    public init(title: String, notes: String?) {
+    public init(title: String, notes: String?, addresses: [URL] = []) {
         self.title = title
         self.notes = notes
+        self.addresses = addresses
     }
 
-    /// The draft for `items`; `nil` when they hold neither text nor a web address.
+    /// The draft for `items`, its notes whole; `nil` when they hold neither text nor a web address.
     public init?(items: SharedItems) {
-        guard let (title, body) = Self.titleAndBody(of: items) else { return nil }
-        self.title = title
-        self.notes = body.isEmpty ? nil : Self.prefix(body, maximumUTF8Bytes: Self.maximumNotesBytes)
+        guard let contents = Self.contents(of: items) else { return nil }
+        self.title = contents.title
+        self.notes = contents.body.isEmpty ? nil : contents.body
+        self.addresses = contents.urls
     }
 
-    /// The title for `items` and the text for their notes, before the notes are cut to
-    /// ``maximumNotesBytes``; `nil` when they hold neither text nor a web address.
+    /// The title for `items` and the text for their notes; `nil` when they hold neither text
+    /// nor a web address.
     static func titleAndBody(of items: SharedItems) -> (title: String, body: String)? {
+        contents(of: items).map { ($0.title, $0.body) }
+    }
+
+    /// The title, the notes' text and the web addresses of `items`; `nil` when they hold
+    /// neither text nor a web address.
+    static func contents(of items: SharedItems) -> (title: String, body: String, urls: [URL])? {
         var urls: [URL] = []
         var texts: [String] = []
         func addURL(_ url: URL) {
@@ -87,8 +103,16 @@ public struct SharedTaskDraft: Hashable, Sendable {
         if let itemTitle = Self.oneLine(items.title ?? ""), !itemTitle.isEmpty, Self.webURL(fromText: itemTitle) == nil
         {
             (title, titleWasShortened) = Self.shortened(itemTitle)
-            // Safari repeats the page title as the content text: not again in the notes.
-            if texts.count == 1, Self.oneLine(texts[0]) == itemTitle { bodyLines = [] }
+            // Safari may repeat the page title as content. Keep one full copy whenever
+            // the displayed title is abbreviated, even if the host sent only metadata.
+            if titleWasShortened {
+                if !texts.contains(where: { Self.oneLine($0) == itemTitle }) {
+                    bodyLines.insert(itemTitle, at: 0)
+                    if bodyLines.count > 1 { bodyLines.insert("", at: 1) }
+                }
+            } else if texts.count == 1, Self.oneLine(texts[0]) == itemTitle {
+                bodyLines = []
+            }
         } else if let index = bodyLines.firstIndex(where: { !Self.isBlank($0) }) {
             (title, titleWasShortened) = Self.shortened(Self.oneLine(bodyLines[index]) ?? "")
             if !titleWasShortened { bodyLines.removeSubrange(...index) }
@@ -105,7 +129,7 @@ public struct SharedTaskDraft: Hashable, Sendable {
         if !missingURLs.isEmpty {
             body += (body.isEmpty ? "" : "\n\n") + missingURLs.joined(separator: "\n")
         }
-        return (title, body)
+        return (title, body, urls)
     }
 
     /// The draft as the app stores it (title and notes trimmed; empty notes are none).
@@ -114,8 +138,62 @@ public struct SharedTaskDraft: Hashable, Sendable {
         return TaskDraft(title: title, notes: notes?.isEmpty == false ? notes : nil)
     }
 
-    /// Can be saved: the title is not blank.
-    public var canSave: Bool { taskDraft.canSave }
+    /// The fields too long to sync as the app would store and send them, title first; empty
+    /// when the task reaches the server whole.
+    public var fieldsTooLongToSync: [TaskTextField] { taskDraft.fieldsTooLongToSync }
+
+    /// Can be saved: the title is not blank, and the title and the notes fit into what the
+    /// server takes (``fieldsTooLongToSync``).
+    public var canSave: Bool {
+        let task = taskDraft
+        return task.canSave && task.fieldsTooLongToSync.isEmpty
+    }
+
+    /// The draft with each text that is too long to sync shortened so it fits, when the user
+    /// chooses to (Shorten to Fit); a text that fits stays as it is.
+    ///
+    /// - The title becomes one line of at most ``maximumTitleLength`` characters, cut at a word
+    ///   with "…", as a title from shared text is.
+    /// - The notes keep their longest beginning of whole characters, and every shared address
+    ///   (``addresses``) that is no longer in it follows on a line of its own below.
+    ///
+    /// Shortened texts are trimmed, as they are saved.
+    public func shortenedToFit() -> SharedTaskDraft {
+        let task = taskDraft
+        var draft = self
+        if !SyncValueSize.fits(task.trimmedTitle) {
+            draft.title = Self.titleToFit(task.trimmedTitle)
+        }
+        if let notes = task.notes, !SyncValueSize.fits(notes) {
+            draft.notes = Self.notesToFit(notes, keeping: addresses)
+        }
+        return draft
+    }
+
+    static func titleToFit(_ title: String) -> String {
+        let (short, _) = shortened(oneLine(title) ?? "")
+        if SyncValueSize.fits(short) { return short }
+        // Characters of extreme size (a letter with thousands of accents): as many whole ones
+        // as fit, then "…".
+        let ellipsis = "…"
+        let room = SyncValueSize.maximumBytes - ellipsis.utf8.count
+        return SyncValueSize.longestFittingPrefix(of: short, maximumBytes: room) + ellipsis
+    }
+
+    static func notesToFit(_ notes: String, keeping addresses: [URL]) -> String {
+        // Never restore a link that the user removed while editing the imported draft.
+        let urls = addresses.map(\.absoluteString).filter { notes.contains($0) }
+        // Room for the addresses below the text: a blank line, then one address a line.
+        let room = urls.isEmpty ? 0 : SyncValueSize.encodedBytes(of: "\n\n" + urls.joined(separator: "\n")) - 2
+        var text = SyncValueSize.longestFittingPrefix(of: notes, maximumBytes: SyncValueSize.maximumBytes - room)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let missing = urls.filter { !text.contains($0) }
+        if !missing.isEmpty {
+            text += (text.isEmpty ? "" : "\n\n") + missing.joined(separator: "\n")
+        }
+        // Only addresses longer than a note can hold still need cutting.
+        return SyncValueSize.longestFittingPrefix(of: text)
+    }
 
     // MARK: - Text rules
 
@@ -204,16 +282,22 @@ public enum ShareSaveResult: Hashable, Sendable {
     case openAppFirst
     /// Nothing was queued: the title is blank.
     case titleMissing
+    /// Nothing was queued: these fields are too long to sync (audit 7,
+    /// ``SharedTaskDraft/fieldsTooLongToSync``). The sheet keeps the whole draft.
+    case tooLong([TaskTextField])
     /// Nothing was queued: another account is signed in now than the one the share sheet
     /// opened for (issue #60). A task written for one account's Inbox never goes to another's.
     case accountChanged
 }
 
 extension SharedContainer {
-    /// Where a shared task would go now.
+    /// Where a shared task would go now. An account that signed out on this device
+    /// (``isRetired(_:)``) is signed out here too, also while its last Today state is still
+    /// in the folder.
     public func shareDestination() -> ShareDestination {
         if let state = readState() {
-            return state.account.map(ShareDestination.inbox) ?? .signedOut
+            guard let account = state.account, !isRetired(account.id) else { return .signedOut }
+            return .inbox(account)
         }
         // No state at all: the app has never written one on this device, so nobody is signed in.
         return FileManager.default.fileExists(atPath: stateFile.path) ? .openAppFirst : .signedOut
@@ -221,7 +305,12 @@ extension SharedContainer {
 
     /// Queues `draft` as a new Inbox task for the account signed in now (read again here: the
     /// user may have signed out while the share sheet was open). The task's and the command's
-    /// IDs are generated here, so the app's intake recognises a repeat.
+    /// IDs are generated here, so the app's intake recognises a repeat. A draft too long to sync
+    /// is not queued (``ShareSaveResult/tooLong(_:)``); the account is checked first.
+    ///
+    /// Either the task is queued for good before a sign-out of the account looks at the queue
+    /// for the last time, or nothing is queued and the result is ``ShareSaveResult/notSignedIn``
+    /// (``SharedContainer/enqueue(_:)``, audit 1): the sheet then keeps the draft.
     /// - Parameter shownFor: the account the share sheet opened for (``shareDestination()``
     ///   then); when another one is signed in by now, nothing is queued. `nil` skips the check.
     public func queueSharedTask(
@@ -237,11 +326,31 @@ extension SharedContainer {
         if let shownFor, shownFor != account { return .accountChanged }
         let task = draft.taskDraft
         guard task.canSave else { return .titleMissing }
+        // Checked as the app sends it: a task queued here reaches the server whole.
+        let tooLong = task.fieldsTooLongToSync
+        guard tooLong.isEmpty else { return .tooLong(tooLong) }
         let command = ExtensionCommand(
             id: commandID, accountID: account.id,
             action: .create(taskID: taskID, title: task.trimmedTitle, notes: task.notes), issuedAt: date,
             source: .share)
-        try enqueue(command)
+        do {
+            try enqueue(command)
+        } catch SharedContainerError.accountSignedOut {
+            return .notSignedIn
+        }
         return .queued(command)
+    }
+}
+
+extension ExtensionCommand {
+    /// For a new task (``Action/create(taskID:title:notes:)``): the fields too long to sync,
+    /// title first, measured as the app's intake stores them (title and notes trimmed, empty
+    /// notes none). Empty for every other action and for a task that reaches the server whole.
+    ///
+    /// The Share sheet queues no such task since audit 7 (``SharedContainer/queueSharedTask(_:at:shownFor:taskID:commandID:)``),
+    /// but one queued by an earlier build can still wait in the folder.
+    public var fieldsTooLongToSync: [TaskTextField] {
+        guard case let .create(_, title, notes) = action else { return [] }
+        return SharedTaskDraft(title: title, notes: notes).fieldsTooLongToSync
     }
 }

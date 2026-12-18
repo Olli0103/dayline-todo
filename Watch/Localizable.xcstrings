@@ -225,6 +225,22 @@
         }
       }
     },
+    "Edit task" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe bearbeiten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit task"
+          }
+        }
+      }
+    },
     "For an account that's no longer signed in on your iPhone." : {
       "localizations" : {
         "de" : {
@@ -317,6 +333,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Not assigned yet"
+          }
+        }
+      }
+    },
+    "Not saved" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht gesichert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not saved"
           }
         }
       }
@@ -777,6 +809,22 @@
         }
       }
     },
+    "Try again or edit this draft. Closing may lose it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versuche es erneut oder ändere den Entwurf. Beim Schließen kann er verloren gehen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try again or edit this draft. Closing may lose it."
+          }
+        }
+      }
+    },
     "This task is no longer in Today" : {
       "localizations" : {
         "de" : {
@@ -821,6 +869,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Today at %@"
+          }
+        }
+      }
+    },
+    "Try Again" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut versuchen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Try Again"
           }
         }
       }

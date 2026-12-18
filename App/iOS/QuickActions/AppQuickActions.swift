@@ -32,6 +32,9 @@ final class AppQuickActions {
     /// once it is (a cold start).
     private var opensFeedbackWhenActive = false
     private var isStarted = false
+    /// Counts the calls of ``update()``: an update that reads the count while a later one
+    /// starts leaves the items to the later one.
+    private var updates = 0
     #if DEBUG
     /// Today's number on fixture data, for screenshots of the menu (`--quick-actions-fixture-count`).
     private var fixtureCount: Int?
@@ -65,18 +68,25 @@ final class AppQuickActions {
     }
 
     /// Writes the items as they are now: after the widgets' Today state changed, and on the
-    /// way to the background.
+    /// way to the background. Today's number is read from the shared folder off the main actor
+    /// (audit R7); of several updates under way, only the latest writes.
     func update() {
-        var count = AppExtensionLink.shared.todayCount()
-        #if DEBUG
-        count = count ?? fixtureCount
-        #endif
-        let items = HomeScreenQuickAction.items(
-            todayCount: count,
-            showsFeedback: HomeScreenQuickAction.showsFeedback(environment: environment, isDebugBuild: Self.isDebugBuild))
-        guard items != written else { return }
-        written = items
-        UIApplication.shared.shortcutItems = items.map { Self.shortcutItem($0) }
+        updates += 1
+        let update = updates
+        Task {
+            var count = await AppExtensionLink.shared.todayCount()
+            guard update == updates else { return }
+            #if DEBUG
+            count = count ?? fixtureCount
+            #endif
+            let items = HomeScreenQuickAction.items(
+                todayCount: count,
+                showsFeedback: HomeScreenQuickAction.showsFeedback(
+                    environment: environment, isDebugBuild: Self.isDebugBuild))
+            guard items != written else { return }
+            written = items
+            UIApplication.shared.shortcutItems = items.map { Self.shortcutItem($0) }
+        }
     }
 
     /// Follows a tapped item; `false` for an item the app didn't write.

@@ -195,12 +195,13 @@ struct MacTaskDetail: View {
             let isFormatted = mode.isFormatted
             let canEdit = mode.canEdit
             ZStack(alignment: .topLeading) {
-                TextField(
+                // The insertion point stays put when the stored note changes while it is
+                // edited, as in the title.
+                SelectionKeepingTextField(
                     text: $model.notesDraft,
                     // Notes are primary text and the empty field's prompt is secondary, so
                     // neither reads as the other (audit H-2).
-                    prompt: Text("Notes", tableName: "Mac").foregroundStyle(.secondaryText),
-                    axis: .vertical
+                    prompt: Text("Notes", tableName: "Mac").foregroundStyle(.secondaryText)
                 ) {
                     Text("Notes", tableName: "Mac")
                 }

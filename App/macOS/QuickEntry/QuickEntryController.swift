@@ -44,15 +44,21 @@ import SwiftUI
 ///   app" (`NSWindow.StyleMask.nonactivatingPanel`). It is made key without
 ///   activating OpenTodo, so typing goes to it while the app the user was in stays
 ///   active, and closing it leaves the keyboard focus there; the main window is not
-///   brought forward. The panel is titled (title bar hidden), because AppKit only lets
-///   titled windows become key by default (`NSWindow.canBecomeKey`: "true if the
-///   window's style mask includes the titled flag"), and because a titled window with
-///   OpenTodo as owner is what `screencapture -l <window id>` and UI tests find
-///   (ux-concept §8, F5). Panels hide when their app deactivates unless told otherwise
+///   brought forward. The borderless panel opts into keyboard focus (`canBecomeKey`).
+///   It keeps its window title and accessibility identifier for UI tests and window
+///   capture (ux-concept §8, F5). Panels hide when their app deactivates unless told otherwise
 ///   (`NSWindow.hidesOnDeactivate`: "the default value for NSPanel is true"), so it is
 ///   switched off: the panel is shown while another app is active. Hiding the app (⌘H)
 ///   hides every window that can hide (`NSWindow.canHide`), and the shortcut would then
 ///   show nothing until OpenTodo is unhidden; the panel doesn't hide (audit F-7).
+/// - **Screens** (U4, issue #47): the panel opens on the screen the user works on, inside
+///   its visible frame, and its content never grows past that frame: what doesn't fit
+///   scrolls (``QuickEntryPlacement``, ``QuickEntryRoom``). When its content grows, a
+///   display is disconnected or the Dock moves, it moves back inside a visible frame; when
+///   it is opened again from another screen, it moves there. Only its frame changes: what
+///   was typed, the focus and the field's undo stay.
+/// - **⌘Z** undoes the typing in the panel's text first, while there is typing to undo
+///   (``QuickEntryPanel``); with none, Edit › Undo acts as everywhere else.
 @MainActor
 final class QuickEntryController {
     static let shared = QuickEntryController()
@@ -92,7 +98,11 @@ final class QuickEntryController {
     var undoScope: RepositoryUndoScope? { session?.undoScope }
 
     private(set) var panel: NSPanel?
+    /// How large the panel's content may get on its screen (U4).
+    let room = QuickEntryRoom()
     private var resignKeyObserver: (any NSObjectProtocol)?
+    private var frameObservers: [any NSObjectProtocol] = []
+    private let screens: QuickEntryScreens
     private let bridge: QuickAddIntentBridge
     private let draftStore: @MainActor () -> any QuickAddDraftStore
     private var openedFrom: Source?
@@ -104,14 +114,22 @@ final class QuickEntryController {
     ///   - bridge: Says which repository is open, and when it changes.
     ///   - draftStore: The open account's Quick Entry draft, read when a session starts.
     ///   - shortcut: The global shortcut's model.
+    ///   - screens: The screens the panel goes on: the system's, or a test's.
     init(
         bridge: QuickAddIntentBridge, draftStore: @escaping @MainActor () -> any QuickAddDraftStore,
-        shortcut: QuickEntryShortcutModel
+        shortcut: QuickEntryShortcutModel, screens: QuickEntryScreens = .system
     ) {
         self.bridge = bridge
         self.draftStore = draftStore
         self.shortcut = shortcut
+        self.screens = screens
         bridge.onRepositoryChange = { [weak self] in self?.repositoryDidChange() }
+    }
+
+    isolated deinit {
+        let center = NotificationCenter.default
+        if let resignKeyObserver { center.removeObserver(resignKeyObserver) }
+        for observer in frameObservers { center.removeObserver(observer) }
     }
 
     private convenience init() {
@@ -127,8 +145,9 @@ final class QuickEntryController {
     }
 
     /// Shows the panel with the title focused, or brings it back if it is already
-    /// shown. `title` goes into the title, after anything already typed there, and `notes`
-    /// are attached to the task, after any attached already (Services).
+    /// shown, to the screen the user works on. `title` goes into the title, after anything
+    /// already typed there, and `notes` are attached to the task, after any attached already
+    /// (Services).
     func show(from source: Source, title: String? = nil, notes: QuickAddNotes? = nil) {
         Task { await present(from: source, title: title, notes: notes) }
     }
@@ -163,15 +182,20 @@ final class QuickEntryController {
 
         let panel = panel ?? makePanel()
         self.panel = panel
-        let wasVisible = panel.isVisible
-        if !wasVisible {
+        if panel.isVisible {
+            if content != shownContent { install(content, in: panel) }
+            // Shown already, perhaps on another screen or half off one: it comes to the
+            // screen the user works on, with what was typed.
+            keepReachable(panel, movingTo: screens.active())
+        } else {
             openedFrom = source
             openedAt = Date()
-        }
-        if !wasVisible || content != shownContent {
+            // The room first, so the content's first size already fits the screen.
+            let screen = screens.active() ?? screens.all().first
+            if let screen { fitRoom(to: screen) }
             // A fresh view each time, so the title gets the focus again.
             install(content, in: panel)
-            if !wasVisible { place(panel) }
+            place(panel, on: screen)
         }
         panel.makeKeyAndOrderFront(nil)
     }
@@ -266,11 +290,11 @@ final class QuickEntryController {
             hosting = hostingController(
                 // Outside the app's scenes nothing else sets it, and the When picker would
                 // read the placeholder's week start and tasks instead of the account's.
-                QuickEntryView(model: session.model, onClose: close)
+                QuickEntryView(model: session.model, room: room, onClose: close)
                     .environment(\.repository, session.repository))
         case .signIn:
             let openApp: @MainActor () -> Void = { [weak self] in self?.openApp() }
-            hosting = hostingController(QuickEntrySignInView(openApp: openApp, onClose: close))
+            hosting = hostingController(QuickEntrySignInView(room: room, openApp: openApp, onClose: close))
         }
         panel.contentViewController = hosting
         panel.setContentSize(hosting.view.fittingSize)
@@ -287,19 +311,16 @@ final class QuickEntryController {
     }
 
     private func makePanel() -> NSPanel {
-        let panel = NSPanel(
+        let panel = QuickEntryPanel(
             contentRect: NSRect(x: 0, y: 0, width: QuickEntryView.width, height: 160),
-            styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
+            // A hidden title bar still adds to the hosting controller's minimum
+            // window size. This panel has no chrome and uses its full frame.
+            styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true)
         panel.title = String(localized: "Quick Entry", table: "QuickEntry")
         panel.identifier = NSUserInterfaceItemIdentifier(Self.panelIdentifier)
         panel.setAccessibilityIdentifier(Self.panelIdentifier)
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            panel.standardWindowButton(button)?.isHidden = true
-        }
         panel.isFloatingPanel = true
         panel.level = .floating
         panel.becomesKeyOnlyIfNeeded = false
@@ -321,21 +342,69 @@ final class QuickEntryController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.session?.flushDraft() }
         }
+        // U4: content that grew (a long title, a failure, Services adding text while it is
+        // open) and screens that changed (a display disconnected, the Dock moved or
+        // resized) leave the panel inside a visible frame. A move alone (the user dragging it)
+        // doesn't: the user may put it where they like.
+        let center = NotificationCenter.default
+        frameObservers = [
+            center.addObserver(forName: NSWindow.didResizeNotification, object: panel, queue: .main) {
+                [weak self] _ in
+                MainActor.assumeIsolated { self?.screensDidChange() }
+            },
+            center.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.screensDidChange() }
+            },
+        ]
         return panel
     }
 
-    /// Centred, in the upper part of the screen the user is working on.
-    private func place(_ panel: NSPanel) {
-        guard let screen = NSScreen.main ?? NSScreen.screens.first else {
+    /// Centred, in the upper part of the screen the user is working on, inside its visible
+    /// frame (``QuickEntryPlacement/openingFrame(for:)``).
+    private func place(_ panel: NSPanel, on screen: QuickEntryScreen?) {
+        guard let screen else {
             panel.center()
             return
         }
-        let visible = screen.visibleFrame
-        let size = panel.frame.size
-        panel.setFrameOrigin(
-            NSPoint(
-                x: visible.midX - size.width / 2,
-                y: visible.maxY - visible.height * 0.22 - size.height))
+        panel.setFrame(screen.placement.openingFrame(for: panel.frame.size), display: false)
+    }
+
+    /// The panel's size or the screens changed: a shown panel stays where the user can
+    /// reach it (``keepReachable(_:movingTo:)``).
+    func screensDidChange() {
+        guard let panel else { return }
+        keepReachable(panel)
+    }
+
+    /// Keeps a shown panel where the user can reach it: on a screen that is still there,
+    /// inside that screen's visible frame, and on `target` when that is another screen (it
+    /// was opened again from there). Only its frame changes: its content stays, with what
+    /// was typed, the focus, the field's undo and an open "Discard this task?".
+    private func keepReachable(_ panel: NSPanel, movingTo target: QuickEntryScreen? = nil) {
+        guard panel.isVisible else { return }
+        let all = screens.all()
+        let current = QuickEntryPlacement.screen(for: panel.frame, among: all)
+        let frame: CGRect
+        if let current, target == nil || target == current {
+            fitRoom(to: current)
+            frame = current.placement.reachable(panel.frame)
+        } else if let screen = target ?? screens.active() ?? all.first {
+            // Another screen, or none shows the panel any more (its display is gone).
+            fitRoom(to: screen)
+            frame = screen.placement.openingFrame(for: panel.frame.size)
+        } else {
+            return
+        }
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
+    }
+
+    /// Lets the content grow as large as `screen` has room for. Set only on a change: each
+    /// setting updates the panel's views.
+    private func fitRoom(to screen: QuickEntryScreen) {
+        let size = screen.placement.maxSize
+        if room.maxSize != size { room.maxSize = size }
     }
 
     // MARK: - Repository and session
@@ -349,6 +418,51 @@ final class QuickEntryController {
     }
 }
 
+/// Quick Entry's panel, where ⌘Z and ⇧⌘Z undo and redo the typing first (U4): while the
+/// text that has the keyboard (the title) has typing to undo or redo, the keys act on it,
+/// as in any text field. Edit › Undo could otherwise choose a window's newer task change
+/// (``MacUndoMenu``), which is not in sight while the user types here. Without typing to
+/// undo, the keys go on to Edit › Undo as before.
+final class QuickEntryPanel: NSPanel {
+    // Borderless windows need to opt in to receiving keyboard input.
+    override var canBecomeKey: Bool { true }
+
+    /// What a key equivalent does to the typing.
+    enum TypingUndo: Equatable {
+        case undo
+        case redo
+
+        /// The action Edit › Undo and Redo send along the responder chain.
+        var selector: Selector {
+            switch self {
+            case .undo: Selector(("undo:"))
+            case .redo: Selector(("redo:"))
+            }
+        }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let action = Self.typingUndo(for: event), let text = firstResponder as? NSTextView, text.allowsUndo,
+            let manager = text.undoManager, action == .undo ? manager.canUndo : manager.canRedo,
+            text.tryToPerform(action.selector, with: self)
+        {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// ⌘Z undoes, ⇧⌘Z redoes; any other key or modifier is not about the typing.
+    static func typingUndo(for event: NSEvent) -> TypingUndo? {
+        guard event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "z" else { return nil }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        switch modifiers {
+        case .command: return .undo
+        case [.command, .shift]: return .redo
+        default: return nil
+        }
+    }
+}
+
 /// Remembers which app was active before OpenTodo, so closing a panel the App
 /// Shortcut opened can give the focus back to it.
 @MainActor
@@ -357,6 +471,10 @@ private final class ActivationTracker {
     private var beforeOpenTodo: NSRunningApplication?
     private var openTodoActivatedAt = Date.distantPast
     private var observer: (any NSObjectProtocol)?
+
+    isolated deinit {
+        if let observer { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+    }
 
     func start() {
         if let front = NSWorkspace.shared.frontmostApplication, front != .current {

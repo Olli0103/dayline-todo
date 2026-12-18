@@ -12,14 +12,23 @@ import WidgetKit
 /// - **Today state:** while a live account is open, its Today list is written to the
 ///   folder (``SharedTodayPublisher``) and the widgets reload when it changed. Like the
 ///   Watch's, it leaves out the tasks assigned to others while the lists do
-///   (``SharedTodayFeed``). Sign-out writes the signed-out state and empties the queue.
+///   (``SharedTodayFeed``). Sign-out writes the signed-out state and removes the account's
+///   commands; the sign-out question counted them and its confirmation retired the account
+///   in the folder already (``ExtensionSaves``, audit 1). Another account's commands stay.
+///   A write that fails is tried again when the app becomes active and after a background
+///   run, the sign-out's (``SharedTodayCleanup``) until the next account's list takes its
+///   place; meanwhile the widgets show nothing of the retired account (audit 6).
 /// - **Queue:** a completion queued by a widget, or a task saved from the share sheet, is
 ///   taken into the account's repository (``ExtensionCommandIntake``), which sends it like
 ///   any other change. Taken in when the account opens, when a scene becomes active, at
 ///   every background run and on the way to the background (issue #377), and at once when an extension tells the running app (a Darwin
 ///   notification).
-/// - **Open requests:** the New Task control asks the app to open Quick Add; taken when a
-///   scene becomes active.
+/// - **Open requests:** the New Task control asks the app to open Quick Add, through the
+///   folder or, when its intent runs in the app's process, directly
+///   (`AppGroup.openRequested`). Quick Add opens once a scene is active and the
+///   account's data is open, exactly once; a request waits while the data is still opening
+///   (the control launched the app) and is dropped while signed out (``QuickAddOpenRequests``,
+///   audit R4).
 ///
 /// Only ever started for a live account (`AppLaunchMode.sharesDataWithExtensions`):
 /// fixture data and the fake sign-in never read or write the shared folder, so demo tasks
@@ -28,62 +37,91 @@ import WidgetKit
 final class AppExtensionLink {
     static let shared = AppExtensionLink()
 
+    let shareReview = ShareReview()
+
     /// Set by the first ``follow(_:account:ledger:)``; `nil` before, and when the build has
     /// no App Group.
     private var container: SharedContainer?
     private var isFollowing = false
     private var publisher: SharedTodayPublisher?
+    /// The widgets' state while no account's list is published (sign-out, no repository).
+    private var cleanup: SharedTodayCleanup?
     private var publishing: Task<Void, Never>?
     /// The latest change of account, in order: the previous publisher stops before the
     /// folder is reset and before the next account's Today list is written.
     private var transition: Task<Void, Never>?
+    /// The account the folder follows now (``SharedAccount/id``): its sign-out removes its
+    /// commands only.
+    private var followedAccount: String?
     private var intake: ExtensionCommandIntake?
     /// The repository the publisher follows, for ``publishNow()``.
     private var repository: (any Repository)?
     private var isObserving = false
-    private var isActive = false
+    /// The New Task control's requests (audit R4).
+    private let quickAddRequests = QuickAddOpenRequests(open: { QuickAddIntentBridge.shared.requestQuickAdd() })
 
     private init() {}
+
+    /// Lets the New Task control's intent hand its request over directly when the system runs
+    /// it in the app's process (audit R4). From the app's `init()` on a live account
+    /// (`AppAccounts.connect()`), before the account's database is open and before
+    /// ``follow(_:account:ledger:)``: the request then waits for the account's data.
+    func receiveControlRequests() {
+        AppGroup.openRequested = { [quickAddRequests] request in quickAddRequests.deliver(request) }
+    }
 
     /// The open account's repository (`AppAccounts`, live mode only).
     ///
     /// - Parameters:
     ///   - repository: the open account's repository; `nil` while none is open.
     ///   - account: the signed-in account's ID; `nil` once signed out, which resets the folder
-    ///     (signed-out state, empty queue). While the account has no open repository (an
-    ///     account switch, a database that could not be opened) the widgets show the
-    ///     signed-out state and the queue is kept; the next account drops what is not its own.
+    ///     (signed-out state, the account's commands removed and the account retired; every
+    ///     command when no account was followed, a launch while signed out). While the
+    ///     account has no open repository (an account switch, a database that could not be
+    ///     opened) the widgets show the signed-out state and the queue is kept. A command of
+    ///     another account is removed by the next account's intake only once that account is
+    ///     retired, or once the widgets show the next account (``ExtensionCommandIntake``,
+    ///     audit 4); a late intake of the previous account removes nothing of the next one's.
+    ///     A signed-out state that could not be written stays to be written (audit 6).
     ///   - ledger: where the IDs of the commands taken in are kept
     ///     (`AccountDataFolder.extensionCommandLedger`).
     func follow(_ repository: (any Repository)?, account: String?, ledger: URL?) {
+        // Also without an App Group: the control's intent may hand its request over directly.
+        defer {
+            quickAddRequests.accountChanged(account == nil ? .signedOut : repository == nil ? .opening : .open)
+        }
         if !isFollowing {
             isFollowing = true
             container = AppGroup.container
+            quickAddRequests.use(container)
             // The shared folder holds the account's Today list: out of backups, like the
             // account's data (security review S07).
             container?.keepOutOfBackups(AccountManager.excludeFromBackupOnDisk)
             container?.protectExistingFiles()
+            cleanup = container.map {
+                SharedTodayCleanup(container: $0, reload: { AppExtensionLink.reloadWidgets() })
+            }
             observeQueue()
         }
         publishing?.cancel()
         publishing = nil
         intake = nil
+        shareReview.show(nil)
         self.repository = nil
-        guard let container else { return }
+        guard let container, let cleanup else { return }
         let previous = publisher
         publisher = nil
         let before = transition
+        let retiring = followedAccount
+        followedAccount = account
         guard let account, let repository else {
-            let signedOut = account == nil
+            let step: SharedTodayCleanup.Step = account == nil ? .signOut(retiring: retiring) : .hide
             transition = Task {
                 await before?.value
                 await previous?.stop()
-                if signedOut {
-                    try? container.reset()
-                } else {
-                    _ = try? container.writeState(.signedOut)
-                }
-                AppExtensionLink.reloadWidgets()
+                // Reloads the widgets also when the write failed: they read the folder
+                // again, and show nothing of a retired account (audit 6).
+                cleanup.run(step)
             }
             return
         }
@@ -98,6 +136,9 @@ final class AppExtensionLink {
         let started = Task {
             await before?.value
             await previous?.stop()
+            // From here on the account's own list replaces the folder's state: a sign-out
+            // cleanup that is still open is never written over it (audit 6).
+            cleanup.handOver()
         }
         transition = started
         publishing = Task {
@@ -107,25 +148,26 @@ final class AppExtensionLink {
         intake = ExtensionCommandIntake(
             container: container, accountID: account, repository: repository, ledgerFile: ledger)
         Task { await takeIn() }
-        // The New Task control opened the app before the account's database was open.
-        takeOpenRequest()
+        // A New Task request that waited for the account's database opens Quick Add now (the
+        // deferred `accountChanged`).
     }
 
-    /// The app's scene phase (`AppAccounts`). Becoming active takes in the queue and a
-    /// waiting New Task request.
+    /// The app's scene phase (`AppAccounts`). Becoming active writes the widgets' state again
+    /// when its last write failed, and takes in the queue and a waiting New Task request.
     func scenePhaseChanged(isActive: Bool) {
-        self.isActive = isActive
+        quickAddRequests.sceneChanged(isActive: isActive)
         guard isActive else { return }
+        retryWidgetState()
         Task { await takeIn() }
-        takeOpenRequest()
     }
 
-    /// Opens Quick Add for a fresh New Task request, while the app is in front and an
-    /// account is open; a request that finds the app signed out is dropped.
-    private func takeOpenRequest() {
-        guard isActive, let container else { return }
-        if container.takeOpenRequest(now: Date()) != nil, intake != nil {
-            QuickAddIntentBridge.shared.requestQuickAdd()
+    /// A write of the widgets' Today state that failed is tried again (audit 6): the open
+    /// account's latest list, or the signed-out state while no account's list is published.
+    /// Nothing, and no reload, when no write failed.
+    private func retryWidgetState() {
+        cleanup?.retryPending()
+        if let publisher {
+            Task { await publisher.retryPending() }
         }
     }
 
@@ -137,19 +179,38 @@ final class AppExtensionLink {
     func takeIn(sendsChanges: Bool = true) async {
         guard let intake else { return }
         let report = await intake.takeIn()
+        let draft = await intake.shareForReview
+        guard self.intake === intake else { return }
+        shareReview.show(draft)
         if report.hasChanges, sendsChanges {
             AppIntentBridge.shared.syncAfterWrite()
         }
+    }
+
+    /// Settings may be open in more than one window. Only the intake that presented
+    /// this share can replace its file, and only while it belongs to the live account.
+    func reviseShare(_ original: ExtensionCommand, with draft: SharedTaskDraft) async -> Bool {
+        guard let intake, followedAccount == original.accountID,
+            (try? await intake.reviseShare(original, with: draft)) == true,
+            self.intake === intake
+        else { return false }
+        shareReview.show(nil)
+        await takeIn()
+        return true
     }
 
     /// After a background sync (issue #377): writes the open account's Today list as it is
     /// now, without the publisher's usual wait (the app may be suspended before it). The
     /// publisher compares it with the stored state and reloads the Today widget (its
     /// `onChange`) only when what the widget shows changed, which saves WidgetKit's reload
-    /// budget. Nothing while no account is open: the signed-out state was written when the
-    /// account closed.
+    /// budget. While no account is open, only a signed-out state whose write failed when the
+    /// account closed is written again (audit 6).
     func publishNow() async {
-        guard let publisher, let repository, let ahead = await SharedTodayFeed.current(of: repository) else { return }
+        guard let publisher, let repository else {
+            cleanup?.retryPending()
+            return
+        }
+        guard let ahead = await SharedTodayFeed.current(of: repository) else { return }
         await publisher.publishNow(ahead)
     }
 
@@ -171,13 +232,13 @@ final class AppExtensionLink {
     }
 
     /// Today's open tasks as the Today widget counts them now, for the app icon's quick
-    /// actions (WP-24, ``HomeScreenQuickAction/todayCount(state:queued:now:calendar:)``):
-    /// `nil` while signed out, with nothing open, and before the link started, which it
-    /// never does on fixture data.
-    func todayCount(now: Date = Date()) -> Int? {
+    /// actions (WP-24, ``HomeScreenQuickAction/todayCount(in:now:calendar:)``): `nil` while
+    /// signed out, with nothing open, and before the link started, which it never does on
+    /// fixture data. The shared folder is read off the main actor, and only the widget's
+    /// completions, never a share (audit R7).
+    func todayCount(now: Date = Date()) async -> Int? {
         guard let container else { return nil }
-        return HomeScreenQuickAction.todayCount(
-            state: container.readState(), queued: container.queuedCommands(), now: now, calendar: .autoupdatingCurrent)
+        return await HomeScreenQuickAction.todayCount(in: container, now: now, calendar: .autoupdatingCurrent)
     }
 
     /// After the widgets' Today state changed (a new list, sign-out, another account).
@@ -206,7 +267,7 @@ final class AppExtensionLink {
 
     private func queueChanged() async {
         // The control's intent may run after the app became active (it opens the app first).
-        takeOpenRequest()
+        quickAddRequests.check()
         await takeIn()
     }
 }

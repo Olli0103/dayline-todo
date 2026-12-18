@@ -67,6 +67,36 @@ struct PhoneIntakeTests {
         #expect(transport.stages(of: "cmd-2") == [.received, .received])
     }
 
+    @Test("A dictated task under a new delivery ID is not performed again; it follows the first one (audit 2)")
+    func redeliveredDictation() async {
+        let bridge = makeBridge()
+        await bridge.receive(commandsEnvelope(dictate))
+        let again = WatchCommand.createFromDictation(
+            title: "Task b", taskID: "task-b", id: "cmd-2b", issuedAt: Times.at(1))
+        await bridge.receive(commandsEnvelope(again))
+        #expect(port.performedIDs == ["cmd-2"])
+        #expect(transport.stages(of: "cmd-2b") == [.received])
+        #expect(await bridge.knownCommandIDs == ["cmd-2", "cmd-2b"])
+
+        // Also after a restart: the ledger keeps which command the new ID follows.
+        port.setProgress(.synced, of: "cmd-2")
+        let restarted = makeBridge()
+        await restarted.refreshProgress()
+        #expect(transport.stages(of: "cmd-2") == [.received, .synced])
+        #expect(transport.stages(of: "cmd-2b") == [.received, .synced])
+        await restarted.receive(commandsEnvelope(again))
+        #expect(transport.stages(of: "cmd-2b") == [.received, .synced, .synced], "A status query")
+        #expect(port.performedIDs == ["cmd-2"])
+    }
+
+    @Test("Only a dictated task is found by its task ID; a completion of it is its own command")
+    func completionOfDictatedTask() async {
+        let bridge = makeBridge()
+        await bridge.receive(commandsEnvelope(dictate))
+        await bridge.receive(commandsEnvelope(.complete("task-b", id: "cmd-4", issuedAt: Times.at(3))))
+        #expect(port.performedIDs == ["cmd-2", "cmd-4"])
+    }
+
     @Test("Commands are performed in Watch order, whatever order the deliveries arrive in")
     func outOfOrderDelivery() async {
         let bridge = makeBridge()

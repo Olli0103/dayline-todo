@@ -73,16 +73,15 @@ public final class WatchTodayStore {
     }
 
     /// The store of the Watch app: queue and snapshot in Application Support
-    /// (`watch-outbox.json`, `watch-snapshot.json`). Falls back to memory when the
-    /// folder cannot be found, so the app still starts.
+    /// (`watch-outbox.json`, `watch-snapshot.json`). The app also starts when the folder cannot
+    /// be found, but nothing is then kept in memory as if saved (audit 3): the folder is looked
+    /// up again at every use (``LocatedFileWatchBridgeStorage``), the queue counts as not
+    /// readable until then, and a dictated task is not taken (``WatchCaptureRefusal/notSaved``).
     public static func applicationSupport(calendar: Calendar = .autoupdatingCurrent) -> WatchTodayStore {
-        let outbox =
-            (try? FileWatchBridgeStorage.applicationSupport(named: "watch-outbox.json"))
-            .map { WatchCommandOutbox(storage: $0) } ?? .inMemory()
-        let snapshotStorage: any WatchBridgeStorage =
-            (try? FileWatchBridgeStorage.applicationSupport(named: "watch-snapshot.json"))
-            ?? InMemoryWatchBridgeStorage()
-        return WatchTodayStore(outbox: outbox, snapshotStorage: snapshotStorage, calendar: calendar)
+        let queue = LocatedFileWatchBridgeStorage.applicationSupport(named: "watch-outbox.json")
+        let snapshot = LocatedFileWatchBridgeStorage.applicationSupport(named: "watch-snapshot.json")
+        return WatchTodayStore(
+            outbox: WatchCommandOutbox(storage: queue), snapshotStorage: snapshot, calendar: calendar)
     }
 
     /// A store that keeps nothing on disk (previews, the prototype, tests).
@@ -145,6 +144,11 @@ public final class WatchTodayStore {
     ///
     /// A message of another schema version changes nothing but ``phoneCompatibility``:
     /// the last compatible snapshot stays on screen and the changes stay queued.
+    ///
+    /// An ack changes only the change whose current delivery it names, and only while that
+    /// change is for the account the iPhone app has open. An ack of an account a dictated task
+    /// went to before names that delivery's ID, not the current one (audit 2), so it changes
+    /// nothing, whatever channel brings it and however late.
     @discardableResult
     public func receive(_ inbound: WatchInbound) -> Bool {
         recoverQueue()
@@ -185,7 +189,7 @@ public final class WatchTodayStore {
     public func complete(_ taskID: TaskID) -> Bool {
         recoverQueue()
         guard let key = phoneAccount.key, !isUnassigned(taskID) else { return false }
-        return outbox.submit(.complete(taskID, issuedAt: now(), accountKey: key))
+        return outbox.submit(.complete(taskID, issuedAt: now(), accountKey: key)) != .duplicate
     }
 
     /// Queues completing a task from the Complete button of a reminder notification, when
@@ -213,11 +217,12 @@ public final class WatchTodayStore {
     public func uncomplete(_ taskID: TaskID) -> Bool {
         recoverQueue()
         guard let key = phoneAccount.key, !isUnassigned(taskID) else { return false }
-        return outbox.submit(.uncomplete(taskID, issuedAt: now(), accountKey: key))
+        return outbox.submit(.uncomplete(taskID, issuedAt: now(), accountKey: key)) != .duplicate
     }
 
     /// Queues a dictated task for the Inbox, trimmed. Returns `false` and queues
-    /// nothing for a blank title, or while the iPhone app is signed out.
+    /// nothing for a blank title, while the iPhone app is signed out, or when it cannot be
+    /// saved on the Watch.
     @discardableResult
     public func addFromDictation(_ title: String) -> Bool {
         addFromDictation(WatchDictation(line: title))
@@ -236,15 +241,21 @@ public final class WatchTodayStore {
         capture(dictation, startedFor: phoneAccount) == nil
     }
 
-    /// Queues a reviewed dictation for the Inbox, or says why it cannot be.
+    /// Queues a reviewed dictation for the Inbox, or says why it cannot be. `nil` only once the
+    /// task is saved on the Watch: it is sent from then on, and survives the app stopping.
     ///
     /// - Parameter account: ``phoneAccount`` when the user began. The task is for that account
     ///   only while it is still the one open. Otherwise it is for none yet and stays on the
     ///   Watch until the user adds it to an account (``WatchTodayContent/assignmentOffer``) or
     ///   deletes it: begun before the Watch knew an account, or for an account the iPhone left
     ///   meanwhile, by a sign-out or a switch (audit G-12; words spoken are never dropped).
-    ///   Refused only when there was no account from start to end: begun and saved while
+    ///   Refused when there was no account from start to end: begun and saved while
     ///   the iPhone app is signed out.
+    ///
+    /// When the Watch cannot save it (a failed write, a folder that cannot be found, a queue
+    /// that cannot be read nor moved aside), nothing is queued or sent and it is refused as
+    /// ``WatchCaptureRefusal/notSaved`` (audit 3): the words stay with the user, who can try
+    /// again. The next try is the same task, under the same IDs (``unsavedCapture``).
     public func capture(_ dictation: WatchDictation, startedFor account: WatchPhoneAccount) -> WatchCaptureRefusal? {
         recoverQueue()
         if account == .signedOut, !acceptsChanges { return .signedOut }
@@ -252,10 +263,30 @@ public final class WatchTodayStore {
         guard draft.canSave else { return .blank }
         guard WatchSchema.permitsTitle(draft.trimmedTitle) else { return .tooLong }
         let key = account.key.flatMap { $0 == phoneAccount.key ? $0 : nil }
-        outbox.submit(
-            .createFromDictation(
-                title: draft.trimmedTitle, issuedAt: now(), accountKey: key, recognised: dictation.recognised))
-        return nil
+        let id = unsavedCapture ?? WatchCaptureID()
+        let command = WatchCommand.createFromDictation(
+            title: draft.trimmedTitle, taskID: id.taskID, id: id.commandID, issuedAt: now(), accountKey: key,
+            recognised: dictation.recognised)
+        switch outbox.submit(command, requiresSaving: true) {
+        case .saved, .duplicate:
+            // A duplicate is this very task, queued already: saved by a try whose result was
+            // not seen, or read back from disk. Never a second change.
+            unsavedCapture = nil
+            return nil
+        case .notSaved, .memoryOnly:
+            unsavedCapture = id
+            return .notSaved
+        }
+    }
+
+    /// The IDs of the last dictated task that could not be saved (audit 3). It was never queued
+    /// or sent, so the next try takes them again: a retry, with the same or changed words, is the
+    /// same task and the same delivery (audit 2). Cleared on success or dismissal.
+    private(set) var unsavedCapture: WatchCaptureID?
+
+    /// A new sheet starts a new task, even if the previous write had an uncertain outcome.
+    public func endCapture() {
+        unsavedCapture = nil
     }
 
     // MARK: - Unassigned captures
@@ -265,7 +296,9 @@ public final class WatchTodayStore {
     }
 
     /// The user agreed to `offer`: its tasks become changes for that account and are sent like
-    /// any other. `false`, and nothing changes, when another account is open by now or none.
+    /// any other, each under its delivery ID for that account (a new one when it was handed out
+    /// for another account before, audit 2; ``WatchCommandQueue/assign(_:toAccount:now:newID:)``).
+    /// `false`, and nothing changes, when another account is open by now or none.
     @discardableResult
     public func assign(_ offer: WatchAssignmentOffer) -> Bool {
         guard let key = phoneAccount.key, key == offer.accountKey else { return false }
@@ -384,4 +417,20 @@ public enum WatchCaptureRefusal: Hashable, Sendable {
     /// The iPhone app was signed out when the user began and still is: there is no account
     /// to add it to.
     case signedOut
+    /// The Watch could not save it (audit 3): nothing was queued or sent. The words stay on
+    /// screen to try again, change or cancel. Nothing promises them after the app stops.
+    case notSaved
+}
+
+/// One dictated task across tries to save it (audit 3): the task it creates, the logical
+/// capture, and the command ID of its first delivery (audit 2). A retry after a failed save
+/// uses both again (``WatchTodayStore/unsavedCapture``).
+struct WatchCaptureID: Hashable, Sendable {
+    let taskID: TaskID
+    let commandID: CommandID
+
+    init(taskID: TaskID = .generate(), commandID: CommandID = .generate()) {
+        self.taskID = taskID
+        self.commandID = commandID
+    }
 }

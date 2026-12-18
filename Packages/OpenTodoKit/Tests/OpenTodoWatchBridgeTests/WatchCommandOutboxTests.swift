@@ -18,8 +18,8 @@ struct WatchCommandOutboxTests {
         let command = WatchCommand.complete("task-a", id: "cmd-1", issuedAt: Times.now)
         do {
             let outbox = makeOutbox(storage)
-            #expect(outbox.submit(command))
-            #expect(!outbox.submit(command))
+            #expect(outbox.submit(command) == .saved)
+            #expect(outbox.submit(command) == .duplicate)
             let delivery = try #require(outbox.delivery(isPhoneReachable: false, force: true))
             #expect(delivery.commands == [command])
         }
@@ -73,7 +73,7 @@ struct WatchCommandOutboxTests {
         let storage = InMemoryWatchBridgeStorage()
         let outbox = makeOutbox(storage)
         storage.setSaveFailure(TestFailure.diskFull)
-        outbox.submit(.complete("task-a", id: "cmd-1", issuedAt: Times.now))
+        #expect(outbox.submit(.complete("task-a", id: "cmd-1", issuedAt: Times.now)) == .memoryOnly)
         #expect(!outbox.isPersisted)
         #expect(outbox.queue.changes.count == 1)
         storage.setSaveFailure(nil)

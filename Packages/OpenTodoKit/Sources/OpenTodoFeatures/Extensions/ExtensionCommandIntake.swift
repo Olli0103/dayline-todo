@@ -7,16 +7,20 @@ import OpenTodoRepository
 public struct ExtensionIntakeReport: Hashable, Sendable {
     /// Commands stored in the account's database now (to be sent with the next sync).
     public var stored: [CommandID] = []
-    /// Completions whose task was stored but not every open subtask (issue #37): the
-    /// command stays queued, and a later intake completes only the subtasks still open.
+    /// Completions whose task was stored but not every subtask of its plan (issue #37,
+    /// audit 4): the command stays queued, and a later intake stores only what the plan
+    /// still has to store.
     public var partiallyStored: [CommandID] = []
     /// Commands taken in before (a repeated intake after a crash): removed, nothing written.
     public var alreadyTakenIn: [CommandID] = []
     /// Commands that can never be applied (another account's, an unknown or repeating task,
     /// an empty title): removed, nothing written.
     public var dropped: [CommandID] = []
-    /// `true` when the intake stopped at a command it could not store (the database could
-    /// not be written); that command and the ones after it stay queued for the next intake.
+    /// Old shares that need a shorter title or note. They remain queued for editing.
+    public var needsEditing: [CommandID] = []
+    /// `true` when the intake stopped at a command it could not store (the database or the
+    /// ledger could not be written, or the ledger could not be read); that command and the
+    /// ones after it stay queued for the next intake.
     public var stoppedEarly = false
 
     public init() {}
@@ -29,12 +33,15 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
 /// extensions"): takes in the commands that the widget (a completion, or the reopen of one,
 /// audit G-3) and the Share extension (a new task) queued in the App Group folder and
 /// performs them on the account's repository, so they are stored, synced and undone like
-/// any other change. An extension never sends anything.
+/// any other change. An extension never sends anything. The widget's commands and the shares
+/// are kept in two folders (audit R7); the intake reads both as one queue, in order, and moves
+/// an earlier build's widget completions out of the shares' folder
+/// (``SharedContainer/moveLegacyCompletions()``).
 ///
 /// **Exactly once.** Each queued command becomes a ``Command`` with the queued command's ID
-/// (for a completion, the task's own command; its subtasks' commands get new IDs). The
-/// order per command is: perform, record its ID in the account's ledger (on disk, in the
-/// account's data folder), remove the file. So:
+/// (for a completion, the task's own command; its subtasks' commands get IDs of their own).
+/// The order per command is: perform, record its ID in the account's ledger (on disk, in
+/// the account's data folder), remove the file. So:
 /// - a command taken in before is recognised by the ledger and only its file is removed;
 /// - should the app stop between performing and recording, the repository recognises the
 ///   repeated command ID while its ops are queued, a created task by its task ID (generated
@@ -42,19 +49,36 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
 ///   (audit G-3) by the task being open already;
 /// - a command that could not be stored stays queued, and so do the ones after it, so the
 ///   commands are applied in the order they were made;
-/// - a completion whose task was stored but not every subtask stays queued and is marked
-///   in the ledger (``ExtensionCommandLedger/unfinished``): the next intake, also after a
-///   restart, completes only the subtasks still open, and none once the task was reopened.
+/// - the ledger lists only commands taken in completely, and the file goes only after the
+///   ledger on disk lists it (audit 1): the sign-out question finds every save in one of them.
 ///
-/// **Only the open account.** A command queued for another account is dropped (the account
-/// signed out meanwhile, or another one signed in): nothing is kept for a later account,
-/// as with Siri. The app runs no intake while signed out; sign-out empties the queue.
+/// **A completion with subtasks** (audit 4) is more than one write. Before the first one,
+/// its plan is written to the ledger (``ExtensionCompletionPlan``): the task's completion
+/// under the queued command's ID, then those of the subtasks open then, each with an ID of
+/// its own. Without the plan on disk nothing is written. Until every completion of the plan
+/// is stored, the command stays queued, and every later intake, also after a restart, goes
+/// on with that plan: a completion the repository knows by its ID was stored before (and
+/// may have been undone since), so it is never written twice; a subtask added since is not
+/// in the plan, one completed, deleted or moved away since is left as it is, and so is
+/// every subtask once the task was reopened, or once the account keeps open subtasks
+/// (``Repository/keepsOpenSubtasks()``, as set now).
+///
+/// **Only the open account.** A command of another account is never taken in. It is removed
+/// once nobody can take it in: its account signed out on this device (``SharedContainer/isRetired(_:)``),
+/// or the widgets show this intake's account (an account ID is never signed in again).
+/// An intake whose account signed out stops (audit 1): one still running after a sign-out or
+/// an account switch never takes the next account's saves away. The app runs no intake while
+/// signed out; sign-out removes the account's commands.
 public actor ExtensionCommandIntake {
     private let container: SharedContainer
     private let accountID: String
     private let repository: any Repository
     private let ledgerFile: URL?
     private var ledger: ExtensionCommandLedger
+    /// `false` while the ledger file is there but could not be read (data protection, an I/O
+    /// error): nothing is taken in then, and the file, which may hold plans and the IDs taken
+    /// in, is never replaced.
+    private var hasReadLedger: Bool
     private let now: @Sendable () -> Date
     private var isRunning = false
     private var runAgain = false
@@ -76,9 +100,17 @@ public actor ExtensionCommandIntake {
         self.repository = repository
         self.ledgerFile = ledgerFile
         self.now = now
-        var ledger = ledgerFile.flatMap(ExtensionCommandLedger.load(from:)) ?? ExtensionCommandLedger()
+        var ledger = ExtensionCommandLedger()
+        var hasReadLedger = true
+        switch ledgerFile.map(ExtensionCommandLedger.read(from:)) {
+        case let .loaded(stored)?: ledger = stored
+        case .unreadable?: hasReadLedger = false
+        // A damaged file can never be read: it is replaced, as before.
+        case .missing?, .damaged?, nil: break
+        }
         ledger.prune(now: now())
         self.ledger = ledger
+        self.hasReadLedger = hasReadLedger
     }
 
     /// Takes in every queued command, oldest first, and returns once they are stored (or the
@@ -112,59 +144,120 @@ public actor ExtensionCommandIntake {
     /// The IDs of every command taken in, oldest first (tests, diagnostics).
     public var takenInCommandIDs: [CommandID] { ledger.entries.map(\.id) }
 
+    /// Only the oldest draft is presented. A successful edit starts another pass.
+    /// Keep the text out of the report, which is also used for diagnostics.
+    public private(set) var shareForReview: ExtensionCommand?
+
+    public func reviseShare(_ original: ExtensionCommand, with draft: SharedTaskDraft) throws -> Bool {
+        guard shareForReview == original,
+            try container.reviseShare(original, for: accountID, with: draft)
+        else { return false }
+        shareForReview = nil
+        return true
+    }
+
     /// A call came while an intake ran: the running intake takes one more pass (tests).
     var hasFollowUpPass: Bool { runAgain }
 
     private func pass(into report: inout ExtensionIntakeReport) async {
-        for command in container.queuedCommands() {
+        shareForReview = nil
+        report.needsEditing.removeAll()
+        guard readLedgerIfNeeded() else {
+            report.stoppedEarly = true
+            return
+        }
+        // An earlier build's widget completions leave the shares' folder, so the widget never
+        // has to open a share again (audit R7). Once done, this reads one small file; a move
+        // that could not finish is tried again by the next pass. Nothing is taken in twice:
+        // both folders are one queue.
+        container.moveLegacyCompletions()
+        let queued = container.queuedCommands()
+        // The account whose list the widgets show, read once and after the queue: whatever
+        // the queue holds was queued before they showed it (audit 1).
+        var shownAccount: String?
+        var hasReadShownAccount = false
+        for command in queued {
+            // Signed out (or switched) while this intake ran: nothing more, not even another
+            // account's command is touched (audit 1).
+            guard !container.isRetired(accountID) else { return }
+            guard command.accountID == accountID else {
+                if !hasReadShownAccount {
+                    shownAccount = container.readState()?.account?.id
+                    hasReadShownAccount = true
+                }
+                if container.isRetired(command.accountID) || shownAccount == accountID {
+                    container.removeCommand(ifMatching: command)
+                    report.dropped.append(command.id)
+                }
+                continue
+            }
             if ledger.contains(command.id) {
-                container.removeCommand(command.id)
+                // Only once the ledger on disk knows it (a write that failed before): the
+                // sign-out question finds every save in the queue or in that file (audit 1).
+                if persistLedger() { container.removeCommand(ifMatching: command) }
                 report.alreadyTakenIn.append(command.id)
                 continue
             }
-            guard command.accountID == accountID else {
-                container.removeCommand(command.id)
-                report.dropped.append(command.id)
-                continue
-            }
-            switch await perform(command) {
+            let outcome = await perform(command)
+            guard !container.isRetired(accountID) else { return }
+            switch outcome {
+            case .needsEditing:
+                // Never discard an older share as refused or block unrelated saves.
+                if shareForReview == nil { shareForReview = command }
+                report.needsEditing.append(command.id)
             case .stored:
                 // No suspension from here to the removal: the ledger is on disk before the
-                // file goes.
+                // file goes, and the file stays when it could not be written.
                 ledger.record(command.id, at: now())
-                persistLedger()
-                container.removeCommand(command.id)
+                if persistLedger() { container.removeCommand(ifMatching: command) }
                 report.stored.append(command.id)
             case .nothingToDo:
                 ledger.record(command.id, at: now())
-                persistLedger()
-                container.removeCommand(command.id)
+                if persistLedger() { container.removeCommand(ifMatching: command) }
                 report.alreadyTakenIn.append(command.id)
             case .refused:
-                if ledger.isUnfinished(command.id) {
-                    ledger.forgetUnfinished(command.id)
-                    persistLedger()
-                }
-                container.removeCommand(command.id)
+                if ledger.forgetPlan(command.id) { persistLedger() }
+                container.removeCommand(ifMatching: command)
                 report.dropped.append(command.id)
-            case let .partiallyStored(failed):
+            case .partiallyStored:
                 // The task's own completion is stored, in order with the commands after it;
-                // the file stays for the subtasks still to store.
-                ledger.markUnfinished(command.id, failed: failed)
-                persistLedger()
+                // the file stays for what its plan still has to store.
                 report.partiallyStored.append(command.id)
             case .notStored:
                 report.stoppedEarly = true
                 return
             }
         }
+        forgetPlansOfRemovedCommands()
+    }
+
+    /// Reads the ledger file again when it could not be read before.
+    /// - Returns: `false` while it still cannot be read.
+    private func readLedgerIfNeeded() -> Bool {
+        guard !hasReadLedger, let ledgerFile else { return true }
+        switch ExtensionCommandLedger.read(from: ledgerFile) {
+        case .unreadable: return false
+        case let .loaded(stored): ledger = stored
+        case .missing, .damaged: ledger = ExtensionCommandLedger()
+        }
+        ledger.prune(now: now())
+        hasReadLedger = true
+        return true
+    }
+
+    /// Forgets the plans of commands no longer queued (a widget withdrew a completion that was
+    /// partly stored, audit G-3); only when the queue could be read.
+    private func forgetPlansOfRemovedCommands() {
+        guard ledger.hasPlans, let queued = container.queuedCommandIDs(for: accountID) else { return }
+        if ledger.keepPlans(of: queued) { persistLedger() }
     }
 
     private enum Outcome {
         case stored
-        /// The task's completion was stored, but a subtask's could not be; try that again
-        /// later.
-        case partiallyStored([TaskID])
+        case needsEditing
+        /// The task's completion was stored, but not every subtask's of its plan; a later
+        /// intake goes on with the plan.
+        case partiallyStored
         /// The change is there already (an earlier intake that stopped before the ledger
         /// was written).
         case nothingToDo
@@ -183,11 +276,13 @@ public actor ExtensionCommandIntake {
         case let .create(taskID, title, notes):
             let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines)
             let draft = TaskDraft(title: title, notes: trimmedNotes?.isEmpty == false ? trimmedNotes : nil)
-            guard draft.canSave, taskID.isWellFormed else { return .refused }
-            let task = TaskItem(draft: draft, id: taskID, createdAt: command.issuedAt)
+            guard taskID.isWellFormed else { return .refused }
             do {
                 // Created by an earlier intake (the ID was generated in the extension).
                 if try await repository.currentTask(taskID) != nil { return .nothingToDo }
+                if command.source == .share, !draft.fieldsTooLongToSync.isEmpty { return .needsEditing }
+                guard draft.canSave else { return .refused }
+                let task = TaskItem(draft: draft, id: taskID, createdAt: command.issuedAt)
                 try await repository.perform(.create(id: command.id, task: task))
                 return .stored
             } catch CommandError.taskAlreadyExists(_) {
@@ -203,55 +298,204 @@ public actor ExtensionCommandIntake {
     /// Completes the task as a list does (with its open subtasks unless the account keeps
     /// them, ``SubtreeCompletion``); the task's own command carries `commandID`.
     ///
-    /// A command marked unfinished (an earlier intake stored the task but not every
-    /// subtask) completes only the subtasks still open, as the account's setting says now;
-    /// once the task was reopened meanwhile (Undo), nothing more.
+    /// More than one write goes by a plan on disk (audit 4): written before the first change,
+    /// or nothing changes. A command with a plan (an earlier intake stored part of it, or
+    /// stopped) goes on with that plan (``carryOut(_:resuming:)``).
     private func complete(_ taskID: TaskID, commandID: CommandID, at date: Date) async -> Outcome {
+        if let plan = ledger.plan(commandID), plan.taskID == taskID {
+            return await carryOut(plan, resuming: true)
+        }
         let stored: TaskItem?
         // A task that cannot be read now is not gone: the command stays queued.
         do { stored = try await repository.currentTask(taskID) } catch { return .notStored }
         guard let task = stored, !task.isDeleted else { return .refused }
-        let resumes = ledger.isUnfinished(commandID)
-        if resumes != task.isCompleted { return .nothingToDo }
+        if let failed = ledger.legacyUnfinished(commandID) {
+            return await resumeLegacy(task, commandID: commandID, at: date, failed: failed)
+        }
+        if task.isCompleted { return .nothingToDo }
         // The widget queues task completions. A series needs an occurrence action.
         guard !task.isRecurring, task.canChangeCompletion else { return .refused }
-        let subtasks: [Command]
-        if resumes {
-            let keeps = await repository.currentKeepsOpenSubtasks()
-            guard let subtree = try? await repository.subtree(of: task.id) else { return .notStored }
-            // Never complete a new or deliberately reopened sibling on a later delivery.
-            let failed = ledger.unfinished?[commandID] ?? []
-            subtasks = Array(SubtreeCompletion.commands(
-                completing: task, at: date, subtree: subtree.filter { failed.contains($0.id) }, keepsOpenSubtasks: keeps
-            ).dropFirst())
-        } else {
-            guard
-                let commands = try? await SubtreeCompletion.commands(
-                    completing: task, at: date, repository: repository),
-                !commands.isEmpty
-            else { return .notStored }
-            do {
-                try await repository.perform(.complete(task, at: date, id: commandID))
-            } catch is CommandError {
-                return .refused
-            } catch {
-                return .notStored
+        guard
+            let commands = try? await SubtreeCompletion.commands(completing: task, at: date, repository: repository),
+            !commands.isEmpty
+        else { return .notStored }
+        let own = Command.complete(task, at: date, id: commandID)
+        guard commands.count > 1 else {
+            // One write: stored whole or not at all.
+            switch await write(own) {
+            case .stored: return .stored
+            case .superseded: return .nothingToDo
+            case .refused: return .refused
+            case .failed: return .notStored
             }
-            subtasks = Array(commands.dropFirst())
+        }
+        return await start(ExtensionCompletionPlan(completions: [own] + commands.dropFirst()))
+    }
+
+    /// A completion an earlier build stored with the subtasks still to do (issue #37,
+    /// ``ExtensionCommandLedger/legacyUnfinished(_:)``): planned now, with the task's own
+    /// completion stored, and carried out like any plan.
+    private func resumeLegacy(_ task: TaskItem, commandID: CommandID, at date: Date, failed: Set<TaskID>) async
+        -> Outcome
+    {
+        // Reopened (Undo) before the retry: nothing more.
+        guard task.isCompleted else { return .nothingToDo }
+        guard let subtree = try? await repository.subtree(of: task.id) else { return .notStored }
+        let subtasks = SubtreeCompletion.commands(
+            completing: task, at: date, subtree: subtree.filter { failed.contains($0.id) }, keepsOpenSubtasks: false
+        ).dropFirst()
+        var plan = ExtensionCompletionPlan(completions: [.complete(task, at: date, id: commandID)] + subtasks)
+        plan.settle(commandID)
+        return await start(plan, resuming: true)
+    }
+
+    /// Writes `plan` to the ledger, then carries it out; nothing is changed when the ledger
+    /// cannot be written.
+    private func start(_ plan: ExtensionCompletionPlan, resuming: Bool = false) async -> Outcome {
+        var plan = plan
+        do {
+            plan.revisions = try await repository.completionRevisions(of: plan.completions.map(\.taskID))
+        } catch {
+            return .notStored
+        }
+        let before = ledger
+        ledger.setPlan(plan)
+        guard persistLedger() else {
+            ledger = before
+            return .notStored
+        }
+        return await carryOut(plan, resuming: resuming)
+    }
+
+    /// Stores what `plan` still has to store, in its order: the task's own completion, then
+    /// the subtasks'.
+    ///
+    /// - Parameter resuming: the plan was made before (a former intake, also before a
+    ///   restart, or a legacy one). Each completion is then looked at first: one the
+    ///   repository knows by its ID was stored before and is never written again (it may
+    ///   have been undone since); a subtask completed, deleted or moved away since is left as
+    ///   it is; once the task is open again, or the account keeps open subtasks now, no
+    ///   subtask is completed.
+    /// - Returns: ``Outcome/stored`` or ``Outcome/nothingToDo`` once the plan is done (the
+    ///   caller then records the command, which forgets the plan); ``Outcome/partiallyStored``
+    ///   when a subtask could not be stored now (its progress is in the ledger).
+    private func carryOut(_ plan: ExtensionCompletionPlan, resuming: Bool) async -> Outcome {
+        var plan = plan
+        var wrote = false
+        guard let own = plan.completions.first else { return .nothingToDo }
+        if !plan.isSettled(own.id) {
+            if resuming {
+                guard let known = await knows(own.id) else { return .notStored }
+                if known {
+                    plan.settle(own.id)
+                } else {
+                    let current: TaskItem?
+                    do { current = try await repository.currentTask(own.taskID) } catch { return .notStored }
+                    guard let current, !current.isDeleted else { return .refused }
+                    // Completed elsewhere before any of the plan was stored: as without a plan.
+                    if current.isCompleted { return .nothingToDo }
+                }
+            }
+            if !plan.isSettled(own.id) {
+                switch await write(own, expected: plan.revisions?[own.taskID]) {
+                case .superseded: return .nothingToDo
+                case .stored: wrote = true
+                case .refused: return .refused
+                case .failed: return .notStored
+                }
+                plan.settle(own.id)
+            }
+        }
+        var remaining = plan.completions.dropFirst().filter { !plan.isSettled($0.id) }
+        var subtree: [TaskID: TaskItem] = [:]
+        if resuming, !remaining.isEmpty {
+            let current: TaskItem?
+            let tree: [TaskItem]
+            do {
+                current = try await repository.currentTask(own.taskID)
+                tree = try await repository.subtree(of: own.taskID)
+            } catch {
+                // Cannot be read now: tried again by a later intake.
+                return wrote ? keep(plan) : .notStored
+            }
+            if let current, current.isCompleted, !current.isDeleted,
+                await !repository.currentKeepsOpenSubtasks()
+            {
+                subtree = Dictionary(tree.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            } else {
+                // Reopened (Undo) or deleted since its completion was stored, or the account
+                // keeps open subtasks now: no subtask more.
+                remaining = []
+            }
         }
         // A subtask this client refuses (read-only, a series) stays open, as in the lists;
         // one that could not be stored now is tried again by a later intake.
-        var failed: [TaskID] = []
-        for command in subtasks {
-            do {
-                try await repository.perform(command)
-            } catch is CommandError {
-                continue
-            } catch {
-                failed.append(command.taskID)
+        var failed = false
+        for completion in remaining {
+            if resuming {
+                guard let known = await knows(completion.id) else {
+                    failed = true
+                    continue
+                }
+                guard !known, let subtask = subtree[completion.taskID], !subtask.isCompleted, !subtask.isDeleted
+                else {
+                    plan.settle(completion.id)
+                    continue
+                }
+            }
+            let result = await write(completion, expected: plan.revisions?[completion.taskID])
+            guard !Task.isCancelled, !container.isRetired(accountID) else { return .notStored }
+            switch result {
+            case .stored:
+                wrote = true
+                plan.settle(completion.id)
+            case .refused, .superseded: plan.settle(completion.id)
+            case .failed: failed = true
             }
         }
-        return failed.isEmpty ? .stored : .partiallyStored(failed)
+        if failed { return keep(plan) }
+        return wrote ? .stored : .nothingToDo
+    }
+
+    /// Keeps `plan`, with what is stored so far, for a later intake. Should the ledger not
+    /// take it, a later intake finds what was stored through the repository.
+    private func keep(_ plan: ExtensionCompletionPlan) -> Outcome {
+        ledger.setPlan(plan)
+        persistLedger()
+        return .partiallyStored
+    }
+
+    /// Whether the repository knows the command `id`: it was stored, also by an earlier run,
+    /// and maybe undone since. `nil` when that cannot be read now.
+    private func knows(_ id: CommandID) async -> Bool? {
+        do { return try await repository.commandSyncStateSnapshot(id) != .unknown } catch { return nil }
+    }
+
+    private enum Write {
+        case stored
+        case superseded
+        /// Refused by this client for good (``CommandError``).
+        case refused
+        /// Could not be stored now.
+        case failed
+    }
+
+    private func write(_ command: Command, expected: CompletionRevision? = nil) async -> Write {
+        guard !Task.isCancelled, !container.isRetired(accountID) else { return .failed }
+        do {
+            if let expected {
+                guard try await repository.performCompletion(command, ifUnchangedSince: expected) else {
+                    return .superseded
+                }
+            } else {
+                try await repository.perform(command)
+            }
+            return .stored
+        } catch is CommandError {
+            return .refused
+        } catch {
+            return .failed
+        }
     }
 
     /// Reopens a task completed in the widget (audit G-3), also when an earlier intake took
@@ -281,16 +525,26 @@ public actor ExtensionCommandIntake {
         }
     }
 
-    private func persistLedger() {
+    /// - Returns: `false` when the ledger file could not be written; also while it could not
+    ///   be read, and once the account signed out (audit 1): its data goes, and nothing may
+    ///   bring its folder back.
+    @discardableResult
+    private func persistLedger() -> Bool {
         ledger.prune(now: now())
-        guard let ledgerFile else { return }
-        ledger.save(to: ledgerFile)
+        guard let ledgerFile else { return true }
+        guard hasReadLedger, !container.isRetired(accountID) else { return false }
+        return ledger.save(to: ledgerFile)
     }
 }
 
 /// The IDs of the extension commands the app took in for one account, kept for 14 days in
 /// the account's data folder (``AccountDataFolder/extensionCommandLedger``), so a command is
-/// never performed twice, also after a restart.
+/// never performed twice, also after a restart; and the plans of the completions not taken
+/// in completely yet (audit 4).
+///
+/// ``entries`` lists only commands taken in completely: the sign-out question counts the
+/// others in the queue (``ExtensionSaves``, audit 1). A ledger without plans is written as an
+/// earlier build wrote it.
 struct ExtensionCommandLedger: Hashable, Sendable, Codable {
     struct Entry: Hashable, Sendable, Codable {
         var id: CommandID
@@ -298,36 +552,78 @@ struct ExtensionCommandLedger: Hashable, Sendable, Codable {
     }
 
     private(set) var entries: [Entry] = []
-    /// Completions whose task was stored but not every subtask (issue #37), until their
-    /// subtasks are stored too (``record(_:at:)``). Optional so that a ledger written
-    /// before it existed still loads.
+    /// Written by builds before the plans (issue #37): completions whose task was stored but
+    /// not these subtasks. Read only, so that such a ledger still loads and its completions
+    /// are finished (``legacyUnfinished(_:)``).
     private(set) var unfinished: [CommandID: Set<TaskID>]?
+    /// The completions with subtasks not taken in completely yet, one plan per queued command;
+    /// `nil` when there is none, so the file stays as earlier builds wrote it.
+    private(set) var plans: [ExtensionCompletionPlan]?
 
     func contains(_ id: CommandID) -> Bool {
         entries.contains { $0.id == id }
     }
 
+    /// Whether an earlier build left `id` unfinished (``unfinished``).
     func isUnfinished(_ id: CommandID) -> Bool {
         unfinished?[id] != nil
     }
 
-    mutating func markUnfinished(_ id: CommandID, failed: [TaskID]) {
-        if unfinished == nil { unfinished = [:] }
-        unfinished?[id] = Set(failed)
+    /// The subtasks an earlier build could not complete for `id` (``unfinished``); `nil` when
+    /// it left nothing unfinished.
+    func legacyUnfinished(_ id: CommandID) -> Set<TaskID>? {
+        unfinished?[id]
     }
 
-    mutating func forgetUnfinished(_ id: CommandID) {
+    var hasPlans: Bool { !(plans?.isEmpty ?? true) || !(unfinished?.isEmpty ?? true) }
+
+    func plan(_ id: CommandID) -> ExtensionCompletionPlan? {
+        plans?.first { $0.id == id }
+    }
+
+    /// Adds `plan`, or replaces the one of its command; an earlier build's note goes.
+    mutating func setPlan(_ plan: ExtensionCompletionPlan) {
+        guard let id = plan.id else { return }
+        forgetLegacy(id)
+        var plans = (self.plans ?? []).filter { $0.id != id }
+        plans.append(plan)
+        self.plans = plans
+    }
+
+    /// Forgets the plan of `id` and an earlier build's note.
+    /// - Returns: `true` when there was one.
+    @discardableResult
+    mutating func forgetPlan(_ id: CommandID) -> Bool {
+        let had = plan(id) != nil || isUnfinished(id)
+        forgetLegacy(id)
+        plans?.removeAll { $0.id == id }
+        if plans?.isEmpty == true { plans = nil }
+        return had
+    }
+
+    /// Keeps the plans (and an earlier build's notes) of `queued` only.
+    /// - Returns: `true` when one was forgotten.
+    mutating func keepPlans(of queued: Set<CommandID>) -> Bool {
+        let gone = (plans ?? []).compactMap(\.id).filter { !queued.contains($0) }
+            + (unfinished.map { Array($0.keys) } ?? []).filter { !queued.contains($0) }
+        for id in gone { forgetPlan(id) }
+        return !gone.isEmpty
+    }
+
+    private mutating func forgetLegacy(_ id: CommandID) {
         unfinished?.removeValue(forKey: id)
         if unfinished?.isEmpty == true { unfinished = nil }
     }
 
+    /// Notes `id` as taken in completely; its plan goes.
     mutating func record(_ id: CommandID, at date: Date) {
-        forgetUnfinished(id)
+        forgetPlan(id)
         guard !contains(id) else { return }
         entries.append(Entry(id: id, takenInAt: date))
     }
 
-    /// Forgets entries older than `maximumAge`, and the oldest beyond `maximumCount`.
+    /// Forgets entries older than `maximumAge`, and the oldest beyond `maximumCount`. Plans
+    /// stay as long as their command is queued.
     mutating func prune(now: Date, maximumAge: TimeInterval = 14 * 24 * 3_600, maximumCount: Int = 1_000) {
         entries.removeAll { now.timeIntervalSince($0.takenInAt) > maximumAge }
         if entries.count > maximumCount {
@@ -335,15 +631,74 @@ struct ExtensionCommandLedger: Hashable, Sendable, Codable {
         }
     }
 
-    static func load(from file: URL) -> ExtensionCommandLedger? {
-        guard let data = try? Data(contentsOf: file) else { return nil }
-        return try? JSONDecoder().decode(ExtensionCommandLedger.self, from: data)
+    /// What reading the ledger file found.
+    enum ReadResult {
+        case loaded(ExtensionCommandLedger)
+        /// No file: nothing was taken in yet.
+        case missing
+        /// The file is there but could not be read now.
+        case unreadable
+        /// The file does not decode.
+        case damaged
     }
 
-    func save(to file: URL) {
-        guard let data = try? JSONEncoder().encode(self) else { return }
+    static func read(from file: URL) -> ReadResult {
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return .missing
+        } catch {
+            return .unreadable
+        }
+        guard let ledger = try? JSONDecoder().decode(ExtensionCommandLedger.self, from: data) else { return .damaged }
+        return .loaded(ledger)
+    }
+
+    /// The ledger in `file`; `nil` when there is none or it cannot be read.
+    static func load(from file: URL) -> ExtensionCommandLedger? {
+        guard case let .loaded(ledger) = read(from: file) else { return nil }
+        return ledger
+    }
+
+    /// - Returns: `false` when the file could not be written.
+    @discardableResult
+    func save(to file: URL) -> Bool {
+        guard let data = try? JSONEncoder().encode(self) else { return false }
         try? FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        return (try? data.write(to: file, options: .atomic)) != nil
     }
+}
+
+/// How a widget's completion of a task with subtasks is taken in (audit 4): planned when the
+/// intake first takes it in, written to the ledger before the first change, and carried out
+/// by that and every later intake until every completion is stored or settled.
+struct ExtensionCompletionPlan: Hashable, Sendable, Codable {
+    /// The completions to store, in order: the task's own first, under the queued command's
+    /// ID, then those of its subtasks that were open (and that this client may complete) when
+    /// it was planned, each with an ID of its own. A subtask added later is not in it. Each
+    /// command is exact: its task, time and, for a series, occurrence
+    /// (``Command/missesOccurrence(of:)``).
+    private(set) var completions: [Command]
+    /// A later completion and reopen leaves the same open row but a different revision.
+    /// Older plans have only command IDs and occurrence checks.
+    var revisions: [TaskID: CompletionRevision]?
+    /// The completions stored, or settled otherwise: found stored, refused by this client, or
+    /// no longer to do.
+    private(set) var settled: Set<CommandID> = []
+
+    init(completions: [Command]) {
+        self.completions = completions
+    }
+
+    /// The queued command's ID (the task's own completion).
+    var id: CommandID? { completions.first?.id }
+
+    /// The task the widget completed.
+    var taskID: TaskID? { completions.first?.taskID }
+
+    func isSettled(_ id: CommandID) -> Bool { settled.contains(id) }
+
+    mutating func settle(_ id: CommandID) { settled.insert(id) }
 }

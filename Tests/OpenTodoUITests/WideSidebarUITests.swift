@@ -226,9 +226,10 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The title has the keyboard", in: app) {
             (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
         }
-        app.typeText("zz")
-        waitUntil("The title contains the unsaved edit", in: app) {
-            (title.value as? String)?.contains("zz") == true
+        // Use digits so autocorrection cannot replace a letter before the period.
+        for key in ["4", ".", "5"] { app.typeKey(key, modifierFlags: []) }
+        waitUntil("A period without Command edits the title", in: app) {
+            (title.value as? String)?.contains("4.5") == true
         }
         typeShortcut(".", modifierFlags: .command, in: app)
         waitUntil("Escape puts back the saved title", in: app) {
@@ -244,9 +245,9 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The title has the keyboard", in: app) {
             (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
         }
-        app.typeText("zz\n")
+        app.typeText("45\n")
         waitUntil("Return saves the title", in: app) {
-            (title.value as? String)?.contains("zz") == true
+            (title.value as? String)?.contains("45") == true
                 && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
         }
         try press(.up, in: app)
