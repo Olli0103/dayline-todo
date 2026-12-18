@@ -256,7 +256,6 @@ struct TaskDetailScreen: View {
                             focusedField = nil
                         }
                         .disabled(!task.canEditTitle || model.isReadOnly)
-                        .accessibilityIdentifier("task-title-field")
                     }
                 }
 

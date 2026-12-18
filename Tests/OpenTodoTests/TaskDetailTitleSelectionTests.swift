@@ -104,6 +104,7 @@ struct TaskDetailTitleSelectionTests {
         defer { window.isHidden = true }
         try await settle(window)
         let field = try #require(textView(in: window), "The title field holds a text view")
+        #expect(field.accessibilityIdentifier == "task-title-field")
         try #require(field.becomeFirstResponder(), "The field takes the keyboard")
 
         field.selectedRange = NSRange(location: 5, length: 0)

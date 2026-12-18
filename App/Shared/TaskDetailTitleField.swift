@@ -79,6 +79,9 @@ private struct TitleTextView: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.returnKeyType = .done
         view.delegate = context.coordinator
+        // On iOS 26 a SwiftUI identifier on the whole field can resolve to its
+        // zero-sized layout wrapper. Identify the editable accessibility element.
+        view.accessibilityIdentifier = "task-title-field"
         view.accessibilityLabel = String(localized: "Title")
         return view
     }
