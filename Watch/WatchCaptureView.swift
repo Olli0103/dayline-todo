@@ -9,6 +9,10 @@ import SwiftUI
 /// ``WatchDictation``): "Call the plumber tomorrow at 3pm" is reviewed as "Call the
 /// plumber" with "Tomorrow, 15:00" below it. The × on the date keeps every word as the
 /// title, without a date.
+///
+/// The sheet closes only once the task is saved on the Watch. When it cannot be saved
+/// (audit 3), the review page stays with the words, says so, and offers Try Again, an edit of
+/// the words and Cancel. Nothing was queued or sent, and a retry is the same task.
 struct WatchCaptureView: View {
     /// Reads the dictated text: the title, and the date and time its words name.
     var read: @MainActor (String) -> WatchDictation = { WatchDictation(line: $0) }
@@ -23,21 +27,22 @@ struct WatchCaptureView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path: [WatchDictation] = []
     @State private var refusal: WatchCaptureRefusal?
+    /// The last try to add the words under review could not be saved on the Watch.
+    @State private var isNotSaved = false
 
     var body: some View {
         NavigationStack(path: $path) {
             WatchCaptureEntry { text in
-                let dictation = read(text)
-                if TaskDraft(title: dictation.line).canSave { path = [dictation] }
+                review(text)
             }
             .navigationTitle(Text("New task"))
             .navigationDestination(for: WatchDictation.self) { dictation in
                 WatchCaptureConfirmation(
                     dictation: dictation, dayStartMinutes: dayStartMinutes, isUnassigned: isUnassigned,
-                    add: { reviewed in
-                        refusal = onAdd(reviewed)
-                        if refusal == nil { dismiss() }
-                    }
+                    isNotSaved: isNotSaved,
+                    add: { reviewed in add(reviewed) },
+                    edit: { text in review(text) },
+                    cancel: { dismiss() }
                 )
                 .navigationTitle(Text("Review task"))
                 .alert(
@@ -58,11 +63,33 @@ struct WatchCaptureView: View {
         }
     }
 
+    /// Shows typed or dictated words for review. New words have not been tried yet.
+    private func review(_ text: String) {
+        let dictation = read(text)
+        guard TaskDraft(title: dictation.line).canSave else { return }
+        isNotSaved = false
+        path = [dictation]
+    }
+
+    /// Closes only for a task saved on the Watch. Not saved: the page stays with the words and
+    /// offers Try Again, Edit and Cancel; no success, and nothing was sent (audit 3).
+    private func add(_ reviewed: WatchDictation) {
+        switch onAdd(reviewed) {
+        case nil:
+            dismiss()
+        case .notSaved?:
+            isNotSaved = true
+        case let other?:
+            refusal = other
+        }
+    }
+
     private static func reason(_ refusal: WatchCaptureRefusal) -> LocalizedStringResource {
         switch refusal {
         case .blank: "The title is empty."
         case .tooLong: "The text is too long for a title. Dictate a shorter one."
         case .signedOut: "Signed out on iPhone"
+        case .notSaved: "This Watch couldn't save the task. Your words are still here: try again, edit them or cancel."
         }
     }
 }
@@ -84,8 +111,14 @@ struct WatchCaptureConfirmation: View {
     let dictation: WatchDictation
     var dayStartMinutes = 0
     var isUnassigned = false
+    /// The last try to add these words could not be saved on the Watch (audit 3).
+    var isNotSaved = false
     /// Adds what is on the page: with the date, or with every word as the title.
     let add: (WatchDictation) -> Void
+    /// Edited words, to review; offered after a failed save.
+    var edit: (String) -> Void = { _ in }
+    /// Closes capture; offered after a failed save, when nothing was saved or sent.
+    var cancel: () -> Void = {}
 
     /// The user removed the recognised date: its words stay in the title.
     @State private var keepsWordsAsText = false
@@ -99,15 +132,28 @@ struct WatchCaptureConfirmation: View {
             WatchCaptureConfirmationContent(
                 title: reviewed.title, due: reviewed.due, dayStartMinutes: dayStartMinutes,
                 isUnassigned: isUnassigned,
+                recovery: isNotSaved ? WatchCaptureRecovery(line: dictation.line, edit: edit, cancel: cancel) : nil,
                 removeDate: { keepsWordsAsText = true },
                 add: { add(reviewed) })
         }
     }
 }
 
+/// What the review page offers once the Watch could not save the task (audit 3): the words
+/// stay, to try again, edit or cancel. Nothing promises them after the app stops.
+struct WatchCaptureRecovery {
+    /// Every word as reviewed, for the edit field.
+    let line: String
+    /// Edited words, to review.
+    let edit: (String) -> Void
+    /// Closes capture.
+    let cancel: () -> Void
+}
+
 /// What the review page scrolls: the title, the date and time its words named (issue
-/// #350), and Add to Inbox. A view of its own because the Watch snapshot tests draw it
-/// with `ImageRenderer`, which draws nothing for a `ScrollView`.
+/// #350), and Add to Inbox; after a failed save, why, with Try Again, Edit and Cancel
+/// (audit 3). A view of its own because the Watch snapshot tests draw it with
+/// `ImageRenderer`, which draws nothing for a `ScrollView`.
 struct WatchCaptureConfirmationContent: View {
     let title: String
     /// The recognised due date; `nil` for none.
@@ -115,6 +161,8 @@ struct WatchCaptureConfirmationContent: View {
     var dayStartMinutes = 0
     /// There is no Inbox to name yet: the button only says that the task is saved.
     var isUnassigned = false
+    /// The last try could not be saved on the Watch: what the page offers instead.
+    var recovery: WatchCaptureRecovery?
     /// The × on the date; `nil` for none.
     var removeDate: (() -> Void)?
     let add: () -> Void
@@ -130,26 +178,96 @@ struct WatchCaptureConfirmationContent: View {
             if let due {
                 WatchCaptureDueRow(due: due, dayStartMinutes: dayStartMinutes, remove: removeDate)
             }
-            Button(action: add) {
-                Group {
-                    if isUnassigned {
-                        WatchButtonLabel("Save on Watch", systemImage: "applewatch")
-                    } else {
-                        WatchButtonLabel("Add to Inbox", systemImage: "tray.and.arrow.down")
-                    }
+            if let recovery {
+                WatchCaptureNotSavedNotice()
+                tryAgainButton
+                WatchCaptureEditField(line: recovery.line, edit: recovery.edit)
+                Button(role: .cancel, action: recovery.cancel) {
+                    WatchButtonLabel("Cancel", systemImage: "xmark")
                 }
-                // On the accent fill (audit H-10): black where white is too faint.
-                .onAccentLabel()
+                .watchButtonBorder()
+            } else {
+                addButton
             }
-            .buttonStyle(.borderedProminent)
-            // At the accessibility sizes the label takes several lines (the symbol, then
-            // "Zum Eingang / hinzufügen"), and a whole word on the last one runs into the
-            // capsule's round corner and out of the button. A rounded rectangle keeps every
-            // line inside (issue #371).
-            .watchButtonBorder()
-            .handGestureShortcut(.primaryAction)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The same task again, under the same IDs; no other button is the primary action then.
+    private var tryAgainButton: some View {
+        Button(action: add) {
+            WatchButtonLabel("Try Again", systemImage: "arrow.clockwise")
+                .onAccentLabel()
+        }
+        .buttonStyle(.borderedProminent)
+        .watchButtonBorder()
+        .handGestureShortcut(.primaryAction)
+    }
+
+    private var addButton: some View {
+        Button(action: add) {
+            Group {
+                if isUnassigned {
+                    WatchButtonLabel("Save on Watch", systemImage: "applewatch")
+                } else {
+                    WatchButtonLabel("Add to Inbox", systemImage: "tray.and.arrow.down")
+                }
+            }
+            // On the accent fill (audit H-10): black where white is too faint.
+            .onAccentLabel()
+        }
+        .buttonStyle(.borderedProminent)
+        // At the accessibility sizes the label takes several lines (the symbol, then
+        // "Zum Eingang / hinzufügen"), and a whole word on the last one runs into the
+        // capsule's round corner and out of the button. A rounded rectangle keeps every
+        // line inside (issue #371).
+        .watchButtonBorder()
+        .handGestureShortcut(.primaryAction)
+    }
+}
+
+/// The Watch could not save the task (audit 3): nothing was queued or sent, and the words are
+/// still on the page. VoiceOver also hears it at once (``WatchTodayModel/notSavedAnnouncement``).
+struct WatchCaptureNotSavedNotice: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            WatchLabel("Not saved", systemImage: "exclamationmark.triangle")
+                .font(.headline)
+            WatchText("This Watch couldn't save the task. Your words are still here: try again, edit them or cancel.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The words of a task that could not be saved, to edit (audit 3): the system's text input
+/// opens with them. Edited words are reviewed again, for their date and time; blank ones are
+/// not taken.
+struct WatchCaptureEditField: View {
+    let line: String
+    let edit: (String) -> Void
+
+    /// Seeded once from `line`: other words are another review page, with a field of its own.
+    @State private var text: String
+
+    init(line: String, edit: @escaping (String) -> Void) {
+        self.line = line
+        self.edit = edit
+        _text = State(initialValue: line)
+    }
+
+    var body: some View {
+        TextField("Edit task", text: $text)
+            // The dictated words: hidden in Always On (audit G-5).
+            .privacySensitive()
+            .onSubmit {
+                if TaskDraft(title: text).canSave {
+                    edit(text)
+                } else {
+                    text = line
+                }
+            }
     }
 }
 
@@ -251,4 +369,13 @@ struct WatchCaptureDueRow: View {
 
 #Preview {
     WatchCaptureView(read: { WatchDictation($0, now: Date(), calendar: .current) }, onAdd: { _ in nil })
+}
+
+#Preview("Not saved") {
+    ScrollView {
+        WatchCaptureConfirmationContent(
+            title: "Buy stamps",
+            recovery: WatchCaptureRecovery(line: "Buy stamps", edit: { _ in }, cancel: {}),
+            add: {})
+    }
 }

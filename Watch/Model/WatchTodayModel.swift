@@ -165,7 +165,7 @@ final class WatchTodayModel {
     }
 
     /// Adds a reviewed dictation to the Inbox, with its date and time. Returns `false`
-    /// and does nothing for a blank line.
+    /// and does nothing for a blank line, or when it could not be saved.
     @discardableResult
     func addFromDictation(_ dictation: WatchDictation) -> Bool {
         capture(dictation, startedFor: store.phoneAccount) == nil
@@ -173,11 +173,30 @@ final class WatchTodayModel {
 
     /// Adds a reviewed dictation to the Inbox of the account open when the capture began, or
     /// keeps it "Not assigned yet" without one. Returns why not, when it was refused.
+    ///
+    /// The success haptic and the send follow only a task saved on the Watch (audit 3). When it
+    /// cannot be saved (``WatchCaptureRefusal/notSaved``) nothing was queued or sent: the error
+    /// haptic plays, VoiceOver says so, and the review page keeps the words to try again.
     func capture(_ dictation: WatchDictation, startedFor account: WatchPhoneAccount) -> WatchCaptureRefusal? {
-        if let refusal = store.capture(dictation, startedFor: account) { return refusal }
+        if let refusal = store.capture(dictation, startedFor: account) {
+            if refusal == .notSaved {
+                failureFeedback += 1
+                announce(Self.notSavedAnnouncement)
+            }
+            publish()
+            return refusal
+        }
         savedFeedback += 1
         send(force: true)
         return nil
+    }
+
+    /// What VoiceOver says when a dictated task could not be saved: what the review page shows.
+    static var notSavedAnnouncement: ActionAnnouncement {
+        let title = String(localized: "Not saved")
+        let explanation = String(
+            localized: "This Watch couldn't save the task. Your words are still here: try again, edit them or cancel.")
+        return .failure("\(title). \(explanation)")
     }
 
     /// Notices a new day (the list re-buckets) and sends whatever the resend policy says

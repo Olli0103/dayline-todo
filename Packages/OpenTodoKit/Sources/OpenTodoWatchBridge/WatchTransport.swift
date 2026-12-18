@@ -143,6 +143,51 @@ public struct FileWatchBridgeStorage: WatchBridgeStorage {
     }
 }
 
+/// A ``FileWatchBridgeStorage`` whose folder is looked up when the file is used, and again at
+/// every use until it is found (audit 3). While the folder cannot be found, reading and saving
+/// throw: a queue kept here counts as not readable yet, and nothing counts as saved. A stand-in
+/// in memory would be taken for saved and lose a dictated task when the app stops.
+public final class LocatedFileWatchBridgeStorage: WatchBridgeStorage {
+    private let name: String
+    private let locateFolder: @Sendable () throws -> URL
+    /// The file, once its folder was found.
+    private let file = Mutex<FileWatchBridgeStorage?>(nil)
+
+    /// - Parameters:
+    ///   - name: The file's name in the folder.
+    ///   - locateFolder: The folder; throws while it cannot be found.
+    public init(named name: String, in locateFolder: @escaping @Sendable () throws -> URL) {
+        self.name = name
+        self.locateFolder = locateFolder
+    }
+
+    /// `<Application Support>/OpenTodo/WatchBridge/<name>`, as
+    /// ``FileWatchBridgeStorage/applicationSupport(named:)``.
+    public static func applicationSupport(named name: String) -> LocatedFileWatchBridgeStorage {
+        LocatedFileWatchBridgeStorage(named: name) {
+            try FileWatchBridgeStorage.applicationSupport(named: name).fileURL.deletingLastPathComponent()
+        }
+    }
+
+    private func located() throws -> FileWatchBridgeStorage {
+        try file.withLock { file in
+            if let file { return file }
+            let found = FileWatchBridgeStorage(
+                fileURL: try locateFolder().appendingPathComponent(name, isDirectory: false))
+            file = found
+            return found
+        }
+    }
+
+    public func load() throws -> Data? { try located().load() }
+    public func save(_ data: Data) throws { try located().save(data) }
+    public func setAside() throws { try located().setAside() }
+    public func setAsideNames() -> [String] { (try? located())?.setAsideNames() ?? [] }
+    public func setAsideDate(_ name: String) -> Date? { (try? located())?.setAsideDate(name) }
+    public func loadSetAside(_ name: String) throws -> Data { try located().loadSetAside(name) }
+    public func removeSetAside(_ name: String) throws { try located().removeSetAside(name) }
+}
+
 /// A ``WatchBridgeStorage`` in memory, for tests and previews. Share one instance
 /// between two owners to simulate a restart.
 public final class InMemoryWatchBridgeStorage: WatchBridgeStorage {
