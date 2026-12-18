@@ -210,6 +210,20 @@ struct SignOutQuestionTests {
         #expect(shared.gate.account == nil)
     }
 
+    @Test("A save taken in just before reading the outbox counts once")
+    func takenInDuringCount() async throws {
+        let shared = try await Shared.make()
+        defer { shared.cleanUp() }
+        _ = try shared.queued("Read later")
+        let intake = shared.intake()
+        let question = await shared.gate.signOutQuestion(counting: {
+            await intake.takeIn()
+            return await UnsentChanges.count(in: shared.repository)
+        })
+        #expect(question.unsentChangeCount == 1)
+        #expect(!question.unsentChangesAreUnknown)
+    }
+
     @Test("A save taken in already is counted once, also when its file is still queued")
     func takenInCountsOnce() async throws {
         let shared = try await Shared.make()
@@ -287,6 +301,73 @@ struct SignOutQuestionTests {
         #expect(await UnsentChanges.count(in: shared.repository) == 2)
     }
 
+    @Test("Even an unknown count cannot bypass the lock when retiring an account")
+    func retirementFailure() async throws {
+        let shared = try await Shared.make()
+        defer { shared.cleanUp() }
+        let first = try shared.queued("Before the question")
+        await shared.ask()
+        let lock = shared.container.url.appendingPathComponent("queue.lock")
+        try FileManager.default.removeItem(at: lock)
+        try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: false)
+        shared.gate.confirmSignOut()
+        #expect(shared.gate.signOutRequest?.extensionSaves?.retirementFailed == true)
+        #expect(shared.gate.account != nil)
+        shared.gate.confirmSignOut()
+        #expect(shared.gate.account != nil)
+        #expect(shared.container.queuedCommandIDs(for: shared.account) == [first.id])
+
+        try FileManager.default.removeItem(at: lock)
+        shared.gate.cancelSignOut()
+        await shared.ask()
+        #expect(shared.gate.signOutRequest?.unsentChangeCount == 1)
+        shared.gate.confirmSignOut()
+        #expect(shared.container.isRetired(shared.account))
+    }
+
+    @Test("A Settings question from a previous account cannot sign out the next account")
+    func staleSettingsQuestion() async throws {
+        let shared = try await Shared.make()
+        defer { shared.cleanUp() }
+        let stale = await shared.gate.signOutQuestion(counting: { 0 })
+        let queue = shared.container.url.appendingPathComponent("queue")
+        try Data().write(to: queue)
+        let unknown = await shared.gate.signOutQuestion(counting: { 0 })
+        #expect(unknown.extensionSaves?.isUnknown == true)
+        try FileManager.default.removeItem(at: queue)
+        try await AccountSwitchTests.renew(shared.setup, as: "user-2")
+        try #require(await eventually { shared.gate.accountSwitchRequest != nil })
+        shared.gate.confirmAccountSwitch()
+        try #require(
+            await eventually {
+                shared.setup.session.account.map { $0.id != shared.setup.old.id } ?? false
+            })
+        let next = try #require(shared.setup.session.account?.id.rawValue)
+        try shared.publish(for: next)
+        #expect(shared.gate.signOut(confirming: stale) == nil)
+        #expect(shared.gate.signOut(confirming: unknown) == nil)
+        #expect(shared.gate.account != nil)
+        #expect(!shared.container.isRetired(next))
+    }
+
+    @Test("A failed retirement also stops an account switch and preserves the queue")
+    func failedSwitch() async throws {
+        let shared = try await Shared.make()
+        defer { shared.cleanUp() }
+        let first = try shared.queued("Keep this")
+        try await AccountSwitchTests.renew(shared.setup, as: "user-2")
+        try #require(await eventually { shared.gate.accountSwitchRequest != nil })
+        let record = shared.container.url.appendingPathComponent("retired-accounts.json")
+        try FileManager.default.createDirectory(at: record, withIntermediateDirectories: false)
+        shared.gate.confirmAccountSwitch()
+        #expect(shared.gate.accountSwitchRequest?.extensionSaves?.retirementFailed == true)
+        shared.gate.cancelAccountSwitch()
+        #expect(shared.setup.session.account?.id.rawValue == shared.account)
+        #expect(shared.container.queuedCommandIDs(for: shared.account) == [first.id])
+        try FileManager.default.removeItem(at: record)
+        #expect(!shared.container.isRetired(shared.account))
+    }
+
     @Test("The Mac's Settings confirm a question of their own and get the new one back")
     func settingsWindowQuestion() async throws {
         let shared = try await Shared.make()
@@ -327,9 +408,10 @@ struct SignOutQuestionTests {
         shared.gate.confirmAccountSwitch()
         #expect(shared.container.isRetired(shared.account))
         #expect(shared.container.queuedCommandIDs(for: shared.account) == [])
-        #expect(await eventually {
-            shared.setup.session.account.map { $0.id != shared.setup.old.id } ?? false
-        })
+        #expect(
+            await eventually {
+                shared.setup.session.account.map { $0.id != shared.setup.old.id } ?? false
+            })
         let next = try #require(shared.setup.session.account?.id.rawValue)
 
         // B saves; A's cleanup (the app's reset after A closed) leaves that alone, and B's

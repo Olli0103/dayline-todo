@@ -2,6 +2,17 @@ import OpenTodoFeatures
 import SwiftUI
 
 extension View {
+    /// A failed lock or retirement write leaves the account open. A new attempt starts
+    /// with a fresh count and a new confirmation.
+    func signOutStorageAlert(isPresented: Binding<Bool>) -> some View {
+        alert(Text("You’re still signed in", tableName: "SignIn"), isPresented: isPresented) {
+        } message: {
+            Text(
+                "Dayline couldn’t stop new saves from Share and widgets. Try signing out again later.",
+                tableName: "SignIn")
+        }
+    }
+
     /// Asks before signing out while `gate` has a pending sign-out request. When
     /// changes have not been sent yet, the question says how many are lost and the
     /// button says so too. The sign-out button uses destructive styling. When something was
@@ -24,7 +35,7 @@ struct SignOutConfirmation: ViewModifier {
         content.confirmationDialog(
             Text("Sign out of OpenTodo?", tableName: "SignIn"),
             isPresented: Binding(
-                get: { gate.signOutRequest != nil },
+                get: { gate.signOutRequest != nil && gate.signOutRequest?.extensionSaves?.retirementFailed != true },
                 set: { if !$0 { gate.cancelSignOut(presented) } }
             ),
             titleVisibility: .visible,
@@ -48,6 +59,11 @@ struct SignOutConfirmation: ViewModifier {
         } message: { request in
             SignOutMessage(request: request)
         }
+        .signOutStorageAlert(
+            isPresented: Binding(
+                get: { gate.signOutRequest?.extensionSaves?.retirementFailed == true },
+                set: { if !$0 { gate.cancelSignOut(presented) } }
+            ))
     }
 }
 

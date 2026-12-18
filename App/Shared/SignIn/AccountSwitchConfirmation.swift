@@ -26,7 +26,10 @@ struct AccountSwitchConfirmation: ViewModifier {
         content.confirmationDialog(
             Text("Switch to another account?", tableName: "SignIn"),
             isPresented: Binding(
-                get: { gate.accountSwitchRequest != nil },
+                get: {
+                    gate.accountSwitchRequest != nil
+                        && gate.accountSwitchRequest?.extensionSaves?.retirementFailed != true
+                },
                 set: { if !$0 { gate.cancelAccountSwitch(presented) } }
             ),
             titleVisibility: .visible,
@@ -51,6 +54,11 @@ struct AccountSwitchConfirmation: ViewModifier {
         } message: { request in
             AccountSwitchMessage(request: request)
         }
+        .signOutStorageAlert(
+            isPresented: Binding(
+                get: { gate.accountSwitchRequest?.extensionSaves?.retirementFailed == true },
+                set: { if !$0 { gate.cancelAccountSwitch(presented) } }
+            ))
     }
 }
 

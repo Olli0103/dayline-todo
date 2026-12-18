@@ -41,6 +41,38 @@
         }
       }
     },
+    "You’re still signed in": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du bist weiterhin angemeldet"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You’re still signed in"
+          }
+        }
+      }
+    },
+    "Dayline couldn’t stop new saves from Share and widgets. Try signing out again later.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline konnte neue Speicherungen über das Teilen-Menü und Widgets nicht verhindern. Versuche später erneut, dich abzumelden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline couldn’t stop new saves from Share and widgets. Try signing out again later."
+          }
+        }
+      }
+    },
     "API Token": {
       "localizations": {
         "de": {

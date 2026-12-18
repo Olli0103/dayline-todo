@@ -286,7 +286,8 @@ struct SharedContainerTests {
 /// A Share save for `account`.
 private func share(_ title: String, account: String, id: CommandID = .generate()) -> ExtensionCommand {
     ExtensionCommand(
-        id: id, accountID: account, action: .create(taskID: .generate(), title: title, notes: nil), issuedAt: referenceNow,
+        id: id, accountID: account, action: .create(taskID: .generate(), title: title, notes: nil),
+        issuedAt: referenceNow,
         source: .share)
 }
 
@@ -362,10 +363,11 @@ struct SharedContainerSignOutTests {
         try container.requestOpen(.quickAdd, at: referenceNow)
 
         var seen: Set<CommandID>?
-        #expect(try container.retire("A") { waiting in
-            seen = waiting
-            return true
-        })
+        #expect(
+            try container.retire("A") { waiting in
+                seen = waiting
+                return true
+            })
         #expect(seen == ["a1"], "Decided on exactly what was waiting")
         #expect(container.isRetired("A"))
         #expect(container.readState() == .signedOut)
@@ -434,7 +436,7 @@ struct SharedContainerSignOutTests {
         defer { temporary.cleanUp() }
         let app = temporary.container
         let extensionView = SharedContainer(url: app.url)
-        try app.withQueueLock {
+        _ = try app.withQueueLock {
             #expect(throws: SharedContainerError.lockUnavailable) {
                 try extensionView.withQueueLock(waiting: false) {}
             }
@@ -443,7 +445,24 @@ struct SharedContainerSignOutTests {
         try extensionView.withQueueLock(waiting: false) {}
     }
 
-    @Test("A retirement that cannot be recorded removes nothing, and saving still works")
+    @Test("Damaged retirement data does not reopen a signed-out account")
+    func damagedRetirement() throws {
+        let temporary = TemporaryContainer()
+        defer { temporary.cleanUp() }
+        let container = temporary.container
+        try container.retire("A") { _ in true }
+        try Data("{".utf8).write(to: container.retiredFile)
+        #expect(container.isRetired("A"))
+        #expect(throws: SharedContainerError.accountSignedOut) {
+            try container.enqueue(share("Too late", account: "A", id: "a1"))
+        }
+        #expect(throws: SharedContainerError.accountSignedOut) {
+            try container.writeState(todayState(account: "A", items: []))
+        }
+        #expect(container.queuedCommandIDs(for: "A") == [])
+    }
+
+    @Test("A retirement that cannot be recorded removes nothing")
     func unrecordableRetirement() throws {
         let temporary = TemporaryContainer()
         defer { temporary.cleanUp() }
@@ -455,6 +474,8 @@ struct SharedContainerSignOutTests {
 
         #expect(throws: (any Error).self) { try container.retire("A") { _ in true } }
         #expect(container.queuedCommandIDs(for: "A") == ["a1"])
+        #expect(container.isRetired("A"), "No writes until the retirement record can be read")
+        try FileManager.default.removeItem(at: container.retiredFile)
         #expect(!container.isRetired("A"))
         try container.enqueue(share("Next", account: "A", id: "a2"))
         #expect(container.queuedCommandIDs(for: "A") == ["a1", "a2"])

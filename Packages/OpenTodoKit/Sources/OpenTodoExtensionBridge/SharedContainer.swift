@@ -269,9 +269,9 @@ public struct SharedContainer: Hashable, Sendable {
         }
     }
 
-    /// Whether `account` signed out on this device (``retire(_:if:)``).
+    /// Also block access if the retirement record exists but cannot be verified.
     public func isRetired(_ account: String) -> Bool {
-        retiredAccounts().contains(account)
+        (try? retiredAccounts().contains(account)) ?? true
     }
 
     /// What sign-out leaves, once the account closed in the app: the signed-out state and no
@@ -328,17 +328,26 @@ public struct SharedContainer: Hashable, Sendable {
         var accounts: [String]
     }
 
-    /// The retired accounts, oldest first; none when the file is missing or damaged.
-    private func retiredAccounts() -> [String] {
-        guard let data = try? Data(contentsOf: retiredFile),
-            let retired = try? ExtensionCoder.decode(RetiredAccounts.self, from: data)
-        else { return [] }
-        return retired.accounts
+    /// Only a missing file means no account has signed out yet.
+    private func retiredAccounts() throws -> [String] {
+        do {
+            let data = try Data(contentsOf: retiredFile)
+            return try ExtensionCoder.decode(RetiredAccounts.self, from: data).accounts
+        } catch  where Self.isMissing(error) {
+            return []
+        }
     }
 
     /// For a caller that holds the queue's lock.
     private func recordRetired(_ account: String) throws {
-        var accounts = retiredAccounts().filter { $0 != account }
+        var accounts: [String]
+        do {
+            accounts = try retiredAccounts().filter { $0 != account }
+        } catch is DecodingError {
+            // Only a new retirement can replace a damaged record. Never overwrite one
+            // we temporarily cannot read (for example while the device is locked).
+            accounts = []
+        }
         accounts.append(account)
         if accounts.count > Self.retiredLimit { accounts.removeFirst(accounts.count - Self.retiredLimit) }
         try write(ExtensionCoder.encode(RetiredAccounts(accounts: accounts)), to: retiredFile)
@@ -347,7 +356,8 @@ public struct SharedContainer: Hashable, Sendable {
     /// Removes the commands of `account`, of any schema version, and leaves the others. For a
     /// caller that holds the queue's lock.
     private func removeCommands(of account: String) {
-        let files = (try? FileManager.default.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)) ?? []
+        let files =
+            (try? FileManager.default.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)) ?? []
         for file in files where file.pathExtension == "json" {
             guard let data = try? Data(contentsOf: file),
                 case let .account(owner, _) = Self.owner(of: data, in: file), owner == account

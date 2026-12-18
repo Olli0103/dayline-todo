@@ -288,10 +288,12 @@ public final class SignInGateModel {
     /// (`nil`: unreadable), and what the extensions saved that the app has not taken in yet:
     /// a save taken in while the store is counted is counted once (audit 1).
     public func requestSignOut(counting count: @MainActor () async -> Int?) async {
-        guard account != nil else { return }
+        guard let account else { return }
         let question = await signOutQuestion(counting: count)
         // Signed out or replaced meanwhile: there is nothing to ask about any more.
-        guard account != nil else { return }
+        guard self.account == account, extensionSaves?()?.accountID == question.extensionSaves?.accountID else {
+            return
+        }
         signOutRequest = question
     }
 
@@ -300,9 +302,19 @@ public final class SignInGateModel {
     /// takes in meanwhile is counted here, and confirming notices any taken in after that.
     public func signOutQuestion(counting count: @MainActor () async -> Int?) async -> SignOutRequest {
         let saves = extensionSaves?()
-        let baseline = saves?.takenIn() ?? []
+        var baseline = saves?.takenIn() ?? []
+        // A handoff can finish on either side of the database read. Count again against
+        // its receipt rather than counting both the outbox entry and the handoff.
         let unsent = await count()
-        return signOutQuestion(unsentChangeCount: unsent, saves: saves?.pending(since: baseline))
+        let pending = saves?.pending(since: baseline)
+        guard let pending, !pending.takenInSince.isEmpty else {
+            return signOutQuestion(unsentChangeCount: unsent, saves: pending)
+        }
+        baseline.formUnion(pending.takenInSince)
+        let updated = await count()
+        let latest = saves?.pending(since: baseline)
+        // Don't keep the dialog waiting under sustained traffic. Warn without a number.
+        return signOutQuestion(unsentChangeCount: latest?.takenInSince.isEmpty == true ? updated : nil, saves: latest)
     }
 
     /// The sign-out question for `unsentChangeCount`, counted in the open repository, and
@@ -318,7 +330,8 @@ public final class SignInGateModel {
     /// ``extensionSaves``), each once: a save taken in is the repository's.
     public func signOutQuestion(unsentChangeCount: Int?) -> SignOutRequest {
         let saves = extensionSaves?()
-        return signOutQuestion(unsentChangeCount: unsentChangeCount, saves: saves.map { $0.pending(since: $0.takenIn()) })
+        return signOutQuestion(
+            unsentChangeCount: unsentChangeCount, saves: saves.map { $0.pending(since: $0.takenIn()) })
     }
 
     private func signOutQuestion(unsentChangeCount: Int?, saves: PendingExtensionSaves?) -> SignOutRequest {
@@ -372,7 +385,10 @@ public final class SignInGateModel {
     @discardableResult
     public func signOut(confirming question: SignOutRequest) -> SignOutRequest? {
         guard let account else { return nil }
-        if let saves = extensionSaves?(), case let .askAgain(now) = saves.confirm(question.extensionSaves) {
+        let saves = extensionSaves?()
+        // A Settings window can outlive the account whose changes it counted.
+        guard saves?.accountID == question.extensionSaves?.accountID else { return nil }
+        if let saves, case let .askAgain(now) = saves.confirm(question.extensionSaves) {
             return question.replacingSaves(with: now)
         }
         signOutRequest = nil
@@ -521,7 +537,12 @@ public final class SignInGateModel {
     /// account is retired there, so nothing of it ever reaches the new account.
     public func confirmAccountSwitch() {
         guard let request = accountSwitchRequest, let result = pendingSwitch else { return }
-        if let saves = extensionSaves?(), case let .askAgain(now) = saves.confirm(request.extensionSaves) {
+        let saves = extensionSaves?()
+        guard saves?.accountID == request.extensionSaves?.accountID else {
+            cancelAccountSwitch()
+            return
+        }
+        if let saves, case let .askAgain(now) = saves.confirm(request.extensionSaves) {
             accountSwitchRequest = AccountSwitchRequest(
                 newAccount: request.newAccount, identityIsUnconfirmed: request.identityIsUnconfirmed,
                 question: request.question.replacingSaves(with: now))
@@ -585,13 +606,13 @@ public final class SignInGateModel {
         accountSwitchRequest = nil
         let count = unsentChangeCount
         let isUnconfirmed = hasUnconfirmedIdentity?(result) ?? false
-        // Noted before the store is counted, like the sign-out question (audit 1).
-        let saves = extensionSaves?()
-        let baseline = saves?.takenIn() ?? []
         Task { [weak self] in
-            let unsent: Int? = if let count { await count() } else { 0 }
             guard let self, self.pendingSwitch == result else { return }
-            let question = self.signOutQuestion(unsentChangeCount: unsent, saves: saves?.pending(since: baseline))
+            let question = await self.signOutQuestion(counting: {
+                if let count { return await count() }
+                return 0
+            })
+            guard self.pendingSwitch == result else { return }
             self.accountSwitchRequest = AccountSwitchRequest(
                 newAccount: result.account, identityIsUnconfirmed: isUnconfirmed, question: question)
         }

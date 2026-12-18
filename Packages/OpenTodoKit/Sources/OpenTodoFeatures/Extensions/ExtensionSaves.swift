@@ -33,6 +33,9 @@ public struct PendingExtensionSaves: Hashable, Sendable {
 
     /// `true` when the queue could not be read.
     public var isUnknown: Bool { waiting == nil }
+    /// The app couldn't prevent further writes. Keep the account open and ask the user
+    /// to start a new sign-out attempt once storage is available.
+    public fileprivate(set) var retirementFailed = false
 
     /// How many saves a sign-out would lose, each once.
     public var count: Int { counted.count }
@@ -42,8 +45,9 @@ public struct PendingExtensionSaves: Hashable, Sendable {
     /// Whether a question that showed `self` warned about everything in `now`. A question
     /// that said the saves are unknown warned about whatever is there.
     func covers(_ now: PendingExtensionSaves) -> Bool {
+        guard now.accountID == accountID, !retirementFailed else { return false }
         if isUnknown { return true }
-        guard now.accountID == accountID, !now.isUnknown else { return false }
+        guard !now.isUnknown else { return false }
         return now.counted.isSubset(of: counted)
     }
 }
@@ -88,7 +92,9 @@ public struct ExtensionSaves: Sendable {
     /// What is waiting now, for a question whose outbox count began after `baseline`
     /// (``takenIn()``).
     public func pending(since baseline: Set<CommandID>) -> PendingExtensionSaves {
-        Self.pending(accountID: accountID, waiting: container.queuedCommandIDs(for: accountID), ledger: takenIn(), since: baseline)
+        Self.pending(
+            accountID: accountID, waiting: container.queuedCommandIDs(for: accountID), ledger: takenIn(),
+            since: baseline)
     }
 
     /// The queue first, the ledger after it: a save the intake removed from the queue in
@@ -120,15 +126,14 @@ public struct ExtensionSaves: Sendable {
         var now = warned
         do {
             let retired = try container.retire(accountID) { waiting in
-                now = Self.pending(accountID: accountID, waiting: waiting, ledger: takenIn(), since: warned.takenInBefore)
+                now = Self.pending(
+                    accountID: accountID, waiting: waiting, ledger: takenIn(), since: warned.takenInBefore)
                 return warned.covers(now)
             }
             return retired ? .goOn : .askAgain(now)
         } catch {
-            // The shared folder cannot be written. A question that said the saves are
-            // unknown has warned about that; any other asks again, now without a number.
-            if warned.isUnknown { return .goOn }
-            now.waiting = nil
+            // Permission to discard existing saves cannot cover a save made after sign-out.
+            now.retirementFailed = true
             return .askAgain(now)
         }
     }

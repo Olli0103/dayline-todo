@@ -105,7 +105,7 @@ private struct MacSettingsContent: View {
         .confirmationDialog(
             Text("Sign out of OpenTodo?", tableName: "SignIn"),
             isPresented: Binding(
-                get: { signOutRequest != nil },
+                get: { signOutRequest != nil && signOutRequest?.extensionSaves?.retirementFailed != true },
                 // Closing after the button must not cancel a question confirming put in place.
                 set: { [presented = signOutRequest] isPresented in
                     if !isPresented, signOutRequest == presented { signOutRequest = nil }
@@ -136,6 +136,11 @@ private struct MacSettingsContent: View {
         } message: { request in
             SignOutMessage(request: request)
         }
+        .signOutStorageAlert(
+            isPresented: Binding(
+                get: { signOutRequest?.extensionSaves?.retirementFailed == true },
+                set: { if !$0 { signOutRequest = nil } }
+            ))
     }
 
     /// Counts the changes that would be lost (fresh from the store), then asks.
