@@ -10,8 +10,9 @@ import SwiftUI
 /// "2 tasks", selected when marked. It sits in the top bar slot (`safeAreaBar`), so
 /// the system's scroll edge effect keeps it legible over the list. Like the tab bar it
 /// stops growing at the largest standard text size; at accessibility sizes a long
-/// press shows the day in the large content viewer. The cap sits on each day's label
-/// (``WeekStripDayLabel``), so the disc's scaled size is read under it and stays
+/// press shows the day's full date in the large content viewer ("Friday, 13 March"), as
+/// VoiceOver reads it, not only the narrow weekday and number (plan U2). The cap sits on
+/// each day's label (``WeekStripDayLabel``), so the disc's scaled size is read under it and stays
 /// within the day's column (at AX5 it grew to twice the column, issue #272), while the
 /// button with its VoiceOver label and the large content viewer keeps the user's size.
 ///
@@ -85,8 +86,11 @@ struct UpcomingWeekStrip: View {
         ])
         .accessibilityValue(Text("\(day.taskCount) tasks", tableName: "Upcoming"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        // The whole date, as VoiceOver reads it ("Friday, 13 March"): the day's own label
+        // stops growing at the largest standard size and shows only the narrow weekday and
+        // the day's number (plan U2).
         .accessibilityShowsLargeContentViewer {
-            Text(date, format: .dateTime.weekday(.abbreviated).day())
+            Text(date, format: .dateTime.weekday(.wide).day().month(.wide))
         }
         .accessibilityIdentifier("week-strip-\(day.day)")
         .dropDestination(for: TaskDragItem.self, isEnabled: onDrop != nil) {

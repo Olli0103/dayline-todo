@@ -130,6 +130,8 @@ struct PhoneTabs: View {
         }
         // Row actions and the When sheet for every list of the tab (WP-35).
         .taskRowActionsHost(lists: lists)
+        // At the accessibility text sizes the accessory's status wraps above it (plan U2).
+        .phoneAccessoryStatus(accessory, isEnabled: showsAccessory)
     }
 
     private func path(_ destination: Destination) -> Binding<[ListRoute]> {

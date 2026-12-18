@@ -79,11 +79,10 @@ public struct TaskRow: View {
     @Environment(\.accountDayStartMinutes) private var accountDayStartMinutes
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Shows the filled circle between the tap and the list taking the row out.
-    @State private var isCompleting = false
-    /// The completion was handed to the list (on the tap): from then on the row shows the
-    /// task's own state as soon as the task changes.
-    @State private var hasSentCompletion = false
+    /// The filled circle and struck-through title between the tap and the list's answer,
+    /// one attempt at a time (``RowCompletionAttempts``). From the tap on, the row shows
+    /// the task's own state again as soon as the task changes.
+    @State private var completion = RowCompletionAttempts()
 
     /// How long the row shows a completion the list has neither stored nor answered (a
     /// failed write, explained by the list's failure banner) before it shows the task's
@@ -171,14 +170,14 @@ public struct TaskRow: View {
                 // The circle fills on the tap, before the write is stored: its own haptic
                 // would confirm a success that may not come (issue #36).
                 CompletionButton(
-                    isCompleted: task.isCompleted || isCompleting, isSkipped: task.isSkippedOccurrence,
+                    isCompleted: task.isCompleted || completion.isPending, isSkipped: task.isSkippedOccurrence,
                     priority: task.priority, playsHaptic: false, action: toggleCompletion)
                     .disabled(!isCompletionEnabled)
             }
 
             VStack(alignment: .leading, spacing: scale < 1 ? 2 : 4) {
-                // Done from the tap on (``isCompleting``), not only once the list has it.
-                let showsDone = task.isCompleted || isCompleting
+                // Done from the tap on (``completion``), not only once the list has it.
+                let showsDone = task.isCompleted || completion.isPending
                 Text(taskTitle: task.title, locale: locale)
                     .taskRowFont(.body)
                     .foregroundStyle(showsDone ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
@@ -217,10 +216,21 @@ public struct TaskRow: View {
         .modifier(TaskArrival(id: task.id))
         // The list answered the completion but kept the row: a repeating task moved on to
         // its next date, or a list that shows done tasks has it completed now. The row
-        // shows that at once instead of staying struck through until the timer of
-        // ``toggleCompletion()`` runs out.
+        // shows that at once instead of staying struck through until the timeout below
+        // runs out.
         .onChange(of: task) {
-            if hasSentCompletion { showTaskState() }
+            showTaskState()
+        }
+        // The list normally takes the row out once the completion is stored, or changes
+        // its task (above). Should neither happen (a failed write), the row shows its real
+        // state again and the task can be completed again. The timer belongs to one attempt:
+        // a newer attempt, the list's answer or the row leaving the screen cancels it, and
+        // it never ends an attempt other than its own (plan U2).
+        .task(id: completion.pending) { [attempt = completion.pending] in
+            guard let attempt else { return }
+            let timeout = Self.unansweredCompletionTimeout
+            guard await RowCompletionAttempts.timeoutRunsOut({ try await Task.sleep(for: timeout) }) else { return }
+            changeLook { $0.timeOut(attempt) }
         }
         .accessibilityActions {
             if selectionMark == nil, isCompletionEnabled {
@@ -243,32 +253,28 @@ public struct TaskRow: View {
             onToggleCompletion()
             return
         }
-        guard !isCompleting else { return }
-        if reduceMotion {
-            isCompleting = true
-        } else {
-            withAnimation(.easeOut(duration: 0.15)) { isCompleting = true }
-        }
-        hasSentCompletion = true
+        guard changeLook({ $0.begin() }) else { return }
         onToggleCompletion()
-        Task {
-            // The list normally takes the row out once the completion is stored, or
-            // changes its task (``body``). Should neither happen (a failed write), the row
-            // shows its real state again and the task can be completed again.
-            try? await Task.sleep(for: Self.unansweredCompletionTimeout)
-            if hasSentCompletion { showTaskState() }
-        }
     }
 
     /// Ends the row's own "done" look: the circle and the title follow the task again.
     private func showTaskState() {
-        hasSentCompletion = false
-        guard isCompleting else { return }
+        changeLook { $0.end() }
+    }
+
+    /// Changes the row's own "done" look when `change` says it changed: with a short
+    /// ease-out, or at once with Reduce Motion (a cross-fade of the circle, no motion).
+    /// - Returns: What `change` returned.
+    @discardableResult
+    private func changeLook(_ change: (inout RowCompletionAttempts) -> Bool) -> Bool {
+        var next = completion
+        guard change(&next) else { return false }
         if reduceMotion {
-            isCompleting = false
+            completion = next
         } else {
-            withAnimation(.easeOut(duration: 0.15)) { isCompleting = false }
+            withAnimation(.easeOut(duration: 0.15)) { completion = next }
         }
+        return true
     }
 
     @ViewBuilder

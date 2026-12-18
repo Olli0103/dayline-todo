@@ -14,7 +14,8 @@ import SwiftUI
 /// The two status states are the system's own accessory, not a toast of our own. They
 /// keep a compact Add task button next to Undo, so capture stays one tap away in
 /// every state; a divider sets the two apart. The status text can time out while Undo
-/// stays in place.
+/// stays in place. At the accessibility text sizes the status shows above the accessory
+/// instead, where it wraps (``PhoneAccessoryStatusBar``, ``CaptureStatusPlacement``).
 struct PhoneAccessory: View {
     let context: QuickAddContext
     let undo: UndoCoordinator
@@ -23,46 +24,81 @@ struct PhoneAccessory: View {
     @Environment(\.quickAdd) private var quickAdd
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.phoneUndo) private var phoneUndo
+    /// The user's text size: read here, outside the accessory's own cap below.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
+        let motion = AccessoryMotion(reduceMotion: reduceMotion)
+        let message = AccessoryMessage.current(
+            undo: undo, quickAdd: quickAdd, hidesQuickAddConfirmation: hidesQuickAddConfirmation)
         Group {
-            if let step = undo.latestUndo {
+            if undo.latestUndo != nil, let message {
                 AccessoryStatus(
-                    message: UndoActionText.text(for: step.action), showsMessage: undo.toast != nil, context: context
+                    message: message, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, context: context
                 ) {
                     if phoneUndo?.undo() != true { Task { await undo.undo() } }
                 }
                 .accessibilityIdentifier("accessory-undo-status")
-                .transition(stateTransition)
-            } else if let quickAdd, let saved = quickAdd.lastSaved {
+                .transition(motion.transition)
+            } else if let quickAdd, let message {
+                // No change to undo: the message is Quick Add's last save (AccessoryMessage).
                 AccessoryStatus(
-                    message: QuickAddStatusText.text(for: saved, in: quickAdd),
-                    showsMessage: !hidesQuickAddConfirmation || quickAdd.undoFailure != nil, context: context
+                    message: message, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize, context: context
                 ) {
                     if phoneUndo?.undo() != true { Task { await quickAdd.undoLastSave() } }
                 }
                 .accessibilityIdentifier("quick-add-confirmation")
-                .transition(stateTransition)
+                .transition(motion.transition)
             } else {
                 QuickAddAccessoryButton(context: context)
-                    .transition(stateTransition)
+                    .transition(motion.transition)
             }
         }
-        .animation(stateAnimation, value: undo.toast)
-        .animation(stateAnimation, value: quickAdd?.lastSaved)
+        .animation(motion.animation, value: undo.toast)
+        .animation(motion.animation, value: quickAdd?.lastSaved)
         // Like the tab bar, the accessory stops growing at the largest standard size;
-        // its buttons show in the large content viewer at accessibility sizes.
+        // its buttons show in the large content viewer at accessibility sizes, and the
+        // status moves above it (PhoneAccessoryStatusBar).
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
+}
 
-    /// Add task and the status replace each other with a blur; with Reduce Motion they
-    /// cross-fade, without scaling (docs/design.md: "With Reduce Motion the same changes happen
-    /// as cross-fades").
-    private var stateTransition: AnyTransition {
+/// What the accessory says beside its Undo, and whether it says it now.
+@MainActor
+struct AccessoryMessage {
+    let text: Text
+    /// The text times out after a few seconds while Undo stays; it stays while VoiceOver
+    /// runs.
+    let isShown: Bool
+
+    /// The latest change's status, else that of Quick Add's last save; `nil` while the
+    /// accessory offers Add Task.
+    static func current(
+        undo: UndoCoordinator, quickAdd: QuickAddModel?, hidesQuickAddConfirmation: Bool
+    ) -> AccessoryMessage? {
+        if let step = undo.latestUndo {
+            return AccessoryMessage(text: UndoActionText.text(for: step.action), isShown: undo.toast != nil)
+        }
+        if let quickAdd, let saved = quickAdd.lastSaved {
+            return AccessoryMessage(
+                text: QuickAddStatusText.text(for: saved, in: quickAdd),
+                isShown: !hidesQuickAddConfirmation || quickAdd.undoFailure != nil)
+        }
+        return nil
+    }
+}
+
+/// How the accessory's states, and the status above it, come and go: with a blur, and
+/// with Reduce Motion as a cross-fade, without scaling (docs/design.md: "With Reduce
+/// Motion the same changes happen as cross-fades").
+private struct AccessoryMotion {
+    let reduceMotion: Bool
+
+    var transition: AnyTransition {
         reduceMotion ? .opacity : AnyTransition(.blurReplace)
     }
 
-    private var stateAnimation: Animation {
+    var animation: Animation {
         reduceMotion ? .easeInOut(duration: 0.2) : .snappy
     }
 }
@@ -73,31 +109,40 @@ struct PhoneAccessory: View {
 ///
 /// A vertical divider and some room set Undo and Add task apart: side by side in the same
 /// tint they read as one control, and testers tapped one for the other (TestFlight
-/// feedback). The message keeps to one line; at accessibility text sizes a long press
-/// shows it whole in the large content viewer.
+/// feedback). The message keeps to one line. At the accessibility text sizes it shows
+/// above the tab bar's accessory instead, where it wraps (``PhoneAccessoryStatusBar``),
+/// and Undo carries it; in the wide layout's capture bar a long press shows it whole in
+/// the large content viewer (``CaptureStatusPlacement``).
 private struct AccessoryStatus: View {
-    let message: Text
-    let showsMessage: Bool
+    let message: AccessoryMessage
+    /// The user's text size is an accessibility size: read outside the accessory's cap.
+    let isAccessibilitySize: Bool
     let context: QuickAddContext
     let onUndo: () -> Void
 
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
-    private var isInline: Bool { placement == .inline }
+    /// Outside a tab bar (no placement) the accessory is the wide layout's capture bar.
+    private var host: CaptureStatusPlacement.Host {
+        guard let placement else { return .captureBar }
+        return placement == .inline ? .tabBarInline : .tabBar
+    }
 
     var body: some View {
+        let layout = CaptureStatusPlacement(
+            host: host, showsText: message.isShown, isAccessibilitySize: isAccessibilitySize)
         HStack(spacing: 8) {
-            if !isInline, showsMessage {
+            if layout.showsTextBesideUndo {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
-                message
+                message.text
                     .font(.subheadline)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityShowsLargeContentViewer {
                         Label {
-                            message
+                            message.text
                         } icon: {
                             Image(systemName: "checkmark.circle.fill")
                         }
@@ -115,7 +160,7 @@ private struct AccessoryStatus: View {
             .buttonShapeWhenShown()
             .keyboardShortcut("z", modifiers: .command)
             .foregroundStyle(.tint)
-            .accessibilityValue(isInline || !showsMessage ? message : Text(verbatim: ""))
+            .accessibilityValue(layout.undoCarriesText ? message.text : Text(verbatim: ""))
             .accessibilityShowsLargeContentViewer()
             // The message gives way first: Undo's word is never cut ("Widerr…" at the
             // largest size in German).
@@ -128,8 +173,67 @@ private struct AccessoryStatus: View {
             CompactAddTaskButton(context: context)
         }
         .padding(.horizontal, 16)
-        .frame(maxWidth: .infinity, alignment: isInline || !showsMessage ? .center : .leading)
+        .frame(maxWidth: .infinity, alignment: layout.showsTextBesideUndo ? .leading : .center)
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The status of the accessory's Undo at the accessibility text sizes, in a bar of its own
+/// just above the accessory (``CaptureStatusPlacement``, plan U2). The accessory stops
+/// growing at the largest standard size and its one line cut a long status short
+/// ("Erledig…" at AX5); here it wraps at the user's text size over the full width, up to
+/// a few lines. Undo and Add Task stay in the accessory, and Undo carries the status for
+/// VoiceOver, also with the tab bar minimised.
+///
+/// It comes and goes with the accessory's status text: it times out after a few seconds
+/// and stays while VoiceOver runs. The success is announced once, when the change is
+/// stored (the shell's `onPerform`); this bar adds no announcement. It sits on the list
+/// like the selection bar, in the bottom bar slot, so rows that scroll under it get the
+/// scroll edge effect; no glass, it is no control.
+struct PhoneAccessoryStatusBar: View {
+    let undo: UndoCoordinator
+    let hidesQuickAddConfirmation: Bool
+
+    @Environment(\.quickAdd) private var quickAdd
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let motion = AccessoryMotion(reduceMotion: reduceMotion)
+        let shown = shownMessage()
+        let lineLimit = CaptureStatusPlacement.lineLimitAbove(isCompactHeight: verticalSizeClass == .compact)
+        Group {
+            if let shown {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.tint)
+                        .accessibilityHidden(true)
+                    shown.text
+                        .font(.subheadline)
+                        .lineLimit(lineLimit)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("accessory-status-above")
+                .transition(motion.transition)
+            }
+        }
+        .animation(motion.animation, value: shown != nil)
+    }
+
+    /// The accessory's status while it shows and the text size is an accessibility size.
+    private func shownMessage() -> AccessoryMessage? {
+        guard
+            let message = AccessoryMessage.current(
+                undo: undo, quickAdd: quickAdd, hidesQuickAddConfirmation: hidesQuickAddConfirmation),
+            CaptureStatusPlacement.showsTextAboveTabBar(
+                showsText: message.isShown, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        else { return nil }
+        return message
     }
 }
 
@@ -208,6 +312,19 @@ extension View {
         } else {
             tabViewBottomAccessory {
                 accessory
+            }
+        }
+    }
+
+    /// The bar above the tab bar's accessory that holds its status at the accessibility
+    /// text sizes (``PhoneAccessoryStatusBar``), for a tab's lists and the screens they
+    /// push. Empty, and taking no room, while the accessory is off (a pushed task detail
+    /// has its Undo in the toolbar; Select mode has its own bar) or the status doesn't show.
+    func phoneAccessoryStatus(_ accessory: PhoneAccessory, isEnabled: Bool) -> some View {
+        safeAreaBar(edge: .bottom, spacing: 0) {
+            if isEnabled {
+                PhoneAccessoryStatusBar(
+                    undo: accessory.undo, hidesQuickAddConfirmation: accessory.hidesQuickAddConfirmation)
             }
         }
     }
