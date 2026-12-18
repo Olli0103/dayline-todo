@@ -18,6 +18,21 @@ extension OpenTodoClient: SyncTransport {
     }
 }
 
+/// Reads the server's version (`GET /api/v1/health`), which ``SyncEngine`` checks before
+/// the first exchange after a reconnect or a changed server (issue #31).
+/// ``OpenTodoClient`` is the real one.
+public protocol ServerVersionCheck: Sendable {
+    /// - Returns: what the reported version means for this client; ``ServerCompatibility/unknown``
+    ///   when it reported none it could parse (`dev`).
+    /// - Throws: `AppError.contract(serverVersion:minimumVersion:)` for a version below the
+    ///   supported minimum (also for a server without the health route, older than 1.1.0),
+    ///   any other `AppError`, `OpenTodoRefusal`, `CancellationError`, or what the client's
+    ///   `AuthProvider` throws.
+    func checkServerVersion() async throws -> ServerCompatibility
+}
+
+extension OpenTodoClient: ServerVersionCheck {}
+
 /// Why a sync should run. The app reports these; the engine decides when to run
 /// (``SyncEngine/trigger(_:)``).
 ///
@@ -32,7 +47,9 @@ public enum SyncTrigger: Hashable, Sendable {
     case foreground
     /// A local change was stored. Debounced (``SyncEngineConfiguration/localChangeDelay``).
     case localChange
-    /// The network path became satisfied again. Clears the backoff and runs at once.
+    /// The network path became satisfied again (or the computer woke from sleep). Clears
+    /// the backoff and runs at once; the server's version is read again before that run's
+    /// first exchange (issue #31).
     case networkAvailable
     /// A wake-up: the live channel's `ops` event (`data: {"cursor":158}`) or a push.
     /// With a cursor the run is skipped when the stored cursor is already there and
@@ -194,11 +211,14 @@ public struct SyncRunReport: Hashable, Sendable {
         case stalled
         /// A ``SyncTrigger/pushHint(cursor:)`` for a cursor already reached, or an
         /// automatic run before the server's `Retry-After` has passed (the retry armed for
-        /// that time sends the changes).
+        /// that time sends the changes), or a run superseded by a reconnect before sending.
         case skipped
         /// Stopped with this failure; sendable ops stay queued (transient) or were
         /// marked failed (sign-in, access, challenge, contract). Those a blocked request
-        /// failed for are sent again after an exchange succeeded (``SyncEngine``).
+        /// failed for are sent again after an exchange succeeded (``SyncEngine``). A run
+        /// that the server's version check stopped (issue #31: a server below the supported
+        /// version, or a check that could not reach it) sent nothing: every op stays queued
+        /// as it was, with its ID, and the cursor stays where it was.
         case stopped(AppError)
         /// The local store failed; nothing of the failed step was applied.
         case localStoreFailure

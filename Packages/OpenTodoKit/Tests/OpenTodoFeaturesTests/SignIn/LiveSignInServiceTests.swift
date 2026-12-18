@@ -81,6 +81,66 @@ struct LiveSignInServiceTests {
         #expect(transport.requests(to: "/api/v1/me").first?.headers["Authorization"] == "Bearer \(liveToken)")
     }
 
+    @Test("An encrypted account can be declined before handing credentials to the gate")
+    @MainActor
+    func encryptedAccount() async throws {
+        let transport = ScriptedTransport()
+        transport.on("/api/v1/health", Answer.health())
+        transport.on(
+            "/api/v1/me",
+            Answer.json(
+                200,
+                #"{"user":{"id":"a"},"auth":{"scope":"full"},"encryption":{"enabled":true,"keyVersion":2}}"#),
+            Answer.me(id: "b"))
+        let model = SignInModel(service: service(transport), defaultServer: liveHost)
+        var accepted: [String?] = []
+        model.onFinish = { accepted.append($0.account.userID) }
+        await model.submitServer()
+        model.apiToken = liveToken
+        await model.submitAPIToken()
+        try #require(model.step == .done)
+        #expect(model.showsEncryptionNotice)
+        try #require(model.canGoBack)
+        model.goBack()
+        model.finish()
+        #expect(accepted.isEmpty)
+        #expect(model.step == .apiToken)
+        #expect(model.apiToken.isEmpty)
+        #expect(model.result == nil)
+        #expect(!model.showsEncryptionNotice)
+
+        model.apiToken = "ot_test_other_account"
+        await model.submitAPIToken()
+        #expect(model.step == .done)
+        #expect(!model.showsEncryptionNotice)
+        #expect(!model.canGoBack)
+        model.finish()
+        #expect(accepted == ["b"])
+        #expect(transport.requests(to: "/api/v1/me").count == 2)
+    }
+
+    @Test("Start on the encryption notice hands off the account exactly once")
+    @MainActor
+    func encryptedAccountHandoff() async throws {
+        let transport = ScriptedTransport()
+        transport.on("/api/v1/health", Answer.health())
+        transport.on("/api/v1/me", Answer.json(200, #"{"auth":{"scope":"full"},"encryption":{"enabled":true}}"#))
+        let model = SignInModel(service: service(transport), defaultServer: liveHost)
+        var accepted = 0
+        model.onFinish = { _ in accepted += 1 }
+        await model.submitServer()
+        model.apiToken = liveToken
+        await model.submitAPIToken()
+        try #require(model.showsEncryptionNotice)
+        #expect(accepted == 0)
+        model.finish()
+        model.finish()
+        model.goBack()
+        #expect(accepted == 1)
+        #expect(!model.canGoBack)
+        #expect(model.step == .done)
+    }
+
     @Test("HTTP rejects Access and never follows a redirect off origin")
     func localRefusesAccess() async throws {
         let server = try ServerAddress(parsing: "http://nas.local")

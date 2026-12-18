@@ -39,7 +39,7 @@ struct TaskCommentsSection: View {
         Section {
             if model.threads.isEmpty {
                 Text(verbatim: strings.empty)
-                    .foregroundStyle(.secondaryText)
+                    .foregroundStyle(.secondaryTextOnFill)
             }
             // Each comment is a row of the form. "Today" and "Yesterday" are read when the
             // section is drawn: the detail is redrawn with every change of the comments.

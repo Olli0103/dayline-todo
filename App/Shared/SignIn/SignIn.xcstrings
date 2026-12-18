@@ -393,6 +393,38 @@
         }
       }
     },
+    "Dayline can’t read encrypted text. New text won’t be end-to-end encrypted. Use the OpenTodo web app for personal tasks.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline kann verschlüsselte Texte nicht lesen. Neue Texte werden nicht Ende-zu-Ende verschlüsselt. Nutze für persönliche Aufgaben die OpenTodo-Web-App."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline can’t read encrypted text. New text won’t be end-to-end encrypted. Use the OpenTodo web app for personal tasks."
+          }
+        }
+      }
+    },
+    "End-to-end encryption is on": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ende-zu-Ende-Verschlüsselung ist aktiv"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "End-to-end encryption is on"
+          }
+        }
+      }
+    },
     "Enter both the Client ID and the Client Secret.": {
       "localizations": {
         "de": {

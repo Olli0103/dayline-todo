@@ -39,6 +39,8 @@ struct ProjectScreen: View {
     @State private var addsSection = false
     @State private var renaming: ProjectSection?
     @State private var renameText = ""
+    /// A Rename of an encrypted section name: explained, never a field (issue #32).
+    @State private var encryptedRename: StructureNameKind?
 
     @ScaledMetric(relativeTo: .body) private var indent: CGFloat = 16
     @Environment(\.dismiss) private var dismiss
@@ -99,7 +101,8 @@ struct ProjectScreen: View {
                 }
             }
         }
-        .navigationTitle(model.project.map { Text(verbatim: $0.name) } ?? Text("Project", tableName: "Projects"))
+        .navigationTitle(
+            model.project.map { Text(verbatim: StructureNamePresentation.text(.project, $0.name)) } ?? Text("Project", tableName: "Projects"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !model.isMissing {
@@ -155,6 +158,7 @@ struct ProjectScreen: View {
                 Text("Rename", tableName: "Structure")
             }
         }
+        .encryptedNameRenameAlert($encryptedRename)
         .structureDeletion($deletion, structure: lists.structure) { deleted in
             // The project was deleted from its own screen (issue #393): back to the list
             // it was opened from, where the Undo is on offer.
@@ -164,7 +168,7 @@ struct ProjectScreen: View {
         // The iPad's menu bar commands are dimmed under the editors (audit E-1).
         .coversWindow(
             while: editor != nil || editsSections || addsSection || renaming != nil || deletion != nil
-                || failure != nil)
+                || failure != nil || encryptedRename != nil)
         .onAppear { lists.undo.feedback.project = model }
         .task { await model.run() }
         .onDisappear { quickAdd?.leaveInlineEditor(in: model.projectID) }
@@ -201,7 +205,8 @@ struct ProjectScreen: View {
         TaskMoveChoices.headings(for: task, in: model.sections).map { item in
             TaskMoveTarget(
                 id: item.id,
-                title: item.section.map { Text(verbatim: $0.name) } ?? Text("No Section", tableName: "Projects"),
+                title: item.section.map { Text(verbatim: StructureNamePresentation.text(.section, $0.name)) }
+                    ?? Text("No Section", tableName: "Projects"),
                 move: { task in await dropOnHeading(task, item) })
         }
     }
@@ -248,7 +253,7 @@ struct ProjectScreen: View {
                     // relative to the header's own secondary style and drew the name grey
                     // (issue #291).
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(verbatim: project.name)
+                        Text(projectName: project.name)
                             .font(.title2.bold())
                             .foregroundStyle(Color.primary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -383,12 +388,17 @@ struct ProjectScreen: View {
         lists.structure.rights(of: model.projectID)
     }
 
-    /// A section heading's actions: Rename, Move Up, Move Down, Delete.
+    /// A section heading's actions: Rename, Move Up, Move Down, Delete. Rename of an encrypted
+    /// name says why it isn't possible here instead of opening a field (issue #32).
     @ViewBuilder
     private func sectionMenu(_ section: ProjectSection) -> some View {
         Button {
-            renameText = section.name
-            renaming = section
+            if lists.structure.canRename(section) {
+                renameText = section.name
+                renaming = section
+            } else {
+                encryptedRename = .section
+            }
         } label: {
             Label {
                 Text("Rename", tableName: "Structure")

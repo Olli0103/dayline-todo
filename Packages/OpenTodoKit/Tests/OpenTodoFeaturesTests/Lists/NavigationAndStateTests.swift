@@ -153,4 +153,15 @@ struct ListStateTests {
         #expect(StatusBanner(RepositoryStatus(lastError: .expired)) == .needsAttention(.expired))
         #expect(StatusBanner(RepositoryStatus(lastError: .accessGate)) == .needsAttention(.accessGate))
     }
+
+    @Test("An update can be retried even when no task has failed")
+    func retryAfterServerUpdate() {
+        let version = AppError.contract(serverVersion: "1.5.0", minimumVersion: "1.6.0")
+        #expect(StatusBanner(RepositoryStatus(pendingChangeCount: 1, lastError: version))?.offersRetry == true)
+        #expect(StatusBanner.needsAttention(.contract(minimumVersion: "1.6.0")).offersRetry)
+        #expect(StatusBanner.notSynced(failedChanges: 1, error: nil).offersRetry)
+        #expect(!StatusBanner.needsAttention(.expired).offersRetry)
+        #expect(!StatusBanner.needsAttention(.contract()).offersRetry)
+        #expect(!StatusBanner.offline(lastSyncedAt: nil, pendingChanges: 1).offersRetry)
+    }
 }

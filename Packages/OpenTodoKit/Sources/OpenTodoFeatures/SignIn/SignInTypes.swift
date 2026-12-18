@@ -177,16 +177,19 @@ public struct TokenInfo: Hashable, Sendable {
     /// The account's ID on the server (`user.id` of `GET /api/v1/me`), if reported. Tells a
     /// new sign-in to the same account apart from one to another account on that server.
     public var userID: String?
+    /// The account's setting when the token was checked. Used only during sign-in.
+    public var encryptionEnabled: Bool?
 
     public init(
         scope: TokenScope, tokenName: String? = nil, accountName: String? = nil, serverVersion: String? = nil,
-        userID: String? = nil
+        userID: String? = nil, encryptionEnabled: Bool? = nil
     ) {
         self.scope = scope
         self.tokenName = tokenName
         self.accountName = accountName
         self.serverVersion = serverVersion
         self.userID = userID
+        self.encryptionEnabled = encryptionEnabled
     }
 }
 

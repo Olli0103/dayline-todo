@@ -428,7 +428,8 @@ struct LiveUpdatesAccountTests {
 @Suite("Live updates end to end (issue #159)")
 struct LiveUpdatesEndToEndTests {
     /// The fake server: the sync exchange answers with a scripted cursor, the events
-    /// route with a stream the test writes to.
+    /// route with a stream the test writes to, the health route with the tested version
+    /// (the engine reads it before its first exchange, issue #31).
     final class FakeLiveServer: HTTPStreamingTransport {
         private struct State {
             var cursor: Int64 = 7
@@ -452,6 +453,11 @@ struct LiveUpdatesEndToEndTests {
         func send(_ request: HTTPRequest) async throws -> HTTPResponse {
             struct Sent: Decodable {
                 var cursor: Int64
+            }
+            if request.method == .get, request.url.path == "/api/v1/health" {
+                return HTTPResponse(
+                    statusCode: 200, headers: ["content-type": "application/json"],
+                    body: Data(#"{"status":"ok","version":"1.15.0"}"#.utf8), url: request.url)
             }
             guard request.url.path == "/api/v1/sync", let body = request.body,
                 let sent = try? JSONDecoder().decode(Sent.self, from: body)

@@ -240,7 +240,11 @@ struct LocationReminderSections: View {
         } header: {
             WhereSectionHeader("At a Place")
         } footer: {
+            #if os(macOS)
+            addFooter.foregroundStyle(.secondaryTextOnFill)
+            #else
             addFooter
+            #endif
         }
     }
 

@@ -395,8 +395,8 @@ struct Server120CompatibilityTests {
         #expect(server.requests.allSatisfy { $0.ops.isEmpty }, "Losing access writes nothing")
     }
 
-    @Test("Removed from the workspace before 1.20.0: the sub-project the server still lists stays, with its tasks")
-    func earlierServersKeepTheSubProjectShare() async throws {
+    @Test("A sub-project follows its own membership across a version change and an explicit revocation")
+    func subProjectFollowsMembership() async throws {
         let server = FakeSyncServer()
         Studio.seedProjects(server)
         Studio.writeTaskComment(
@@ -406,7 +406,7 @@ struct Server120CompatibilityTests {
             $0.workspaces = [Studio.personalWorkspace, Studio.studioWorkspace]
         }
         let device = Device("opentodo-apple:device-a")
-        let engine = device.engine(server)
+        let engine = device.engine(server, versionCheck: ScriptedVersionCheck(.version("1.15.0")))
         await engine.sync()
 
         // "A sub-project that is in the workspace through its parent kept a direct share
@@ -425,9 +425,21 @@ struct Server120CompatibilityTests {
         #expect(try await memberships(device).map(\.projectID) == ["p-press"])
         #expect(try await workspaces(device).map(\.id) == ["ws-personal"])
 
-        // The same server after its upgrade to 1.20.0: the share is gone, and so is the rest.
+        // A new engine reads the changed version. Only the membership list grants access.
+        let check = ScriptedVersionCheck(.version("1.20.0"))
+        let restarted = device.engine(server, versionCheck: check)
+        let retained = await restarted.sync()
+        #expect(retained.outcome == .completed)
+        #expect(check.calls == 1)
+        #expect(try await memberships(device).map(\.projectID) == ["p-press"])
+        #expect(try await device.project("p-press")?.name == "Press kit")
+        #expect(try await device.tasks().map(\.id) == ["t-own", "t-quotes"])
+        #expect(try await device.store.commentsSnapshot(of: "t-quotes").map(\.id) == ["c-quotes"])
+
         server.update { $0.membershipObjects = [] }
-        await engine.sync()
+        let revoked = await restarted.sync()
+        #expect(revoked.outcome == .completed)
+        #expect(server.requests.allSatisfy { $0.ops.isEmpty })
 
         #expect(try await device.project("p-press") == nil)
         #expect(try await device.tasks().map(\.id) == ["t-own"])

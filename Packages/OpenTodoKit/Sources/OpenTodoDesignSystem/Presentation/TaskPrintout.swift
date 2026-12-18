@@ -9,7 +9,7 @@ import OpenTodoModel
 /// Also what the Mac offers the Services menu for the selected tasks (``servicesText(_:locale:)``).
 ///
 /// Titles follow ``TaskTitlePresentation``: an end-to-end encrypted one is "Encrypted title",
-/// never the stored value. Due dates read as in a row (``DuePresentation``), always with their
+/// never the stored value; so do the names of projects (``StructureNamePresentation``). Due dates read as in a row (``DuePresentation``), always with their
 /// day, since a printed page has no heading to imply it.
 public struct TaskPrintout: Hashable, Sendable {
     /// A task to print and how deep it sits in its outline: 0 for a task, 1 for its subtask.
@@ -118,7 +118,8 @@ public struct TaskPrintout: Hashable, Sendable {
         if entry.depth == 0, let projectID = task.projectID, projectID != context.omittingProject,
             let name = context.projectNames[projectID]
         {
-            details.append(name)
+            // Never the stored value of an encrypted name (``StructureNamePresentation``).
+            details.append(StructureNamePresentation.text(.project, name, locale: context.locale))
         }
         return Row(
             title: title.text, isTitleEncrypted: title.isEncrypted, details: details, depth: entry.depth,

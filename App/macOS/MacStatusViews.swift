@@ -32,7 +32,7 @@ struct MacStatusBanner: View {
             .accessibilityElement(children: .combine)
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if case .notSynced = banner {
+            if banner.offersRetry {
                 Button(ErrorAction.retry.title(locale: locale)) {
                     Task { await retry() }
                 }
@@ -202,7 +202,8 @@ struct MacRefusedStructureBanner: View {
 
     var body: some View {
         let presentation = RefusedStructurePresentation(
-            change, canCorrect: status.structure?.canCorrect(change) ?? false, locale: locale)
+            change, canCorrect: status.structure?.canCorrect(change) ?? false,
+            protectsName: status.structure?.protectsName(change) ?? false, locale: locale)
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Label {
                 VStack(alignment: .leading, spacing: 2) {

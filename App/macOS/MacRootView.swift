@@ -19,8 +19,15 @@ struct MacRootView: View {
     @Environment(\.repositoryUndoScope) private var undoScope
     @Environment(\.taskEditDrafts) private var editDrafts
 
+    // Only the scene root has a restoration store. AppKit hosts supply their own bindings.
+    @SceneStorage("mac.sidebar") private var storedSidebar = SidebarItem.today.rawValue
+    @SceneStorage("mac.inspector") private var showsInspector = true
+    @SceneStorage("mac.sidebarHidden") private var hidesSidebar = false
+
     var body: some View {
-        MacShell(repository: repository, owner: owner, undoScope: undoScope, editDrafts: editDrafts)
+        MacShell(
+            repository: repository, owner: owner, undoScope: undoScope, editDrafts: editDrafts,
+            storedSidebar: $storedSidebar, showsInspector: $showsInspector, hidesSidebar: $hidesSidebar)
     }
 }
 
@@ -97,8 +104,8 @@ struct MacShell: View {
     /// The window is narrower than where the sidebar hides on its own.
     @State private var isSidebarNarrow = false
 
-    @SceneStorage("mac.sidebar") private var storedSidebar = SidebarItem.today.rawValue
-    @SceneStorage("mac.inspector") private var showsInspector = true
+    @Binding private var storedSidebar: String
+    @Binding private var showsInspector: Bool
     /// The inspector column: ``showsInspector`` where the list offers one and it fits
     /// (``canPresentInspector``), else closed (``syncInspectorColumn()``).
     ///
@@ -111,7 +118,7 @@ struct MacShell: View {
     /// after. Only a list that offers the inspector passes the column on.
     @State private var inspectorColumn = false
     /// The user hid the sidebar: the window opens without it again (audit F-11).
-    @SceneStorage("mac.sidebarHidden") private var hidesSidebar = false
+    @Binding private var hidesSidebar: Bool
     /// Weekend's day for Schedule › Weekend on several tasks (``WhenPreferences``).
     @AppStorage(WhenPreferences.weekendDayKey) private var weekend = WhenWeekendDay.default
 
@@ -128,8 +135,12 @@ struct MacShell: View {
 
     init(
         repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil,
-        editDrafts: TaskEditDraftStore? = nil
+        editDrafts: TaskEditDraftStore? = nil,
+        storedSidebar: Binding<String>, showsInspector: Binding<Bool>, hidesSidebar: Binding<Bool>
     ) {
+        _storedSidebar = storedSidebar
+        _showsInspector = showsInspector
+        _hidesSidebar = hidesSidebar
         let lists = TaskLists(
             repository: repository, owner: owner, editDrafts: editDrafts,
             toastDuration: TransientUIDuration.undoForLaunch)
@@ -185,6 +196,7 @@ struct MacShell: View {
                 actions: listActions,
                 revealRequest: revealRequest
             )
+            .accessibilityLabel(title)
             // "Completed: Buy milk" with Undo at the bottom of the window (issue #410).
             .macUndoStatus(lists.undo) { [undoRegistrar] step in undoRegistrar.undo(step) }
             .navigationTitle(title)
@@ -416,7 +428,8 @@ struct MacShell: View {
         case .reporting: return ReportingText.title
         case .projects: return Text("Projects", tableName: "Mac")
         case let .project(id):
-            return lists.projects.name(for: id).map { Text(verbatim: $0) } ?? Text("Project", tableName: "Mac")
+            return StructureNamePresentation.text(.project, lists.projects.name(for: id)).map { Text(verbatim: $0) }
+                ?? Text("Project", tableName: "Mac")
         case .completed: return CompletedText.title
         case .trash: return Text("Trash", tableName: "Trash")
         }
@@ -1101,35 +1114,41 @@ struct MovingTasks: Identifiable {
 }
 
 #Preview("Window") {
-    MacShell(repository: FixtureScenario.sample.makeRepository())
+    MacRootView()
+        .environment(\.repository, FixtureScenario.sample.makeRepository())
         .frame(width: 1_100, height: 700)
 }
 
 #Preview("Window, German") {
-    MacShell(repository: FixtureScenario.sample.makeRepository(language: .german))
+    MacRootView()
+        .environment(\.repository, FixtureScenario.sample.makeRepository(language: .german))
         .environment(\.locale, Locale(identifier: "de_DE"))
         .frame(width: 1_100, height: 700)
 }
 
 #Preview("Narrow window") {
-    MacShell(repository: FixtureScenario.sample.makeRepository())
+    MacRootView()
+        .environment(\.repository, FixtureScenario.sample.makeRepository())
         .frame(width: 560, height: 600)
 }
 
 #Preview("Offline with cache, dark") {
-    MacShell(repository: FixtureScenario.offline.makeRepository())
+    MacRootView()
+        .environment(\.repository, FixtureScenario.offline.makeRepository())
         .previewVariant(PreviewVariant(colorScheme: .dark))
         .frame(width: 1_100, height: 700)
 }
 
 #Preview("Failed sync, increased contrast, reduced transparency") {
-    MacShell(repository: FixtureScenario.failingSync.makeRepository())
+    MacRootView()
+        .environment(\.repository, FixtureScenario.failingSync.makeRepository())
         .previewVariant(PreviewVariant(increasedContrast: true, reduceTransparency: true))
         .frame(width: 1_100, height: 700)
 }
 
 #Preview("Empty") {
-    MacShell(repository: FixtureScenario.empty.makeRepository())
+    MacRootView()
+        .environment(\.repository, FixtureScenario.empty.makeRepository())
         .frame(width: 1_100, height: 700)
 }
 

@@ -120,7 +120,7 @@ struct MacSidebar: View {
                     ForEach(lists.projects.archivedRows) { archived in
                         row(.project(archived.id), count: counts.count(for: archived.id) ?? 0) {
                             Label {
-                                Text(verbatim: archived.project.name)
+                                Text(projectName: archived.project.name)
                                     .lineLimit(2)
                             } icon: {
                                 ProjectProgressRing(
@@ -133,7 +133,7 @@ struct MacSidebar: View {
                         .accessibilityValue(
                             ProjectProgressRing.accessibilityValue(lists.counts.counts.progress(for: archived.id))
                         )
-                        .help(Text(verbatim: archived.project.name))
+                        .help(Text(verbatim: StructureNamePresentation.text(.project, archived.project.name)))
                         .contextMenu {
                             StructureArchivedProjectMenu(
                                 project: archived.project, structure: lists.structure, failure: $failure)
@@ -210,7 +210,7 @@ struct MacSidebar: View {
                 row(.project(node.id), count: counts.count(for: node.id) ?? 0) {
                     Label {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(verbatim: node.project.name)
+                            Text(projectName: node.project.name)
                                 .lineLimit(2)
                             if lists.team.isShared(node.id) {
                                 SharedProjectSymbol()
@@ -226,7 +226,7 @@ struct MacSidebar: View {
                 .accessibilityValue(ProjectProgressRing.accessibilityValue(lists.counts.counts.progress(for: node.id)))
                 .accessibilityHint(parentHint(for: node.project))
                 // The whole name as a tooltip where a narrow sidebar cuts it (design review M-3).
-                .help(Text(verbatim: node.project.name))
+                .help(Text(verbatim: StructureNamePresentation.text(.project, node.project.name)))
                 // A task dropped here moves to the project, with its subtasks (issue #336).
                 .tasksDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: node.id)) { tasks in
                     _ = await lists.drop(tasks, onProject: node.id)
@@ -247,7 +247,9 @@ struct MacSidebar: View {
     }
 
     private func parentHint(for project: Project) -> Text {
-        guard let parent = lists.projects.name(for: project.parentID) else { return Text(verbatim: "") }
+        guard let parent = StructureNamePresentation.text(.project, lists.projects.name(for: project.parentID)) else {
+            return Text(verbatim: "")
+        }
         return Text("Sub-project of \(parent)", tableName: "Mac")
     }
 

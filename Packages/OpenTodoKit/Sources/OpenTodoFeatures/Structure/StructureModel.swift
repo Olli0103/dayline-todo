@@ -19,8 +19,11 @@ public enum StructureFailure: Hashable, Sendable, Error {
     case notFound
     /// The text to add is longer than an append may be.
     case tooLong
-    /// The note is end-to-end encrypted.
+    /// The note is end-to-end encrypted, or the name of the project, section or label is
+    /// (issue #32): this client can't read it and never writes over it.
     case encrypted
+    /// Dayline would read this newly entered name as encrypted on the next launch.
+    case reservedName
     /// The change could not be stored on this device.
     case notSaved
 
@@ -33,6 +36,8 @@ public enum StructureFailure: Hashable, Sendable, Error {
             case let .labelExists(id): self = .labelExists(name: labels.first { $0.id == id }?.name ?? "")
             case .cannotMove: self = .cannotMove
             case .notAllowed: self = .notAllowed
+            case .protectedName: self = .encrypted
+            case .reservedName: self = .reservedName
             case .cannotMoveTask: self = .cannotMoveTask
             }
         case let error as NoteAppendError:
@@ -56,6 +61,13 @@ public enum StructureFailure: Hashable, Sendable, Error {
 /// Every change goes through ``Repository/perform(_:)-(StructureCommand)``: the ops the web
 /// app writes, offline too. A change that changes nothing (the same name again) is not
 /// performed, so it offers no Undo.
+///
+/// An end-to-end encrypted name (``EncryptedValue``) is never written over (issue #32): this
+/// client can't read it, so a new name would replace a value the user can't see. The app
+/// offers no field for it (``canRename(_:)-(Project)``); a rename that reaches this model
+/// anyway is refused with ``StructureFailure/encrypted`` and nothing is written. Everything
+/// else stays as it is: a new colour, moving, archiving and deleting keep the name as stored,
+/// and a readable name is renamed as before.
 @Observable
 @MainActor
 public final class StructureModel {
@@ -129,13 +141,15 @@ public final class StructureModel {
         return await run(command, .project, .added, name: name)
     }
 
-    /// A new name and/or colour; nothing when neither changes.
+    /// A new name and/or colour; nothing when neither changes. The name of a project whose
+    /// name is encrypted is not changed: pass its name as it is to change only the colour.
     @discardableResult
     public func editProject(_ project: Project, name: String, color: String?) async -> StructureFailure? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let newName: String? = trimmed == project.name ? nil : name
         let newColor: String? = color == project.color ? nil : color
         guard newName != nil || newColor != nil else { return nil }
+        if newName != nil, !canRename(project) { return .encrypted }
         return await run(
             StructureCommand(.editProject(project.id, name: newName, color: newColor)), .project, .changed,
             name: newName == nil ? project.name : trimmed)
@@ -179,10 +193,13 @@ public final class StructureModel {
         await run(StructureCommand(.createSection(id, projectID: projectID, name: name)), .section, .added, name: name)
     }
 
+    /// A new name; nothing when it is the same. Refused when the section's name is encrypted,
+    /// as this window has it or as it is stored now.
     @discardableResult
     public func renameSection(_ section: ProjectSection, to name: String) async -> StructureFailure? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed != section.name else { return nil }
+        guard canRename(section), await !isStoredNameEncrypted(of: section) else { return .encrypted }
         return await run(StructureCommand(.renameSection(section.id, name: name)), .section, .changed, name: trimmed)
     }
 
@@ -204,12 +221,15 @@ public final class StructureModel {
             StructureCommand(.createLabel(id, name: name, color: color, workspaceID: nil)), .label, .added, name: name)
     }
 
+    /// A new name and/or colour; nothing when neither changes. The name of a label whose name
+    /// is encrypted is not changed: pass its name as it is to change only the colour.
     @discardableResult
     public func editLabel(_ label: TaskLabel, name: String, color: String?) async -> StructureFailure? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let newName: String? = trimmed == label.name ? nil : name
         let newColor: String? = color == label.color ? nil : color
         guard newName != nil || newColor != nil else { return nil }
+        if newName != nil, !canRename(label) { return .encrypted }
         return await run(
             StructureCommand(.editLabel(label.id, name: newName, color: newColor)), .label, .changed,
             name: newName == nil ? label.name : trimmed)
@@ -228,9 +248,24 @@ public final class StructureModel {
     // MARK: Refused changes (issue #26)
 
     /// `true` when the user may enter a change the server refused again: by their current
-    /// role in the item's project (``RefusedStructureChange/canCorrect(with:)``).
+    /// role in the item's project (``RefusedStructureChange/canCorrect(with:)``), and not a
+    /// name over one that is end-to-end encrypted (``protectsName(_:)``, issue #32).
     public func canCorrect(_ change: RefusedStructureChange) -> Bool {
-        change.canCorrect(with: change.projectID.map { rights(of: $0) } ?? .personal)
+        guard !protectsName(change) else { return false }
+        return change.canCorrect(with: change.projectID.map { rights(of: $0) } ?? .personal)
+    }
+
+    /// `true` when a refused name can't be entered again here: the item's name (as the
+    /// change names it, or as this window has it now) or the name entered is end-to-end
+    /// encrypted. A refused colour alone can still be entered again.
+    public func protectsName(_ change: RefusedStructureChange) -> Bool {
+        guard change.name != nil else { return false }
+        if EncryptedValue.isEncrypted(change.currentName) || EncryptedValue.isEncrypted(change.name) { return true }
+        return switch change.kind {
+        case .project: EncryptedValue.isEncrypted(projects?.project(ProjectID(change.entityID))?.name)
+        case .label: EncryptedValue.isEncrypted(labels().first { $0.id == LabelID(change.entityID) }?.name)
+        case .section: false
+        }
     }
 
     /// Enters a refused change again, with `name` in place of the refused name (the colour
@@ -240,6 +275,12 @@ public final class StructureModel {
     /// - Returns: `nil` when it was queued, else why not; the refused change then stays.
     @discardableResult
     public func correct(_ change: RefusedStructureChange, name: String) async -> StructureFailure? {
+        if protectsName(change) { return .encrypted }
+        if change.kind == .section, change.name != nil, let projectID = change.projectID,
+            await isStoredNameEncrypted(of: SectionID(change.entityID), in: projectID)
+        {
+            return .encrypted
+        }
         guard canCorrect(change) else { return .notAllowed }
         let newName: String? = change.name == nil ? nil : name
         let command: StructureCommand
@@ -258,6 +299,38 @@ public final class StructureModel {
         let failure = await run(command, kind, .changed, name: newName ?? change.currentName)
         if failure == nil { await repository.dismissRefusedStructureChange(change.id) }
         return failure
+    }
+
+    // MARK: Encrypted names (issue #32)
+
+    /// `true` when the project's name can be changed here: it is not end-to-end encrypted,
+    /// as `project` has it or as this window has it now. Its colour can be changed either way.
+    public func canRename(_ project: Project) -> Bool {
+        !EncryptedValue.isEncrypted(project.name)
+            && !EncryptedValue.isEncrypted(projects?.project(project.id)?.name)
+    }
+
+    /// `true` when the section's name can be changed here: it is not end-to-end encrypted.
+    public func canRename(_ section: ProjectSection) -> Bool {
+        !EncryptedValue.isEncrypted(section.name)
+    }
+
+    /// `true` when the label's name can be changed here: it is not end-to-end encrypted, as
+    /// `label` has it or as this window has it now. Its colour can be changed either way.
+    public func canRename(_ label: TaskLabel) -> Bool {
+        !EncryptedValue.isEncrypted(label.name)
+            && !EncryptedValue.isEncrypted(labels().first { $0.id == label.id }?.name)
+    }
+
+    /// The section's name as it is stored now is encrypted (another device may have
+    /// encrypted it since this window read it).
+    private func isStoredNameEncrypted(of section: ProjectSection) async -> Bool {
+        await isStoredNameEncrypted(of: section.id, in: section.projectID)
+    }
+
+    private func isStoredNameEncrypted(of id: SectionID, in projectID: ProjectID) async -> Bool {
+        let stored = try? await repository.currentSections(projectID).first { $0.id == id }
+        return EncryptedValue.isEncrypted(stored?.name)
     }
 
     private func run(

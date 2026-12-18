@@ -133,6 +133,22 @@ enum DesignString: String, CaseIterable, Sendable {
     case notesUnchecked = "Not checked"
     /// VoiceOver text for the project of a task.
     case projectAccessibility = "Project: %@"
+
+    // MARK: Encrypted names of projects, sections and labels (issue #32)
+    /// In place of a project name that is end-to-end encrypted; the ciphertext is never
+    /// shown (``StructureNamePresentation``).
+    case projectNameEncrypted = "Encrypted project"
+    /// In place of a section name that is end-to-end encrypted.
+    case sectionNameEncrypted = "Encrypted section"
+    /// In place of a label name that is end-to-end encrypted.
+    case labelNameEncrypted = "Encrypted label"
+    /// Where an encrypted name would be edited: why there is no name field.
+    case encryptedNameExplanation =
+        "This name is end-to-end encrypted, so it can't be shown or changed here. Rename it in the OpenTodo web app."
+    /// The title of the explanation a Rename action shows for an encrypted name.
+    case encryptedNameRenameTitle = "Can't Rename"
+    /// The button that closes that explanation.
+    case encryptedNameOK = "OK"
     /// VoiceOver text for the assignee of a task in a shared project (issue #159). The
     /// argument is the member's name.
     case assigneeAccessibility = "Assigned to %@"
@@ -432,6 +448,8 @@ enum DesignString: String, CaseIterable, Sendable {
     case refusedLabelTitle = "Your change to the label “%@” was refused."
     /// The notice's action; opens what was refused.
     case refusedStructureShow = "Show…"
+    case protectedRenameTitle = "Name change not synced"
+    case protectedRenameReason = "The name was encrypted on the server. You can copy your change here."
     case refusedStructureExplanation =
         "The lists show the server's version again. What you entered stays on this device until you discard it."
     /// The server refused to create the item.

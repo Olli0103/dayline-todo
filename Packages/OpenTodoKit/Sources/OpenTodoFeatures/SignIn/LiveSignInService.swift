@@ -122,7 +122,8 @@ public struct LiveSignInService: SignInService {
             tokenName: me.auth?.tokenName,
             accountName: me.user?.name,
             serverVersion: version,
-            userID: me.user?.id)
+            userID: me.user?.id,
+            encryptionEnabled: me.encryptionEnabled)
     }
 
     // MARK: - Helpers

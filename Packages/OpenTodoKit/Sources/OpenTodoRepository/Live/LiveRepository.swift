@@ -278,16 +278,18 @@ public actor LiveRepository: Repository {
         avatarFolder: URL? = nil
     ) {
         self.init(
-            store: store, transport: client, clock: clock, calendar: calendar, calendars: calendars,
-            options: options, dayChanges: dayChanges, occurrences: client, placeSearch: client, quickAddParse: client, identity: client,
-            userID: userID, avatars: client, avatarFolder: avatarFolder)
+            store: store, transport: client, versionCheck: client, clock: clock, calendar: calendar,
+            calendars: calendars, options: options, dayChanges: dayChanges, occurrences: client, placeSearch: client,
+            quickAddParse: client, identity: client, userID: userID, avatars: client, avatarFolder: avatarFolder)
     }
 
-    /// The seam behind which sync runs: `transport` sends each exchange, `occurrences`
-    /// the occurrence actions of repeating series.
+    /// The seam behind which sync runs: `transport` sends each exchange, `versionCheck`
+    /// reads the server's version before the first exchange after a reconnect (issue #31;
+    /// `nil` never reads it), `occurrences` the occurrence actions of repeating series.
     init(
         store: any LocalStore,
         transport: any SyncTransport,
+        versionCheck: (any ServerVersionCheck)? = nil,
         clock: LiveRepositoryClock,
         calendar: Calendar? = nil,
         calendars: CalendarProvider = .system,
@@ -314,7 +316,8 @@ public actor LiveRepository: Repository {
         self.options = options
         let afterPull = AfterPullForwarder()
         let syncEngine = SyncEngine(
-            store: store, transport: transport, clock: SyncEngineClock(now: clock.now, sleep: clock.sleep),
+            store: store, transport: transport, versionCheck: versionCheck,
+            clock: SyncEngineClock(now: clock.now, sleep: clock.sleep),
             configuration: SyncEngineConfiguration(
                 opsPerRequest: options.batchSize, automaticSync: options.autoSync, retry: options.flushRetry,
                 jitter: options.jitter, timeZone: { calendars.current.timeZone }),

@@ -68,6 +68,34 @@ import OpenTodoPersistence
 /// sent again by the engine. The table and the limits for ops failed by earlier versions
 /// are in `HeldOps`.
 ///
+/// **The server's version** (issue #31). With a ``ServerVersionCheck`` the engine reads the
+/// server's version (`GET /api/v1/health`) before the first exchange after a reconnect or a
+/// changed server, as the sign-in does: before the first exchange of the engine (a launch,
+/// a sign-in, another account and so another server), after ``SyncTrigger/networkAvailable``,
+/// after a run that could not reach the server (`offline`, `certificate`, `tunnelUnavailable`,
+/// `timeout`, `server`), and before the first exchange after a restore (a new `generation`)
+/// re-sends the registers. Once read it holds for every page and run until one of these
+/// happens again; several triggers at once share one check, and runs never overlap, so
+/// neither do checks.
+///
+/// | The check finds | The run |
+/// | --- | --- |
+/// | a supported or newer version | goes on |
+/// | no parsable version (`dev`), or an answer without one (a challenge, an HTML page) | goes on: an unknown version, as at sign-in |
+/// | a version below the minimum, or no health route | stops with `contract(serverVersion:minimumVersion:)` |
+/// | `offline`, `certificate`, `tunnelUnavailable`, `timeout`, `server`, `rateLimited` | stops with it: backoff and `Retry-After` as after an exchange |
+/// | a sign-in error (Access, token) | goes on as before: the exchange meets it, its ops wait failed for the sign-in; the version is read once it works |
+/// | a cancelled caller, credentials that cannot be read | ``SyncRunReport/Outcome/cancelled``, ``SyncRunReport/Outcome/credentialsUnavailable`` |
+///
+/// A run the check stopped sends nothing and pulls nothing: no op is marked sent or
+/// failed, every op keeps its ID, the cursor stays. Until the check passes it is read again
+/// before the next run. A server known to be below the minimum is not asked again by
+/// automatic runs (poll, wake-up, local change, retry, the app's own runs): they stop with
+/// its error and arm no retry. The user's own request (``sync(manual:)`` with `true`,
+/// ``SyncTrigger/manual``, Retry with ``resetFailures()``), ``SyncTrigger/networkAvailable``
+/// and the next launch read the version again; once the server is updated the queued ops
+/// are sent with their IDs.
+///
 /// **What the app must call:** ``trigger(_:)`` with `.launch` once the repository is
 /// open, `.foreground` when a scene becomes active, `.networkAvailable` when the network
 /// path becomes satisfied, `.pushHint(cursor:)` for a live-channel or push wake-up, and
@@ -76,6 +104,8 @@ import OpenTodoPersistence
 public actor SyncEngine {
     private let store: any LocalStore
     private let transport: any SyncTransport
+    /// Reads the server's version before writes go out (issue #31); `nil` never reads it.
+    private let versionCheck: (any ServerVersionCheck)?
     private let clock: SyncEngineClock
     private let configuration: SyncEngineConfiguration
     private let broadcast = ActivityBroadcast()
@@ -114,6 +144,11 @@ public actor SyncEngine {
     /// ends with the latest hint.
     private var serverRetryHintWrite: Task<Void, Never>?
     private var recentDiagnostics: [SyncDiagnostic] = []
+    /// What the last check of the server's version found (issue #31), "The server's version".
+    private var serverCheck = ServerCheck.due(previousRefusal: nil)
+    /// Changes whenever the check becomes due again, so a check that was on its way then
+    /// does not count for the reconnect that happened meanwhile.
+    private var serverCheckEpoch = 0
     /// Called at the end of every run that pulled ops of other devices (``afterPull``).
     private let afterPull: (@Sendable (SyncRunReport) async -> Void)?
     private var interruptedAfterPull = false
@@ -125,15 +160,20 @@ public actor SyncEngine {
     ///   that stands on a recorded date there (issue #223). It may write to the store and
     ///   call ``trigger(_:)``, but must not wait for a run (``sync(manual:)``,
     ///   ``waitUntilIdle()``): that run would wait for this one.
+    /// - Parameter versionCheck: reads the server's version before the first exchange after a
+    ///   reconnect or a changed server ("The server's version"); the app passes the same
+    ///   client as `transport`. `nil` never reads it (tests, previews).
     public init(
         store: any LocalStore,
         transport: any SyncTransport,
+        versionCheck: (any ServerVersionCheck)? = nil,
         clock: SyncEngineClock = .system,
         configuration: SyncEngineConfiguration = SyncEngineConfiguration(),
         afterPull: (@Sendable (SyncRunReport) async -> Void)? = nil
     ) {
         self.store = store
         self.transport = transport
+        self.versionCheck = versionCheck
         self.clock = clock
         self.configuration = configuration
         self.afterPull = afterPull
@@ -227,6 +267,32 @@ public actor SyncEngine {
         return report
     }
 
+    /// Occurrence actions use separate REST routes. If the connection has changed,
+    /// let the regular serialized sync check it before preparing an action against
+    /// the local series. Never start a parallel probe or bypass Retry-After.
+    package func checkConnectionForOccurrence() async throws {
+        guard versionCheck != nil else { return }
+        if case .due = serverCheck {
+            let report = await syncFollowingContinuations(manual: false)
+            try Task.checkCancellation()
+            guard report.outcome == .completed else {
+                throw currentActivity.lastError ?? AppError.timeout()
+            }
+        }
+        try requireCheckedConnection()
+    }
+
+    /// A reconnect while reading the series invalidates the prepared request.
+    package func requireCheckedConnection() throws {
+        try Task.checkCancellation()
+        guard versionCheck != nil else { return }
+        switch serverCheck {
+        case .passed: return
+        case let .refused(error): throw error
+        case let .due(previous): throw previous ?? currentActivity.lastError ?? AppError.timeout()
+        }
+    }
+
     /// A recurrence action needs a complete pull before it can interpret a missing record.
     /// Join the bounded follow-up work without issuing another manual request (which would
     /// reset the allowance and bypass Retry-After). A depleted allowance is not offline.
@@ -255,6 +321,8 @@ public actor SyncEngine {
     /// Reports a reason to sync; returns at once.
     public func trigger(_ trigger: SyncTrigger) {
         continuationsStopped = false
+        // A reconnect: also while the server's Retry-After holds the run itself back.
+        if trigger == .networkAvailable { serverCheckIsDue() }
         if trigger != .manual, deferredForServerRetryHint() { return }
         switch trigger {
         case .localChange:
@@ -273,8 +341,10 @@ public actor SyncEngine {
     }
 
     /// Clears the last error, the backoff and the server's `Retry-After`, also the one kept
-    /// for the next launch (the "Retry" action, before ``sync(manual:)``).
+    /// for the next launch (the "Retry" action, before ``sync(manual:)``). A server found
+    /// below the supported version is asked for its version again (issue #31).
     public func resetFailures() async {
+        if case .refused = serverCheck { serverCheckIsDue() }
         consecutiveFailures = 0
         continuationsStopped = false
         blockedReleases = 0
@@ -394,8 +464,10 @@ public actor SyncEngine {
             return endWithoutExchange(.cancelled)
         }
         var hint: Int64?
+        var manual = false
         if let run = queued, run.handle.id == id {
             hint = run.cursorHint
+            manual = run.manual
             queued = nil
             // Only the rest of a yielded run counts against the continuations allowed in a
             // row; one stopped by cancelScheduledRuns() was abandoned unless a caller follows it.
@@ -407,7 +479,7 @@ public actor SyncEngine {
             return endWithoutExchange(.skipped)
         }
         broadcast.update { $0.isSyncing = true }
-        let (report, refusal) = await runLoop()
+        let (report, refusal) = await runLoop(manual: manual)
         // Abandoned on the way (audit R3): what it stored is kept, nothing is armed for it.
         record(report, refusal: refusal, run: id, abandoned: Task.isCancelled)
         await storeServerRetryHint()
@@ -494,6 +566,8 @@ public actor SyncEngine {
             }
         case let .stopped(error):
             consecutiveFailures += 1
+            // The next exchange is a reconnect: the server may have been replaced meanwhile.
+            if Self.lostContact(error) { serverCheckIsDue() }
             broadcast.update { activity in
                 activity.isSyncing = false
                 activity.isOffline = Self.meansOffline(error)
@@ -663,6 +737,87 @@ public actor SyncEngine {
         }
     }
 
+    // MARK: - The server's version
+
+    /// A failure after which the next exchange is a reconnect (issue #31): the request did
+    /// not reach the server, or the server behind the address did not answer itself (an
+    /// update restarts it). Not `rateLimited`: the server answered.
+    static func lostContact(_ error: AppError) -> Bool {
+        switch error {
+        case .offline, .certificate, .tunnelUnavailable, .timeout, .server: true
+        default: false
+        }
+    }
+
+    /// The server's version must be read before the next exchange (a reconnect, a restore,
+    /// Retry after a refusal).
+    private func serverCheckIsDue() {
+        serverCheckEpoch += 1
+        switch serverCheck {
+        case .passed: serverCheck = .due(previousRefusal: nil)
+        case let .refused(error): serverCheck = .due(previousRefusal: error)
+        case .due: break
+        }
+    }
+
+    /// Reads the server's version when it is due (issue #31, "The server's version"):
+    /// `nil` when the run may exchange, otherwise how it ends. Nothing has been planned
+    /// yet, so a run it stops leaves every op as it was.
+    private func checkServerIfDue(manual: Bool) async -> SyncRunReport.Outcome? {
+        guard let versionCheck else { return nil }
+        // The refusal a check that reads nothing new leaves in place.
+        let refused: AppError?
+        switch serverCheck {
+        case .passed:
+            return nil
+        case let .refused(error):
+            // Known below the minimum: automatic runs neither send nor ask again.
+            guard manual else { return .stopped(error) }
+            refused = error
+        case let .due(previousRefusal):
+            refused = previousRefusal
+        }
+        let epoch = serverCheckEpoch
+        let verdict: ServerCheck
+        do {
+            _ = try await versionCheck.checkServerVersion()
+            verdict = .passed
+        } catch let error as AppError where Self.isBelowMinimum(error) {
+            verdict = .refused(error)
+        } catch let error as AppError where error.isTransient {
+            // The exchange could not get through either: nothing is sent, the check stays
+            // due, and the run ends as an exchange would (backoff, `Retry-After`).
+            return .stopped(error)
+        } catch let error as AppError where error.requiresSignIn {
+            // As before: the exchange meets the same sign-in and keeps its ops failed for it
+            // ("Sign in again", Retry). The version is read once the sign-in works. A server
+            // known to be too old gets nothing on the way.
+            return refused == nil ? nil : .stopped(error)
+        } catch is CancellationError {
+            return .cancelled
+        } catch is AppError, is OpenTodoRefusal {
+            // An answer without a readable version (a challenge or an HTML page in front of
+            // the health route, a refusal of the route): an unknown version, as at sign-in,
+            // and the exchange's own answer decides. A server known to be too old stays so.
+            verdict = refused.map(ServerCheck.refused) ?? .passed
+        } catch {
+            // The `AuthProvider` could not produce credentials: nothing was sent.
+            return .credentialsUnavailable
+        }
+        // Only a result for the current connection may be reused.
+        if serverCheckEpoch == epoch { serverCheck = verdict }
+        if case let .refused(error) = verdict { return .stopped(error) }
+        // Abandoned while the version was read: nothing is planned or sent.
+        return Task.isCancelled ? .cancelled : nil
+    }
+
+    /// `true` for the check's verdict on the version: below the supported minimum, or no
+    /// health route at all (``OpenTodoClient/health()``).
+    private static func isBelowMinimum(_ error: AppError) -> Bool {
+        guard case let .contract(serverVersion, minimumVersion) = error else { return false }
+        return serverVersion != nil || minimumVersion != nil
+    }
+
     // MARK: - The client loop
 
     /// A store transaction of the run that its cancellation does not interrupt (audit R3):
@@ -676,7 +831,9 @@ public actor SyncEngine {
         return try await Task { try await store.write(body) }.value
     }
 
-    private func runLoop() async -> (SyncRunReport, OpenTodoErrorCode?) {
+    /// - Parameter manual: the user's own request, which reads the version of a server
+    ///   found below the supported one again.
+    private func runLoop(manual: Bool) async -> (SyncRunReport, OpenTodoErrorCode?) {
         var report = SyncRunReport()
         var opLimit = configuration.opsPerRequest
         var restampRounds = 0
@@ -687,6 +844,19 @@ public actor SyncEngine {
         for _ in 0..<configuration.maximumExchangesPerRun {
             if Task.isCancelled {
                 report.outcome = .cancelled
+                return (report, nil)
+            }
+            // Before anything is planned: a run it stops leaves the outbox as it was.
+            let connection = serverCheckEpoch
+            let stop = await checkServerIfDue(manual: manual)
+            guard versionCheck == nil || connection == serverCheckEpoch else {
+                // A reconnect already queued a fresh run. Never send on its connection
+                // using a verdict (or a retry deadline) for the previous one.
+                report.outcome = .skipped
+                return (report, nil)
+            }
+            if let stop {
+                report.outcome = stop
                 return (report, nil)
             }
             let plan: ExchangePlan
@@ -705,6 +875,11 @@ public actor SyncEngine {
             if Task.isCancelled {
                 // Abandoned while the batch was planned: it waits in the outbox with its IDs.
                 report.outcome = .cancelled
+                return (report, nil)
+            }
+            guard versionCheck == nil || connection == serverCheckEpoch else {
+                // The store suspended the actor. A later run reuses the same op IDs.
+                report.outcome = .skipped
                 return (report, nil)
             }
             report.diagnostics += plan.caughtUp + plan.unsendable
@@ -813,7 +988,12 @@ public actor SyncEngine {
             progress.record(
                 plan, response: response, result: result, settled: Self.settledOps(response, sent: plan.sent),
                 released: releasedNow)
-            if result.regenerated { continue }
+            if result.regenerated {
+                // A restored server may be another installation: its version is read before
+                // the registers are sent again.
+                serverCheckIsDue()
+                continue
+            }
             if result.hasMore {
                 // "A page always carries at least one op" and moves the cursor (or is a new
                 // catch-up page); a page repeated without either would loop for ever.
@@ -962,6 +1142,18 @@ private struct RunProgress {
             || result.regenerated
         idleExchanges = advanced ? 0 : idleExchanges + 1
     }
+}
+
+/// What the last check of the server's version found (``SyncEngine``, issue #31).
+private enum ServerCheck {
+    /// To be read before the next exchange: never read by this engine, or a reconnect,
+    /// a restore or Retry since.
+    case due(previousRefusal: AppError?)
+    /// Supported, newer than tested, or unknown: exchanges go on until it is due again.
+    case passed
+    /// Below the supported minimum (`contract(serverVersion:minimumVersion:)`): automatic
+    /// runs stop with it and do not ask again.
+    case refused(AppError)
 }
 
 /// The server's `Retry-After` while it lasts (``SyncEngine``).

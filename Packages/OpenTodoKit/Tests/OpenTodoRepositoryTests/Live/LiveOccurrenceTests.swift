@@ -33,6 +33,27 @@ struct LiveOccurrenceTests {
         TaskID("occ-series-\(date)")
     }
 
+    @Test("A known incompatible server receives no occurrence writes", arguments: StoreKind.allCases)
+    func serverVersion(kind: StoreKind) async throws {
+        let h = try await pulledSeries(kind)
+        let series = try #require(try await h.task("series"))
+        h.server.update { $0.healthVersion = "1.5.0" }
+        await h.repository.syncEngine.trigger(.networkAvailable)
+        await h.repository.waitUntilIdle()
+        let command = Command.complete(series, at: h.clock.now)
+        await #expect(throws: AppError.contract(serverVersion: "1.5.0", minimumVersion: "1.6.0")) {
+            try await h.repository.perform(command)
+        }
+        await #expect(throws: AppError.contract(serverVersion: "1.5.0", minimumVersion: "1.6.0")) {
+            try await h.repository.performFromWatch(.complete(series, at: h.clock.now))
+        }
+        #expect(!h.server.requests.contains(Self.completePath))
+        h.server.update { $0.healthVersion = "1.15.0" }
+        await h.repository.retryFailed()
+        try await h.repository.perform(command)
+        #expect(h.server.requests.filter { $0 == Self.completePath }.count == 1)
+    }
+
     @Test("Completing a series sends the occurrence and pulls the next date and the record", arguments: StoreKind.allCases)
     func complete(kind: StoreKind) async throws {
         let h = try await pulledSeries(kind)

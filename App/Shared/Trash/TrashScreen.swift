@@ -184,7 +184,7 @@ private struct TrashRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: title)
                 if let projectName = item.projectName {
-                    Text(verbatim: projectName)
+                    Text(projectName: projectName)
                         .font(.subheadline)
                         .foregroundStyle(.secondaryText)
                 }

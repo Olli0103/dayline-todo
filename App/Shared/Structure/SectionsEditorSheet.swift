@@ -6,6 +6,10 @@ import SwiftUI
 /// A project's sections (issue #320): add one at the end, rename, delete (its open tasks
 /// move to "No section") and drag to reorder, each with Undo. The iPhone opens it from the
 /// project's "…" menu, the Mac from the sidebar's context menu.
+///
+/// An end-to-end encrypted name (issue #32) is a lock and "Encrypted section"; its Rename
+/// says why it can't be renamed here instead of opening a field. It is still moved and
+/// deleted as before.
 struct SectionsEditorSheet: View {
     let project: Project
     let structure: StructureModel
@@ -14,6 +18,7 @@ struct SectionsEditorSheet: View {
     @State private var newName = ""
     @State private var renaming: ProjectSection?
     @State private var renameText = ""
+    @State private var encryptedRename: StructureNameKind?
     @State private var deletion: StructureDeletion?
     @State private var failure: StructureFailure?
     @FocusState private var isNewNameFocused: Bool
@@ -96,6 +101,7 @@ struct SectionsEditorSheet: View {
                     Text("Cancel", tableName: "Structure")
                 }
             }
+            .encryptedNameRenameAlert($encryptedRename)
             .structureDeletion($deletion, structure: structure)
             .structureFailureAlert($failure)
         }
@@ -112,7 +118,7 @@ struct SectionsEditorSheet: View {
             dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
         return layout {
-            Text(verbatim: section.name)
+            Text(sectionName: section.name)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
             rowButtons(section)
@@ -137,8 +143,12 @@ struct SectionsEditorSheet: View {
     private func rowButtons(_ section: ProjectSection) -> some View {
         HStack(spacing: 12) {
             Button {
-                renameText = section.name
-                renaming = section
+                if structure.canRename(section) {
+                    renameText = section.name
+                    renaming = section
+                } else {
+                    encryptedRename = .section
+                }
             } label: {
                 Label {
                     Text("Rename", tableName: "Structure")

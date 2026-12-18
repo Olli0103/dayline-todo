@@ -102,17 +102,24 @@ struct MacListPrintout {
         return TaskPrintout(title: text("Upcoming", table: "Mac"), subtitle: nil, sections: sections)
     }
 
+    /// A section's heading: its name, its placeholder when encrypted, "No section" without one.
+    private func sectionHeading(_ name: String?) -> String {
+        StructureNamePresentation.text(.section, name, locale: locale) ?? text("No section", table: "Projects")
+    }
+
     /// The project's sections, all of them (folded ones too), then its completed tasks while
     /// they are shown. Rows don't repeat the project's name.
     private func projectPrintout(_ id: ProjectID) -> TaskPrintout {
-        let name = lists.projects.name(for: id) ?? text("Project", table: "Mac")
+        let name =
+            StructureNamePresentation.text(.project, lists.projects.name(for: id), locale: locale)
+            ?? text("Project", table: "Mac")
         guard let project, project.projectID == id else {
             return TaskPrintout(title: name, subtitle: nil, sections: [])
         }
         let reserved = Set(project.tasks.map(\.id))
         var sections = project.sections.map { group in
             section(
-                group.showsHeading ? (group.section?.name ?? text("No section", table: "Projects")) : nil,
+                group.showsHeading ? sectionHeading(group.section?.name) : nil,
                 lists.tree.rows(group.tasks, reserving: reserved, expandingAll: true), omitting: id)
         }
         if let projectCompleted, projectCompleted.scope == .project(id) {
@@ -122,7 +129,10 @@ struct MacListPrintout {
                     rows: TaskPrintout.rows(projectCompleted.tasks.map { .init($0) }, context: context(omitting: id))))
         }
         return TaskPrintout(
-            title: name, subtitle: lists.projects.name(for: lists.projects.project(id)?.parentID), sections: sections)
+            title: name,
+            subtitle: StructureNamePresentation.text(
+                .project, lists.projects.name(for: lists.projects.project(id)?.parentID), locale: locale),
+            sections: sections)
     }
 
     // MARK: - Pieces

@@ -286,7 +286,7 @@ struct TaskRowActions: ViewModifier {
 
     private func projectName(_ option: TaskRowProjectOption) -> Text {
         guard let name = option.name else { return Text("No Project", tableName: "RowActions") }
-        return Text(verbatim: String(repeating: "    ", count: min(option.depth, 4)) + name)
+        return Text(verbatim: String(repeating: "    ", count: min(option.depth, 4)) + StructureNamePresentation.text(.project, name))
     }
 
     private func projectBinding(_ model: TaskRowActionsModel) -> Binding<ProjectID?> {

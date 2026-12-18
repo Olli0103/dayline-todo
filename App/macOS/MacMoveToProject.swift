@@ -116,7 +116,11 @@ struct MacMoveToProjectSheet: View {
         if filter.isEmpty {
             rows.append(Row(choice: .noProject, name: String(localized: "No Project", table: "Mac"), depth: 0))
         }
-        for row in projects where filter.isEmpty || row.project.name.localizedStandardContains(filter) {
+        // An encrypted name never matches: its stored value is not what the row shows.
+        for row in projects
+        where filter.isEmpty
+            || (!EncryptedValue.isEncrypted(row.project.name) && row.project.name.localizedStandardContains(filter))
+        {
             rows.append(
                 Row(
                     choice: .project(row.id), name: row.project.name, depth: filter.isEmpty ? min(row.depth, 4) : 0,
@@ -146,8 +150,14 @@ struct MacMoveToProjectSheet: View {
                 }
             }
             .padding(.leading, CGFloat(row.depth) * 14)
-            Text(verbatim: row.name)
-                .fixedSize(horizontal: false, vertical: true)
+            Group {
+                if case .noProject = row.choice {
+                    Text(verbatim: row.name)
+                } else {
+                    Text(projectName: row.name)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             if isCurrent(row.choice) {
                 Image(systemName: "checkmark")

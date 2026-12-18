@@ -38,8 +38,9 @@ struct QuickAddAccessoryButton: View {
                         if !isInline, let target = target(model) {
                             HStack(spacing: 8) {
                                 title
+                                // On glass, use the same adaptive foreground as the action.
+                                // The title’s semibold weight distinguishes the two.
                                 Text(verbatim: target)
-                                    .foregroundStyle(.secondaryText)
                             }
                         }
                         title
@@ -96,7 +97,8 @@ struct QuickAddAccessoryButton: View {
                 return String(localized: "for \(date)", table: "QuickAdd", locale: locale)
             }
         case let .project(id):
-            model.projects.name(for: id).map { String(localized: "to \($0)", table: "QuickAdd", locale: locale) }
+            StructureNamePresentation.text(.project, model.projects.name(for: id), locale: locale)
+                .map { String(localized: "to \($0)", table: "QuickAdd", locale: locale) }
         }
     }
 

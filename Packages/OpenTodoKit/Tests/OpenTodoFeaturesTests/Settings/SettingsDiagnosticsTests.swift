@@ -209,6 +209,8 @@ struct SettingsDiagnosticsTests {
     @Test("End to end: a live account with a real-looking token and cookie copies nothing secret")
     func liveAccountEndToEnd() async throws {
         let transport = ScriptedTransport()
+        // The engine reads the server's version before its first exchange (issue #31).
+        transport.on("/api/v1/health", Answer.health())
         transport.on("/api/v1/sync", Answer.openTodoError(403, "insufficient_scope"))
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
             "SettingsDiagnosticsTests-\(UUID().uuidString)", isDirectory: true)

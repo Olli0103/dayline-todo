@@ -2,7 +2,7 @@ import Foundation
 import OpenTodoModel
 
 /// The parts of `GET /api/v1/me` the client uses: who is signed in and what the credential
-/// may do (server-contract.md, "Auth"; upstream API docs, "Credential introspection").
+/// may do, and whether the account uses end-to-end encryption (server-contract.md).
 /// Every other field of the answer is ignored.
 public struct MeResponse: Sendable, Hashable, Decodable {
     public struct User: Sendable, Hashable, Decodable {
@@ -57,19 +57,25 @@ public struct MeResponse: Sendable, Hashable, Decodable {
 
     public var user: User?
     public var auth: Auth?
+    /// Account-level hint only. Even on an encrypted account, shared projects use
+    /// plaintext. A missing or malformed flag says nothing about an individual field.
+    public var encryptionEnabled: Bool?
 
-    public init(user: User? = nil, auth: Auth? = nil) {
+    public init(user: User? = nil, auth: Auth? = nil, encryptionEnabled: Bool? = nil) {
         self.user = user
         self.auth = auth
+        self.encryptionEnabled = encryptionEnabled
     }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         user = try? container.decodeIfPresent(User.self, forKey: .user)
         auth = try? container.decodeIfPresent(Auth.self, forKey: .auth)
+        encryptionEnabled = try? container.decode(Encryption.self, forKey: .encryption).enabled
     }
 
-    private enum CodingKeys: String, CodingKey { case user, auth }
+    private struct Encryption: Decodable { let enabled: Bool }
+    private enum CodingKeys: String, CodingKey { case user, auth, encryption }
 }
 
 extension OpenTodoClient {

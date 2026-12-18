@@ -113,14 +113,70 @@ package enum LocalStructure {
     }
 
     /// Queues `writes` as one local change of `commandID` (one clock tick, in this order)
-    /// and derives the rows they touch.
+    /// and derives the rows they touch. Refuses the whole change first when it would change
+    /// a protected name (issue #32, ``refuseProtectedNames(_:in:)``): a change, its undo and
+    /// its redo all come here, inside their write transaction.
     package static func apply(
         _ writes: [FieldWrite], commandID: CommandID?, now: Date, in tx: any LocalStoreTransaction
     ) throws {
+        try refuseProtectedNames(writes, in: tx)
         let ops = writes.map { write in
             LocalOp(entity: entity(write), field: write.field, value: value(write.value))
         }
         try apply(ops, commandID: commandID, now: now, in: tx)
+    }
+
+    /// Throws ``StructureError/protectedName`` when one of `writes` would change a protected
+    /// name (issue #32, ``FieldWrite/changesProtectedName(from:)``), judged against what is
+    /// stored now. Check the row and the confirmed register separately. A queued local
+    /// edit with a newer timestamp can hide an encrypted register in the visible row.
+    package static func refuseProtectedNames(_ writes: [FieldWrite], in tx: any LocalStoreTransaction) throws {
+        for write in writes where write.isStructureName {
+            let row: String? =
+                switch write.entity {
+                case .project: try tx.project(ProjectID(write.id))?.name
+                case .section: try tx.section(SectionID(write.id))?.name
+                case .label: try tx.label(LabelID(write.id))?.name
+                case .task, .note, .userPreferences: nil
+                }
+            let confirmed = try confirmedName(of: entity(write), in: tx)
+            if write.changesProtectedName(from: row ?? confirmed) { throw StructureError.protectedName }
+            if let confirmed, write.changesProtectedName(from: confirmed) { throw StructureError.protectedName }
+        }
+    }
+
+    private static func confirmedName(of ref: EntityRef, in tx: any LocalStoreTransaction) throws -> String? {
+        guard let register = try tx.fieldRegister(ref, field: "name") else { return nil }
+        return try? JSONDecoder().decode(String.self, from: register.value)
+    }
+
+    /// A pull can reveal encryption after a rename was queued, for example while its
+    /// upload was held for sign-in. Keep the person's edit available to copy in the
+    /// existing conflict sheet. Server restore replays have no command and keep their
+    /// original bytes and clock.
+    static func protectQueuedNames(_ batch: inout [PendingOp], in tx: any LocalStoreTransaction) throws {
+        var blocked: Set<CommandID> = []
+        for op in batch where op.field == "name" && RefusedStructureChanges.kinds.contains(op.entity.kind) {
+            guard let command = op.commandID, let name = try confirmedName(of: op.entity, in: tx),
+                EncryptedValue.isEncrypted(name)
+            else { continue }
+            blocked.insert(command)
+        }
+        guard !blocked.isEmpty else { return }
+        // A very large entity can span several requests. Include pending fields
+        // of this same edit beyond the boundary, in their original outbox order.
+        let edits = try blocked.flatMap { try tx.pendingOps(.command($0), limit: nil) }
+            .filter { $0.status == .pending }
+            .sorted { $0.sequence < $1.sequence }
+        let reason = RefusedStructureChange.protectedNameReason
+        try RefusedStructureChanges.record(edits.map { (op: $0, reason: reason) }, in: tx)
+        try tx.markOpsRejected(edits.map { OpRejection(opID: $0.id, reason: reason) })
+        try tx.removePendingOps(edits.map(\.id))
+        // A combined edit may have set the first colour. Restore the default even
+        // when there is no colour register, just as on a refusal from the server.
+        let fields = Dictionary(grouping: edits, by: \.entity).mapValues { Set($0.map(\.field)) }
+        _ = try ExchangeApplier.materialize(Set(fields.keys), purged: [], refusedFields: fields, in: tx)
+        batch.removeAll { op in op.commandID.map(blocked.contains) == true }
     }
 
     /// Queues a set of field ops together and materializes their touched rows.

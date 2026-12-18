@@ -20,7 +20,11 @@ struct ProjectSectionHeader: View {
 
     var body: some View {
         let expanded = model.isExpanded(item)
-        let title = item.section.map { Text(verbatim: $0.name) } ?? Text("No section", tableName: "Projects")
+        // An encrypted name is a lock and its placeholder; VoiceOver reads the placeholder.
+        let title = item.section.map { Text(sectionName: $0.name) } ?? Text("No section", tableName: "Projects")
+        let spokenTitle =
+            item.section.map { Text(verbatim: StructureNamePresentation.text(.section, $0.name)) }
+            ?? Text("No section", tableName: "Projects")
         let count = Text("\(item.count) open tasks", tableName: "Projects")
         Button {
             model.toggle(item, quickAdd: add)
@@ -55,7 +59,7 @@ struct ProjectSectionHeader: View {
                 .accessibilityHidden(true)
         }
         .textCase(nil)
-        .accessibilityLabel(Text("\(title), \(count)", tableName: "Projects"))
+        .accessibilityLabel(Text("\(spokenTitle), \(count)", tableName: "Projects"))
         .accessibilityValue(expanded ? Text("Expanded", tableName: "QuickAdd") : Text("Collapsed", tableName: "QuickAdd"))
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("section-heading-\(item.id)")
@@ -91,7 +95,10 @@ struct SectionCapture: View {
                 // Button Shapes: grey behind the row's whole target (audit H-17).
                 .buttonShapeWhenShown(in: .rect(cornerRadius: Radius.small))
                 .disabled(add.isPresented)
-                .accessibilityValue(Text(verbatim: item.section?.name ?? model.project?.name ?? ""))
+                .accessibilityValue(
+                    Text(
+                        verbatim: StructureNamePresentation.text(.section, item.section?.name)
+                            ?? StructureNamePresentation.text(.project, model.project?.name) ?? ""))
                 .accessibilityIdentifier("section-add-\(item.id)")
             }
         } else if item.tasks.isEmpty {
