@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import plistlib
 import sys
 import tempfile
@@ -503,6 +504,62 @@ class VerifyArchiveTests(unittest.TestCase):
         failures, output = self.run_verify("macos")
         self.assertIn("FAIL  macos: CFBundleName is Dayline", output)
         self.assertGreaterEqual(failures, 1)
+
+    # App Intent texts (ITMS-90626: App Store Connect refuses "Apple" in them, build 20261218.350)
+
+    def write_intents(self, bundle: Path, key: str, translations: dict[str, str], *, utf16: bool = False) -> None:
+        """App Intents metadata in `bundle` with one description, and its tables in en and de."""
+        metadata = bundle / "Metadata.appintents" / "extract.actionsdata"
+        metadata.parent.mkdir(parents=True, exist_ok=True)
+        metadata.write_text(json.dumps({"actions": {"NewTaskIntent": {
+            "title": {"key": "New Task", "table": "WatchShared", "alternatives": []},
+            "descriptionMetadata": {"descriptionText": {"key": key, "table": "WatchShared", "alternatives": []}},
+            "identifier": "com.apple.sample.NewTaskIntent",
+        }}}), encoding="utf-8")
+        for language, value in translations.items():
+            table = bundle / f"{language}.lproj" / "WatchShared.strings"
+            table.parent.mkdir(parents=True, exist_ok=True)
+            if utf16:
+                xml = plistlib.dumps({"New Task": "New Task", key: value}).decode("utf-8")
+                table.write_bytes(xml.replace('encoding="UTF-8"', 'encoding="UTF-16"').encode("utf-16"))
+            else:
+                table.write_bytes(plistlib.dumps({"New Task": "New Task", key: value}, fmt=plistlib.FMT_BINARY))
+
+    def test_intent_text_with_apple_fails(self) -> None:
+        self.make_ios()
+        watch = self.app / "Watch" / "OpenTodoWatch.app"
+        self.write_intents(watch, "Opens Dayline on your Apple Watch.", {"en": "Opens Dayline on your Apple Watch."})
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 1, output)
+        self.assertIn('FAIL  ios: no App Intent text contains "Apple"', output)
+        self.assertIn("Dayline.app/Watch/OpenTodoWatch.app: 'Opens Dayline on your Apple Watch.'", output)
+        self.assertIn("ITMS-90626", output)
+
+    def test_intent_translation_with_apple_fails(self) -> None:
+        self.make_ios()
+        extension = self.app / "Watch" / "OpenTodoWatch.app" / "PlugIns" / "OpenTodoWatchComplication.appex"
+        self.write_intents(extension, "Opens Dayline.", {"en": "Opens Dayline.", "de": "Öffnet Dayline auf der APPLE Watch."})
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 1, output)
+        self.assertIn("'Öffnet Dayline auf der APPLE Watch.'", output)
+
+    def test_intent_text_in_utf16_mac_table_fails(self) -> None:
+        self.make_mac()
+        self.write_intents(
+            self.app / "Contents" / "Resources", "Adds a task.", {"de": "Fügt auf dem Apple-Gerät eine Aufgabe hinzu."},
+            utf16=True)
+        failures, output = self.run_verify("macos")
+        self.assertEqual(failures, 1, output)
+        self.assertIn("'Fügt auf dem Apple-Gerät eine Aufgabe hinzu.'", output)
+
+    def test_intent_texts_without_apple_and_identifiers_pass(self) -> None:
+        self.make_ios()
+        self.write_intents(
+            self.app / "Watch" / "OpenTodoWatch.app", "Opens Dayline to dictate a task.",
+            {"en": "Opens Dayline to dictate a task.", "de": "Öffnet Dayline, um eine Aufgabe zu diktieren."})
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 0, output)
+        self.assertIn('ok    ios: no App Intent text contains "Apple"', output)
 
     def test_missing_archive_app_fails(self) -> None:
         failures, output = self.run_verify("ios")
