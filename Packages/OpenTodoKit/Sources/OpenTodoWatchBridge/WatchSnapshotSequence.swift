@@ -56,6 +56,18 @@ public final class WatchSnapshotSequence: Sendable {
         }
     }
 
+    /// Starts a new series, as if the count were lost: at sign-out, so nothing kept on the
+    /// device links the next account's snapshots to the previous account's. The old series
+    /// is replaced on disk at once; when that fails, the next number tries again, and a new
+    /// series is used either way.
+    public func restart() {
+        state.withLock { state in
+            let fresh = State(series: Self.newSeries(), next: 1, limit: 1)
+            _ = storage.saveValue(Stored(series: fresh.series, limit: fresh.limit))
+            state = fresh
+        }
+    }
+
     private func restored() -> State {
         if let stored = storage.loadValue(Stored.self), stored.limit > 0, stored.limit < Int.max - Self.blockSize {
             return State(series: stored.series, next: stored.limit, limit: stored.limit)

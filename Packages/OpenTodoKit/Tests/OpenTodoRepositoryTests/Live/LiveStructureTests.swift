@@ -159,7 +159,7 @@ struct LiveStructureTests {
         #expect(!ops.contains { $0.hasPrefix("task") }, "Tasks keep their project_id and are hidden")
         let projects = try #require(await firstValue(from: h.repository.projects()) { !$0.contains { $0.id == "work" } })
         #expect(projects.first { $0.id == "report" }?.parentID == nil)
-        #expect(try await firstValue(from: h.repository.project("work")) == [])
+        #expect(await firstValue(from: h.repository.project("work")) == [])
 
         try await h.repository.undo(id)
         #expect(try await outbox(h).suffix(2) == ["project work deleted_at = null", #"project report parent_id = "work""#])

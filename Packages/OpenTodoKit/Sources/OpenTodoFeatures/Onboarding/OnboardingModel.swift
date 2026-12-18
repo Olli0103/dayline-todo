@@ -197,6 +197,20 @@ public final class OnboardingModel {
         isConnecting = true
     }
 
+    /// Whether the sign-in flow offers the demo data (audit I-6): when it shows because no
+    /// account is signed in, after a sign-out, not when it was opened from the onboarding or
+    /// the demo, whose Cancel goes back there.
+    public var offersDemoInSignIn: Bool { !isConnecting && !usesDemoData }
+
+    /// Try the Demo Data in the sign-in flow: the demo data's page, as from the first run's
+    /// Connect page; Back goes to that page and Close back to the sign-in flow.
+    public func showDemoFromSignIn() {
+        guard offersDemoInSignIn, !isShown else { return }
+        isShownSignedIn = false
+        path = [.connect, .demoReady]
+        isShown = true
+    }
+
     /// Cancel in the sign-in flow opened from here: back to the Connect page during the
     /// first run, else back to the demo data.
     public func cancelSignIn() {

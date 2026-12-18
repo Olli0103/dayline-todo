@@ -152,6 +152,10 @@ public enum ReminderResponseOutcome: Hashable, Sendable {
         case notReminder
         /// No account is open.
         case signedOut
+        /// The app did not say in time which account is open: the account's database could
+        /// not be opened, or the account list could not be read before the first unlock
+        /// after a restart (finding B-4). Nothing was touched.
+        case accountUnavailable
         /// The notification belongs to another account than the open one, or names none
         /// (a build before issue #27): nothing of the open account is touched.
         case otherAccount
@@ -216,7 +220,11 @@ public final class ReminderTaskRouter {
 ///   run.
 /// - **Snooze** (issue #336): the notification is scheduled again on this device
 ///   (``SnoozedReminderRequest``) in ten minutes, in an hour or tomorrow at 09:00, while its
-///   task is open; nothing is written. Opening the task (``taskOpened(_:)``, Open or a tap)
+///   task is open; nothing is written. It shows the task's title and project only while
+///   Show task titles is on now, whatever the notification showed (finding D-2). With 64
+///   notifications pending, the reminder that fires last makes room for it, since the
+///   system would drop whichever fires last, possibly the snooze; the schedule is then
+///   planned again with the snooze counted (finding D-7). Opening the task (``taskOpened(_:)``, Open or a tap)
 ///   and completing it remove a pending snoozed notification.
 /// - **Repeating task:** its current occurrence is completed through the server
 ///   (``Repository/actOnOccurrence(_:)``, routed from the `complete` command), and only
@@ -227,9 +235,18 @@ public final class ReminderTaskRouter {
 ///   through ``followUps``); tapping it opens the task (``openFollowUp(identifier:target:)``).
 ///   Another account, or none, removes the delivered follow-ups.
 /// - **Cold start:** a response that arrives before the app has said which account is open
-///   (``follow(_:account:sync:)``) waits for it.
+///   (``follow(_:account:sync:)``) waits for it, at most ``accountWait`` (finding B-4): the
+///   app says nothing while the account's database cannot be opened, or before the first
+///   unlock after a restart, when the account list cannot be read. The button then does
+///   nothing (``ReminderResponseOutcome/Ignored/accountUnavailable``) instead of waiting
+///   until the system ends the app.
 @MainActor
 public final class ReminderResponseHandler {
+    /// How long a response waits for the app to say which account is open (finding B-4).
+    /// The system gives a background button about 30 seconds; the rest is for the
+    /// completion, its sync run and a follow-up.
+    public static let accountWait: Duration = .seconds(10)
+
     public let router: ReminderTaskRouter
     /// The open account; `nil` while signed out.
     public private(set) var account: AccountID?
@@ -237,13 +254,14 @@ public final class ReminderResponseHandler {
     private var repository: (any Repository)?
     private var sync: (@MainActor () async -> Void)?
     private var hasFollowed = false
-    private var waitingForAccount: [CheckedContinuation<Void, Never>] = []
+    private var waitingForAccount: [UUID: CheckedContinuation<Void, Never>] = [:]
     private let center: any ReminderNotificationCenter
     private let reschedule: @MainActor () async -> Void
     private let followUps: (any ReminderFollowUpPoster)?
     private let showsTitles: @MainActor () -> Bool
     private let now: @Sendable () -> Date
     private let calendars: CalendarProvider
+    private let sleep: @Sendable (Duration) async throws -> Void
     private var calendar: Calendar { calendars.current }
     private var followUpRemoval: Task<Void, Never>?
 
@@ -258,6 +276,7 @@ public final class ReminderResponseHandler {
     ///   - calendar: Pins one calendar (tests); `nil` follows `calendars`.
     ///   - calendars: The calendar of Tomorrow Morning (issue #336), read when a button is
     ///     used: 09:00 where the device is then.
+    ///   - sleep: Waits out ``accountWait`` (tests end it at once).
     public init(
         router: ReminderTaskRouter = ReminderTaskRouter(),
         center: any ReminderNotificationCenter,
@@ -266,7 +285,8 @@ public final class ReminderResponseHandler {
         showsTitles: @escaping @MainActor () -> Bool = { false },
         now: @escaping @Sendable () -> Date = { Date() },
         calendar: Calendar? = nil,
-        calendars: CalendarProvider = .system
+        calendars: CalendarProvider = .system,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
         self.router = router
         self.center = center
@@ -275,6 +295,7 @@ public final class ReminderResponseHandler {
         self.showsTitles = showsTitles
         self.now = now
         self.calendars = calendar.map { .fixed($0) } ?? calendars
+        self.sleep = sleep
     }
 
     /// The open account and its repository (`nil` while signed out or on fixture data),
@@ -300,8 +321,8 @@ public final class ReminderResponseHandler {
         self.repository = account == nil ? nil : repository
         self.sync = account == nil ? nil : sync
         hasFollowed = true
-        let waiting = waitingForAccount
-        waitingForAccount = []
+        let waiting = waitingForAccount.values
+        waitingForAccount = [:]
         for continuation in waiting { continuation.resume() }
     }
 
@@ -314,7 +335,7 @@ public final class ReminderResponseHandler {
                 || SnoozedReminderRequest.isSnoozeIdentifier(response.identifier),
             let request = response.request
         else { return .ignored(.notReminder) }
-        await accountIsKnown()
+        guard await accountIsKnown() else { return .ignored(.accountUnavailable) }
         guard let account, let repository else { return .ignored(.signedOut) }
         guard request.accountID == account else { return .ignored(.otherAccount) }
         switch response.action {
@@ -352,7 +373,7 @@ public final class ReminderResponseHandler {
         guard ReminderFollowUpRequest.isFollowUpIdentifier(identifier), let target else {
             return .ignored(.notReminder)
         }
-        await accountIsKnown()
+        guard await accountIsKnown() else { return .ignored(.accountUnavailable) }
         guard let account, repository != nil else { return .ignored(.signedOut) }
         if let named = target.accountID, named != account { return .ignored(.otherAccount) }
         router.open(target.taskID)
@@ -377,7 +398,7 @@ public final class ReminderResponseHandler {
         guard LocationNotificationRequest.isLocationIdentifier(identifier), let taskID else {
             return .ignored(.notReminder)
         }
-        await accountIsKnown()
+        guard await accountIsKnown() else { return .ignored(.accountUnavailable) }
         guard let account, repository != nil else { return .ignored(.signedOut) }
         guard account == accountID else { return .ignored(.otherAccount) }
         router.open(taskID)
@@ -391,7 +412,7 @@ public final class ReminderResponseHandler {
         identifier: String, taskID: TaskID?, accountID: AccountID?
     ) async -> ReminderResponseOutcome {
         guard TeamNotificationRequest.isTeamIdentifier(identifier), let taskID else { return .ignored(.notReminder) }
-        await accountIsKnown()
+        guard await accountIsKnown() else { return .ignored(.accountUnavailable) }
         guard let account, repository != nil else { return .ignored(.signedOut) }
         guard accountID == account else { return .ignored(.otherAccount) }
         router.open(taskID)
@@ -400,11 +421,30 @@ public final class ReminderResponseHandler {
 
     // MARK: - Private
 
-    private func accountIsKnown() async {
-        guard !hasFollowed else { return }
-        await withCheckedContinuation { continuation in
-            waitingForAccount.append(continuation)
+    /// Waits until the app has said which account is open (``follow(_:account:sync:)``), at
+    /// most ``accountWait``; `false` when it did not say in time. Each wait is resumed once:
+    /// by `follow`, or by its timer, whichever comes first takes it out of the list.
+    private func accountIsKnown() async -> Bool {
+        guard !hasFollowed else { return true }
+        let id = UUID()
+        let sleep = sleep
+        // The sleep itself runs off the main actor (a nonisolated closure); only ending the
+        // wait comes back to it.
+        let timer = Task { [weak self] in
+            guard (try? await sleep(Self.accountWait)) != nil else { return }
+            self?.stopWaiting(id)
         }
+        // Registered before the timer can run: both run on the main actor, and this does
+        // not suspend before the continuation is in the list.
+        await withCheckedContinuation { continuation in
+            waitingForAccount[id] = continuation
+        }
+        timer.cancel()
+        return hasFollowed
+    }
+
+    private func stopWaiting(_ id: UUID) {
+        waitingForAccount.removeValue(forKey: id)?.resume()
     }
 
     /// The outcome, and the task as stored when the button was used (for the follow-up).
@@ -448,6 +488,8 @@ public final class ReminderResponseHandler {
             } catch {
                 guard index == 0 else { continue }
                 if case CommandError.unsupported = error { return .ignored(.cannotComplete) }
+                // The occurrence was completed or moved on while the button ran (C-3).
+                if case CommandError.occurrenceMoved = error { return .ignored(.occurrenceMoved) }
                 if task.isRecurring {
                     if let error = error as? AppError, error.isTransient { return .ignored(.needsConnection) }
                     // The server's series stood on a later date already (another device).
@@ -473,8 +515,27 @@ public final class ReminderResponseHandler {
         }
         guard !task.isCompleted else { return .alreadyCompleted(taskID) }
         let until = choice.fireDate(after: now(), calendar: calendar)
-        await center.addSnooze(SnoozedReminderRequest(reminder: request, fireAt: until))
+        let snooze = SnoozedReminderRequest(reminder: request, fireAt: until)
+        await makeRoom(for: snooze)
+        await center.addSnooze(showsTitles() ? snooze : snooze.hidingTask())
+        await reschedule()
         return .snoozed(taskID, until: until)
+    }
+
+    /// Removes the pending reminders that fire last when `snooze` would make more than the
+    /// system keeps (``ReminderSelection/limit``, finding D-7). A snooze that replaces a
+    /// pending one needs no room. The reminders come back when a slot frees
+    /// (``ReminderCoordinator``).
+    private func makeRoom(for snooze: SnoozedReminderRequest) async {
+        let pending = await center.pendingReminderSchedule()
+        let snoozes = pending.snoozes.filter { $0.identifier != snooze.identifier }.count
+        let excess = pending.reminders.count + snoozes + 1 - ReminderSelection.limit
+        guard excess > 0 else { return }
+        // Unreadable ones first: the scheduler replaces them anyway.
+        let latest = pending.reminders.sorted { a, b in
+            (a.request?.fireAt ?? .distantFuture) > (b.request?.fireAt ?? .distantFuture)
+        }
+        await center.removePending(latest.prefix(excess).map(\.identifier))
     }
 
     private func removeSnoozes(of taskID: TaskID) async {
@@ -511,5 +572,21 @@ extension ReminderResponseHandler {
             // server's Retry-After.
             await session.sync.refresh(manual: false)
         }
+    }
+}
+
+extension SnoozedReminderRequest {
+    /// Whether it shows something of its task besides the due time: the title or the
+    /// project, which only Show task titles allows.
+    var showsTask: Bool { reminder.title != nil || reminder.project != nil }
+
+    /// The same snoozed notification (identifier, time, task, due time and buttons) without
+    /// the task's title and project, as a reminder is written while titles are off
+    /// (finding D-2).
+    func hidingTask() -> SnoozedReminderRequest {
+        var hidden = self
+        hidden.reminder.title = nil
+        hidden.reminder.project = nil
+        return hidden
     }
 }

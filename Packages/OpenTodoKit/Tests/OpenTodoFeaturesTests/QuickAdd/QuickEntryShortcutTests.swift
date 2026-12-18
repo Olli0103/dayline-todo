@@ -70,6 +70,9 @@ struct QuickEntryShortcutTests {
         #expect(GlobalShortcutRules.problem(with: priority) == .usedByDayline)
         let moveUp = GlobalShortcut(keyCode: 126, modifiers: [.option, .command], key: "↑")
         #expect(GlobalShortcutRules.problem(with: moveUp) == .usedByDayline)
+        // Edit › Paste and Match Style, from the standard Edit menu (audit F-17).
+        let pasteAndMatchStyle = GlobalShortcut(keyCode: 9, modifiers: [.option, .shift, .command], key: "V")
+        #expect(GlobalShortcutRules.problem(with: pasteAndMatchStyle) == .usedByDayline)
         // With ⇧ it is another shortcut.
         let shifted = GlobalShortcut(keyCode: 45, modifiers: [.option, .shift, .command], key: "N")
         #expect(GlobalShortcutRules.problem(with: shifted) == nil)

@@ -47,12 +47,22 @@ import Foundation
 /// ``CommandError/unsupported(_:_:)`` before any op exists (issue #77,
 /// ``TaskItem/unsupportedWrite(for:)``).
 ///
-/// `command.inverse.inverse == command` for every command.
+/// `command.inverse.inverse == command` for every command, except that the undo of a
+/// completion's undo no longer names the occurrence it was made for (``occurrence``).
 public enum Command: Hashable, Sendable, Codable, Identifiable {
     /// Creates `task`. Its ID is generated on the device.
     case create(id: CommandID, task: TaskItem)
     /// Completes a task at `completedAt`.
-    case complete(id: CommandID, taskID: TaskID, completedAt: Date)
+    ///
+    /// `occurrence` is the occurrence of a repeating task that the completion was made
+    /// for: ``TaskItem/currentOccurrence`` of the task as the screen showed it
+    /// (``complete(_:at:id:)``). A repository drops a completion whose occurrence the
+    /// task as stored no longer stands on (``missesOccurrence(of:)``,
+    /// ``CommandError/occurrenceMoved(_:)``, C-3): completed, skipped or moved on since,
+    /// here or elsewhere. Completing the stored task instead would complete an occurrence
+    /// the user never saw. `nil` for every other task, and in a completion stored before
+    /// the field existed, which completes the task as stored, as it always did.
+    case complete(id: CommandID, taskID: TaskID, completedAt: Date, occurrence: CalendarDay? = nil)
     /// Reopens a completed task. Carries the completion time it removes, so the
     /// inverse can restore it exactly.
     case uncomplete(id: CommandID, taskID: TaskID, previouslyCompletedAt: Date)
@@ -83,7 +93,7 @@ public enum Command: Hashable, Sendable, Codable, Identifiable {
     public var id: CommandID {
         switch self {
         case let .create(id, _), let .delete(id, _): id
-        case let .complete(id, _, _), let .uncomplete(id, _, _): id
+        case let .complete(id, _, _, _), let .uncomplete(id, _, _): id
         case let .update(id, _, _): id
         case let .move(id, _, _, _): id
         case let .addReminder(id, _), let .deleteReminder(id, _): id
@@ -96,7 +106,7 @@ public enum Command: Hashable, Sendable, Codable, Identifiable {
     public var taskID: TaskID {
         switch self {
         case let .create(_, task), let .delete(_, task): task.id
-        case let .complete(_, taskID, _), let .uncomplete(_, taskID, _): taskID
+        case let .complete(_, taskID, _, _), let .uncomplete(_, taskID, _): taskID
         case let .update(_, taskID, _): taskID
         case let .move(_, taskID, _, _): taskID
         case let .addReminder(_, reminder), let .deleteReminder(_, reminder): reminder.taskID
@@ -148,7 +158,7 @@ public enum Command: Hashable, Sendable, Codable, Identifiable {
             .delete(id: id.inverse, task: task)
         case let .delete(id, task):
             .create(id: id.inverse, task: task)
-        case let .complete(id, taskID, completedAt):
+        case let .complete(id, taskID, completedAt, _):
             .uncomplete(id: id.inverse, taskID: taskID, previouslyCompletedAt: completedAt)
         case let .uncomplete(id, taskID, previouslyCompletedAt):
             .complete(id: id.inverse, taskID: taskID, completedAt: previouslyCompletedAt)
@@ -174,7 +184,8 @@ public enum Command: Hashable, Sendable, Codable, Identifiable {
         switch self {
         case let .create(_, task): .create(id: newID, task: task)
         case let .delete(_, task): .delete(id: newID, task: task)
-        case let .complete(_, taskID, at): .complete(id: newID, taskID: taskID, completedAt: at)
+        case let .complete(_, taskID, at, occurrence):
+            .complete(id: newID, taskID: taskID, completedAt: at, occurrence: occurrence)
         case let .uncomplete(_, taskID, at):
             .uncomplete(id: newID, taskID: taskID, previouslyCompletedAt: at)
         case let .update(_, taskID, changes): .update(id: newID, taskID: taskID, changes: changes)
@@ -222,7 +233,7 @@ public enum Command: Hashable, Sendable, Codable, Identifiable {
             break
         case let .delete(_, deleted):
             task.deletedAt = deleted.deletedAt ?? now
-        case let .complete(_, _, completedAt):
+        case let .complete(_, _, completedAt, _):
             task.completedAt = completedAt
         case .uncomplete:
             task.completedAt = nil
@@ -241,9 +252,27 @@ extension Command {
     // Builders that take the old values from the current task, so the inverse is
     // always exact. Prefer these over the raw cases in feature code.
 
-    /// Completes `task` at `date`.
+    /// Completes `task`, the task as the screen showed it, at `date`; a repeating task's
+    /// completion names the occurrence it stood on (``occurrence``).
     public static func complete(_ task: TaskItem, at date: Date, id: CommandID = .generate()) -> Command {
-        .complete(id: id, taskID: task.id, completedAt: date)
+        .complete(id: id, taskID: task.id, completedAt: date, occurrence: task.currentOccurrence)
+    }
+
+    /// The occurrence of a repeating task that a `complete` was made for (see the case);
+    /// `nil` for every other command.
+    public var occurrence: CalendarDay? {
+        guard case let .complete(_, _, _, occurrence) = self else { return nil }
+        return occurrence
+    }
+
+    /// `true` for a completion made for an occurrence (``occurrence``) that `current`, the
+    /// task as stored now, no longer stands on: completed, skipped or moved on since, ended,
+    /// or no longer repeating. A repository drops such a completion and writes nothing
+    /// (``CommandError/occurrenceMoved(_:)``, C-3). `false` for every other command, and
+    /// for a task that is gone or deleted: the write reports that.
+    public func missesOccurrence(of current: TaskItem?) -> Bool {
+        guard let occurrence, let current, !current.isDeleted else { return false }
+        return current.currentOccurrence != occurrence
     }
 
     /// Reopens `task`, or `nil` if it is not completed.
@@ -623,6 +652,12 @@ public enum CommandError: Error, Hashable, Sendable {
     /// implement yet, so it is refused and nothing is written (issue #77). The UI says
     /// so; the task stays as it is.
     case unsupported(TaskID, UnsupportedWrite)
+    /// A completion made for an occurrence of a repeating task that the task as stored no
+    /// longer stands on (``Command/missesOccurrence(of:)``, C-3): that occurrence was
+    /// completed, skipped or moved on since, here or elsewhere, or another completion of
+    /// it is still being sent. Nothing was written. The change the user asked for was
+    /// made or is no longer there to make, so a screen shows no failure for it.
+    case occurrenceMoved(TaskID)
 }
 
 /// An old and a new value of one field.

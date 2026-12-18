@@ -3,7 +3,7 @@ import Testing
 @testable import OpenTodoFeatures
 
 /// Settings › About › Feedback: the prefilled issue forms of the public tracker. The link
-/// carries versions and one of four device names, and nothing else.
+/// carries versions and one of five device names, and nothing else.
 @Suite("Feedback links")
 struct FeedbackLinksTests {
     static let app = SettingsDiagnostics.AppInfo(version: "1.0", build: "20261211.1345", system: "iOS 27.2.0")
@@ -31,9 +31,46 @@ struct FeedbackLinksTests {
                 == "https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml&device=Apple%20Watch")
     }
 
-    @Test("The device is exactly one of the four the forms list")
+    @Test("The device is exactly one of the five the forms list")
     func devices() {
-        #expect(FeedbackLinks.Device.allCases.map(\.rawValue) == ["iPhone", "iPhone Duo", "Mac", "Apple Watch"])
+        #expect(
+            FeedbackLinks.Device.allCases.map(\.rawValue) == ["iPhone", "iPhone Duo", "iPad", "Mac", "Apple Watch"])
+    }
+
+    /// Finding D-6: the form said "iPhone" on an iPad.
+    @Test("An iPad reports iPad, an iPhone reports iPhone")
+    func touchDevice() {
+        #expect(FeedbackLinks.Device.touchDevice(isPad: true) == .iPad)
+        #expect(FeedbackLinks.Device.touchDevice(isPad: false) == .iPhone)
+        #expect(
+            FeedbackLinks.suggestFeature(device: .iPad)?.absoluteString
+                == "https://github.com/OpenTodoApp/dayline-todo/issues/new?template=feature_request.yml&device=iPad")
+    }
+
+    /// Tests/OpenTodoFeaturesTests/Settings/ → the repository root, five levels up.
+    private static let root: URL = {
+        var url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<5 { url.deleteLastPathComponent() }
+        return url
+    }()
+
+    /// A prefilled value the form does not list is dropped by GitHub, so both forms offer
+    /// exactly the devices the app can name, in the same order.
+    @Test("Both forms list exactly these devices", arguments: ["bug_report.yml", "feature_request.yml"])
+    func formsListTheDevices(_ form: String) throws {
+        let text = try String(
+            contentsOf: Self.root.appendingPathComponent(".github/ISSUE_TEMPLATE/\(form)"), encoding: .utf8)
+        let lines = text.components(separatedBy: "\n")
+        let start = try #require(lines.firstIndex { $0.trimmingCharacters(in: .whitespaces) == "id: device" })
+        let options = try #require(lines[start...].firstIndex { $0.trimmingCharacters(in: .whitespaces) == "options:" })
+        // The options are the list items indented deeper than `options:`.
+        let indent = lines[options].prefix { $0 == " " }.count
+        let listed = lines[(options + 1)...]
+            .prefix { line in
+                line.prefix { $0 == " " }.count > indent && line.trimmingCharacters(in: .whitespaces).hasPrefix("- ")
+            }
+            .map { $0.trimmingCharacters(in: .whitespaces).dropFirst(2).trimmingCharacters(in: .whitespaces) }
+        #expect(listed == FeedbackLinks.Device.allCases.map(\.rawValue))
     }
 
     @Test("Both links stay on the tracker, whatever the values hold", arguments: FeedbackLinks.Device.allCases)

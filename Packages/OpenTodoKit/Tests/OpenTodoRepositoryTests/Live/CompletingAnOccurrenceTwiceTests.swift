@@ -68,4 +68,24 @@ struct CompletingAnOccurrenceTwiceTests {
         #expect(try await h.task("series")?.due == .allDay(Self.nextWeek))
         #expect(undo.failure == nil, "No error banner for the second tap (the Mac's Space key, the row)")
     }
+
+    @Test("Two windows completing the occurrence at once complete it once and show no error")
+    func twoWindowsAtOnce() async throws {
+        let (h, seen) = try await seriesShown()
+        // Each window has its own undo coordinator, so neither knows of the other's tap:
+        // the repository drops the second completion (C-3b).
+        let left = coordinator(h)
+        let right = coordinator(h)
+
+        async let first = left.toggleCompletion(of: seen, playsFeedback: true)
+        async let second = right.toggleCompletion(of: seen, playsFeedback: true)
+        let stored = await [first, second]
+
+        #expect(stored.filter { $0 }.count == 1, "stored: \(stored)")
+        let completions = h.server.requests.filter { $0.hasSuffix("/complete") }
+        #expect(completions.count == 1, "occurrence completions sent: \(completions)")
+        #expect(try await h.task("series")?.due == .allDay(Self.nextWeek))
+        #expect(left.failure == nil && right.failure == nil, "No error banner in either window")
+        #expect(left.completionFeedbackCount + right.completionFeedbackCount == 1)
+    }
 }

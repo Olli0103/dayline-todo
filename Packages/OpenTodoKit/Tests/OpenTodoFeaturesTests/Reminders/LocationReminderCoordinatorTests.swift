@@ -384,6 +384,24 @@ struct LocationReminderCoordinatorTests {
         #expect(discreet.posted.map(\.title) == [nil])
     }
 
+    @Test("Done whose occurrence another completion took first answers that the occurrence moved on (C-3)")
+    func doneOccurrenceTaken() async {
+        let followUps = FakeFollowUpPoster()
+        let h = await seriesHarness(followUps: followUps)
+        var account = h.account
+        account.repository = FailingWritesRepository(base: h.repository, error: CommandError.occurrenceMoved("water")) {
+            _ in true
+        }
+        h.coordinator.follow(account)
+        await h.coordinator.waitUntilIdle()
+
+        #expect(
+            await h.coordinator.perform(.done, reminderID: "arrive-water", taskID: "water", occurrence: locationToday)
+                == .occurrenceMoved)
+        #expect(followUps.posted.map(\.reason) == [.occurrenceMoved])
+        #expect(await h.repository.task("water")?.due?.date == locationToday)
+    }
+
     @Test("Done on a repeating task without a date, or for another occurrence, writes nothing")
     func doneRepeatingRefused() async {
         var undated = series

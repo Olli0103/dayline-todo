@@ -95,6 +95,37 @@ final class PhoneShellUITests: XCTestCase {
         for row in rows { XCTAssertTrue(row.waitForExistence(timeout: 5)) }
     }
 
+    /// Select mode shows one bar: its own. The tab bar and the Add Task bar above it step
+    /// aside until Done, so three glass bars no longer stack (audit E-15/H-6).
+    @MainActor
+    func testSelectModeShowsOneBar() {
+        let app = launch()
+        selectTab("Inbox", in: app)
+        let row = element("task-row-fixture-en-buy-milk", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let addTask = element("quick-add-open", in: app)
+        XCTAssertTrue(addTask.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.firstMatch.exists)
+
+        row.press(forDuration: 1.2)
+        let menuItem = NSPredicate(format: "identifier == %@ OR label == %@", "batch-select", "Select")
+        let select = app.buttons.matching(menuItem).firstMatch
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        let done = app.buttons["batch-done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "Select opens the batch toolbar")
+        waitUntil("The tab bar steps aside", in: app) {
+            !(app.tabBars.firstMatch.exists && app.tabBars.firstMatch.isHittable)
+        }
+        waitUntil("Add Task steps aside", in: app) { !addTask.exists || !addTask.isHittable }
+
+        done.tap()
+        XCTAssertTrue(addTask.waitForExistence(timeout: 5), "Add Task comes back after Done")
+        waitUntil("The tab bar comes back after Done", in: app) {
+            app.tabBars.firstMatch.exists && app.tabBars.firstMatch.isHittable && addTask.isHittable
+        }
+    }
+
     /// Select in the list's "…" menu starts with nothing selected: no action until a tap.
     @MainActor
     func testSelectFromTheListMenuStartsEmpty() {

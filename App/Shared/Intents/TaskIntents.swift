@@ -101,7 +101,7 @@ struct CompleteTaskIntent: UndoableIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         // The target is read once: everything below uses this repository, also when the
         // account changes meanwhile.
-        guard let target = await QuickAddIntentBridge.shared.readyTarget() else { throw TaskIntentError.signedOut }
+        let target = try await QuickAddIntentBridge.shared.requiredTarget()
         guard case let .success(taskID) = IntentRouting.task(task.id, for: target.owner) else {
             throw TaskIntentError.taskUnavailable
         }
@@ -243,7 +243,7 @@ struct ReopenTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard let target = await QuickAddIntentBridge.shared.readyTarget() else { throw TaskIntentError.signedOut }
+        let target = try await QuickAddIntentBridge.shared.requiredTarget()
         // The result can still be on screen after the account changed: its commands are
         // then another account's, and are never looked up here.
         guard case let .success(ids) = IntentRouting.reopening(commands, storedOwner: owner, for: target.owner)
@@ -294,7 +294,7 @@ struct OpenTodayIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard await QuickAddIntentBridge.shared.readyTarget() != nil else { throw TaskIntentError.signedOut }
+        _ = try await QuickAddIntentBridge.shared.requiredTarget()
         AppIntentBridge.shared.request(.today)
         return .result()
     }
@@ -309,9 +309,19 @@ struct OpenInboxIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard await QuickAddIntentBridge.shared.readyTarget() != nil else { throw TaskIntentError.signedOut }
+        _ = try await QuickAddIntentBridge.shared.requiredTarget()
         AppIntentBridge.shared.request(.inbox)
         return .result()
+    }
+}
+
+extension QuickAddIntentBridge {
+    /// ``readyTarget()``, or the reason there is none: no account is signed in
+    /// (``TaskIntentError/signedOut``), or the signed-in account's data can't be opened right
+    /// now (``TaskIntentError/accountUnavailable``, December 2026 audit, D-3).
+    func requiredTarget() async throws -> IntentTarget {
+        if let target = await readyTarget() { return target }
+        throw isAccountDataPending?() == true ? TaskIntentError.accountUnavailable : TaskIntentError.signedOut
     }
 }
 
@@ -319,6 +329,10 @@ struct OpenInboxIntent: AppIntent {
 enum TaskIntentError: Error, CustomLocalizedStringResourceConvertible {
     /// No account is signed in: nothing is stored or kept for later.
     case signedOut
+    /// An account is signed in, but its data can't be opened right now: its database
+    /// failed to open, or the device has not been unlocked since it restarted. Not "signed
+    /// out" (D-3).
+    case accountUnavailable
     case notFound
     /// A repeating task without a date: it has no occurrence to complete (issue #221).
     case repeats
@@ -337,6 +351,9 @@ enum TaskIntentError: Error, CustomLocalizedStringResourceConvertible {
         switch self {
         case .signedOut:
             LocalizedStringResource("You're not signed in. Open OpenTodo and sign in first.", table: "Intents")
+        case .accountUnavailable:
+            LocalizedStringResource(
+                "Dayline can't open your tasks right now. Open Dayline and try again.", table: "Intents")
         case .notFound:
             LocalizedStringResource("That task isn't in OpenTodo anymore.", table: "Intents")
         case .repeats:

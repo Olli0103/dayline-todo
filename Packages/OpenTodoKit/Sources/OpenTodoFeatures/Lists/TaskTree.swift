@@ -37,7 +37,12 @@ public final class TaskTree {
     /// Keep independently scheduled tasks in their own day/section. Include undated
     /// descendants, even through multiple levels. A missing or completed parent never
     /// hides a matching task. Walk collapsed branches too to suppress duplicate roots.
-    public func rows(_ tasks: [TaskItem], reserving otherGroups: Set<TaskID> = [], team: TeamModel? = nil) -> [Row] {
+    /// `expandingAll` shows every open subtask, whichever branches the window has open,
+    /// without opening them there: the Mac's File › Print (audit F-20).
+    public func rows(
+        _ tasks: [TaskItem], reserving otherGroups: Set<TaskID> = [], team: TeamModel? = nil,
+        expandingAll: Bool = false
+    ) -> [Row] {
         guard tasks.contains(where: { children[$0.id] != nil }) else { return flatRows(tasks) }
         let local = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var visited = Set<TaskID>()
@@ -60,7 +65,7 @@ public final class TaskTree {
             while let (task, depth, visible) = stack.popLast() {
                 guard visited.insert(task.id).inserted else { continue }
                 let direct = descendants(task)
-                let open = expanded.contains(task.id)
+                let open = expandingAll || expanded.contains(task.id)
                 if visible {
                     result.append(
                         Row(
@@ -80,8 +85,8 @@ public final class TaskTree {
 }
 
 extension TaskLists {
-    public func dayRows(_ tasks: [TaskItem], among all: Set<TaskID>) -> [TaskTree.Row] {
-        tree.rows(tasks, reserving: all, team: team)
+    public func dayRows(_ tasks: [TaskItem], among all: Set<TaskID>, expandingAll: Bool = false) -> [TaskTree.Row] {
+        tree.rows(tasks, reserving: all, team: team, expandingAll: expandingAll)
     }
 
     public var todayRows: [TaskItem] {

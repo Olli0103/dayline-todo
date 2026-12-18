@@ -137,8 +137,14 @@ public final class SignInGateModel {
     public private(set) var isRetryingDatabase = false
 
     /// Counts the signed-in account's unsent changes for the account-switch question
-    /// (``UnsentChanges`` in the live app); 0 without it.
-    public var unsentChangeCount: (@MainActor () async -> Int)?
+    /// (``UnsentChanges`` in the live app); 0 without it. `nil` from it means they could
+    /// not be counted (audit B-7).
+    public var unsentChangeCount: (@MainActor () async -> Int?)?
+    /// Counts the text the task details could not save yet (``TaskEditDraftStore`` in the
+    /// live app); 0 without it. It is deleted with the account's data like the unsent
+    /// changes, so both questions count it with them (audit B-6). `nil` from it means the
+    /// drafts could not be read.
+    public var unsavedEditCount: (@MainActor () -> Int?)?
 
     /// The other account's sign-in, held while ``accountSwitchRequest`` asks.
     @ObservationIgnored private var pendingSwitch: SignInResult?
@@ -227,29 +233,33 @@ public final class SignInGateModel {
 
     // MARK: Sign out
 
-    /// Asks before signing out. `unsentChangeCount` comes from the local store.
-    public func requestSignOut(unsentChangeCount: Int) {
+    /// Asks before signing out. `unsentChangeCount` comes from the local store; `nil` when
+    /// it could not be read.
+    public func requestSignOut(unsentChangeCount: Int?) {
         guard account != nil else { return }
         signOutRequest = signOutQuestion(unsentChangeCount: unsentChangeCount)
     }
 
-    /// The sign-out question for `unsentChangeCount`, counted in the open repository. While
+    /// The sign-out question for `unsentChangeCount`, counted in the open repository, and
+    /// the text the task details could not save (``unsavedEditCount``, audit B-6). A count
+    /// that could not be read (`nil`, audit B-7) makes the changes unknown, never 0. While
     /// the account's database cannot be used (``databaseUnavailable``, issue #28) no
     /// repository is open and that count says nothing: the question then carries what the
     /// database itself reported, or says that the unsent changes are unknown, so a sign-out
     /// never promises that nothing is lost when nobody could look. The same holds while the
     /// database is still being opened (``isOpeningDatabase``).
-    public func signOutQuestion(unsentChangeCount: Int) -> SignOutRequest {
-        guard let databaseUnavailable else {
-            guard !isOpeningDatabase else {
-                return SignOutRequest(unsentChangeCount: 0, unsentChangesAreUnknown: true)
+    public func signOutQuestion(unsentChangeCount: Int?) -> SignOutRequest {
+        let unsent: Int? =
+            if let databaseUnavailable {
+                databaseUnavailable.unsentChangeCount
+            } else if isOpeningDatabase {
+                nil
+            } else {
+                unsentChangeCount
             }
-            return SignOutRequest(unsentChangeCount: unsentChangeCount)
-        }
-        guard let counted = databaseUnavailable.unsentChangeCount else {
-            return SignOutRequest(unsentChangeCount: 0, unsentChangesAreUnknown: true)
-        }
-        return SignOutRequest(unsentChangeCount: counted)
+        let edits: Int? = if let unsavedEditCount { unsavedEditCount() } else { 0 }
+        return SignOutRequest(
+            unsentChangeCount: (unsent ?? 0) + (edits ?? 0), unsentChangesAreUnknown: unsent == nil || edits == nil)
     }
 
     /// The user kept the account.
@@ -452,7 +462,7 @@ public final class SignInGateModel {
         let count = unsentChangeCount
         let isUnconfirmed = hasUnconfirmedIdentity?(result) ?? false
         Task { [weak self] in
-            let unsent = await count?() ?? 0
+            let unsent: Int? = if let count { await count() } else { 0 }
             guard let self, self.pendingSwitch == result else { return }
             let question = self.signOutQuestion(unsentChangeCount: unsent)
             self.accountSwitchRequest = AccountSwitchRequest(

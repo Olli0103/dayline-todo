@@ -209,6 +209,22 @@
         }
       }
     },
+    "Allow Dayline in System Settings under Login Items." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube Dayline in den Systemeinstellungen unter „Anmeldeobjekte“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Dayline in System Settings under Login Items."
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "de" : {
@@ -402,6 +418,22 @@
         }
       }
     },
+    "Dayline couldn't change this. Try it in System Settings under Login Items." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline konnte das nicht ändern. Versuch es in den Systemeinstellungen unter „Anmeldeobjekte“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline couldn't change this. Try it in System Settings under Login Items."
+          }
+        }
+      }
+    },
     "Dismiss" : {
       "localizations" : {
         "de" : {
@@ -446,22 +478,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Due Date Change"
-          }
-        }
-      }
-    },
-    "Due date" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fälligkeitsdatum"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Due date"
           }
         }
       }
@@ -1010,6 +1026,38 @@
         }
       }
     },
+    "Open at Login" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beim Anmelden öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open at Login"
+          }
+        }
+      }
+    },
+    "Open System Settings" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemeinstellungen öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open System Settings"
+          }
+        }
+      }
+    },
     "Open tasks in this project show up here." : {
       "localizations" : {
         "de" : {
@@ -1525,19 +1573,18 @@
         }
       }
     },
-    "Dayline couldn't write to this device's storage. Check that there is free space, then try again." : {
-      "comment" : "Failed-write banner detail: the device's own storage refused the change, for example because it is full. Retry is offered.",
+    "The Quick Entry shortcut works while Dayline is open." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dayline konnte nicht auf den Speicher dieses Geräts schreiben. Prüfe, ob noch Platz frei ist, und versuche es erneut."
+            "value" : "Der Kurzbefehl für die Schnelleingabe funktioniert, solange Dayline geöffnet ist."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dayline couldn't write to this device's storage. Check that there is free space, then try again."
+            "value" : "The Quick Entry shortcut works while Dayline is open."
           }
         }
       }
@@ -1810,6 +1857,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Archived"
+          }
+        }
+      }
+    },
+    "Page Setup…" : {
+      "comment" : "File menu: paper size and orientation for printing (audit F-20).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Papierformat …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page Setup…"
+          }
+        }
+      }
+    },
+    "Print…" : {
+      "comment" : "File menu: prints the window's list (audit F-20).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drucken …"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Print…"
+          }
+        }
+      }
+    },
+    "No tasks" : {
+      "comment" : "A printed list without tasks (File › Print, audit F-20).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Aufgaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No tasks"
+          }
+        }
+      }
+    },
+    "There is no text to make a task of." : {
+      "comment" : "Services › New Task in Dayline was chosen without text (audit F-20).",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es gibt keinen Text, aus dem eine Aufgabe werden kann."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no text to make a task of."
           }
         }
       }

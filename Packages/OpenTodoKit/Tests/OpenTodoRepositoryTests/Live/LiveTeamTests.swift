@@ -57,7 +57,7 @@ struct LiveTeamTests {
         #expect(team?.memberships.map(\.projectID) == ["renovation", "calendar"])
         #expect(team?.membership(of: "renovation")?.members.map(\.name) == ["Alex", "Robin"])
         #expect(team?.isReadOnly("calendar") == true)
-        #expect(try await h.repository.currentTeam().isShared("renovation"))
+        #expect(await h.repository.currentTeam().isShared("renovation"))
     }
 
     @Test("Assigned to me lists the open tasks assigned to the account", arguments: StoreKind.allCases)

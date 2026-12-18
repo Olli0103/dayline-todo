@@ -23,6 +23,8 @@ GROUPS = verify_archive.APP_GROUPS
 BUNDLE_ID = "org.sample.todo"
 BUILD = "20261208.905"
 IOS_GROUP = "group.org.sample.todo"
+# The Watch's own App Group (audit G-20): the iPhone's plus .watch.
+WATCH_GROUP = f"{IOS_GROUP}.watch"
 MAC_GROUP = "ABCDE12345.org.sample.todo"
 # The Mac app's own Keychain access group in Release (App/OpenTodo-Mac.entitlements).
 MAC_KEYCHAIN = {"keychain-access-groups": ["ABCDE12345.org.sample.todo"]}
@@ -98,13 +100,14 @@ def share_info(app: dict, **overrides) -> dict:
 
 
 def complication_info(watch: dict, **overrides) -> dict:
-    """The Watch complication's Info.plist matching the Watch app's (no App Group)."""
+    """The Watch complication's Info.plist matching the Watch app's, with its App Group."""
     info = {
         "CFBundleDisplayName": "Dayline",
         "CFBundleIdentifier": f"{watch['CFBundleIdentifier']}.widgets",
         "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": BUILD,
         "NSExtension": {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"},
+        "OpenTodoAppGroup": watch.get("OpenTodoAppGroup", ""),
     }
     info.update(overrides)
     return info
@@ -117,6 +120,7 @@ def watch_info(**overrides) -> dict:
         "CFBundleShortVersionString": "0.1.0",
         "CFBundleVersion": BUILD,
         "WKCompanionAppBundleIdentifier": BUNDLE_ID,
+        "OpenTodoAppGroup": WATCH_GROUP,
     }
     info.update(overrides)
     return info
@@ -207,10 +211,10 @@ class VerifyArchiveTests(unittest.TestCase):
             "ios",
             app_entitlements=self.entitlements(
                 "app", {"application-identifier": "X.y", GROUPS: [IOS_GROUP]}),
-            watch_entitlements=self.entitlements("watch", {}),
+            watch_entitlements=self.entitlements("watch", {GROUPS: [WATCH_GROUP]}),
             widgets_entitlements=self.entitlements("widgets", {GROUPS: [IOS_GROUP]}),
             share_entitlements=self.entitlements("share", {GROUPS: [IOS_GROUP]}),
-            complication_entitlements=self.entitlements("complication", {}))
+            complication_entitlements=self.entitlements("complication", {GROUPS: [WATCH_GROUP]}))
         self.assertEqual(failures, 0, output)
         self.assertNotIn("FAIL", output)
         self.assertIn("ok    ios: OpenTodoWidgets.appex embedded in the app", output)
@@ -218,6 +222,10 @@ class VerifyArchiveTests(unittest.TestCase):
         self.assertIn("ok    ios: OpenTodoWatchComplication.appex embedded in the Watch app", output)
         self.assertIn("ok    ios: Share extension has no push entitlement", output)
         self.assertIn("ok    ios: Watch complication has no Keychain access group", output)
+        self.assertIn("ok    ios: Watch app has the Watch's App Group (OpenTodoAppGroup)", output)
+        self.assertIn("ok    ios: Watch app entitlements contain the App Group", output)
+        self.assertIn("ok    ios: Watch complication uses the Watch app's App Group", output)
+        self.assertIn("ok    ios: Watch complication entitlements contain the App Group", output)
 
     def test_ios_requires_both_device_families_in_app_and_extensions(self) -> None:
         for target in ("info", "widgets", "share"):
@@ -357,6 +365,7 @@ class VerifyArchiveTests(unittest.TestCase):
                 b"\x0017FakeSignInService\x00", b"--sign-in-scenario=", b"\x00--show-sign-in\x00",
                 b"--ramble-available", b"--fixture-database-retry", b"OpenTodoResetSettings",
                 b"OpenTodoResetQuickAddDraft", b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted",
+                b"OpenTodoResetNavigation", b"OpenTodoQuickAction", b"--quick-actions-fixture-count",
             ):
                 with self.subTest(platform=platform, data=data):
                     (self.app / binary).write_bytes(b"\x00binary\x00" + data)
@@ -760,14 +769,15 @@ class VerifyArchiveTests(unittest.TestCase):
     def test_app_without_app_group_fails(self) -> None:
         self.make_ios(app_info(OpenTodoAppGroup=""))
         failures, output = self.run_verify("ios")
-        # The app has none, so the extensions' cannot match it either.
-        self.assertEqual(failures, 3, output)
+        # The app has none, so the extensions' cannot match it either, nor the Watch's group,
+        # which is the app's plus .watch.
+        self.assertEqual(failures, 5, output)
         self.assertIn("FAIL  ios: app has an App Group", output)
 
     def test_ios_app_group_must_be_an_ios_group(self) -> None:
         self.make_ios(app_info(OpenTodoAppGroup=MAC_GROUP))
         failures, output = self.run_verify("ios")
-        self.assertEqual(failures, 3, output)
+        self.assertEqual(failures, 5, output)
         self.assertNotIn(MAC_GROUP, output, "the group (team, prefix) must never be printed")
 
     def test_mac_group_without_team_fails(self) -> None:
@@ -915,16 +925,44 @@ class VerifyArchiveTests(unittest.TestCase):
         self.assertIn("FAIL  ios: Watch complication is a WidgetKit extension", output)
         self.assertIn("FAIL  ios: Watch complication has a privacy manifest", output)
 
-    def test_watch_complication_holds_no_push_or_keychain_entitlement(self) -> None:
+    def test_watch_complication_holds_the_watch_group_and_no_push_or_keychain_entitlement(self) -> None:
         self.make_ios()
         complication = {"aps-environment": "development", "keychain-access-groups": ["ABCDE12345.x"]}
         failures, output = self.run_verify(
             "ios", complication_entitlements=self.entitlements("complication", complication))
-        self.assertEqual(failures, 2, output)
+        self.assertEqual(failures, 3, output)
         self.assertIn("FAIL  ios: Watch complication has no push entitlement", output)
         self.assertIn("FAIL  ios: Watch complication has no Keychain access group", output)
-        # It needs no App Group, so none is asked for.
-        self.assertNotIn("Watch complication entitlements contain the App Group", output)
+        # It reads what the Watch app writes in the Watch's App Group (audit G-20).
+        self.assertIn("FAIL  ios: Watch complication entitlements contain the App Group", output)
+
+    # The Watch's App Group (audit G-20)
+
+    def test_watch_app_needs_the_watch_app_group(self) -> None:
+        # The iPhone's group: the Watch's is its own, the iPhone's plus .watch.
+        watch = watch_info(OpenTodoAppGroup=IOS_GROUP)
+        self.make_ios(watch=watch, complication=complication_info(watch))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 2, output)
+        self.assertIn("FAIL  ios: Watch app has the Watch's App Group (OpenTodoAppGroup)", output)
+        self.assertIn("FAIL  ios: Watch complication uses the Watch app's App Group", output)
+        self.assertNotIn(IOS_GROUP, output, "the group (prefix) must never be printed")
+
+    def test_watch_complication_must_use_the_watch_app_group(self) -> None:
+        watch = watch_info()
+        self.make_ios(watch=watch, complication=complication_info(watch, OpenTodoAppGroup=""))
+        failures, output = self.run_verify("ios")
+        self.assertEqual(failures, 1, output)
+        self.assertIn("FAIL  ios: Watch complication uses the Watch app's App Group", output)
+
+    def test_watch_app_group_must_be_in_the_watch_entitlements(self) -> None:
+        self.make_ios()
+        failures, output = self.run_verify(
+            "ios", watch_entitlements=self.entitlements("watch", {GROUPS: [IOS_GROUP]}),
+            complication_entitlements=self.entitlements("complication", {GROUPS: [WATCH_GROUP]}))
+        self.assertEqual(failures, 1, output)
+        self.assertIn("FAIL  ios: Watch app entitlements contain the App Group", output)
+        self.assertNotIn(WATCH_GROUP, output, "the group (prefix) must never be printed")
 
     # Command line
 

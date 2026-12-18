@@ -10,6 +10,10 @@ public enum AccessLoginWebResult: Hashable, Sendable {
     case cancelled
     /// The web view could not load the login (offline, TLS failure, …).
     case failed(AppError)
+    /// The user chose to go on in the system browser: the login had left the server's and
+    /// Cloudflare's pages for an identity provider's, whose passkey the web view can't use
+    /// (docs/cloudflare.md, "Any identity provider"). The web view's login has ended.
+    case continueInBrowser
 }
 
 /// Shows the Cloudflare Access login (mode B) and hands back the Access token.

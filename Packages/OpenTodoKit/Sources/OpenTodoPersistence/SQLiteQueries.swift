@@ -240,21 +240,53 @@ enum SQLiteQueries {
         return counts
     }
 
-    /// The completed tasks of each visible project, with the Completed list's conditions.
-    /// Grouped before the project is looked up, so the covering index answers it and each
-    /// project is looked up once.
-    static func completedTaskCounts(_ db: Database) throws -> [ProjectID: Int] {
-        let rows = try Row.fetchCursor(db, sql: """
-            SELECT t.project_id, COUNT(*) FROM tasks t
-            WHERE t.project_id IS NOT NULL AND \(completedRow)
-            GROUP BY t.project_id
-            HAVING \(projectVisible)
-            """)
-        var counts: [ProjectID: Int] = [:]
+    /// The completed tasks of each visible project, with the Completed list's conditions,
+    /// from `counter` when it has them for `db` (audit A-3), or else counted from the
+    /// covering index, each project looked up once.
+    static func completedTaskCounts(_ db: Database, counter: CompletedTaskCounter? = nil) throws -> [ProjectID: Int] {
+        // The counter reads no task; an observation still follows the table.
+        try db.registerAccess(to: Table("tasks"))
+        let counts = try counter?.counts(db) ?? completedCountsByProject(db)
+        let hidden = try hiddenProjects(db, archivedToo: false)
+        var result: [ProjectID: Int] = [:]
+        for case let (project?, count) in counts where !hidden.contains(project) {
+            result[project] = count
+        }
+        return result
+    }
+
+    /// The completed rows of each project (`nil`: no project) whatever the project's state,
+    /// read from the `v19` index alone (``CompletedTaskCounter``).
+    static func completedCountsByProject(_ db: Database) throws -> [ProjectID?: Int] {
+        let rows = try Row.fetchCursor(db.cachedStatement(sql: """
+            SELECT t.project_id, COUNT(*) FROM tasks t WHERE \(completedRow) GROUP BY t.project_id
+            """))
+        var counts: [ProjectID?: Int] = [:]
         while let row = try rows.next() {
-            counts[ProjectID(row[0] as String)] = row[1]
+            let project: String? = row[0]
+            counts[project.map { ProjectID($0) }] = row[1]
         }
         return counts
+    }
+
+    /// The completed rows of `project` (`nil`: no project): a range of the `v19` index.
+    static func completedCount(_ db: Database, project: ProjectID?) throws -> Int {
+        let (sql, arguments) = completedCountStatement(project: project)
+        return try Int.fetchOne(db.cachedStatement(sql: sql), arguments: arguments) ?? 0
+    }
+
+    static func completedCountStatement(project: ProjectID?) -> (sql: String, arguments: StatementArguments) {
+        guard let project else {
+            return ("SELECT COUNT(*) FROM tasks t WHERE t.project_id IS NULL AND \(completedRow)", [])
+        }
+        return ("SELECT COUNT(*) FROM tasks t WHERE t.project_id = ? AND \(completedRow)", [project.rawValue])
+    }
+
+    /// The projects whose completed tasks the lists leave out: deleted ones
+    /// (``projectVisible``), and with `archivedToo` archived ones (``projectNotArchived``).
+    private static func hiddenProjects(_ db: Database, archivedToo: Bool) throws -> Set<ProjectID> {
+        let condition = archivedToo ? "deleted_at IS NOT NULL OR archived = 1" : "deleted_at IS NOT NULL"
+        return Set(try String.fetchAll(db, sql: "SELECT id FROM projects WHERE \(condition)").map { ProjectID($0) })
     }
 
     private static let inboxPlacement = """
@@ -345,36 +377,57 @@ enum SQLiteQueries {
     /// The first `limit` completed tasks in `scope` (``CompletedList``), not deleted, not
     /// skipped occurrence records (issue #83) and not in a deleted project, most recently
     /// completed first, and how many there are (issues #89, #168). The count needs no
-    /// decoding; only the page's rows are decoded.
+    /// decoding; only the page's rows are decoded. It comes from `counter` when it has the
+    /// counts for `db` (audit A-3), or else from the index.
     /// `ORDER BY` is the list order (``CompletedToday/isOrderedBefore(_:_:)``: completion
     /// time descending, then ID; IDs compare by their UTF-8 bytes in SQLite and by their
     /// scalars in Swift, which agree), and the page is sorted by the model rule again.
     static func completed(
-        _ db: Database, scope: CompletedScope, limit: Int, unreadable: UnreadableTasks? = nil
+        _ db: Database, scope: CompletedScope, limit: Int, counter: CompletedTaskCounter? = nil,
+        unreadable: UnreadableTasks? = nil
     ) throws -> CompletedPage {
         var condition = completedTask
         var arguments: StatementArguments = []
+        let total: Int
         switch scope {
         case let .project(id):
             condition = "t.project_id = ? AND " + condition
             arguments = [id.rawValue]
+            if try hiddenProjects(db, archivedToo: false).contains(id) {
+                total = 0
+            } else if let counts = try counter?.counts(db) {
+                total = counts[id] ?? 0
+            } else {
+                total = try completedCount(db, project: id)
+            }
         case .all:
             // An archived project's completed tasks are on its own screen only (issue #418).
             condition += " AND " + projectNotArchived
+            let counts = try counter?.counts(db) ?? completedCountsByProject(db)
+            let hidden = try hiddenProjects(db, archivedToo: true)
+            total = counts.reduce(0) { sum, entry in
+                entry.key.map(hidden.contains) == true ? sum : sum + entry.value
+            }
         }
-        let total = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM tasks t WHERE \(condition)", arguments: arguments)
         let rows = try tasks(
             db, where: condition, arguments: arguments + [Int64(max(limit, 0))],
             suffix: "ORDER BY t.completed_at DESC, t.id LIMIT ?", unreadable: unreadable)
-        return CompletedPage(tasks: CompletedList.tasks(rows, in: scope), totalCount: total ?? rows.count)
+        return CompletedPage(tasks: CompletedList.tasks(rows, in: scope), totalCount: total)
     }
 
-    static func trashTasks(_ db: Database, includingLiveChildren: Bool) throws -> [TaskItem] {
+    /// Tombstones, and with `includingLiveChildren` every task that has a parent. With
+    /// `unreadable`, a task that cannot be decoded is left out (the Trash list); without, it
+    /// throws (restore).
+    static func trashTasks(
+        _ db: Database, includingLiveChildren: Bool, unreadable: UnreadableTasks? = nil
+    ) throws -> [TaskItem] {
         let condition = includingLiveChildren ? "t.deleted_at IS NOT NULL OR t.parent_id IS NOT NULL" : "t.deleted_at IS NOT NULL"
         let sql = "SELECT \(taskColumns(includeDetails: false)) FROM tasks t WHERE \(condition)"
         let cursor = try Row.fetchCursor(db, sql: sql)
         var result: [TaskItem] = []
-        while let row = try cursor.next() { result.append(try decodeTask(row)) }
+        while let row = try cursor.next() {
+            if let task = try readable(row[0], unreadable, { try decodeTask(row) }) { result.append(task) }
+        }
         return result
     }
 

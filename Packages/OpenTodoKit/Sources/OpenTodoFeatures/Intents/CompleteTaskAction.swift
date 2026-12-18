@@ -55,6 +55,9 @@ public enum CompleteTaskAction {
                     failedSubtasks += 1
                     continue
                 }
+                // Another completion took the occurrence first, or the series moved on
+                // since it was read (C-3): nothing was written, and it is done.
+                if case CommandError.occurrenceMoved = error { return .alreadyCompleted(title: task.title) }
                 if task.isRecurring {
                     if case CommandError.unsupported = error { return .repeats(title: task.title) }
                     if let error = error as? AppError, error.isTransient {

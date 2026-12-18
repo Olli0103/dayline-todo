@@ -3,11 +3,21 @@ import Foundation
 import Accessibility
 #endif
 
-/// Brief confirmation can wait behind current speech. A failure needs to be heard
-/// promptly so the user knows the action needs attention.
+/// What VoiceOver says after an action. A confirmation is spoken at once and may be cut
+/// short by what the user does next; queued behind other speech it was often never heard,
+/// as VoiceOver reads the row that takes a completed task's place (audit H-16). A failure
+/// interrupts and is never cut short, so the user knows the action needs attention.
 public enum ActionAnnouncement: Equatable, Sendable {
     case success(String)
     case failure(String)
+
+    /// How urgently VoiceOver speaks an announcement.
+    public enum SpeechPriority: Equatable, Sendable {
+        /// Interrupts current speech, and later speech may interrupt it.
+        case `default`
+        /// Interrupts current speech, and nothing interrupts it.
+        case high
+    }
 
     public var text: String {
         switch self {
@@ -15,14 +25,22 @@ public enum ActionAnnouncement: Equatable, Sendable {
         }
     }
 
+    public var speechPriority: SpeechPriority {
+        switch self {
+        case .success: .default
+        case .failure: .high
+        }
+    }
+
     #if canImport(Accessibility)
     @MainActor
     public func post() {
         var message = AttributedString(text)
-        switch self {
-        case .success: message.accessibilitySpeechAnnouncementPriority = .low
-        case .failure: message.accessibilitySpeechAnnouncementPriority = .high
-        }
+        message.accessibilitySpeechAnnouncementPriority =
+            switch speechPriority {
+            case .default: .default
+            case .high: .high
+            }
         AccessibilityNotification.Announcement(message).post()
     }
     #endif

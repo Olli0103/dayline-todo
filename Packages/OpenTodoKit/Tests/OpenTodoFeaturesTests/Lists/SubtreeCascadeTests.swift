@@ -180,7 +180,7 @@ struct SubtreeCascadeTests {
         let commands = SubtreeCompletion.commands(
             completing: root, at: now, subtree: [open, closed, deleted], keepsOpenSubtasks: false)
         #expect(commands.map(\.taskID) == ["root", "a"])
-        #expect(commands.allSatisfy { if case let .complete(_, _, at) = $0 { at == now } else { false } })
+        #expect(commands.allSatisfy { if case let .complete(_, _, at, _) = $0 { at == now } else { false } })
         #expect(
             SubtreeCompletion.commands(completing: root, at: now, subtree: [open], keepsOpenSubtasks: true)
                 .map(\.taskID) == ["root"])

@@ -22,8 +22,9 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// What Dayline adds to its Dock icon's menu: New Task, which opens Quick Entry over the app
-/// in front, and Today and Inbox, which show that list in a window (a new one if none is
-/// left).
+/// in front, and Today, Upcoming and Inbox, which show that list in a window (a new one if
+/// none is left). The iPhone's and iPad's app icon offers the same places
+/// (``HomeScreenQuickAction``).
 @MainActor
 final class MacDockMenu: NSObject {
     private let newTask: () -> Void
@@ -39,6 +40,7 @@ final class MacDockMenu: NSObject {
         menu.addItem(item(String(localized: "New Task", table: "Mac"), #selector(addTask)))
         menu.addItem(.separator())
         menu.addItem(item(String(localized: "Today", table: "Mac"), #selector(showToday)))
+        menu.addItem(item(String(localized: "Upcoming", table: "Mac"), #selector(showUpcoming)))
         menu.addItem(item(String(localized: "Inbox", table: "Mac"), #selector(showInbox)))
         return menu
     }
@@ -51,6 +53,7 @@ final class MacDockMenu: NSObject {
 
     @objc private func addTask() { newTask() }
     @objc private func showToday() { open(.today) }
+    @objc private func showUpcoming() { open(.upcoming) }
     @objc private func showInbox() { open(.inbox) }
 }
 #endif

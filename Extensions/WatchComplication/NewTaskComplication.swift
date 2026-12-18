@@ -2,25 +2,15 @@ import OpenTodoExtensionBridge
 import SwiftUI
 import WidgetKit
 
-/// The Watch complication (WP-51; docs/design.md, "Capture"): "New Task" on the watch face
+/// The New Task complication (WP-51; docs/design.md, "Capture"): "New Task" on the watch face
 /// and in the Smart Stack. Tapping it opens the Watch app's dictation screen, the same one
 /// as Today's "+" (`ExtensionLink.quickAdd`, handled in `WatchTodayView`), and the task goes
 /// to the Inbox like any task dictated on the Watch.
 ///
-/// It shows no data, so it reads nothing and needs no App Group: no account, no tasks, no
-/// network, no credentials.
-@main
-struct OpenTodoWatchComplication: WidgetBundle {
-    var body: some Widget {
-        NewTaskComplication()
-    }
-}
-
+/// It shows no data, so it reads nothing: no account, no tasks, no network, no credentials.
 struct NewTaskComplication: Widget {
-    static let kind = "NewTaskComplication"
-
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: Self.kind, provider: NewTaskProvider()) { _ in
+        StaticConfiguration(kind: WatchComplicationKind.newTask, provider: NewTaskProvider()) { _ in
             NewTaskComplicationView()
         }
         .configurationDisplayName(Text("New Task", tableName: "WatchComplication"))

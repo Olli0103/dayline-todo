@@ -28,6 +28,11 @@ struct WideSidebarLayout: View {
     /// The window's remembered sidebar choice (the shell's scene storage).
     @Binding private var prefersSidebar: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The inspector's width grows with the text, as far as the window allows
+    /// (``WideSidebarVisibility/inspectorWidth``; audit E-6).
+    @ScaledMetric(relativeTo: .body) private var scaledInspectorWidth = WideSidebarVisibility.usualInspectorWidth
+    /// The shell's list actions, which close the inspector too.
+    @Environment(\.wideTaskList) private var wide
     @State private var model: ProjectsOverviewModel
     @State private var visibility: WideSidebarVisibility
     @State private var height: CGFloat = 0
@@ -35,6 +40,8 @@ struct WideSidebarLayout: View {
     @State private var projectsOpen = true
     @State private var labelsOpen = false
     @State private var archiveOpen = false
+    /// The heading the arrow keys stopped on, which keeps the shown list (audit E-9).
+    @State private var keyboardHeading: SidebarGroup?
 
     /// - Parameter overview: A model that already observes, for a snapshot whose first
     ///   layout has every row; the layout makes its own otherwise.
@@ -65,31 +72,20 @@ struct WideSidebarLayout: View {
     }
 
     var body: some View {
-        NavigationSplitView(columnVisibility: columnVisibility) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 240, ideal: sidebarWidth, max: max(360, sidebarWidth))
-        } detail: {
-            let item = shownItem
-            // The system inspector can cover the list even when both columns fit.
-            // Keep the list interactive so a tap selects the next task directly.
-            HStack(spacing: 0) {
-                column(item).id(item)
-                if let task = navigation.openTask {
-                    Divider()
-                    inspector(task)
-                        .frame(width: WideSidebarVisibility.inspectorWidth)
-                }
-            }
+        Group {
+            // Turned in with a task open, the split view would take a guess at the columns
+            // for the user's choice and close the task (``WideSidebarVisibility/isDecided``).
+            if visibility.isDecided { splitView } else { Color.clear }
         }
-        .navigationSplitViewStyle(.balanced)
         .onGeometryChange(for: CGSize.self) { proxy in
             proxy.size
         } action: { size in
             height = size.height
-            visibility.layoutChanged(width: Double(size.width), sidebarWidth: Double(sidebarWidth))
+            visibility.layoutChanged(
+                width: Double(size.width), sidebarWidth: Double(sidebarWidth), inspectorWidth: scaledInspectorWidth)
         }
         .onChange(of: typeSize) {
-            visibility.layoutChanged(sidebarWidth: Double(sidebarWidth))
+            visibility.layoutChanged(sidebarWidth: Double(sidebarWidth), inspectorWidth: scaledInspectorWidth)
         }
         .onChange(of: navigation.openTask != nil) { _, isOpen in
             visibility.inspectorChanged(isShown: isOpen)
@@ -103,9 +99,30 @@ struct WideSidebarLayout: View {
         .sheet(isPresented: $showsHelp) {
             SidebarHelpSheet()
         }
+        .coversWindow(while: showsHelp)
         .task { await model.run() }
         // The bar offers Add Task on every list of the column (``CaptureEmptyState``).
         .environment(\.showsCaptureAccessory, accessory != nil)
+    }
+
+    private var splitView: some View {
+        NavigationSplitView(columnVisibility: columnVisibility) {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 240, ideal: sidebarWidth, max: max(360, sidebarWidth))
+        } detail: {
+            let item = shownItem
+            // The system inspector can cover the list even when both columns fit.
+            // Keep the list interactive so a tap selects the next task directly.
+            HStack(spacing: 0) {
+                column(item).id(item)
+                if let task = navigation.openTask {
+                    Divider()
+                    inspector(task)
+                        .frame(width: visibility.inspectorWidth)
+                }
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
     }
 
     // MARK: - The sidebar
@@ -125,12 +142,48 @@ struct WideSidebarLayout: View {
         }
     }
 
-    private var selection: Binding<WideSidebarItem?> {
+    /// The shown list's row, or the heading the arrow keys stopped on.
+    private var selection: Binding<SidebarRow?> {
         Binding {
-            shownItem
-        } set: { item in
-            if let item { navigation = navigation.selectingWideSidebarItem(item) }
+            keyboardHeading.map(SidebarRow.heading) ?? .item(shownItem)
+        } set: { row in
+            switch row {
+            case let .item(item)?:
+                keyboardHeading = nil
+                navigation = navigation.selectingWideSidebarItem(item)
+            case let .heading(group)?:
+                keyboardHeading = group
+            case nil:
+                break
+            }
         }
+    }
+
+    /// The arrow keys walk through the rows and the headings; on a heading, or on Projects,
+    /// the right arrow opens the group and the left arrow closes it. The space bar and
+    /// Return open or close a heading's group.
+    private func openOrClose(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.isEmpty, !FirstResponder.isEditingText else { return .ignored }
+        let group: Binding<Bool>
+        switch keyboardHeading {
+        case .labels?:
+            guard !model.labels.isEmpty else { return .ignored }
+            group = $labelsOpen
+        case .archived?:
+            guard !model.archivedItems.isEmpty else { return .ignored }
+            group = $archiveOpen
+        case nil:
+            guard shownItem == .projects, !model.items.isEmpty,
+                press.key == .rightArrow || press.key == .leftArrow
+            else { return .ignored }
+            group = $projectsOpen
+        }
+        switch press.key {
+        case .rightArrow: group.wrappedValue = true
+        case .leftArrow: group.wrappedValue = false
+        default: group.wrappedValue.toggle()
+        }
+        return .handled
     }
 
     private var sidebar: some View {
@@ -143,6 +196,8 @@ struct WideSidebarLayout: View {
             destinations
             groups
         }
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .space, .return], phases: .down, action: openOrClose)
+        .onChange(of: shownItem) { keyboardHeading = nil }
         .listStyle(.sidebar)
         .environment(\.defaultMinListRowHeight, 44)
         .safeAreaBar(edge: .bottom) {
@@ -196,7 +251,7 @@ struct WideSidebarLayout: View {
                     .accessibilityIdentifier("wide-group-projects")
                 }
             }
-            .tag(WideSidebarItem.projects)
+            .tag(SidebarRow.item(.projects))
             if projectsOpen {
                 ForEach(projectRows) { row in
                     projectLink(row.item)
@@ -205,7 +260,7 @@ struct WideSidebarLayout: View {
                             row.parentName.map { Text("Sub-project of \($0)", tableName: "Projects") }
                                 ?? Text(verbatim: "")
                         )
-                        .tag(WideSidebarItem.project(row.id))
+                        .tag(SidebarRow.item(.project(row.id)))
                         .taskDropDestination(lists: lists, isEnabled: lists.acceptsDrop(in: row.id)) { task in
                             _ = await lists.drop(task, onProject: row.id)
                         }
@@ -213,7 +268,7 @@ struct WideSidebarLayout: View {
             }
         }
         Section {
-            heading(Text("Labels", tableName: "Projects"), "labels", model.labels.count, $labelsOpen)
+            heading(.labels, Text("Labels", tableName: "Projects"), model.labels.count, $labelsOpen)
             if labelsOpen {
                 ForEach(model.labels) { label in
                     link(
@@ -224,7 +279,7 @@ struct WideSidebarLayout: View {
                     }
                 }
             }
-            heading(Text("Archived", tableName: "Projects"), "archived", model.archivedItems.count, $archiveOpen)
+            heading(.archived, Text("Archived", tableName: "Projects"), model.archivedItems.count, $archiveOpen)
             if archiveOpen {
                 ForEach(model.archivedItems) { item in projectLink(item) }
             }
@@ -238,7 +293,9 @@ struct WideSidebarLayout: View {
         .accessibilityValue(ProjectProgressRing.accessibilityValue(item.progress))
     }
 
-    private func heading(_ title: Text, _ id: String, _ count: Int, _ open: Binding<Bool>) -> some View {
+    /// A group's heading. It is a row of the list, so the arrow keys stop on it, but the
+    /// list it shows stays.
+    private func heading(_ group: SidebarGroup, _ title: Text, _ count: Int, _ open: Binding<Bool>) -> some View {
         Button {
             open.wrappedValue.toggle()
         } label: {
@@ -259,9 +316,9 @@ struct WideSidebarLayout: View {
         .buttonStyle(.plain)
         .pointerHighlight()
         .disabled(count == 0)
-        .selectionDisabled()
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityIdentifier("wide-group-\(id)")
+        .tag(SidebarRow.heading(group))
+        .accessibilityAddTraits(keyboardHeading == group ? [.isHeader, .isSelected] : .isHeader)
+        .accessibilityIdentifier("wide-group-\(group.rawValue)")
         .accessibilityValue(Text(open.wrappedValue && count > 0 ? "Expanded" : "Collapsed", tableName: "QuickAdd"))
     }
 
@@ -337,7 +394,7 @@ struct WideSidebarLayout: View {
     ) -> some View {
         line(title, count, icon: icon)
             .marked(id, isSelected: item == shownItem)
-            .tag(item)
+            .tag(SidebarRow.item(item))
     }
 
     private func line<Icon: View>(_ title: Text, _ count: Int, @ViewBuilder icon: () -> Icon) -> some View {
@@ -493,8 +550,19 @@ struct WideSidebarLayout: View {
             }
         }
         .id(task)
-        .environment(\.closeTaskDetail) { navigation.inspectWideTask(nil) }
+        .environment(\.closeTaskDetail, wide.map { CloseTaskDetailAction($0) })
     }
+}
+
+/// A group of the sidebar with a heading of its own.
+private enum SidebarGroup: String {
+    case labels, archived
+}
+
+/// A row the sidebar's selection can stand on: a list's row, or a group's heading.
+private enum SidebarRow: Hashable {
+    case item(WideSidebarItem)
+    case heading(SidebarGroup)
 }
 
 extension View {
@@ -534,10 +602,11 @@ private struct SidebarLabelIcon: View {
 /// The Add Task and Undo bar of the regular-width layout's list column (issue #382).
 ///
 /// It sits in the bottom bar slot (`safeAreaBar`) of each list of the column, the root
-/// and the pushed ones, like the selection toolbar and "Complete the parent too?": the
-/// list's content ends above it, so the last row scrolls clear of the bar, and rows that
-/// scroll under it get the scroll edge effect instead of showing through the glass. The
-/// bar is one Liquid Glass capsule.
+/// and the pushed ones, like "Complete the parent too?": the list's content ends above it,
+/// so the last row scrolls clear of the bar, and rows that scroll under it get the scroll
+/// edge effect instead of showing through the glass. The bar is one Liquid Glass capsule.
+/// In Select mode the selection toolbar takes its place in the same glass container, and
+/// the capsule morphs into the toolbar's buttons (``SelectionBarSlot``, WP-18).
 struct WideCaptureBar {
     /// The bar's content, or `nil` where the bar is off (a task detail, Trash).
     let accessory: PhoneAccessory?
@@ -549,19 +618,44 @@ extension View {
     @ViewBuilder
     func wideCaptureBar(_ bar: WideCaptureBar?) -> some View {
         if let bar {
-            safeAreaBar(edge: .bottom) {
-                if let accessory = bar.accessory {
-                    accessory
-                        .frame(maxWidth: 520, minHeight: 48)
-                        // Opaque with Reduce Transparency, outlined with Increase Contrast (#413).
-                        .controlSurface(in: .capsule, isInteractive: true)
-                        .padding(.horizontal, Spacing.l)
-                        .padding(.vertical, Spacing.s)
-                }
-            }
+            modifier(WideCaptureBarHost(bar: bar))
         } else {
             self
         }
+    }
+}
+
+private struct WideCaptureBarHost: ViewModifier {
+    let bar: WideCaptureBar
+    /// Select mode's bar, which takes the Add Task capsule's place so the two don't stack
+    /// (audit E-15/H-6): the list hands it over instead of drawing it itself.
+    @State private var selectionBar = SelectionBarSlot()
+    @Namespace private var glass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let motion = SelectionBarMotion(reduceMotion: reduceMotion)
+        content
+            .environment(\.selectionBarSlot, selectionBar)
+            .safeAreaBar(edge: .bottom) {
+                // One container: the capsule's glass turns into the selection bar's buttons
+                // and back (WP-18); with Reduce Motion the two fade.
+                GlassEffectContainer(spacing: 8) {
+                    if let selection = selectionBar.active {
+                        selection.toolbar(glass: SelectionGlass(namespace: glass, transition: motion.glassTransition))
+                    } else if let accessory = bar.accessory {
+                        accessory
+                            .frame(maxWidth: 520, minHeight: 48)
+                            // Opaque with Reduce Transparency, outlined with Increase Contrast (#413).
+                            .controlSurface(in: .capsule, isInteractive: true)
+                            .glassEffectID(motion.captureGlassID, in: glass)
+                            .glassEffectTransition(motion.glassTransition)
+                            .padding(.horizontal, Spacing.l)
+                            .padding(.vertical, Spacing.s)
+                    }
+                }
+                .animation(motion.animation, value: selectionBar.active == nil)
+            }
     }
 }
 #endif

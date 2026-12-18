@@ -4,12 +4,13 @@ import Foundation
 ///
 /// Status text is small (footnote, subheadline), so it needs a contrast of at least
 /// 4.5:1 in every mode, with and without Increase Contrast (docs/design.md "Design
-/// acceptance", issue #54). The system's red and orange reach that on dark
-/// backgrounds but not on white: measured in the iOS 27 simulator, system red is
-/// 3.57:1 and system orange 2.31:1 on white (4.56:1 and 4.55:1 with Increase
-/// Contrast, below 4.5:1 on grouped backgrounds). So dark mode uses the system
-/// colours and light mode a darker tint of the same hue (``StatusPalette``). The text
-/// always says the same thing; the colour only adds to it.
+/// acceptance", issue #54). The system's colours don't reach that everywhere: measured in
+/// the iOS 27 simulator, system red is 3.57:1 and system orange 2.31:1 on white (4.56:1
+/// and 4.55:1 with Increase Contrast, below 4.5:1 on grouped backgrounds), and in dark
+/// mode system red (#FF4245) is 4.96:1 on #1C1C1E but only 4.06:1 on #2C2C2E, 3.31:1 on
+/// #3A3A3C and 3.73:1 on the Mac's #323232 (audit H-1). So light mode uses darker tints
+/// of the same hues, dark mode a lighter red and system orange (``StatusPalette``). The
+/// text always says the same thing; the colour only adds to it.
 public enum StatusRole: String, Hashable, Sendable, CaseIterable {
     /// An overdue due date: the red family.
     case overdue
@@ -53,12 +54,13 @@ public struct SRGBColor: Hashable, Sendable, CustomStringConvertible {
     }
 }
 
-/// The light-mode status tints. Dark mode uses the system colours (see
-/// ``StatusRole``).
+/// The status tints (see ``StatusRole``).
 ///
-/// Each tint keeps at least 4.5:1 against the light backgrounds a row or banner sits
-/// on: white (plain lists, inset-grouped rows) and the grouped background `#F2F2F7`.
-/// The tests check this for every role and contrast setting.
+/// Each tint keeps at least 4.5:1 against the backgrounds a row, banner or form sits on:
+/// in light mode white (plain lists, inset-grouped rows) and the grouped background
+/// `#F2F2F7` (``lightBackgrounds``); in dark mode black, the elevated backgrounds of
+/// sheets and grouped forms up to `#3A3A3C`, and the Mac's window and form backgrounds
+/// (``darkBackgrounds``). The tests check this for every role and contrast setting.
 public enum StatusPalette {
     /// The tint for `role` in light mode.
     public static func light(_ role: StatusRole, increasedContrast: Bool) -> SRGBColor {
@@ -78,6 +80,31 @@ public enum StatusPalette {
     public static let lightBackgrounds: [SRGBColor] = [
         SRGBColor(hex: 0xFFFFFF),  // systemBackground, secondarySystemGroupedBackground
         SRGBColor(hex: 0xF2F2F7),  // systemGroupedBackground
+    ]
+
+    /// The tint for `role` in dark mode, or `nil` for the system colour.
+    ///
+    /// The red family is lighter than system red, which falls below 4.5:1 on every dark
+    /// background but `#1C1C1E` (audit H-1). The orange family keeps system orange, which
+    /// reaches 4.5:1 on all of them and follows Increase Contrast by itself.
+    public static func dark(_ role: StatusRole, increasedContrast: Bool) -> SRGBColor? {
+        switch (role, increasedContrast) {
+        // Red family: 4.68:1 on #3A3A3C, 5.28:1 on #323232, 5.74:1 on #2C2C2E.
+        case (.overdue, false), (.error, false): SRGBColor(hex: 0xFF8080)
+        // 5.55:1 on #3A3A3C, 6.27:1 on #323232, 6.81:1 on #2C2C2E.
+        case (.overdue, true), (.error, true): SRGBColor(hex: 0xFF9999)
+        case (.attention, _): nil
+        }
+    }
+
+    /// The dark backgrounds status text is checked against.
+    public static let darkBackgrounds: [SRGBColor] = [
+        SRGBColor(hex: 0x000000),  // systemBackground
+        SRGBColor(hex: 0x1C1C1E),  // secondarySystemBackground, elevated systemBackground
+        SRGBColor(hex: 0x2C2C2E),  // elevated secondary background: sheets, grouped rows
+        SRGBColor(hex: 0x3A3A3C),  // elevated tertiary background
+        SRGBColor(hex: 0x1E1E1E),  // Mac window background
+        SRGBColor(hex: 0x323232),  // Mac form and control background
     ]
 }
 

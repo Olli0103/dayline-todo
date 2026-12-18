@@ -270,16 +270,21 @@ struct UserNotificationLocationPoster: LocationNotificationPoster, @unchecked Se
     /// Done and Dismiss are the same buttons in either category, so a Dismiss reaches
     /// ``LocationReminderCoordinator/perform(_:reminderID:taskID:occurrence:)`` the same
     /// way; Open is the time reminders' button.
+    ///
+    /// Done and Dismiss change the user's data (Done completes the task, Dismiss turns the
+    /// reminder off on every device), so a locked device asks for Face ID or the passcode
+    /// first, as for Complete on a time reminder (December 2026 audit, D-10). Neither
+    /// brings the app to the front.
     private static func action(_ identifier: String) -> UNNotificationAction? {
         switch identifier {
         case LocationNotificationRequest.Action.done.rawValue:
             UNNotificationAction(
-                identifier: identifier, title: String(localized: "Done", table: "LocationReminders"), options: [],
-                icon: UNNotificationActionIcon(systemImageName: "checkmark.circle"))
+                identifier: identifier, title: String(localized: "Done", table: "LocationReminders"),
+                options: [.authenticationRequired], icon: UNNotificationActionIcon(systemImageName: "checkmark.circle"))
         case LocationNotificationRequest.Action.dismiss.rawValue:
             UNNotificationAction(
-                identifier: identifier, title: String(localized: "Dismiss", table: "LocationReminders"), options: [],
-                icon: UNNotificationActionIcon(systemImageName: "bell.slash"))
+                identifier: identifier, title: String(localized: "Dismiss", table: "LocationReminders"),
+                options: [.authenticationRequired], icon: UNNotificationActionIcon(systemImageName: "bell.slash"))
         case ReminderNotificationAction.open.rawValue:
             UserNotificationReminderCenter.action(.open)
         default:

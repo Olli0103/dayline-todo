@@ -4,6 +4,36 @@ import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
+/// Scrolling the selected row into view (issue #411) also when its list hasn't shown it
+/// yet (audit F-14): a task opened from a notification is selected while its list still
+/// loads, and the list scrolls to it once its row is there.
+struct MacRowReveal {
+    /// The selected task whose row is awaited.
+    private(set) var pending: TaskID?
+
+    /// A reveal was asked for. Returns the row to scroll to now: the first selected row
+    /// shown. Without one, the one selected task waits for its row.
+    mutating func request(shown: TaskID?, selection: Set<TaskID>) -> TaskID? {
+        pending = nil
+        if let shown { return shown }
+        if selection.count == 1 { pending = selection.first }
+        return nil
+    }
+
+    /// The list's rows changed: the awaited row, once it is there, and only once. A task no
+    /// longer selected is awaited no more.
+    mutating func rowsChanged(_ rows: [TaskID], selection: Set<TaskID>) -> TaskID? {
+        guard let id = pending else { return nil }
+        guard selection == [id] else {
+            pending = nil
+            return nil
+        }
+        guard rows.contains(id) else { return nil }
+        pending = nil
+        return id
+    }
+}
+
 /// What rows and empty states can do, supplied by the window.
 struct MacListActions {
     let toggleCompletion: (TaskItem) -> Void
@@ -24,7 +54,8 @@ struct MacListActions {
 /// ``SignInAgainBanner``).
 ///
 /// Keyboard: ↑/↓ move the selection, Space completes the selected task, Return (or a
-/// double-click) edits its title in the inspector.
+/// double-click) edits its title in the inspector, → and ← show and hide the selected task's
+/// subtasks, and ← on a subtask goes up to its task.
 ///
 /// Several tasks (issue #194): Shift-click selects a range, Command-click adds or removes
 /// a row, ⌘A selects every row (the list's own Select All) and Esc clears the selection.
@@ -49,6 +80,8 @@ struct MacTaskListColumn: View {
     /// in front of the list (``BulkSelection/menuTasks(in:isCovered:)``).
     let menuTasks: [TaskItem]
     var focus: FocusState<MacFocus?>.Binding
+    /// The rows of Filters & Labels and the inspected task, for the Task menu (audit F-1).
+    let shownTasks: MacShownTasks
     let actions: MacListActions
     /// Counts up when the selected row should be scrolled into view: the inspector closed
     /// and the list is wider (issue #411).
@@ -56,17 +89,38 @@ struct MacTaskListColumn: View {
 
     /// Upcoming's planned groups switched to their waiting tasks (issue #188).
     @State private var showsWaiting: Set<SectorPlan.Group> = []
+    /// A reveal waiting for its row (audit F-14).
+    @State private var rowReveal = MacRowReveal()
     /// The device's calendar events above Today's and each Upcoming day's tasks, when
     /// turned on (issue #322).
     @Environment(\.calendarEvents) private var calendarEvents
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
         VStack(spacing: 0) {
             SignInAgainBanners(padding: EdgeInsets(top: 12, leading: 16, bottom: 4, trailing: 16))
-            column
+            // Here, not in each list: a task opened from a notification switches the list,
+            // and the new list's rows come later (audit F-14).
+            ScrollViewReader { proxy in
+                column
+                    // Without an anchor the list scrolls only as far as the row needs.
+                    .onChange(of: revealRequest) {
+                        if let id = rowReveal.request(shown: selectedTasks.first?.id, selection: selection) {
+                            proxy.scrollTo(id)
+                        }
+                    }
+                    .onChange(of: visibleRows.map(\.id)) { _, rows in
+                        guard let id = rowReveal.rowsChanged(rows, selection: selection) else { return }
+                        // After the list has its new rows.
+                        Task {
+                            await Task.yield()
+                            proxy.scrollTo(id)
+                        }
+                    }
+            }
         }
         // A container of its own: an identifier on a plain stack goes to the elements
         // inside it and replaced the banner's "signInAgain" (issue #105).
@@ -91,7 +145,10 @@ struct MacTaskListColumn: View {
                 case .inbox: inbox
                 case .upcoming: upcoming
                 case .assigned: assignedList
-                case .filters: FiltersAndLabelsView(lists: lists, onOpen: onOpenTask)
+                case .filters:
+                    FiltersAndLabelsView(
+                        lists: lists, window: FiltersWindowList(selection: $selection, focus: focus, shown: shownTasks),
+                        onOpen: onOpenTask)
                 case .reporting: ReportingView(lists: lists, onOpen: onOpenTask).id(lists.owner)
                 case .projects: projectOverview
                 case .project:
@@ -265,6 +322,8 @@ struct MacTaskListColumn: View {
             rows(waiting ? group.waiting : group.tasks, context: .planned(group.group))
             if !group.waiting.isEmpty {
                 Button {
+                    // The tasks the switch hides leave the selection.
+                    selection = Self.selection(selection, hiding: waiting ? group.waiting : group.tasks)
                     if waiting {
                         showsWaiting.remove(group.group)
                     } else {
@@ -289,6 +348,12 @@ struct MacTaskListColumn: View {
         } header: {
             MacPlannedHeading(group: group.group, count: group.tasks.count)
         }
+    }
+
+    /// The selection after a planned group stopped showing `hidden`: without them, so the
+    /// Task menu never acts on a task that isn't shown (audit F-3).
+    static func selection(_ selection: Set<TaskID>, hiding hidden: [TaskItem]) -> Set<TaskID> {
+        selection.subtracting(hidden.map(\.id))
     }
 
     /// Assigned to me (issue #159, owner decision Q3): the open tasks assigned to the user
@@ -622,18 +687,6 @@ struct MacTaskListColumn: View {
     }
 
     private func taskList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
-        // Built here: `rows` must not be kept by the reader's closure.
-        let list = selectableList(rows: rows)
-        return ScrollViewReader { proxy in
-            list
-                .onChange(of: revealRequest) {
-                    // Without an anchor the list scrolls only as far as the row needs.
-                    if let id = selectedTasks.first?.id { proxy.scrollTo(id) }
-                }
-        }
-    }
-
-    private func selectableList<Rows: View>(@ViewBuilder rows: () -> Rows) -> some View {
         // A disclosure button can still own the keyboard after a row click.
         // Transfer focus on list input only, leaving inspector-driven changes alone.
         let rowSelection = Binding(
@@ -686,6 +739,11 @@ struct MacTaskListColumn: View {
             }
             return .handled
         }
+        // ← and → hide and show the selected task's subtasks (audit F-6).
+        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+            guard press.modifiers.isEmpty else { return .ignored }
+            return outlineKey(press.key)
+        }
         .onCopyCommand(perform: copySelection)
         .onDeleteCommand(perform: deleteSelection)
         // Esc clears the selection (issue #194), as in Finder's and Mail's lists.
@@ -695,6 +753,54 @@ struct MacTaskListColumn: View {
             return .handled
         }
         .accessibilityIdentifier("task-list")
+    }
+
+    /// ← and → on the selected row (``OutlineKeyAction``): the subtasks toggle of its outline,
+    /// or up to its parent task. Ignored elsewhere, so the list keeps the key.
+    private func outlineKey(_ key: KeyEquivalent) -> KeyPress.Result {
+        guard selection.count == 1, let id = selection.first else { return .ignored }
+        let entries = outlineEntries
+        guard let entry = entries.first(where: { $0.id == id }) else { return .ignored }
+        let parent = entry.task.parentID.flatMap { parent in entries.contains { $0.id == parent } ? parent : nil }
+        guard
+            let action = OutlineKeyAction(
+                forward: OutlineKeyAction.isForward(key, layoutDirection: layoutDirection),
+                hasOpenSubtasks: entry.total > entry.done, isExpanded: entry.expanded, parent: parent)
+        else { return .ignored }
+        switch action {
+        case .expand, .collapse:
+            withAnimation(reduceMotion ? nil : .snappy(duration: 0.24)) { lists.tree.toggle(id) }
+        case let .select(parent):
+            selection = [parent]
+        }
+        return .handled
+    }
+
+    /// The outline rows the list shows, its sections' rows one after the other, as ``rows(_:context:drops:)``
+    /// builds them; none for a list without an outline.
+    private var outlineEntries: [TaskTree.Row] {
+        guard !isSearching else { return [] }
+        switch item {
+        case .today:
+            let ids = Set(lists.today.tasks.map(\.id))
+            return lists.today.sections.flatMap { lists.dayRows($0.tasks, among: ids) }
+        case .upcoming:
+            let model = lists.upcoming
+            let groups =
+                model.sections.map(\.tasks)
+                + model.planned.map { showsWaiting.contains($0.group) ? $0.waiting : $0.tasks }
+            return groups.flatMap { lists.dayRows($0, among: model.listedIDs) }
+        case .project:
+            guard let project else { return [] }
+            let reserved = Set(project.tasks.map(\.id))
+            return project.sections.filter { project.isExpanded($0) }.flatMap {
+                lists.tree.rows($0.tasks, reserving: reserved)
+            }
+        case .inbox:
+            return lists.tree.rows(lists.inbox.tasks)
+        default:
+            return []
+        }
     }
 
     /// Copy: the titles as text, a line each, as Edit › Copy (⌘C) does.

@@ -265,7 +265,10 @@ jobs:
       - name: Dayline package tests
         working-directory: Packages/OpenTodoKit
         timeout-minutes: 24
-        run: swift test --force-resolved-versions
+        # A warning in the package fails here, as in the app's targets (project.yml). The
+        # dependencies keep theirs suppressed. Linux builds without the flag: one of its
+        # warnings is Linux-only and has to be fixed on Linux first (docs/workflow.md, "CI").
+        run: swift test --force-resolved-versions -Xswiftc -warnings-as-errors
 
       - name: Benchmark optimized X25519 on the nightly runner
         if: github.event_name == 'schedule'
@@ -475,6 +478,16 @@ jobs:
           REPEAT_SNAPSHOTS: ${{ github.event_name == 'workflow_dispatch' && inputs.repeat_snapshots }}
         run: bash scripts/ci/run-snapshots.sh
 
+      - name: Test the Release build on a 6.1-inch iPhone
+        if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          # Shut down after the snapshots; the Release run gets a fresh simulator.
+          DESTINATION: ${{ steps.build_snapshots.outputs.destination }}
+          GROUP: release
+          NSUnbufferedIO: 'YES'
+        run: bash scripts/ci/run-apple-tests.sh
+
       - name: Summarize test results
         if: ${{ !cancelled() }}
         # Keep sanitized test names available even if the artifact upload times out.
@@ -508,7 +521,8 @@ jobs:
       matrix:
         group: [navigation, editing, remaining]
     runs-on: xcode-27
-    timeout-minutes: 85
+    # Includes the iPad mini (editing) and the 6.1-inch iPhone (remaining).
+    timeout-minutes: 110
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DERIVED_DATA: build/DerivedData
@@ -582,6 +596,26 @@ jobs:
       - name: Require isolated accent
         if: ${{ !cancelled() && steps.accent.outputs.failed == 'true' }}
         run: exit 1
+
+      # The next two conditions differ in their order from the drag and accent ones on
+      # purpose: the owner's private workflow generator finds those two by their text.
+      - name: Test the regular-width layout on an iPad mini
+        if: ${{ !cancelled() && steps.build_iphone.outcome == 'success' && matrix.group == 'editing' }}
+        timeout-minutes: 30
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+          GROUP: small-ipad
+          NSUnbufferedIO: 'YES'
+        run: bash scripts/ci/run-apple-tests.sh
+
+      - name: Test the largest text size on a 6.1-inch iPhone
+        if: ${{ !cancelled() && steps.build_iphone.outcome == 'success' && matrix.group == 'remaining' }}
+        timeout-minutes: 20
+        env:
+          DESTINATION: ${{ steps.simulator.outputs.destination }}
+          GROUP: largest-text
+          NSUnbufferedIO: 'YES'
+        run: bash scripts/ci/run-apple-tests.sh
 
       - name: Boot regular-width simulator
         if: matrix.group == 'navigation'

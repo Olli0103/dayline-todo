@@ -315,6 +315,11 @@ public final class SignInModel {
             move(to: .apiToken)
         case .cancelled:
             break
+        case .continueInBrowser:
+            // The web view's notice: the login goes on in the browser, which the account
+            // then remembers for "Sign in again".
+            guard route == .webView, offersBrowserLogin else { break }
+            await runAccessLogin(freshSession: freshSession, route: .systemBrowser)
         }
     }
 

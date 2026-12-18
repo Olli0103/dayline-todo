@@ -13,7 +13,8 @@ import SwiftUI
 ///
 /// The two status states are the system's own accessory, not a toast of our own. They
 /// keep a compact Add task button next to Undo, so capture stays one tap away in
-/// every state. The status text can time out while Undo stays in place.
+/// every state; a divider sets the two apart. The status text can time out while Undo
+/// stays in place.
 struct PhoneAccessory: View {
     let context: QuickAddContext
     let undo: UndoCoordinator
@@ -32,7 +33,7 @@ struct PhoneAccessory: View {
                     if phoneUndo?.undo() != true { Task { await undo.undo() } }
                 }
                 .accessibilityIdentifier("accessory-undo-status")
-                .transition(.blurReplace)
+                .transition(stateTransition)
             } else if let quickAdd, let saved = quickAdd.lastSaved {
                 AccessoryStatus(
                     message: QuickAddStatusText.text(for: saved, in: quickAdd),
@@ -41,23 +42,39 @@ struct PhoneAccessory: View {
                     if phoneUndo?.undo() != true { Task { await quickAdd.undoLastSave() } }
                 }
                 .accessibilityIdentifier("quick-add-confirmation")
-                .transition(.blurReplace)
+                .transition(stateTransition)
             } else {
                 QuickAddAccessoryButton(context: context)
-                    .transition(.blurReplace)
+                    .transition(stateTransition)
             }
         }
-        .animation(reduceMotion ? nil : .snappy, value: undo.toast)
-        .animation(reduceMotion ? nil : .snappy, value: quickAdd?.lastSaved)
+        .animation(stateAnimation, value: undo.toast)
+        .animation(stateAnimation, value: quickAdd?.lastSaved)
         // Like the tab bar, the accessory stops growing at the largest standard size;
         // its buttons show in the large content viewer at accessibility sizes.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+    }
+
+    /// Add task and the status replace each other with a blur; with Reduce Motion they
+    /// cross-fade, without scaling (docs/design.md: "With Reduce Motion the same changes happen
+    /// as cross-fades").
+    private var stateTransition: AnyTransition {
+        reduceMotion ? .opacity : AnyTransition(.blurReplace)
+    }
+
+    private var stateAnimation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .snappy
     }
 }
 
 /// "Completed: Buy milk" with Undo and a compact Add task button. While the tab bar is
 /// minimised (inline placement) only the two buttons show; Undo then carries the
 /// message for VoiceOver.
+///
+/// A vertical divider and some room set Undo and Add task apart: side by side in the same
+/// tint they read as one control, and testers tapped one for the other (TestFlight
+/// feedback). The message keeps to one line; at accessibility text sizes a long press
+/// shows it whole in the large content viewer.
 private struct AccessoryStatus: View {
     let message: Text
     let showsMessage: Bool
@@ -78,20 +95,36 @@ private struct AccessoryStatus: View {
                     .font(.subheadline)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityShowsLargeContentViewer {
+                        Label {
+                            message
+                        } icon: {
+                            Image(systemName: "checkmark.circle.fill")
+                        }
+                    }
                     .accessibilityIdentifier("undo-status-message")
             }
             Button(action: onUndo) {
                 Text("Undo")
                     .fontWeight(.semibold)
+                    .padding(.horizontal, 8)
                     .frame(minWidth: CompletionButton.minimumHitSize, minHeight: CompletionButton.minimumHitSize)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .buttonShapeWhenShown()
             .keyboardShortcut("z", modifiers: .command)
             .foregroundStyle(.tint)
             .accessibilityValue(isInline || !showsMessage ? message : Text(verbatim: ""))
             .accessibilityShowsLargeContentViewer()
+            // The message gives way first: Undo's word is never cut ("Widerr…" at the
+            // largest size in German).
+            .layoutPriority(1)
             .accessibilityIdentifier("undo-button")
+            Divider()
+                .frame(height: 24)
+                .padding(.horizontal, 4)
+                .accessibilityHidden(true)
             CompactAddTaskButton(context: context)
         }
         .padding(.horizontal, 16)
@@ -118,6 +151,7 @@ private struct CompactAddTaskButton: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .buttonShapeWhenShown(in: .circle)
             .foregroundStyle(.tint)
             .modifier(QuickAddTransitionSource(id: QuickAddAccessoryButton.sourceID, namespace: namespace))
             .accessibilityLabel(Text("Add Task", tableName: "QuickAdd"))

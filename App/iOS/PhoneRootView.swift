@@ -30,8 +30,13 @@ struct PhoneRootView: View {
 }
 
 /// Launch argument for UI tests: start from Today with empty paths instead of the
-/// stored navigation (`-OpenTodoResetNavigation YES`).
+/// stored navigation (`-OpenTodoResetNavigation YES`). Debug builds only: in Release the
+/// stored navigation always comes back, whatever the launch arguments (audit I-14).
+#if DEBUG
 private let resetsNavigation = UserDefaults.standard.bool(forKey: "OpenTodoResetNavigation")
+#else
+private let resetsNavigation = false
+#endif
 
 struct PhoneShell: View {
     @State private var lists: TaskLists
@@ -45,6 +50,8 @@ struct PhoneShell: View {
     /// Gives the focus back to a list's row when a task's detail closes (issue #411).
     @State private var rowFocus = RowFocusModel()
     @State private var hiddenQuickAddConfirmation: CommandID?
+    /// A list is in Select mode, whose bar takes the place of the tab bar's accessory.
+    @State private var isSelecting = false
     /// What to do once the Settings sheet has closed: Sign Out, Show Welcome or Connect a
     /// Server (the demo data, issue #193) each act over the shell, not over the sheet.
     @State private var afterSettings: SettingsFollowUp?
@@ -52,7 +59,11 @@ struct PhoneShell: View {
     @State private var continuity: TaskDetailContinuity
     /// The Task menu's actions on the open task.
     @State private var taskActions: OpenTaskActions
-    @State private var searchField = SearchFieldRequest()
+    @State private var searchField: SearchFieldRequest
+    /// The sheets and dialogs over the window, which dim the menu bar's commands (audit E-1).
+    @State private var presentations: PresentationTracker
+    /// What the lists beside the open task and the menu bar do.
+    @State private var commands: ShellCommands
     @SceneStorage("phone.navigation") private var storedNavigation = Data()
     /// The user's choice to show the sidebar, per window.
     @SceneStorage("phone.sidebar") private var prefersSidebar = true
@@ -74,10 +85,20 @@ struct PhoneShell: View {
             toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _nativeUndo = State(initialValue: NativeUndoRegistrar(scope: undoScope ?? RepositoryUndoScope()))
-        _quickAdd = State(initialValue: .forApp(lists: lists))
         let continuity = TaskDetailContinuity()
         _continuity = State(initialValue: continuity)
-        _taskActions = State(initialValue: OpenTaskActions(continuity: continuity))
+        let taskActions = OpenTaskActions(continuity: continuity)
+        _taskActions = State(initialValue: taskActions)
+        let quickAdd = QuickAddModel.forApp(lists: lists)
+        _quickAdd = State(initialValue: quickAdd)
+        let searchField = SearchFieldRequest()
+        _searchField = State(initialValue: searchField)
+        let presentations = PresentationTracker()
+        _presentations = State(initialValue: presentations)
+        _commands = State(
+            initialValue: ShellCommands(
+                task: taskActions, owner: owner, quickAdd: quickAdd, searchField: searchField,
+                presentations: presentations))
     }
 
     var body: some View {
@@ -121,17 +142,25 @@ struct PhoneShell: View {
             if !PadCommands.isAvailable {
                 ShellKeyboardNewTask(
                     quickAdd: quickAdd, context: quickAddContext(navigation.selection),
-                    isEnabled: showsAccessory && !isShowingSettings)
+                    isEnabled: showsAccessory && !isShowingSettings && !presentations.isCovered)
             }
         }
         .openTaskSheets(taskActions, lists: lists)
+        .taskDetailSheets(continuity, lists: lists)
         .focusedSceneValue(\.padWindow, commands)
+        .onChange(of: shownToCommands, initial: true) { _, shown in commands.update(shown) }
         // The shell decides before the layout is replaced: the detail on the other side goes
         // on editing the same field.
         .onChange(of: horizontalSizeClass) { continuity.layoutWillChange() }
+        // Signing out forgets the window's last search and where it was: the sign-in
+        // flow replaces the shell, which clears what it stored as it goes.
+        .onDisappear {
+            if let gate, gate.account == nil { storedNavigation = Data() }
+        }
         .onChange(of: navigation) { old, state in
             storedNavigation = state.encoded(for: lists.owner) ?? Data()
             if state.openTask != old.openTask {
+                commands.openTaskChanged(to: state.openTask)
                 continuity.follow(state.openTask)
                 taskActions.handOver.cancel()
             }
@@ -171,6 +200,8 @@ struct PhoneShell: View {
             hiddenQuickAddConfirmation = id
         }
         .taskFeedback(lists)
+        // Outermost, so every sheet of the shell reports to it, and what those sheets present.
+        .environment(\.presentationTracker, presentations)
     }
 
     private func registerQuickAddUndo() {
@@ -204,15 +235,17 @@ struct PhoneShell: View {
                 ) {
                     isShowingSettings = true
                 }
-                .environment(\.wideTaskList, wideTaskList)
+                .environment(\.wideTaskList, commands)
             } else {
+                // Select mode has its own bar instead of Add Task (audit E-15/H-6).
                 PhoneTabs(
                     lists: lists, navigation: $navigation, account: gate?.account,
-                    accessory: accessory, showsAccessory: showsAccessory, continuity: continuity,
+                    accessory: accessory, showsAccessory: showsAccessory && !isSelecting, continuity: continuity,
                     onOpenTask: openTask
                 ) {
                     isShowingSettings = true
                 }
+                .onPreferenceChange(TaskSelectionActiveKey.self) { isActive in isSelecting = isActive }
             }
         }
         .environment(\.searchFieldRequest, searchField)
@@ -269,60 +302,13 @@ struct PhoneShell: View {
 
     // MARK: - The regular-width layout and the menu bar
 
-    /// What the lists do beside the open task (``WideTaskListActions``).
-    private var wideTaskList: WideTaskListActions {
-        WideTaskListActions(
-            openTask: navigation.openTask,
-            open: { task in navigation.inspectWideTask(task) },
-            complete: { openTaskCommands?.toggleCompletion?() },
-            edit: { openTaskCommands?.editTitle?() },
-            delete: { openTaskCommands?.delete?() },
-            listAppeared: { rows in taskActions.handOver.listAppeared(with: rows) },
-            rowsChanged: { rows in
-                guard let next = taskActions.handOver.rowsChanged(to: rows) else { return }
-                navigation.inspectWideTask(next)
-            })
-    }
-
-    private var openTaskCommands: PadTaskCommands? {
-        var openInWindow: ((TaskID) -> Void)?
-        if supportsMultipleWindows {
-            openInWindow = { task in openWindow(id: AppWindow.task, value: TaskRef(task, owner: lists.owner)) }
-        }
-        return taskActions.commands(openInWindow: openInWindow, close: closeTask)
-    }
-
-    /// Back from a pushed detail, or the inspector closes.
-    private func closeTask() {
-        if horizontalSizeClass == .regular {
-            navigation.inspectWideTask(nil)
-        } else if navigation.openTask != nil {
-            navigation.setPath(navigation.path(for: navigation.selection).dropLast(), for: navigation.selection)
-        }
-    }
-
-    /// The menu bar's commands for this window; none while something covers its lists.
-    private var commands: PadWindowCommands {
-        guard hasRestored, !isShowingSettings, !quickAdd.isPresented, !taskActions.isCovered else {
-            return PadWindowCommands()
-        }
-        var commands = PadWindowCommands()
-        if showsAccessory {
-            let context = quickAddContext(navigation.selection)
-            commands.newTask = { quickAdd.present(in: context, from: QuickAddAccessoryButton.sourceID) }
-        }
-        commands.find = {
-            show(.search)
-            searchField.request()
-        }
-        commands.show = { list in show(list) }
-        if navigation.openTask != nil { commands.closeTask = { closeTask() } }
-        commands.task = openTaskCommands
-        return commands
-    }
-
-    private func show(_ list: WideSidebarItem) {
-        navigation = navigation.selectingWideSidebarItem(list)
+    /// What the lists and the menu bar's commands depend on (``ShellCommands``).
+    private var shownToCommands: ShellCommands.Shown {
+        ShellCommands.Shown(
+            isActive: hasRestored && !isShowingSettings,
+            isRegular: horizontalSizeClass == .regular,
+            newTaskContext: showsAccessory ? quickAddContext(navigation.selection) : nil,
+            supportsMultipleWindows: supportsMultipleWindows)
     }
 
     // MARK: - Settings
@@ -401,8 +387,11 @@ struct PhoneShell: View {
             // (issue #54): another account's object with the same ID is never opened.
             navigation = NavigationState.decoded(from: storedNavigation, for: lists.owner)
         }
+        // Another owner's search text is gone from the window now, not at the next change.
+        storedNavigation = navigation.encoded(for: lists.owner) ?? Data()
         enterWorkspace()
         lists.search.query = navigation.searchQuery
+        commands.attach(navigation: $navigation, openWindow: openWindow)
         hasRestored = true
     }
 }

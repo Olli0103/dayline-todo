@@ -8,24 +8,34 @@ import UIKit
 /// What a task list does in the regular-width layout, where the open task stands beside it:
 /// the open task is the list's selection, so the arrow keys move through the tasks, and its
 /// rows open a task in the inspector instead of pushing it.
+///
+/// The shell keeps one for the window's life (``ShellCommands``). Every row reads it, and
+/// redraws only when the open task changes; with a new value of closures on every update of
+/// the shell, every row redrew each time (audit VU-2).
 @MainActor
-struct WideTaskListActions {
+protocol WideTaskListActions: TaskDetailCloser, Observable {
     /// The task in the inspector.
-    let openTask: TaskID?
-    let open: (TaskID?) -> Void
+    var openTask: TaskID? { get }
+    /// Changes when the detail gives the keyboard back to the list
+    /// (``TaskDetailContinuity/returnKeyboardToList()``).
+    var keyboardReturns: Int { get }
+    func open(_ task: TaskID)
     /// Space, Return and Delete on the selected row.
-    let complete: () -> Void
-    let edit: () -> Void
-    let delete: () -> Void
+    func completeOpenTask()
+    func editOpenTaskTitle()
+    func deleteOpenTask()
+    /// Esc on the selected row: Close Task (``PadWindowCommand/closeTask``), which does
+    /// nothing while something covers the window.
+    func closeOpenTaskFromList()
     /// Reports the rows of the list on screen, for the task that opens after one was
     /// completed or deleted (``OpenTaskHandOver``).
-    let listAppeared: ([TaskID]) -> Void
-    let rowsChanged: ([TaskID]) -> Void
+    func listAppeared(with rows: [TaskID])
+    func rowsChanged(to rows: [TaskID])
 }
 
 extension EnvironmentValues {
     /// The regular-width layout's task list; `nil` in the tab bar's layout, whose rows push.
-    @Entry var wideTaskList: WideTaskListActions? = nil
+    @Entry var wideTaskList: (any WideTaskListActions)?
 }
 
 /// A `List` of tasks. At regular width its selection is the open task and it takes the
@@ -46,27 +56,31 @@ struct SelectableTaskList<Content: View>: View {
         if let wide, isSelectable {
             List(selection: selection(wide), content: content)
                 .focused($hasKeyboard)
-                .onKeyPress(keys: [.space, .return, .delete], phases: .down) { press in
+                .onKeyPress(keys: [.space, .return, .delete, .escape, "."], phases: .down) { press in
                     handle(press, wide)
                 }
                 .onAppear {
                     isOnScreen = true
-                    wide.listAppeared(tasks)
+                    wide.listAppeared(with: tasks)
                 }
                 .onDisappear { isOnScreen = false }
                 .onChange(of: tasks) { _, tasks in
-                    if isOnScreen { wide.rowsChanged(tasks) }
+                    if isOnScreen { wide.rowsChanged(to: tasks) }
                 }
                 // After a tap on a row the arrow keys go on from it, unless the user is typing.
                 .onChange(of: wide.openTask) { _, task in
                     if isOnScreen, task != nil, !FirstResponder.isEditingText { hasKeyboard = true }
+                }
+                // And after the title, unless another field has taken the keyboard meanwhile.
+                .onChange(of: wide.keyboardReturns) {
+                    if isOnScreen, wide.openTask != nil, !FirstResponder.isEditingText { hasKeyboard = true }
                 }
         } else {
             List(content: content)
         }
     }
 
-    private func selection(_ wide: WideTaskListActions) -> Binding<TaskID?> {
+    private func selection(_ wide: any WideTaskListActions) -> Binding<TaskID?> {
         Binding {
             wide.openTask
         } set: { task in
@@ -76,15 +90,22 @@ struct SelectableTaskList<Content: View>: View {
         }
     }
 
-    private func handle(_ press: KeyPress, _ wide: WideTaskListActions) -> KeyPress.Result {
+    private func handle(_ press: KeyPress, _ wide: any WideTaskListActions) -> KeyPress.Result {
+        // ⌘. is Esc on a keyboard without an Esc key; the other keys are pressed alone.
+        let isEscape =
+            (press.key == .escape && press.modifiers.isEmpty) || (press.key == "." && press.modifiers == .command)
         // A field inside the list (a section's inline Add Task) keeps its keys.
-        guard batch?.isActive != true, press.modifiers.isEmpty, let task = wide.openTask, tasks.contains(task),
-            !FirstResponder.isEditingText
+        guard batch?.isActive != true, press.modifiers.isEmpty || isEscape, let task = wide.openTask,
+            tasks.contains(task), !FirstResponder.isEditingText
         else { return .ignored }
+        if isEscape {
+            wide.closeOpenTaskFromList()
+            return .handled
+        }
         switch press.key {
-        case .space: wide.complete()
-        case .return: wide.edit()
-        case .delete: wide.delete()
+        case .space: wide.completeOpenTask()
+        case .return: wide.editOpenTaskTitle()
+        case .delete: wide.deleteOpenTask()
         default: return .ignored
         }
         return .handled

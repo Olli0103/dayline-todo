@@ -7,10 +7,10 @@ The [December baseline](baseline-20261214.csv) covers 12 selected PR runs on sev
 | Job | Work |
 | --- | --- |
 | Mac and Watch | SwiftPM, Mac app tests and UI, macOS Design Lab, Watch build, tests and English and German snapshots |
-| iOS builds and snapshots | iOS simulator and Design Lab builds, design system, app snapshots in English and German |
+| iOS builds and snapshots | iOS simulator and Design Lab builds, design system, app snapshots in English and German, then the Release build's UI run on a fresh iPhone 17e |
 | iPhone (navigation) | Navigation, settings, row actions and status, then wide iPhone and iPad runs |
-| iPhone (editing) | Editing, projects, Quick Add, repeats and sign-in flow, then isolated Inbox drag and accent persistence runs on the same build |
-| iPhone (remaining) | App unit tests and the complement of the other UI filters, including future suites |
+| iPhone (editing) | Editing, projects, Quick Add, repeats and sign-in flow, then isolated Inbox drag and accent persistence runs on the same build, then the regular-width suites on a fresh iPad mini |
+| iPhone (remaining) | App unit tests and the complement of the other UI filters, including future suites, then the largest text size cases on a fresh iPhone 17e |
 
 The [manifest](../../scripts/ci/test_manifest.json) is based on the [first attempt of PR 62](https://github.com/OpenTodoApp/dayline-todo/actions/runs/49243894847/attempts/1). Individual XCTest durations omit build, boot, relaunch and other overhead. A PR changing the manifest must preserve the disjoint partition tests. The navigation job reuses the compact build on a Pro Max or Duo and a fresh iPad Pro 13-inch (M5) on the standard iOS 27.2 runtime. Both public and private jobs use the same test script. Each device produces a separate result bundle. A missing simulator or a skipped sidebar case on either device blocks the Apple result. Performance measurements remain opt-in.
 
@@ -22,7 +22,7 @@ The [manifest](../../scripts/ci/test_manifest.json) is based on the [first attem
 4. For a manual full run, enable **Repeat both snapshot languages** to compare the normal static-frame policy with the two-second baseline against the same references. The widget previews, browser hint and selection toolbar can finish after consecutive equal frames. Sheets, calendars and asynchronous screens retain their existing handling. Each render logs its duration. Keep references and tolerances fixed.
 5. On the same revision, compare Linux with the manual cache input off, then on twice for cold and warm runs. Only dependency repositories use the cache. Check the restore and save cost as well as the build step. There is no shared DerivedData or cross-runner build download. The measured iPhone build took about four minutes, so a transfer experiment must beat that cost including producer queue time.
 
-Main pushes select Full unless the planner verifies identical full PR coverage or the change qualifies as Content or CI. Exclude those three routes from matrix benchmarks. The iPhone budget is 85 minutes. Mac and Watch and iOS visuals each have 105 minutes, with 155 minutes for repeated snapshot benchmarks. Revisit limits after ten comparable runs using execution p90 and measuring queue time separately. Nightly and manual Full CI runs always select Full. Release CI repeats Full and checks unsigned archives on the same commit. Measure the release run separately, targeting 60–90 minutes including archives. Record the successful Release CI run and remaining device checks before distribution.
+Main pushes select Full unless the planner verifies identical full PR coverage or the change qualifies as Content or CI. Exclude those three routes from matrix benchmarks. The iPhone budget is 110 minutes, including the iPad mini and 6.1-inch iPhone runs. Mac and Watch and iOS visuals each have 105 minutes, with 155 minutes for repeated snapshot benchmarks. Revisit limits after ten comparable runs using execution p90 and measuring queue time separately. Nightly and manual Full CI runs always select Full. Release CI repeats Full and checks unsigned archives on the same commit. Measure the release run separately, targeting 60–90 minutes including archives. Record the successful Release CI run and remaining device checks before distribution.
 
 ## X25519 benchmark
 

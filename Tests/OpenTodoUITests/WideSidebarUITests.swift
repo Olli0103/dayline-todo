@@ -206,6 +206,264 @@ final class WideSidebarUITests: XCTestCase {
         }
     }
 
+    /// After the title, the keyboard goes back to the list (audit E-4): Escape puts back the
+    /// saved title, Return saves it, and either way the arrow keys move on through the list.
+    /// Escape is ⌘. here, as on the Magic Keyboard, which has no Esc key: the simulator
+    /// doesn't pass the Esc key on to a text field.
+    @MainActor
+    func testKeyboardReturnsToTheListAfterTheTitle() throws {
+        let app = try launchWide()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("The list keys of a hardware keyboard are tested on iPad")
+        }
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let title = element("task-title-field", in: app)
+        waitUntil("The detail opens", in: app) { title.exists }
+
+        title.tap()
+        waitUntil("The title has the keyboard", in: app) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+        app.typeText("zz")
+        app.typeKey(".", modifierFlags: .command)
+        waitUntil("Escape puts back the saved title", in: app) {
+            (title.value as? String) == "Pay the electricity bill"
+                && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
+        }
+        app.typeKey(.downArrow, modifierFlags: [])
+        waitUntil("The list has the keyboard: the next task opens", in: app) {
+            (title.value as? String)?.contains("passport") == true
+        }
+
+        title.tap()
+        waitUntil("The title has the keyboard", in: app) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+        app.typeText("zz\n")
+        waitUntil("Return saves the title", in: app) {
+            (title.value as? String)?.contains("zz") == true
+                && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
+        }
+        app.typeKey(.upArrow, modifierFlags: [])
+        waitUntil("The list has the keyboard: the task above opens", in: app) {
+            (title.value as? String)?.contains("electricity") == true
+        }
+    }
+
+    /// Esc in the list closes the open task, as Close Task does: Esc in the title gives the
+    /// keyboard back to the list, a second Esc closes the task. The simulator doesn't send
+    /// the Esc key, so this presses ⌘., Esc on the Magic Keyboard;
+    /// `ShellCommandsTests.escapeInTheList` covers the command behind both.
+    @MainActor
+    func testEscapeInTheListClosesTheOpenTask() throws {
+        let app = try launchWide()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("The list keys of a hardware keyboard are tested on iPad")
+        }
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let title = element("task-title-field", in: app)
+        waitUntil("The detail opens", in: app) { title.exists }
+
+        title.tap()
+        waitUntil("The title has the keyboard", in: app) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
+        app.typeKey(".", modifierFlags: .command)
+        waitUntil("The list has the keyboard again", in: app) {
+            title.exists && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
+        }
+        app.typeKey(".", modifierFlags: .command)
+        waitUntil("The detail closes", in: app) { !title.exists }
+        XCTAssertTrue(row.exists, "Today stays")
+    }
+
+    /// The keyboard reaches the sidebar's groups (audit E-9). Below the closed Projects the
+    /// down arrow stops on the Labels heading without leaving the shown list; the right arrow
+    /// opens the labels, the left arrow closes them and the space bar opens them again. Back
+    /// on Projects, the right arrow opens its projects.
+    @MainActor
+    func testKeyboardOpensTheSidebarGroups() throws {
+        let app = try launchWide()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("The sidebar keys of a hardware keyboard are tested on iPad")
+        }
+        let projects = element("wide-sidebar-projects", in: app)
+        let home = element("wide-sidebar-project-fixture-en-project-home", in: app)
+        XCTAssertTrue(home.waitForExistence(timeout: 10), "The sidebar lists the projects")
+        element("wide-group-projects", in: app).tap()
+        XCTAssertTrue(home.waitForNonExistence(timeout: 5), "The projects close")
+        projects.tap()
+        waitUntil("Projects opens", in: app) { projects.isSelected }
+
+        let labels = element("wide-group-labels", in: app)
+        let errands = element("wide-sidebar-label-fixture-en-label-errands", in: app)
+        XCTAssertFalse(errands.exists)
+        app.typeKey(.downArrow, modifierFlags: [])
+        waitUntil("The down arrow stops on the Labels heading", in: app) { labels.isSelected }
+        XCTAssertTrue(app.navigationBars["Projects"].exists, "The shown list stays")
+        app.typeKey(.rightArrow, modifierFlags: [])
+        waitUntil("The right arrow opens the labels", in: app) { errands.exists }
+        app.typeKey(.leftArrow, modifierFlags: [])
+        XCTAssertTrue(errands.waitForNonExistence(timeout: 5), "The left arrow closes them")
+        app.typeKey(" ", modifierFlags: [])
+        waitUntil("The space bar opens them again", in: app) { errands.exists }
+
+        app.typeKey(.upArrow, modifierFlags: [])
+        waitUntil("The up arrow goes back to Projects", in: app) { projects.isSelected && !labels.isSelected }
+        app.typeKey(.rightArrow, modifierFlags: [])
+        waitUntil("The right arrow opens the projects", in: app) { home.exists }
+    }
+
+    /// Select mode beside the sidebar shows one bar: the Add Task bar under the list steps
+    /// aside until Done (audit E-15/H-6).
+    @MainActor
+    func testSelectModeShowsOneBar() throws {
+        let app = try launchWide()
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        let addTask = element("quick-add-open", in: app)
+        XCTAssertTrue(addTask.waitForExistence(timeout: 5))
+
+        row.staticTexts["Pay the electricity bill"].firstMatch.press(forDuration: 1.2)
+        let menuItem = NSPredicate(format: "identifier == %@ OR label == %@", "batch-select", "Select")
+        let select = app.buttons.matching(menuItem).firstMatch
+        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        select.tap()
+        let done = app.buttons["batch-done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "Select opens the batch toolbar")
+        waitUntil("Add Task steps aside", in: app) { !addTask.exists || !addTask.isHittable }
+
+        done.tap()
+        waitUntil("Add Task comes back after Done", in: app) { addTask.exists && addTask.isHittable }
+    }
+
+    /// Command is dimmed under the When sheet: while the detail's own When sheet covers the
+    /// window, ⌘D and ⌘1 do nothing (docs/help/ipad-keyboard.md). Once the sheet is closed
+    /// ⌘D completes the task again.
+    @MainActor
+    func testCommandIsDimmedUnderTheWhenSheet() throws {
+        let app = try launchWide()
+        guard UIDevice.current.userInterfaceIdiom == .pad else {
+            throw XCTSkip("Only the iPad has the menu bar's commands")
+        }
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let title = element("task-title-field", in: app)
+        waitUntil("The detail opens", in: app) { title.exists }
+
+        let when = element("task-detail-when", in: app)
+        waitUntil("The When chip can be tapped", in: app) { when.exists && when.isHittable }
+        when.tap()
+        let picker = element("when-picker", in: app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When chip opens the When sheet")
+
+        app.typeKey("d", modifierFlags: .command)
+        app.typeKey("1", modifierFlags: .command)
+        XCTAssertFalse(
+            element("task-row-fixture-en-buy-milk", in: app).waitForExistence(timeout: 2),
+            "Inbox is dimmed under the sheet")
+        XCTAssertTrue(picker.exists, "The sheet stays")
+
+        app.buttons["when-cancel"].firstMatch.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "Cancel closes the sheet")
+        XCTAssertTrue(row.exists, "Complete was dimmed under the sheet: the task is still in Today")
+        XCTAssertTrue(element("wide-sidebar-today", in: app).isSelected, "Today stays")
+
+        app.typeKey("d", modifierFlags: .command)
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "Without the sheet ⌘D completes the task")
+    }
+
+    /// The detail's When sheet stays open while the window changes its width class: turning
+    /// a large iPhone moves the detail from the tab's stack into the inspector and back, as
+    /// Stage Manager and Split View do on iPad. Skipped where turning keeps the width class
+    /// (an iPad, an iPhone that is compact both ways).
+    @MainActor
+    func testWhenSheetStaysOpenWhileTheLayoutChanges() throws {
+        let app = XCUIApplication.launchWithFixtures()
+        let row = element("task-row-fixture-en-electricity-bill", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "Today shows its tasks after the launch")
+        let sidebar = element("wide-sidebar-today", in: app)
+        if sidebar.waitForExistence(timeout: 3) {
+            throw XCTSkip("The window is wide either way")
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        guard sidebar.waitForExistence(timeout: 5) else {
+            throw XCTSkip("Turning keeps the compact width")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5), "Portrait is compact again")
+
+        row.staticTexts["Pay the electricity bill"].firstMatch.tap()
+        let when = element("task-detail-when", in: app)
+        waitUntil("The pushed detail shows its When chip", in: app) { when.exists && when.isHittable }
+        when.tap()
+        let picker = element("when-picker", in: app)
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When chip opens the When sheet")
+
+        // Landscape is the wide layout (checked above): the detail moves into the inspector.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntil("The window turns", in: app) { app.frame.width > app.frame.height }
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When sheet stays open in the wide layout")
+        XCTAssertFalse(picker.waitForNonExistence(timeout: 3), "The When sheet doesn't close afterwards")
+
+        XCUIDevice.shared.orientation = .portrait
+        waitUntil("The window turns back", in: app) { app.frame.height > app.frame.width }
+        XCTAssertTrue(picker.waitForExistence(timeout: 5), "The When sheet stays open in the tab bar's layout")
+        XCTAssertFalse(picker.waitForNonExistence(timeout: 3), "The When sheet doesn't close afterwards")
+
+        app.buttons["when-cancel"].firstMatch.tap()
+        XCTAssertTrue(picker.waitForNonExistence(timeout: 5), "Cancel closes the sheet")
+        XCTAssertTrue(element("task-title-field", in: app).exists, "The detail stays")
+    }
+
+    /// Compare Versions… (issue #27) is a sheet of the open task as well: like the When sheet
+    /// above, it stays open with both versions while the layout changes, and Cancel keeps
+    /// both. Skipped where turning doesn't change the layout.
+    @MainActor
+    func testNoteComparisonStaysOpenWhileTheLayoutChanges() throws {
+        let app = XCUIApplication.launchWithFixtures(flags: ["--fixture-note-conflict"])
+        let row = element("task-row-fixture-en-call-plumber", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "Today shows its tasks after the launch")
+        let sidebar = element("wide-sidebar-today", in: app)
+        if sidebar.waitForExistence(timeout: 3) {
+            throw XCTSkip("The window is wide either way")
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        guard sidebar.waitForExistence(timeout: 5) else {
+            throw XCTSkip("Turning keeps the compact width")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(sidebar.waitForNonExistence(timeout: 5), "Portrait is compact again")
+
+        row.tap()
+        let compare = app.buttons["note-draft-compare"].firstMatch
+        XCTAssertTrue(compare.waitForExistence(timeout: 10), "Another device changed the note during editing")
+        compare.tap()
+        let cancel = app.buttons["note-draft-cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "Compare Versions… opens the sheet")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        waitUntil("The window turns", in: app) { app.frame.width > app.frame.height }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "The sheet stays open in the wide layout")
+        XCTAssertFalse(cancel.waitForNonExistence(timeout: 3), "The sheet doesn't close afterwards")
+
+        XCUIDevice.shared.orientation = .portrait
+        waitUntil("The window turns back", in: app) { app.frame.height > app.frame.width }
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), "The sheet stays open in the tab bar's layout")
+        XCTAssertFalse(cancel.waitForNonExistence(timeout: 3), "The sheet doesn't close afterwards")
+        XCTAssertTrue(app.staticTexts["Water before breakfast"].firstMatch.exists, "The draft is still shown")
+        XCTAssertTrue(app.staticTexts["Water after sunset"].firstMatch.exists, "The other version is still shown")
+
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 5), "Cancel closes the sheet")
+        XCTAssertTrue(compare.waitForExistence(timeout: 5), "Both versions are kept")
+    }
+
     /// A label chosen in the sidebar is the stored list of the next launch. The sidebar's
     /// labels load after the first layout, so for a moment the chosen tab is one the tab
     /// view does not have yet: the app starts all the same and shows the label's list.

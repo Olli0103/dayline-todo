@@ -12,7 +12,7 @@ Dayline zeigt die Erinnerungen deiner Aufgaben als Mitteilungen. Auf dem iPhone 
 
 Dayline plant bei jeder Synchronisierung die Erinnerungen der nächsten sieben Tage. In einer Mitteilung kannst du die Aufgabe erledigen oder dich später noch einmal erinnern lassen.
 
-Schalte **Aufgabentitel anzeigen** aus, wenn andere deinen Bildschirm sehen können. Dann steht in Mitteilungen nur, dass es eine Erinnerung gibt und wann die Aufgabe fällig ist.
+Schalte **Aufgabentitel anzeigen** aus, wenn andere deinen Bildschirm sehen können. Dann steht in Mitteilungen nur, dass es eine Erinnerung gibt und wann die Aufgabe fällig ist. Mitteilungen zu geteilten Aufgaben zeigen dann nur „Eine geteilte Aufgabe“.
 
 ## An einem Ort
 

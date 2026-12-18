@@ -1,4 +1,4 @@
-<!-- keywords: globaler kurzbefehl, hotkey, menüleiste, schwebendes fenster, erfassen, überall, kurzbefehle-app, quick entry -->
+<!-- keywords: globaler kurzbefehl, hotkey, menüleiste, schwebendes fenster, erfassen, überall, kurzbefehle-app, quick entry, dienste -->
 
 # Schnelleingabe über jeder Mac-App
 
@@ -9,6 +9,7 @@ Dieses kleine Fenster fügt aus jeder App heraus eine Aufgabe hinzu. Schreiben, 
 - Drücke in einer beliebigen App `⌃⌥⌘Leertaste`.
 - Wähle in Dayline *Ablage* › **Schnelleingabe**.
 - Wähle einmal *Ablage* › **Schnelleingabe in der Menüleiste zeigen** und nutze dann das Symbol in der Menüleiste.
+- Markiere in einer App Text und wähle im App-Menü *Dienste* › **Neue Aufgabe in Dayline**. Die erste Zeile wird der Titel, der Rest kommt in die Notizen der Aufgabe.
 
 ## Die Tasten ändern
 

@@ -222,6 +222,29 @@ struct TaskRowPresentationTests {
         #expect(row.due?.isOverdue == false)
     }
 
+    /// Voice Control (audit H-3): "Tap Submit expense report", and for a long title also
+    /// its first words ("Tap Renew passport"), never the whole spoken label with its
+    /// metadata.
+    @Test("Voice Control names a row by its title, and a long title also by its first words")
+    func inputLabels() {
+        let short = Self.row(Self.task(.expenseReport), project: "Work", labels: ["Paperwork"])
+        #expect(short.inputLabels == ["Submit expense report"])
+        var long = Self.task(.buyMilk)
+        long.title = "Renew passport: book an appointment, bring photos"
+        #expect(Self.row(long, project: nil).inputLabels
+            == ["Renew passport: book an appointment, bring photos", "Renew passport"])
+        long.title = "Call the plumber about the kitchen sink"
+        #expect(Self.row(long, project: nil).inputLabels
+            == ["Call the plumber about the kitchen sink", "Call the plumber"])
+        long.title = "  Water   the plants  "
+        #expect(Self.row(long, project: nil).inputLabels == ["Water the plants"])
+        // An encrypted title is named by its placeholder, never by the stored value.
+        var encrypted = Self.task(.buyMilk)
+        encrypted.title = "enc:v1:abcdefghijklmnop"
+        #expect(Self.row(encrypted, project: nil).inputLabels == ["Encrypted title"])
+        #expect(Self.row(encrypted, project: nil, locale: Self.german).inputLabels == ["Verschlüsselter Titel"])
+    }
+
     @Test("Inbox task: title only; synced status is quiet unless asked")
     func minimal() {
         let task = Self.task(.buyMilk)
@@ -338,8 +361,7 @@ struct TaskRowAnatomyTests {
     }
 }
 
-/// Status text keeps 4.5:1 in light mode (issue #54). Dark mode uses the system
-/// colours, measured in the snapshot references.
+/// Status text keeps 4.5:1 in light mode (issue #54) and in dark mode (audit H-1).
 @Suite("Status text contrast")
 struct StatusPaletteTests {
     static let white = SRGBColor(hex: 0xFFFFFF)
@@ -358,6 +380,46 @@ struct StatusPaletteTests {
             let standard = StatusPalette.light(role, increasedContrast: false)
             let increased = StatusPalette.light(role, increasedContrast: true)
             #expect(increased.contrastRatio(with: Self.white) > standard.contrastRatio(with: Self.white))
+        }
+    }
+
+    /// The red family in dark mode (audit H-1): system red (#FF4245) reaches 4.5:1 only
+    /// on #1C1C1E, not on the secondary and tertiary backgrounds of sheets and forms or on
+    /// the Mac's #323232.
+    @Test("Dark red reaches 4.5:1 on every dark background, with and without Increase Contrast")
+    func darkRed() throws {
+        let systemRed = SRGBColor(hex: 0xFF4245)
+        #expect(systemRed.contrastRatio(with: SRGBColor(hex: 0x3A3A3C)) < 4.5, "the reason for the tint")
+        for background in [0x2C2C2E, 0x3A3A3C, 0x323232].map(SRGBColor.init(hex:)) {
+            #expect(StatusPalette.darkBackgrounds.contains(background), "\(background)")
+        }
+        for role in [StatusRole.overdue, .error] {
+            for increased in [false, true] {
+                let tint = try #require(StatusPalette.dark(role, increasedContrast: increased))
+                for background in StatusPalette.darkBackgrounds {
+                    let ratio = tint.contrastRatio(with: background)
+                    #expect(ratio >= 4.5, "\(role) increased=\(increased) \(tint) on \(background): \(ratio)")
+                }
+            }
+            // Increase Contrast is never weaker than standard.
+            let standard = try #require(StatusPalette.dark(role, increasedContrast: false))
+            let increased = try #require(StatusPalette.dark(role, increasedContrast: true))
+            let tertiary = SRGBColor(hex: 0x3A3A3C)
+            #expect(increased.contrastRatio(with: tertiary) > standard.contrastRatio(with: tertiary))
+        }
+    }
+
+    /// The orange family keeps the system colour in dark mode: as iOS 26 and later and the
+    /// Mac draw it, it already reaches 4.5:1 on every dark background.
+    @Test("Dark mode keeps system orange, which reaches 4.5:1 already")
+    func darkOrange() {
+        #expect(StatusPalette.dark(.attention, increasedContrast: false) == nil)
+        #expect(StatusPalette.dark(.attention, increasedContrast: true) == nil)
+        for orange in [SRGBColor(hex: 0xFF9230), PriorityPalette.orangeDark] {
+            for background in StatusPalette.darkBackgrounds {
+                let ratio = orange.contrastRatio(with: background)
+                #expect(ratio >= 4.5, "\(orange) on \(background): \(ratio)")
+            }
         }
     }
 

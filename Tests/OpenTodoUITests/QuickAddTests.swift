@@ -408,14 +408,16 @@ final class QuickAddTests: XCTestCase {
 
     /// Drags vertically inside Quick Add's scrolling part, just above the rows at the
     /// bottom (`barTop`), until `done` holds; at most eight drags. `towardsEnd` moves the
-    /// content up, to the chips; otherwise down, to the title's start.
+    /// content up, to the chips; otherwise down, to the title's start. The drags run in
+    /// the trailing margin, where no chip reaches: a press on the Priority or Repeat chip
+    /// is the menu's, so a drag that starts there doesn't scroll (audit AX5).
     @MainActor
     private func scroll(
         in app: XCUIApplication, barTop: CGFloat, towardsEnd: Bool, until done: () -> Bool
     ) -> Bool {
         let window = app.windows.firstMatch.frame
         let origin = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
-        let x = window.width / 2
+        let x = window.width - 12
         let near = barTop - window.minY - 30
         let far = near - 150
         for _ in 0..<8 {

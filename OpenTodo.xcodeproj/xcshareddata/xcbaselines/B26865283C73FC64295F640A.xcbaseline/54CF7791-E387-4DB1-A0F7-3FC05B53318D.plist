@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>classNames</key>
+	<dict>
+		<key>PerformanceTests</key>
+		<dict>
+			<key>testLaunchToToday()</key>
+			<dict>
+				<key>com.apple.dt.XCTMetric_ApplicationLaunch-ApplicationFirstFramePresentationResponsive.duration</key>
+				<dict>
+					<key>baselineAverage</key>
+					<real>5.4024</real>
+					<key>baselineIntegrationDisplayName</key>
+					<string>Local Baseline</string>
+					<key>maxPercentRegression</key>
+					<real>25.0</real>
+					<key>maxPercentRelativeStandardDeviation</key>
+					<real>20.0</real>
+				</dict>
+				<key>com.apple.dt.XCTMetric_OSSignpost-LaunchToFirstList.duration</key>
+				<dict>
+					<key>baselineAverage</key>
+					<real>2.0899</real>
+					<key>baselineIntegrationDisplayName</key>
+					<string>Local Baseline</string>
+					<key>maxPercentRegression</key>
+					<real>25.0</real>
+					<key>maxPercentRelativeStandardDeviation</key>
+					<real>20.0</real>
+				</dict>
+			</dict>
+			<key>testOpenQuickAdd()</key>
+			<dict>
+				<key>com.apple.dt.XCTMetric_OSSignpost-QuickAddToEditor.duration</key>
+				<dict>
+					<key>baselineAverage</key>
+					<real>0.0745</real>
+					<key>baselineIntegrationDisplayName</key>
+					<string>Local Baseline</string>
+					<key>maxPercentRegression</key>
+					<real>50.0</real>
+					<key>maxPercentRelativeStandardDeviation</key>
+					<real>30.0</real>
+				</dict>
+			</dict>
+			<key>testScrollInbox()</key>
+			<dict>
+				<key>com.apple.dt.XCTMetric_OSSignpost-Scroll_DraggingAndDeceleration.duration</key>
+				<dict>
+					<key>baselineAverage</key>
+					<real>2.5735</real>
+					<key>baselineIntegrationDisplayName</key>
+					<string>Local Baseline</string>
+					<key>maxPercentRegression</key>
+					<real>10.0</real>
+					<key>maxPercentRelativeStandardDeviation</key>
+					<real>10.0</real>
+				</dict>
+			</dict>
+			<key>testScrollProject()</key>
+			<dict>
+				<key>com.apple.dt.XCTMetric_OSSignpost-Scroll_DraggingAndDeceleration.duration</key>
+				<dict>
+					<key>baselineAverage</key>
+					<real>2.5765</real>
+					<key>baselineIntegrationDisplayName</key>
+					<string>Local Baseline</string>
+					<key>maxPercentRegression</key>
+					<real>10.0</real>
+					<key>maxPercentRelativeStandardDeviation</key>
+					<real>10.0</real>
+				</dict>
+			</dict>
+			<key>testScrollToday()</key>
+			<dict>
+				<key>com.apple.dt.XCTMetric_OSSignpost-Scroll_DraggingAndDeceleration.duration</key>
+				<dict>
+					<key>baselineAverage</key>
+					<real>2.5794</real>
+					<key>baselineIntegrationDisplayName</key>
+					<string>Local Baseline</string>
+					<key>maxPercentRegression</key>
+					<real>10.0</real>
+					<key>maxPercentRelativeStandardDeviation</key>
+					<real>10.0</real>
+				</dict>
+			</dict>
+		</dict>
+	</dict>
+</dict>
+</plist>

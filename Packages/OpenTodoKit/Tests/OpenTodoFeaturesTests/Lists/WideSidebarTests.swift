@@ -226,6 +226,59 @@ struct WideSidebarVisibilityTests {
         #expect(visibility.isShown)
     }
 
+    @Test("With a task open, the sidebar waits for the window's width")
+    func undecidedBeforeTheFirstLayout() {
+        // Turning a phone or widening a window brings the layout in with a task open; the
+        // split view takes its first columns as the user's and closed the task (audit E-2).
+        var visibility = WideSidebarVisibility()
+        #expect(visibility.isDecided, "Without a task the choice alone decides")
+        visibility.inspectorChanged(isShown: true)
+        #expect(!visibility.isDecided)
+        visibility.layoutChanged(width: 956, sidebarWidth: 288)
+        #expect(visibility.isDecided)
+        #expect(!visibility.isShown)
+        // The text size alone says nothing about the width.
+        var other = WideSidebarVisibility()
+        other.inspectorChanged(isShown: true)
+        other.layoutChanged(sidebarWidth: 384)
+        #expect(!other.isDecided)
+    }
+
+    @Test(
+        "The inspector grows with the text size, up to half the window",
+        arguments: [
+            // An iPad Pro 13" in landscape: the usual width, xxxLarge, and AX5 held at half.
+            (1_376.0, 340.0, 340.0), (1_376, 459, 459), (1_376, 1_054, 688),
+            // An iPad mini in portrait: half the window.
+            (744, 459, 372),
+            // A narrow window: the list keeps its least width, the inspector its usual one.
+            (700, 459, 340),
+        ])
+    func inspectorWidth(_ width: Double, _ scaled: Double, _ expected: Double) {
+        var visibility = WideSidebarVisibility()
+        visibility.layoutChanged(width: width, sidebarWidth: 288, inspectorWidth: scaled)
+        #expect(visibility.inspectorWidth == expected)
+    }
+
+    @Test("The inspector is never narrower than usual, also before the first layout")
+    func inspectorAtLeastUsual() {
+        var visibility = WideSidebarVisibility()
+        #expect(visibility.inspectorWidth == WideSidebarVisibility.usualInspectorWidth)
+        visibility.layoutChanged(width: 1_180, sidebarWidth: 288, inspectorWidth: 300)
+        #expect(visibility.inspectorWidth == WideSidebarVisibility.usualInspectorWidth)
+    }
+
+    @Test("A wider inspector puts the sidebar away sooner")
+    func widerInspectorCrowds() {
+        var visibility = visibility(width: 1_180)
+        visibility.inspectorChanged(isShown: true)
+        #expect(visibility.isShown)
+        // The text size only: the window's width stays.
+        visibility.layoutChanged(sidebarWidth: 288, inspectorWidth: 600)
+        #expect(visibility.inspectorWidth == 590)
+        #expect(!visibility.isShown)
+    }
+
     @Test("A hidden sidebar stays hidden, whatever opens or closes")
     func hiddenStays() {
         var visibility = visibility(width: 1_180)

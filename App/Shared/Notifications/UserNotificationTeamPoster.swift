@@ -10,26 +10,39 @@ import UserNotifications
 /// new comment's first words. A tap opens the task (``ReminderNotificationDelegate``).
 ///
 /// Upstream shows the title "when that device has the task" (docs/assignment-notifications.md
-/// v1.15.0), which is always so here; an end-to-end encrypted title never appears.
+/// v1.15.0), which is always so here; an end-to-end encrypted title never appears. Like a
+/// reminder, a team notification follows Show task titles (Settings › Notifications): with
+/// it off, the text is "A shared task", without the title or a comment's words (December
+/// 2026 audit). Who made the change still shows.
 struct UserNotificationTeamPoster: TeamNotificationPoster, @unchecked Sendable {
     // UNUserNotificationCenter is thread-safe; it is not marked Sendable.
     private let center: UNUserNotificationCenter
+    /// Show task titles, read for every batch.
+    private let showsTitles: @MainActor @Sendable () -> Bool
 
-    init(center: UNUserNotificationCenter = .current()) {
+    init(center: UNUserNotificationCenter = .current(), showsTitles: @escaping @MainActor @Sendable () -> Bool) {
         self.center = center
+        self.showsTitles = showsTitles
     }
 
     func post(_ requests: [TeamNotificationRequest]) async {
+        let showsTitles = await showsTitles()
         for request in requests {
-            let content = UNMutableNotificationContent()
-            content.title = Self.title(request)
-            content.body = Self.body(request)
-            content.sound = .default
-            content.threadIdentifier = "opentodo.team"
-            content.userInfo = request.userInfo
+            let content = Self.content(request, showsTitles: showsTitles)
             // Best effort, as upstream's: one the system refuses is not tried again.
             try? await center.add(UNNotificationRequest(identifier: request.identifier, content: content, trigger: nil))
         }
+    }
+
+    /// The notification for `request`; `showsTitles` is Show task titles.
+    static func content(_ request: TeamNotificationRequest, showsTitles: Bool) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = title(request)
+        content.body = body(request, showsTitles: showsTitles)
+        content.sound = .default
+        content.threadIdentifier = "opentodo.team"
+        content.userInfo = request.userInfo
+        return content
     }
 
     func removeAll() async {
@@ -57,8 +70,10 @@ struct UserNotificationTeamPoster: TeamNotificationPoster, @unchecked Sendable {
         }
     }
 
-    static func body(_ request: TeamNotificationRequest) -> String {
-        let task = request.title ?? String(localized: "A shared task", table: "TeamNotifications")
+    static func body(_ request: TeamNotificationRequest, showsTitles: Bool) -> String {
+        let sharedTask = String(localized: "A shared task", table: "TeamNotifications")
+        guard showsTitles else { return sharedTask }
+        let task = request.title ?? sharedTask
         guard request.kind == .commented, let excerpt = request.excerpt else { return task }
         return String(localized: "\(task): \(excerpt)", table: "TeamNotifications")
     }

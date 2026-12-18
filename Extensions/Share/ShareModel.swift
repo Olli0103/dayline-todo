@@ -27,6 +27,9 @@ final class ShareModel {
         case openAppFirst
         /// Neither text nor a web address was shared.
         case nothingToSave
+        /// Save found another account signed in than the one the sheet opened for, or none:
+        /// nothing was queued, and the draft stays on screen to copy (audit G-13).
+        case accountChanged
     }
 
     private(set) var phase: Phase = .loading
@@ -55,6 +58,13 @@ final class ShareModel {
     /// The draft as the user edited it.
     var draft: SharedTaskDraft {
         SharedTaskDraft(title: title, notes: notes)
+    }
+
+    /// The title and the notes as one text, for Copy once nothing can be saved.
+    var draftText: String {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        return notes.isEmpty ? title : title + "\n\n" + notes
     }
 
     var canSave: Bool {
@@ -100,9 +110,11 @@ final class ShareModel {
                 isSaved = true
                 AppGroup.notifyApp()
                 context?.completeRequest(returningItems: nil, completionHandler: nil)
-            case .notSignedIn:
-                phase = .signedOut
-            case .openAppFirst, .accountChanged:
+            // The account the sheet opened for signed out, or another one signed in: the task
+            // goes to nobody's Inbox, and what was typed stays on screen to copy.
+            case .notSignedIn, .accountChanged:
+                phase = .accountChanged
+            case .openAppFirst:
                 phase = .openAppFirst
             case .titleMissing:
                 break

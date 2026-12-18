@@ -199,6 +199,9 @@ struct QuickAddView: View {
     private var fields: some View {
         VStack(alignment: .leading, spacing: 12) {
             titleEditor
+            if let notes = model.attachedNotes {
+                attachedNotesMessage(notes)
+            }
             if let failure = model.failure {
                 failureMessage(failure)
             }
@@ -493,6 +496,8 @@ struct QuickAddView: View {
                 .controlSize(.large)
                 .tint(Color.primary)
                 .modifier(BarGlyphSize())
+                // A symbol only (iPad pointer): the tooltip names it (audit F-20).
+                .help(Text("Cancel", tableName: "QuickAdd"))
         case .popover, .inline:
             button
                 .labelStyle(.titleOnly)
@@ -529,6 +534,7 @@ struct QuickAddView: View {
                 .buttonBorderShape(.circle)
                 .controlSize(.large)
                 .modifier(BarGlyphSize())
+                .help(Text("Add", tableName: "QuickAdd"))
         case .popover, .inline:
             button
                 .labelStyle(.titleOnly)
@@ -744,6 +750,51 @@ struct QuickAddView: View {
         }
     }
 
+    // MARK: - Attached notes
+
+    /// Text for the task's notes that came with the title (the Mac's Services › New Task in
+    /// Dayline, ``QuickAddModel/attachedNotes``): a quiet line under the title says where it
+    /// goes, since Quick Add has no notes field, with a × that leaves it out.
+    private func attachedNotesMessage(_ notes: QuickAddNotes) -> some View {
+        let model = model
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Label {
+                Text(verbatim: attachedNotesText(notes))
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "note.text")
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("quick-add-attached-notes")
+            Button {
+                model.removeAttachedNotes()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .frame(minWidth: ChipMetrics.clearWidth, minHeight: ChipMetrics.height)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Remove notes", tableName: "QuickAdd"))
+            // A symbol only: the pointer's tooltip names it, as VoiceOver does (audit F-20).
+            .help(Text("Remove notes", tableName: "QuickAdd"))
+            .accessibilityIdentifier("quick-add-remove-attached-notes")
+        }
+        .font(.footnote)
+        // 4.5:1 in both appearances, as the hints below it.
+        .foregroundStyle(.secondaryText)
+    }
+
+    private func attachedNotesText(_ notes: QuickAddNotes) -> String {
+        guard notes.wasShortened else {
+            return String(localized: "The selected text goes into the task's notes.", table: "QuickAdd", locale: locale)
+        }
+        return String(
+            localized: "The selected text goes into the task's notes, shortened: a note holds at most 64 KB.",
+            table: "QuickAdd", locale: locale)
+    }
+
     // MARK: - Project hint
 
     /// Why the line's `#name` set no project (issue #427); the words stay in the title.
@@ -801,9 +852,16 @@ struct QuickAddView: View {
     // MARK: - Chips
 
     /// Date, Priority and Repeat, a recognised project, and Ramble when available, in rows
-    /// that wrap: nothing is clipped at any text size.
+    /// that wrap: nothing is clipped at any text size. At accessibility text sizes they stand
+    /// in one leading-aligned column, also where two narrow ones would fit side by side
+    /// (audit AX5). `AnyLayout` switches between the two and keeps the chips' identity and
+    /// state when the text size changes; `ViewThatFits` would build them twice.
     private var chips: some View {
-        QuickAddChipLayout(spacing: 8) {
+        let layout =
+            dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(QuickAddChipLayout(spacing: 8))
+        return layout {
             dateChip
             priorityChip
             repeatChip

@@ -36,32 +36,44 @@ struct ControlSurfaceTests {
     }
 
     @Test(
-        "With Increase Contrast the outline reaches 3:1 on the fill and on every background around it",
-        arguments: [false, true], [false, true])
-    func outlineContrast(isDark: Bool, reduceTransparency: Bool) throws {
-        let outline = try #require(
-            ControlSurfacePalette.outline(
-                isDark: isDark, increasedContrast: true, reduceTransparency: reduceTransparency))
+        "With Increase Contrast the line around the opaque fill and around a chip reaches 3:1 on the fill and on every background around it",
+        arguments: [false, true])
+    func outlineContrast(isDark: Bool) throws {
+        let outlines = [
+            try #require(ControlSurfacePalette.outline(isDark: isDark, increasedContrast: true, treatment: .opaque)),
+            try #require(ControlSurfacePalette.chipOutline(isDark: isDark, increasedContrast: true)),
+        ]
         let backgrounds = ControlSurfacePalette.surroundings(isDark: isDark) + [ControlSurfacePalette.fill(isDark: isDark)]
-        for background in backgrounds {
-            let ratio = outline.contrastRatio(with: background)
-            #expect(ratio >= ControlSurfacePalette.minimumOutlineContrast, "\(outline) on \(background): \(ratio)")
+        for outline in outlines {
+            for background in backgrounds {
+                let ratio = outline.contrastRatio(with: background)
+                #expect(ratio >= ControlSurfacePalette.minimumOutlineContrast, "\(outline) on \(background): \(ratio)")
+            }
         }
     }
 
-    @Test("Plain glass has no outline; the opaque fill has a hairline", arguments: [false, true])
-    func outlinePresence(isDark: Bool) throws {
+    @Test(
+        "Glass has no line of its own, also with Increase Contrast: the system's glass draws its border then (audit H-8)",
+        arguments: [false, true], [false, true])
+    func noOutlineOnGlass(isDark: Bool, increasedContrast: Bool) {
         #expect(
-            ControlSurfacePalette.outline(isDark: isDark, increasedContrast: false, reduceTransparency: false) == nil)
+            ControlSurfacePalette.outline(isDark: isDark, increasedContrast: increasedContrast, treatment: .glass)
+                == nil)
+    }
+
+    @Test("The opaque fill has a hairline, a chip a line only with Increase Contrast", arguments: [false, true])
+    func outlinePresence(isDark: Bool) throws {
         let hairline = try #require(
-            ControlSurfacePalette.outline(isDark: isDark, increasedContrast: false, reduceTransparency: true))
+            ControlSurfacePalette.outline(isDark: isDark, increasedContrast: false, treatment: .opaque))
         let strong = try #require(
-            ControlSurfacePalette.outline(isDark: isDark, increasedContrast: true, reduceTransparency: true))
+            ControlSurfacePalette.outline(isDark: isDark, increasedContrast: true, treatment: .opaque))
         let fill = ControlSurfacePalette.fill(isDark: isDark)
         // Increase Contrast is the stronger line, and the wider one.
         #expect(strong.contrastRatio(with: fill) > hairline.contrastRatio(with: fill))
         #expect(
             ControlSurfacePalette.outlineWidth(increasedContrast: true)
                 > ControlSurfacePalette.outlineWidth(increasedContrast: false))
+        #expect(ControlSurfacePalette.chipOutline(isDark: isDark, increasedContrast: false) == nil)
+        #expect(ControlSurfacePalette.chipOutline(isDark: isDark, increasedContrast: true) == strong)
     }
 }

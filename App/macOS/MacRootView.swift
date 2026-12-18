@@ -1,4 +1,5 @@
 #if os(macOS)
+import AppKit
 import OpenTodoDesignSystem
 import OpenTodoFeatures
 import OpenTodoModel
@@ -29,9 +30,14 @@ enum MacWindow {
     static let id = "main"
 }
 
+#if DEBUG
 /// Launch argument for UI tests: start on Today with the inspector shown, whatever
-/// an earlier run left behind (`-OpenTodoResetNavigation YES`).
+/// an earlier run left behind (`-OpenTodoResetNavigation YES`). Debug builds only: a
+/// release build never reads it (audit I-14).
 private let resetsNavigation = UserDefaults.standard.bool(forKey: "OpenTodoResetNavigation")
+#else
+private let resetsNavigation = false
+#endif
 
 /// What has keyboard focus in a window. Tab moves sidebar → list → inspector.
 enum MacFocus: Hashable {
@@ -47,6 +53,10 @@ struct MacShell: View {
     @State private var lists: TaskLists
     @State private var counts: ProjectCountsModel
     @State private var undoRegistrar: MacUndoRegistrar
+    /// The menu bar's commands for this window, published while it is the key window.
+    @State private var commands: MacWindowCommands
+    /// Filters & Labels' rows and the inspected task, for the Task menu (audit F-1).
+    @State private var shownTasks = MacShownTasks()
     /// The open project's list, while a project is selected.
     @State private var project: ProjectSectionsModel?
     /// The Completed list, while it is selected (#89).
@@ -80,18 +90,37 @@ struct MacShell: View {
     /// Narrow windows close the inspector first, then the sidebar (docs/design.md).
     @State private var inspectorAutoHide = ColumnAutoHide(threshold: 860)
     @State private var sidebarAutoHide = ColumnAutoHide(threshold: 640)
+    /// The window is narrower than where the sidebar hides on its own.
+    @State private var isSidebarNarrow = false
 
     @SceneStorage("mac.sidebar") private var storedSidebar = SidebarItem.today.rawValue
     @SceneStorage("mac.inspector") private var showsInspector = true
+    /// The inspector column: ``showsInspector`` where the list offers one
+    /// (``offersInspector``), else closed (``syncInspectorColumn()``).
+    ///
+    /// The inspector gets this state's own binding, not one made of closures: SwiftUI keeps
+    /// the inspector's binding with the split view's columns, which can outlive the window's
+    /// views, and a closure binding keeps the whole window (its lists, undo stack and
+    /// repository) with them (rest of audit VM-1). Nor does it get ``showsInspector``'s:
+    /// SwiftUI writes the column it closes for the Trash or the project overview into the
+    /// binding it kept from the list before, and the inspector stayed closed in every list
+    /// after. Only a list that offers the inspector passes the column on.
+    @State private var inspectorColumn = true
+    /// The user hid the sidebar: the window opens without it again (audit F-11).
+    @SceneStorage("mac.sidebarHidden") private var hidesSidebar = false
     /// Weekend's day for Schedule › Weekend on several tasks (``WhenPreferences``).
     @AppStorage(WhenPreferences.weekendDayKey) private var weekend = WhenWeekendDay.default
 
     @FocusState private var focus: MacFocus?
     @FocusState private var searchFocused: Bool
+    /// The search field's text, kept in step with the lists' search query.
+    @State private var searchText = ""
     @Environment(\.undoManager) private var undoManager
     @Environment(\.calendar) private var calendar
     @Environment(\.fixedNow) private var fixedNow
     @Environment(\.locale) private var locale
+    /// Key or main: Services sends this window's selection then (``MacServices``).
+    @Environment(\.appearsActive) private var appearsActive
 
     init(
         repository: any Repository, owner: RouteOwner = .fixtures, undoScope: RepositoryUndoScope? = nil,
@@ -102,7 +131,9 @@ struct MacShell: View {
             toastDuration: TransientUIDuration.undoForLaunch)
         _lists = State(initialValue: lists)
         _counts = State(initialValue: ProjectCountsModel(repository: repository))
-        _undoRegistrar = State(initialValue: MacUndoRegistrar(coordinator: lists.undo, scope: undoScope ?? RepositoryUndoScope()))
+        let registrar = MacUndoRegistrar(coordinator: lists.undo, scope: undoScope ?? RepositoryUndoScope())
+        _undoRegistrar = State(initialValue: registrar)
+        _commands = State(initialValue: MacWindowCommands(undo: registrar.menu))
         _quickAdd = State(initialValue: .forApp(lists: lists))
     }
 
@@ -141,6 +172,7 @@ struct MacShell: View {
                 selection: $selection,
                 menuTasks: menuSelection ?? [],
                 focus: $focus,
+                shownTasks: shownTasks,
                 actions: listActions,
                 revealRequest: revealRequest
             )
@@ -149,14 +181,15 @@ struct MacShell: View {
             .navigationTitle(title)
             .navigationSubtitle(subtitle)
             .frame(minWidth: 260)
-            .inspector(isPresented: inspectorPresentation) {
+            .inspector(isPresented: $inspectorColumn) {
                 MacInspector(
                     lists: lists,
                     taskID: selectedTaskID,
                     initialTask: selectedTask,
                     selectedCount: selectedTasks.count,
                     focus: $focus,
-                    whenRequest: whenRequest
+                    whenRequest: whenRequest,
+                    shownTasks: shownTasks
                 )
                 .inspectorColumnWidth(min: 260, ideal: 320, max: 480)
             }
@@ -179,7 +212,14 @@ struct MacShell: View {
         }
         .structureDeletion($structureDeletion, structure: lists.structure)
         .structureFailureAlert($structureFailure)
-        .searchable(text: searchQuery, placement: .toolbar, prompt: Text("Search", tableName: "Mac"))
+        // The field gets a state's own binding, not one made of closures: SwiftUI keeps the
+        // search field's binding after its window closed, and a closure binding kept the
+        // whole window (its lists, undo stack and repository) with it (rest of audit VM-1).
+        .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search", tableName: "Mac"))
+        .onChange(of: searchText) { _, text in search(text) }
+        .onChange(of: lists.search.query) { _, query in
+            if searchText != query { searchText = query }
+        }
         // The store is searched once typing pauses; Return doesn't wait (#251).
         .onSubmit(of: .search) { lists.search.submit() }
         .searchFocused($searchFocused)
@@ -190,15 +230,23 @@ struct MacShell: View {
             adapt(toWidth: Double(width))
         }
         .onChange(of: showsInspector) { _, shown in
+            syncInspectorColumn()
             if shown {
                 inspectorAutoHide.columnShown()
             } else {
                 returnToListAfterInspector()
             }
         }
+        .onChange(of: offersInspector, initial: true) { syncInspectorColumn() }
+        .onChange(of: inspectorColumn) { _, shown in
+            // The user closed or opened the column itself; elsewhere it is SwiftUI closing it.
+            if offersInspector, shown != showsInspector { showsInspector = shown }
+        }
         .onChange(of: columnVisibility) { _, visibility in
             if visibility != .detailOnly { sidebarAutoHide.columnShown() }
+            if let hidden = Self.keptSidebarHidden(visibility, isNarrow: isSidebarNarrow) { hidesSidebar = hidden }
         }
+        .onAppear(perform: restoreSidebar)
         // Quick Add (WP-12): draft restore, Edit ▸ Undo Add Task, Ramble and Shortcuts.
         .quickAddHost(quickAdd)
         .taskFeedback(lists)
@@ -234,7 +282,25 @@ struct MacShell: View {
         }
         // Open Today, Open Inbox and a task picked in Spotlight (WP-50).
         .takesOpenRequests(handle)
-        .focusedSceneValue(\.macWindow, windowCommands)
+        // The menus hear only of what they show; a command is worked out when it runs.
+        .focusedSceneValue(\.macWindow, commands)
+        .onChange(of: windowMenu, initial: true) { _, menu in
+            commands.update(menu, perform: perform)
+            commands.provideServicesText(servicesText)
+        }
+        // Services (audit F-20): the selected tasks of the window that appears active.
+        .onChange(of: appearsActive, initial: true) { _, active in
+            MacServices.shared.window(commands, appearsActive: active)
+        }
+        // The calendar the Schedule commands plan with.
+        .onChange(of: calendar) {
+            commands.update(windowMenu, perform: perform)
+        }
+        .onAppear {
+            commands.update(windowMenu, undo: undoRegistrar.menu, perform: perform)
+        }
+        // A closed window's commands keep nothing of it.
+        .onDisappear { commands.detach() }
     }
 
     // MARK: - Toolbar
@@ -297,17 +363,15 @@ struct MacShell: View {
         return sidebarSelection == .today || sidebarSelection == .upcoming
     }
 
-    private var inspectorPresentation: Binding<Bool> {
-        Binding {
-            showsInspector && offersInspector
-        } set: { shown in
-            if offersInspector { showsInspector = shown }
-        }
-    }
-
     /// The Trash and the project overview list no task to inspect; search results do.
     private var offersInspector: Bool {
         isSearching || sidebarSelection?.hasInspector != false
+    }
+
+    /// Opens or closes the inspector column as ``showsInspector`` and ``offersInspector`` say.
+    private func syncInspectorColumn() {
+        let shown = showsInspector && offersInspector
+        if inspectorColumn != shown { inspectorColumn = shown }
     }
 
     private var inspectorHelp: Text {
@@ -378,7 +442,8 @@ struct MacShell: View {
         case .assigned: return lists.assigned.tasks
         case .project: return (project?.visibleTasks(in: lists.tree) ?? []) + (shownProjectCompleted?.tasks ?? [])
         case .completed: return completed?.tasks ?? []
-        case .filters, .reporting, .projects, .trash, nil: return []
+        case .filters: return shownTasks.filterRows
+        case .reporting, .projects, .trash, nil: return []
         }
     }
 
@@ -431,14 +496,12 @@ struct MacShell: View {
         }
     }
 
-    private var searchQuery: Binding<String> {
-        Binding {
-            lists.search.query
-        } set: { query in
-            let wasSearching = isSearching
-            lists.search.query = query
-            if wasSearching != isSearching { selection = [] }
-        }
+    /// Searches for what the field says; starting or ending a search clears the selection.
+    private func search(_ text: String) {
+        guard lists.search.query != text else { return }
+        let wasSearching = isSearching
+        lists.search.query = text
+        if wasSearching != isSearching { selection = [] }
     }
 
     private func select(_ item: SidebarItem?) {
@@ -468,6 +531,20 @@ struct MacShell: View {
         }
         sidebarSelection = restored.item
         if restored.outcome != .restored { storedSidebar = restored.item.stored(for: lists.owner) }
+    }
+
+    /// The sidebar as the user left it in this window (audit F-11); the UI tests' fresh
+    /// start shows it.
+    private func restoreSidebar() {
+        if resetsNavigation { hidesSidebar = false }
+        if hidesSidebar { columnVisibility = .detailOnly }
+    }
+
+    /// What a change of the columns says about the sidebar the window keeps (audit F-11):
+    /// hidden or shown by the user; `nil` in a window too narrow for it, where it hides on
+    /// its own and the user's choice stays.
+    static func keptSidebarHidden(_ visibility: NavigationSplitViewVisibility, isNarrow: Bool) -> Bool? {
+        isNarrow ? nil : visibility == .detailOnly
     }
 
     private func restorePendingProject() {
@@ -508,6 +585,8 @@ struct MacShell: View {
             select(.today)
         case .inbox:
             select(.inbox)
+        case .upcoming:
+            select(.upcoming)
         case let .task(id):
             // The request was taken for this window's owner (issue #54), and the task is
             // read from this window's own repository.
@@ -517,6 +596,8 @@ struct MacShell: View {
                 select(.destination(opening: task, from: sidebarSelection, now: Date(), calendar: calendar))
                 // The keyboard stays in Quick Add or a sheet that is open.
                 reveal(id, focusing: isCovered ? nil : .list)
+                // The list scrolls to the row, also one that is still loading (audit F-14).
+                revealRequest += 1
             }
         }
     }
@@ -535,6 +616,8 @@ struct MacShell: View {
     /// Narrow windows: the inspector closes first, then the sidebar. Each comes back
     /// when the window is wide enough again, unless the user changed it meanwhile.
     private func adapt(toWidth width: Double) {
+        let narrow = width < sidebarAutoHide.threshold
+        if narrow != isSidebarNarrow { isSidebarNarrow = narrow }
         if let visible = inspectorAutoHide.update(width: width, isVisible: showsInspector) {
             showsInspector = visible
         }
@@ -594,59 +677,108 @@ struct MacShell: View {
         )
     }
 
-    private var windowCommands: MacWindowCommands {
-        let failedChanges = lists.status.status?.failedChangeCount ?? 0
-        return MacWindowCommands(
-            newTask: newTaskAction,
-            newTaskWithRamble: newTaskWithRambleAction,
-            focusSearch: { searchFocused = true },
-            show: { item in
-                // View › Inbox / Today / Upcoming / Completed: show the list and put the
-                // keyboard in it.
-                select(item)
-                Task {
-                    await Task.yield()
-                    focus = .list
-                }
-            },
+    /// What the menu bar shows for this window (``MacWindowCommands``).
+    private var windowMenu: MacWindowMenu {
+        MacWindowMenu(
+            offersNewTask: true,
+            offersRamble: newTaskWithRambleAction != nil,
+            isCovered: isCovered,
             showsCompleted: selectedProjectID.map { completedVisibility.showsCompleted(in: $0) },
-            toggleShowsCompleted: {
-                guard let id = selectedProjectID else { return }
-                // Completed rows leave the list with the switch: no selection is left on one.
-                let leavesSelection = completedVisibility.showsCompleted(in: id) && selectedTask?.isCompleted == true
-                completedVisibility.toggle(in: id)
-                if leavesSelection, !isSearching { selection = [] }
-            },
             isInspectorShown: showsInspector,
-            toggleInspector: { showsInspector.toggle() },
-            undo: undoRegistrar.menu.state,
-            performUndo: { [menu = undoRegistrar.menu] in menu.perform($0) },
-            selection: menuSelection.map { tasks in
-                var commands = selectionCommands(for: tasks)
-                if tasks.count == 1, !isSearching {
-                    commands.reorder = .mac(
-                        tasks[0], in: sidebarSelection, projectRows: project?.tasks ?? [], lists: lists)
-                }
-                // Task › Delete (⌘⌫) acts on the selection wherever the keyboard focus is in
-                // the window (issue #422), except where ⌘⌫ deletes text: in a field with
-                // the insertion point, and under a sheet or Quick Add. What this view knows
-                // (the title, the notes, the search field, its own sheets) dims the item, so
-                // the key goes to the field; the fields it doesn't know (a comment, a new
-                // subtask) are asked about when the command runs (``MacSelectionKeys``).
-                if isEditingKnownTextField || isCovered {
-                    commands.delete = nil
-                } else if let deleteSelection = commands.delete {
-                    commands.delete = { MacSelectionKeys.delete(deleteSelection) }
-                }
-                // The sheets and popovers this view doesn't know, such as the When popover,
-                // are asked about when a command runs.
-                return commands.ifListIsInFront
-            },
-            project: isCovered ? nil : projectCommands,
-            retrySync: failedChanges > 0 ? { Task { await lists.status.retryFailedChanges() } } : nil,
-            newProject: { structureEditor = .newProject(parent: nil) },
-            manageLabels: { showsLabels = true }
-        )
+            offersInspector: offersInspector,
+            canPrint: MacListPrintout.isPrintable(sidebarSelection, isSearching: isSearching),
+            selection: taskMenuCommands.map(MacSelectionMenu.init),
+            project: isCovered ? nil : projectCommands.map(MacProjectMenu.init),
+            canRetrySync: (lists.status.status?.failedChangeCount ?? 0) > 0)
+    }
+
+    /// Runs a command of the menu bar, worked out from the window's state at this moment.
+    /// A sheet or popover this view doesn't know, such as the When popover, is asked about
+    /// when it runs (``MacSelectionKeys``).
+    private func perform(_ command: MacWindowCommand) {
+        switch command {
+        case .newTask:
+            MacSelectionKeys.perform { newTaskAction?() }
+        case .newTaskWithRamble:
+            MacSelectionKeys.perform { newTaskWithRambleAction?() }
+        case .newProject:
+            MacSelectionKeys.perform { structureEditor = .newProject(parent: nil) }
+        case .manageLabels:
+            MacSelectionKeys.perform { showsLabels = true }
+        case .focusSearch:
+            MacSelectionKeys.perform { searchFocused = true }
+        case let .show(item):
+            // View › Inbox / Today / Upcoming / Completed: show the list and put the
+            // keyboard in it.
+            MacSelectionKeys.perform {
+                select(item)
+                focusList()
+            }
+        case .toggleShowsCompleted:
+            MacSelectionKeys.perform(toggleShowsCompleted)
+        case .toggleInspector:
+            MacSelectionKeys.perform { showsInspector.toggle() }
+        case .print:
+            MacSelectionKeys.perform(printList)
+        case .retrySync:
+            Task { await lists.status.retryFailedChanges() }
+        case let .task(command):
+            taskMenuCommands?.run(command)
+        case let .project(command):
+            if !isCovered { projectCommands?.run(command) }
+        }
+    }
+
+    /// File › Print… (audit F-20): the list as it stands now, in the print panel over this window.
+    private func printList() {
+        let source = MacListPrintout(
+            lists: lists, item: sidebarSelection, isSearching: isSearching, project: project,
+            projectCompleted: shownProjectCompleted, completed: completed, filterRows: shownTasks.filterRows,
+            now: fixedNow ?? Date(), calendar: calendar, locale: locale)
+        guard let printout = source.printout() else { return }
+        MacListPrinter.print(printout, in: NSApp.keyWindow)
+    }
+
+    /// What Services sends (audit F-20): the selected tasks the Task menu would act on, read
+    /// only ones included, as text; `nil` without any, and under Quick Add or a sheet.
+    private func servicesText() -> String? {
+        guard !isCovered else { return nil }
+        let tasks = BulkSelection(selection, in: shownTasks.menuRows(visibleTasks, selection: selection)).tasks
+        return tasks.isEmpty ? nil : TaskPrintout.servicesText(tasks, locale: locale)
+    }
+
+    /// View › Show Completed of the selected project (#168).
+    private func toggleShowsCompleted() {
+        guard let id = selectedProjectID else { return }
+        // Completed rows leave the list with the switch: no selection is left on one.
+        let leavesSelection = completedVisibility.showsCompleted(in: id) && selectedTask?.isCompleted == true
+        completedVisibility.toggle(in: id)
+        if leavesSelection, !isSearching { selection = [] }
+    }
+
+    /// The Task menu's actions on the selection; `nil` without one.
+    private var taskMenuCommands: MacSelectionCommands? {
+        menuSelection.map { tasks in
+            var commands = selectionCommands(for: tasks)
+            if tasks.count == 1, !isSearching {
+                commands.reorder = .mac(
+                    tasks[0], in: sidebarSelection, projectRows: project?.tasks ?? [], lists: lists)
+            }
+            // Task › Delete (⌘⌫) acts on the selection wherever the keyboard focus is in
+            // the window (issue #422), except where ⌘⌫ deletes text: in a field with
+            // the insertion point, and under a sheet or Quick Add. What this view knows
+            // (the title, the notes, the search field, its own sheets) dims the item, so
+            // the key goes to the field; the fields it doesn't know (a comment, a new
+            // subtask) are asked about when the command runs (``MacSelectionKeys``).
+            if isEditingKnownTextField || isCovered {
+                commands.delete = nil
+            } else if let deleteSelection = commands.delete {
+                commands.delete = { MacSelectionKeys.delete(deleteSelection) }
+            }
+            // The sheets and popovers this view doesn't know, such as the When popover,
+            // are asked about when a command runs.
+            return commands.ifListIsInFront
+        }
     }
 
     /// The Project menu's actions on the project selected in the sidebar, as far as the
@@ -684,9 +816,11 @@ struct MacShell: View {
 
     /// The tasks the Task menu acts on: the selected one, or the selected ones the list
     /// shows; `nil` without any, with one in a project the user may only view (issue #159),
-    /// and while Quick Add or a sheet hides the list.
+    /// and while Quick Add or a sheet hides the list. A task in the inspector that no list
+    /// shows counts too: one Reporting opened, a subtask under a collapsed task (audit F-1).
     private var menuSelection: [TaskItem]? {
-        BulkSelection(selection, in: visibleTasks).menuTasks(in: lists.team.team, isCovered: isCovered)
+        let rows = shownTasks.menuRows(visibleTasks, selection: selection)
+        return BulkSelection(selection, in: rows).menuTasks(in: lists.team.team, isCovered: isCovered)
     }
 
     /// The Task menu's and the context menu's actions on one task, or on several (issue

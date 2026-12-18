@@ -46,6 +46,31 @@ struct WidgetAccountDayTests {
         #expect(content.rows.map(\.isOverdue) == [true])
     }
 
+    @Test("A state with a new day start moves the widget's timeline to the new day starts")
+    func dayStartChange() throws {
+        let midnightAfter = try #require(today.adding(days: 1).start(in: calendar))
+        let atMidnight = state(dayStartMinutes: nil)
+        #expect(
+            WidgetTodayContent.nextDayStart(state: atMidnight, now: referenceNow, calendar: calendar) == midnightAfter)
+        #expect(
+            WidgetTodayContent.timelineDates(state: atMidnight, now: referenceNow, calendar: calendar)
+                == [referenceNow, midnightAfter])
+
+        // The app synced a 04:00 day start and wrote the state again.
+        let atFour = state(dayStartMinutes: 4 * 60)
+        let fourAfter = midnightAfter.addingTimeInterval(4 * 3_600)
+        #expect(WidgetTodayContent.nextDayStart(state: atFour, now: referenceNow, calendar: calendar) == fourAfter)
+        #expect(
+            WidgetTodayContent.timelineDates(state: atFour, now: referenceNow, calendar: calendar)
+                == [referenceNow, fourAfter])
+        // A completion queued at 02:00 still counts for the day before, which the widget shows.
+        let night = midnightAfter.addingTimeInterval(2 * 3_600)
+        let queued = ExtensionCommand(
+            id: "cmd-1", accountID: "account-1", action: .complete("evening"), issuedAt: night, source: .widget)
+        let content = WidgetTodayContent.make(state: atFour, queued: [queued], now: night, calendar: calendar)
+        #expect(content.rows.map(\.isCompleted) == [true])
+    }
+
     @Test("Content that is not ready has no day start of its own")
     func notReady() {
         #expect(WidgetTodayContent(status: .signedOut, dayStart: DayStart(minutes: 4 * 60)).dayStart == .midnight)

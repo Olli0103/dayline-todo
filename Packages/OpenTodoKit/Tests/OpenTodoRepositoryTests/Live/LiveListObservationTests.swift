@@ -1,8 +1,11 @@
 import Foundation
+import GRDB
 import OpenTodoFeatures
 import OpenTodoFixtures
 import OpenTodoModel
-import OpenTodoPersistence
+@testable import OpenTodoPersistence
+import OpenTodoRepository
+import Synchronization
 import Testing
 
 struct LiveListObservationTests {
@@ -66,6 +69,43 @@ struct LiveListObservationTests {
         defer { reopenedRun.cancel() }
         #expect(await waitFor { reopened.tasks.first?.title == "While closed" })
         #expect(changes.subscriberCount == 2)
+    }
+
+    @Test("Two windows share the subtask rows: a commit runs their query once (audit A-4)")
+    func sharedSubtaskRows() async throws {
+        let queue = try DatabaseQueue()
+        let store = try SQLiteLocalStore(writer: queue, faultInjector: nil)
+        let now = Fixtures.referenceDate
+        try await store.write { tx in
+            try tx.upsertTask(TaskItem(id: "parent", title: "Synthetic parent", createdAt: now))
+            try tx.upsertTask(TaskItem(id: "child", title: "Synthetic child", parentID: "parent", createdAt: now))
+        }
+        let h = try await Harness()
+        let repository = LiveRepository(
+            store: store, client: h.client, clock: h.clock.clock, calendar: Fixtures.referenceCalendar,
+            options: .init(autoSync: false), dayChanges: .never)
+        // Every run of the subtask rows' query, on the queue's one connection.
+        let runs = Mutex(0)
+        try await queue.write { db in
+            db.trace { event in
+                if case let .statement(statement) = event, statement.sql.contains("t.parent_id IS NOT NULL AND t.id <> t.parent_id") {
+                    runs.withLock { $0 += 1 }
+                }
+            }
+        }
+        let first = repository.subtaskRows()
+        let second = repository.subtaskRows()
+        #expect(await firstValue(from: first)?.map(\.id) == ["child"])
+        #expect(await firstValue(from: second)?.map(\.id) == ["child"])
+        try await Task.sleep(for: .milliseconds(100))
+        runs.withLock { $0 = 0 }
+
+        let renamed = TaskItem(id: "child", title: "Renamed child", parentID: "parent", createdAt: now)
+        try await store.write { try $0.upsertTask(renamed) }
+        #expect(await firstValue(from: first) { $0.first?.title == "Renamed child" } != nil)
+        #expect(await firstValue(from: second) { $0.first?.title == "Renamed child" } != nil)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(runs.withLock { $0 } == 1)
     }
 
     @Test("Shared observations keep each window in its workspace")

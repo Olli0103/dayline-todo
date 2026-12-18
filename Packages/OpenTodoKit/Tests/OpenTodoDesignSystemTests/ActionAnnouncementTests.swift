@@ -21,6 +21,15 @@ struct ActionAnnouncementTests {
             == .failure("Die Änderung konnte auf der Apple Watch nicht gespeichert werden."))
     }
 
+    /// A confirmation that waits behind other speech is often never heard: after a
+    /// completion VoiceOver moves on to the next row and reads it (audit H-16). Success is
+    /// spoken at once and may be cut short; a failure is never cut short.
+    @Test("Success is spoken at the default priority, a failure at high priority")
+    func priority() {
+        #expect(ActionAnnouncement.success("Completed: Example").speechPriority == .default)
+        #expect(ActionAnnouncement.failure("The change couldn't be saved.").speechPriority == .high)
+    }
+
     @Test("Undo and redo confirm the reversal and give a group one spoken result")
     func reversal() {
         let en = Locale(identifier: "en_US")

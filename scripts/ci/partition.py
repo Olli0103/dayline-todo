@@ -17,10 +17,51 @@ DRAG = "OpenTodoUITests/ManualOrderTests/testDragReordersInboxWithoutSwipeAction
 ACCENT = "OpenTodoUITests/SettingsTests/testChangeAccentFromTheAccountButton"
 ISOLATED = {"drag": DRAG, "accent": ACCENT}
 
+# The full matrix runs these again on a device of their own, on the existing build
+# (scripts/ci/run-apple-tests.sh creates it). `largest-text`: the largest text size on a
+# 6.1-inch iPhone (audit AX5), the narrowest current one, where the Quick Add chips once
+# overlapped. `small-ipad`: the regular-width suites (`wide`) on an iPad mini, like `ipad`,
+# the wide shard's iPad Pro, without the flows in SMALL_IPAD_SKIPS.
+LARGEST_TEXT = tuple("OpenTodoUITests/" + case for case in (
+    "QuickAddTests/testChipsVisibleAtLargestTextSize",
+    "QuickAddTests/testLongTitleScrollsAtLargestTextSize",
+    "QuickAddTests/testProjectHintKeepsControlsReachableAtLargestTextSize",
+    "QuickAddTests/testProjectHintKeepsControlsReachableAtLargestTextSizeInGerman",
+    "TaskDetailTests/testChipsAtLargestTextSizeHaveLabelsAndValues",
+))
+
+# Wide flows that only an iPad runs (the hardware keyboard's list and sidebar keys, the menu
+# bar's commands); an iPhone at regular width skips them. Both iPad runs require them.
+WIDE = "OpenTodoUITests/WideSidebarUITests/"
+PAD_FLOWS = tuple(WIDE + method for method in (
+    "testKeyboardReturnsToTheListAfterTheTitle", "testKeyboardOpensTheSidebarGroups",
+    "testCommandIsDimmedUnderTheWhenSheet", "testEscapeInTheListClosesTheOpenTask",
+))
+# Not required on any device: they need a window that turns from compact to regular width,
+# so an iPad and an iPhone Duo (the wide run's last choice) skip them.
+UNREQUIRED_WIDE = tuple(WIDE + method for method in (
+    "testWhenSheetStaysOpenWhileTheLayoutChanges", "testNoteComparisonStaysOpenWhileTheLayoutChanges",
+))
+# iPad flows the iPad mini leaves out, each with its reason; the iPad Pro still runs them.
+SMALL_IPAD_SKIPS = {
+    WIDE + "testCommandIsDimmedUnderTheWhenSheet":
+        "It checks the sidebar's Today row while a task's detail is open, and on an iPad mini in "
+        "portrait the inspector takes the sidebar's place.",
+}
+
 
 def partition(group):
     if group in ISOLATED:
         return ["-only-testing:" + ISOLATED[group]], [ISOLATED[group]]
+    if group == "largest-text":
+        return ["-only-testing:" + case for case in LARGEST_TEXT], list(LARGEST_TEXT)
+    if group == "ipad":
+        filters, required = partition("wide")
+        return filters, required + list(PAD_FLOWS)
+    if group == "small-ipad":
+        filters, required = partition("wide")
+        skipped = ["-skip-testing:" + case for case in SMALL_IPAD_SKIPS]
+        return filters + skipped, required + [case for case in PAD_FLOWS if case not in SMALL_IPAD_SKIPS]
     groups = load_groups()
     required = ["OpenTodoUITests/" + name for name in groups[group] if name != "PerformanceTests"]
     if group == "remaining":

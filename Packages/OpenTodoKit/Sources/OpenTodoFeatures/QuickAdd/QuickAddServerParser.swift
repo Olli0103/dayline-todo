@@ -8,15 +8,17 @@ import OpenTodoRepository
 /// keeps to the route's 60 requests a minute. `today` and `now` come from the device, as
 /// upstream asks ("send `today` and `now` from the device", docs/api.md v1.15.0,
 /// "Quick-add parse"): the account's day after its day start and the wall-clock time in
-/// `calendar`'s zone, read as ``LocalQuickAddParser`` reads them
-/// (``DayStart/quickAddMoment(at:in:)``, finding D-1).
+/// `calendar`'s zone, read as ``LocalQuickAddParser`` reads them, from the same kind of
+/// ``DayContextSource`` (``DayContextSource/quickAddMoment()``, finding D-1).
 ///
 /// **Before the day start** (with 04:00, at 01:30 on Thursday) `today` is Wednesday while
 /// the clock shows Thursday's 01:30. The route reads the two as one moment, so the words
 /// that count from the clock would be dated a day early: a time alone ("9pm") and an
 /// offset in hours or minutes ("in 2 hours"). For a due chip on such words the device's
-/// date is taken (``QuickAddParseMapping/datingClockWords(of:at:)``); date words ("tomorrow",
-/// "Friday") keep the server's date, which counts from the account's day.
+/// date is taken (``QuickAddParseMapping/datingClockWords(of:in:at:)``); date words ("tomorrow",
+/// "Friday") keep the server's date, which counts from the account's day. A repeat rule
+/// with such a time ("every day at 9pm") starts on the rule's first day from that date on,
+/// as ``LocalQuickAddParser`` dates it.
 ///
 /// The answer is mapped to Quick Add's tokens by ``QuickAddParseMapping``. A failure throws
 /// so ``LocalFirstQuickAddParser`` keeps what the device read.
@@ -26,16 +28,15 @@ public struct ServerQuickAddParser: QuickAddParsing {
         -> QuickAddParseAnswer?
 
     private let ask: Ask
-    private let calendar: Calendar
-    private let now: @Sendable () -> Date
-    private let dayStartMinutes: @Sendable () -> Int
+    /// The account's day (``DayContext``): the same source as the device's parser.
+    private let dayContexts: DayContextSource
 
     /// The app's parser, on the account's repository and its synced day start.
     public init(
         repository: any Repository, calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.init(
-            calendar: calendar, now: now, dayStartMinutes: { repository.dayStartMinutes },
+            dayContexts: repository.dayContexts(calendars: .fixed(calendar), now: now),
             ask: { line, today, wallTime in try await repository.parseQuickAdd(line, today: today, now: wallTime) })
     }
 
@@ -45,10 +46,15 @@ public struct ServerQuickAddParser: QuickAddParsing {
         calendar: Calendar = .autoupdatingCurrent, now: @escaping @Sendable () -> Date = { Date() },
         dayStartMinutes: @escaping @Sendable () -> Int = { 0 }, ask: @escaping Ask
     ) {
+        self.init(
+            dayContexts: DayContextSource(calendars: .fixed(calendar), now: now, dayStartMinutes: dayStartMinutes),
+            ask: ask)
+    }
+
+    /// A parser that reads the account's day from `dayContexts` and asks `ask`.
+    public init(dayContexts: DayContextSource, ask: @escaping Ask) {
         self.ask = ask
-        self.calendar = calendar
-        self.now = now
-        self.dayStartMinutes = dayStartMinutes
+        self.dayContexts = dayContexts
     }
 
     public func parse(_ line: String) async throws -> QuickAddParseResult? {
@@ -58,9 +64,9 @@ public struct ServerQuickAddParser: QuickAddParsing {
 
     /// The route's answer for `line` as sent; `nil` for a line that is not sent.
     public func answer(for line: String) async throws -> QuickAddParseAnswer? {
-        let moment = DayStart(minutes: dayStartMinutes()).quickAddMoment(at: now(), in: calendar)
+        let moment = dayContexts.quickAddMoment()
         guard let answer = try await ask(line, moment.today, moment.wallTime) else { return nil }
-        return QuickAddParseMapping.datingClockWords(of: answer, at: moment)
+        return QuickAddParseMapping.datingClockWords(of: answer, in: line, at: moment)
     }
 }
 
@@ -69,20 +75,27 @@ extension QuickAddParseMapping {
     /// the device, when it was asked before the day start (see ``ServerQuickAddParser``).
     /// Otherwise, and for every other answer, `answer` itself.
     ///
-    /// The chip's words are read as ``LocalDuePhrase`` reads them: a time alone is dated
-    /// as the device dates it (its next occurrence, ``LocalQuickAddGrammar``), with the
-    /// server's time; an offset in hours or minutes is dated by the device's clock. Words
-    /// the device does not read, or reads as a day, keep the server's date.
-    public static func datingClockWords(of answer: QuickAddParseAnswer, at moment: QuickAddMoment)
+    /// The chip's words, taken from `line` (the line that was sent) at the chip's position,
+    /// are read as ``LocalDuePhrase`` reads them: a time alone is dated as the device dates
+    /// it (its next occurrence, ``LocalQuickAddGrammar``), with the server's time; an offset
+    /// in hours or minutes is dated by the device's clock. Words the device does not read,
+    /// or reads as a day, keep the server's date. A due chip's `text` is the route's label
+    /// of the due ("Thu 12 Mar 21:00"), not the words, so it is never read.
+    ///
+    /// With a repeat rule ("every Wednesday at 9pm") that date is only the earliest: the
+    /// series starts on the rule's first day from it on, and its stored rule is written for
+    /// that day, as ``LocalQuickAddParser`` does (``series(of:in:from:at:)``).
+    public static func datingClockWords(of answer: QuickAddParseAnswer, in line: String, at moment: QuickAddMoment)
         -> QuickAddParseAnswer
     {
         guard moment.isBeforeDayStart, let due = answer.fields.due, let time = due.time,
             let chip = answer.chips.first(where: { $0.kind == "due" }),
+            let words = UTF16Offsets(line).words(of: chip, in: line),
             let phrase = LocalDuePhrase(
-                in: chip.text, now: moment.now, calendar: moment.calendar, dayStart: moment.dayStart),
+                in: words, now: moment.now, calendar: moment.calendar, dayStart: moment.dayStart),
             phrase.due.time != nil
         else { return answer }
-        let day: CalendarDay
+        var day: CalendarDay
         if !phrase.namesDay {
             day = LocalQuickAddGrammar.day(
                 forTimeAlone: time, today: moment.today, dayStart: moment.dayStart, now: moment.now,
@@ -94,8 +107,35 @@ extension QuickAddParseMapping {
             return answer
         }
         var dated = answer
+        if answer.fields.recurrence != nil {
+            guard let series = series(of: answer, in: line, from: day, at: moment) else { return answer }
+            (day, dated.fields.recurrence) = (series.first, series.rule)
+        }
         dated.fields.due = Due(date: day, time: time, timeZoneIdentifier: due.timeZoneIdentifier)
         return dated
+    }
+
+    /// The first day of the series `answer` sets, on or after `earliest`, and its rule as
+    /// stored for that day. `nil` when the device does not read the `recurrence` chip's words
+    /// (the user's own) as the rule the route stored for its own first day, or when the series
+    /// would end before it starts: the route's answer then stands.
+    private static func series(
+        of answer: QuickAddParseAnswer, in line: String, from earliest: CalendarDay, at moment: QuickAddMoment
+    ) -> (first: CalendarDay, rule: String)? {
+        guard let stored = answer.fields.recurrence, let routeDay = answer.fields.due?.date,
+            let chip = answer.chips.first(where: { $0.kind == "recurrence" }),
+            let words = UTF16Offsets(line).words(of: chip, in: line),
+            let repetition = LocalQuickAddGrammar(
+                line: words, today: moment.today, now: moment.now, calendar: moment.calendar
+            ).phrases().repetition?.value,
+            // The route's stored form depends on its first day: "every 2 weeks on wednesday"
+            // is stored as "every 2 weeks" for a Wednesday.
+            repetition.rule(startingOn: routeDay).stored(due: routeDay) == stored
+        else { return nil }
+        let first = repetition.rule.firstOccurrence(onOrAfter: earliest)
+        let rule = repetition.rule(startingOn: first)
+        if case let .until(lastDay) = rule.end, first > lastDay { return nil }
+        return (first, rule.stored(due: first))
     }
 }
 
@@ -259,6 +299,11 @@ public enum QuickAddParseMapping {
                 let upper = starts.firstIndex(where: { $0 >= chip.end })
             else { return nil }
             return lower..<upper
+        }
+
+        /// The words of `line` that `chip` spans; `nil` when its span is not in the line.
+        func words(of chip: QuickAddParseAnswer.Chip, in line: String) -> String? {
+            characters(chip).map { String(Array(line)[$0]) }
         }
     }
 }

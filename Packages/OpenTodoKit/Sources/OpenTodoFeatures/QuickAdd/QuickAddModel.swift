@@ -19,7 +19,9 @@ import OpenTodoRepository
 /// - **Discard:** closing an edited draft asks first (``cancel()``,
 ///   ``isConfirmingDiscard``); an unedited one just closes.
 /// - **Drafts survive termination:** every change of an edited draft is written to the
-///   ``QuickAddDraftStore``; a new model starts from the stored draft. The app's store
+///   ``QuickAddDraftStore``; a new model starts from the stored draft, unless another
+///   window's Quick Add holds it: each window keeps a draft of its own
+///   (``QuickAddWindowDrafts``, audit E-8). The app's store
 ///   puts the file write off by up to half a second (``CoalescingQuickAddDraftStore``),
 ///   so typing never waits for the disk. A draft that could not be written, read or
 ///   removed is reported in ``draftProblem`` (issue #39) with ``retryDraft()`` and
@@ -37,6 +39,9 @@ import OpenTodoRepository
 ///   What the server read stays while its words stay: the device's reading at the next
 ///   pause does not take it away, so an option does not come and go while the user types.
 /// - **Why a `#project` was not applied:** ``projectHint``.
+/// - **Notes:** Quick Add has no notes field; text for the notes can be attached
+///   (``attachedNotes``, the Mac's Services › New Task in Dayline). They are never part of
+///   the stored draft and go with the next task saved.
 @Observable
 @MainActor
 public final class QuickAddModel {
@@ -97,6 +102,7 @@ public final class QuickAddModel {
         guard !isPresented, acceptsTasks(project),
               section == nil || (section?.projectID == project && section?.deletedAt == nil) else { return }
         if draftProblem != nil { retryDraft() }
+        takeFreeDraft()
         if draft.isEdited && (draft.projectID != project || draft.section?.id != section?.id) {
             presentRestoredDraft()
             return
@@ -210,6 +216,8 @@ public final class QuickAddModel {
 
     @ObservationIgnored private let repository: any Repository
     @ObservationIgnored private let store: any QuickAddDraftStore
+    /// The Quick Add of every window on ``store`` (audit E-8).
+    @ObservationIgnored private let windows: QuickAddWindowDrafts
     @ObservationIgnored private let calendar: Calendar
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored private let recognitionEnabled: @MainActor () -> Bool
@@ -271,7 +279,12 @@ public final class QuickAddModel {
         self.serverInterval = serverInterval
         self.calendar = calendar
         self.now = now
-        draft = store.load() ?? .new(for: .inbox, today: CalendarDay(now(), in: calendar))
+        let windows = QuickAddWindowDrafts.on(store)
+        self.windows = windows
+        // Another window's draft stays that window's (audit E-8).
+        let stored = store.load().flatMap { windows.isHeld($0) ? nil : $0 }
+        draft = stored ?? .new(for: .inbox, today: CalendarDay(now(), in: calendar))
+        windows.join(self, storing: stored != nil)
     }
 
     deinit {
@@ -494,6 +507,30 @@ public final class QuickAddModel {
             dayStartMinutes: repository.dayStartMinutes)
     }
 
+    // MARK: - Attached notes
+
+    /// Notes for the task being captured, which Quick Add has no field for: on the Mac, the
+    /// text Services › New Task in Dayline sends (``QuickAddNotes``). `nil` for none.
+    ///
+    /// They go into the created task's notes (``TaskDraft/notes``) and are dropped once it is
+    /// saved, and when the draft is discarded or the model ends (``invalidate()``). They are
+    /// not part of the ``draft``: never stored with it, so never written to disk, and never
+    /// shown in another window's Quick Add.
+    public private(set) var attachedNotes: QuickAddNotes?
+
+    /// Adds `notes` to the notes of the task being captured, after a blank line when some are
+    /// attached already (the title, too, keeps what was there). Blank notes add nothing; an
+    /// ended model takes none.
+    public func attachNotes(_ notes: QuickAddNotes) {
+        guard !invalidated, !notes.isBlank else { return }
+        attachedNotes = attachedNotes.map { $0.appending(notes) } ?? notes
+    }
+
+    /// Leaves the attached notes out of the task: the × of Quick Add's line about them.
+    public func removeAttachedNotes() {
+        attachedNotes = nil
+    }
+
     /// `true` when Save is offered: the title isn't blank and no save is running.
     public var canSave: Bool { !invalidated && draft.taskDraft.canSave && phase != .saving }
 
@@ -525,6 +562,7 @@ public final class QuickAddModel {
     /// - Parameter sourceID: The control that opened it, for the sheet's transition.
     public func present(in context: QuickAddContext, from sourceID: String? = nil) {
         if draftProblem != nil { retryDraft() }
+        takeFreeDraft()
         inlineHeading = nil
         if !draft.isEdited || draft.initialSection == nil { adopt(context) }
         self.sourceID = sourceID
@@ -572,10 +610,26 @@ public final class QuickAddModel {
     /// opens when nothing has been typed; typed text is never replaced.
     public func retryDraft() {
         guard !isSaving else { return }
-        if draft.isEdited { store.save(draft) }
+        if draft.isEdited {
+            store.save(draft)
+            windows.stored(self)
+        }
         store.retry()
-        guard !draft.isEdited, let earlier = store.load() else { return }
+        guard !draft.isEdited, let earlier = store.load(), !windows.isHeld(earlier, byOtherThan: self) else { return }
         draft = earlier
+        windows.stored(self)
+        readLine = nil
+        scheduleParse()
+    }
+
+    /// With nothing typed here, takes the stored draft when no window holds it any more: its
+    /// window was closed, or built anew (audit E-8). Another window's draft stays there.
+    private func takeFreeDraft() {
+        guard !draft.isEdited, !isSaving, let stored = store.load(), stored.isEdited,
+            !windows.isHeld(stored, byOtherThan: self)
+        else { return }
+        draft = stored
+        windows.stored(self)
         readLine = nil
         scheduleParse()
     }
@@ -834,6 +888,8 @@ public final class QuickAddModel {
         await readBeforeSaving()
         guard !invalidated, !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
         let saving = draft
+        // Read with the draft: from here on this task is saved as it was when Add was pressed.
+        let notes = attachedNotes?.text
         // A draft can outlive its section, its project or the right to write there.
         let isAvailable: Bool
         do {
@@ -844,14 +900,15 @@ public final class QuickAddModel {
         // Quick Entry may have ended its account session during the lookup.
         guard !invalidated, !Task.isCancelled, draft.taskDraft.canSave else { return endSave(nil) }
         guard isAvailable else { return endSave(Self.unavailableTarget(of: saving)) }
-        let task = saving.task(createdAt: now())
+        let task = saving.task(createdAt: now(), notes: notes)
         do {
             let id = try await repository.perform(.create(id: saving.commandID, task: task))
             guard !invalidated else { return false }
             let saved = QuickAddSavedTask(id: id, task: task)
             lastSaved = saved
             undoFailure = nil
-            reset()
+            // What was typed while the task was written is not part of it (audit D-9).
+            reset(keeping: Self.typedWhileSaving(saving.title, line: draft.title))
             isPresented = false
             onSave?(saved)
             return true
@@ -917,6 +974,7 @@ public final class QuickAddModel {
         parseTask?.cancel()
         onSave = nil
         lastSaved = nil
+        attachedNotes = nil
         isPresented = false
     }
 
@@ -1012,13 +1070,29 @@ public final class QuickAddModel {
         if failure?.needsAnotherTarget == true, (project, section) != (draft.projectID, draft.section?.id) {
             phase = .editing
         }
-        store.save(draft.isEdited ? draft : nil)
+        keepDraft()
+    }
+
+    /// Stores the draft while it is edited, and removes it once it is not, unless the store
+    /// holds another window's draft by then (audit E-8).
+    private func keepDraft() {
+        if draft.isEdited {
+            store.save(draft)
+            windows.stored(self)
+        } else if windows.writer === self {
+            store.save(nil)
+            windows.stored(nil)
+        }
     }
 
     /// A fresh draft in the same context, with new IDs; or the earlier draft that waited for
-    /// this one to be finished (``QuickAddDraftProblem/earlierWaiting``).
-    private func reset() {
+    /// this one to be finished (``QuickAddDraftProblem/earlierWaiting``). Without attached
+    /// notes: they belonged to the task that was saved or discarded.
+    /// - Parameter typed: Text the user typed meanwhile: the fresh draft starts with it, and
+    ///   the earlier draft waits on, as it waits while any task is typed.
+    private func reset(keeping typed: String = "") {
         parseTask?.cancel()
+        attachedNotes = nil
         hints = []
         serverTokens = []
         handEditOfOption = [:]
@@ -1026,13 +1100,91 @@ public final class QuickAddModel {
         readLine = nil
         draft = .new(for: draft.context, today: today)
         phase = .editing
-        store.save(nil)
-        if let earlier = store.load() { draft = earlier }
+        // Only this window's draft is removed; another window's unsaved one takes its place
+        // in the store, so it survives the app ending (audit E-8).
+        if windows.writer === self {
+            store.save(nil)
+            windows.stored(nil)
+        }
+        if windows.writer == nil, let other = windows.edited(otherThan: self) {
+            store.save(other.draft)
+            windows.stored(other)
+        }
+        guard typed.isEmpty else {
+            title = typed
+            return
+        }
+        if let earlier = store.load(), !windows.isHeld(earlier, byOtherThan: self) {
+            draft = earlier
+            windows.stored(self)
+        }
+    }
+
+    /// What was typed into `line` while `saved` was being written: what follows the saved
+    /// line, the next task typed on after Return; or the whole line when the saved text was
+    /// changed. Empty when nothing was typed.
+    private static func typedWhileSaving(_ saved: String, line: String) -> String {
+        guard line != saved else { return "" }
+        guard line.hasPrefix(saved) else { return line }
+        return String(line.dropFirst(saved.count)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func failure(for error: any Error) -> Failure {
         if let error = error as? AppError { return .error(error) }
         if StorageFailure.isCause(of: error) { return .storage }
         return .conflict
+    }
+}
+
+/// The Quick Add of the app's windows that share one draft store (audit E-8). Each window
+/// keeps a draft of its own: none opens with another window's draft, writes over it or
+/// removes it.
+///
+/// The store holds one draft: the one typed last (``writer``). When that window's task is
+/// saved or discarded, another window's unsaved draft is stored in its place, so it
+/// survives the app ending. A stored draft that no window holds any more (its window was
+/// closed) opens in the next Quick Add that has nothing typed.
+@MainActor
+final class QuickAddWindowDrafts {
+    private struct Window {
+        weak var model: QuickAddModel?
+    }
+
+    private static var stores: [ObjectIdentifier: QuickAddWindowDrafts] = [:]
+
+    /// The windows on `store`.
+    static func on(_ store: any QuickAddDraftStore) -> QuickAddWindowDrafts {
+        // A store goes with its last model, which holds it.
+        stores = stores.filter { $0.value.windows.contains { $0.model != nil } }
+        let key = ObjectIdentifier(store)
+        if let windows = stores[key] { return windows }
+        let windows = QuickAddWindowDrafts()
+        stores[key] = windows
+        return windows
+    }
+
+    private var windows: [Window] = []
+    /// The window whose draft the store holds; `nil` when it holds none of an open window.
+    private(set) weak var writer: QuickAddModel?
+
+    /// `model` is a window's Quick Add; `isStored`: it opened with the stored draft.
+    func join(_ model: QuickAddModel, storing isStored: Bool) {
+        windows = windows.filter { $0.model != nil } + [Window(model: model)]
+        if isStored { writer = model }
+    }
+
+    /// Whether `draft` is a window's draft, other than `model`'s.
+    func isHeld(_ draft: QuickAddDraft, byOtherThan model: QuickAddModel? = nil) -> Bool {
+        windows.contains { $0.model.map { $0 !== model && $0.draft.commandID == draft.commandID } ?? false }
+    }
+
+    /// The store holds `model`'s draft now, or none of an open window's (`nil`).
+    func stored(_ model: QuickAddModel?) {
+        writer = model
+    }
+
+    /// Another window whose draft is edited.
+    func edited(otherThan model: QuickAddModel) -> QuickAddModel? {
+        windows.lazy.compactMap(\.model).first { $0 !== model && $0.draft.isEdited }
     }
 }

@@ -162,7 +162,51 @@ struct OnboardingModelTests {
         #expect(model.screen(hasAccount: true) == .content)
         model.accountChanged(isSignedIn: false)
         #expect(
-            model.screen(hasAccount: false) == .signIn(cancellable: false), "No way back to the demo after a sign-out")
+            model.screen(hasAccount: false) == .signIn(cancellable: false),
+            "After a sign-out the sign-in flow, not the demo data")
+    }
+
+    /// Audit I-6: after a sign-out the sign-in flow had no way to the demo data (nor the
+    /// privacy policy), unlike the first run.
+    @Test("After a sign-out the sign-in flow offers the demo data: its page, Close back, Get Started")
+    func demoFromTheSignInFlowAfterSignOut() {
+        let storage = InMemoryOnboardingStorage()
+        let model = OnboardingModel(storage: storage, hasStoredAccount: true)
+        model.accountChanged(isSignedIn: false)
+        #expect(model.screen(hasAccount: false) == .signIn(cancellable: false))
+        #expect(model.offersDemoInSignIn)
+
+        model.showDemoFromSignIn()
+        #expect(model.screen(hasAccount: false) == .onboarding)
+        #expect(model.page == .demoReady)
+        #expect(model.path == [.connect, .demoReady], "Back leads to the Connect page, as in the first run")
+        #expect(model.actions(on: .demoReady) == [.startDemo])
+        #expect(model.canClose)
+        model.close()
+        #expect(model.screen(hasAccount: false) == .signIn(cancellable: false), "Close goes back to the sign-in flow")
+        #expect(!storage.usesDemoData)
+
+        model.showDemoFromSignIn()
+        model.perform(.startDemo)
+        #expect(model.screen(hasAccount: false) == .content)
+        #expect(model.usesDemoData)
+        #expect(storage.usesDemoData)
+        #expect(!model.offersDemoInSignIn, "On the demo data, Connect a Server comes back to it")
+    }
+
+    @Test("A sign-in flow opened from the onboarding or the demo offers no second way to the demo")
+    func noDemoOfferWhenConnecting() {
+        let firstRun = OnboardingModel(storage: InMemoryOnboardingStorage(), hasStoredAccount: false)
+        firstRun.perform(.continue)
+        firstRun.perform(.connectServer)
+        #expect(!firstRun.offersDemoInSignIn, "Cancel goes back to the Connect page, which offers it")
+        firstRun.showDemoFromSignIn()
+        #expect(firstRun.screen(hasAccount: false) == .signIn(cancellable: true))
+
+        let demo = OnboardingModel(
+            storage: InMemoryOnboardingStorage(hasCompleted: true, usesDemoData: true), hasStoredAccount: false)
+        demo.connectServer()
+        #expect(!demo.offersDemoInSignIn)
     }
 
     // MARK: Show Welcome

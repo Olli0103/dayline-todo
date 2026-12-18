@@ -22,6 +22,18 @@ public struct TaskEditDraft: Hashable, Codable, Identifiable, Sendable {
         }
     }
 
+    /// A subtask of ``subtasks`` whose write had started or failed, with the ID it was
+    /// written with.
+    public struct StartedSubtask: Hashable, Codable, Sendable {
+        public var id: TaskID
+        public var title: String
+
+        public init(id: TaskID, title: String) {
+            self.id = id
+            self.title = title
+        }
+    }
+
     /// The editor that typed it.
     public let id: UUID
     public var taskID: TaskID
@@ -31,11 +43,15 @@ public struct TaskEditDraft: Hashable, Codable, Identifiable, Sendable {
     public var unsavedNotes: String?
     /// Subtasks typed and not added: the field's text, and one whose write failed.
     public var subtasks: [String]
+    /// Which of ``subtasks`` were being written or failed, so one that is stored by the time
+    /// the draft comes back is not added again (audit C-6). `nil` for none, and in drafts of
+    /// earlier versions.
+    public var startedSubtasks: [StartedSubtask]?
     public var comment: String?
 
     public init(
         id: UUID, taskID: TaskID, title: Edit? = nil, notes: Edit? = nil, unsavedNotes: String? = nil,
-        subtasks: [String] = [], comment: String? = nil
+        subtasks: [String] = [], startedSubtasks: [StartedSubtask]? = nil, comment: String? = nil
     ) {
         self.id = id
         self.taskID = taskID
@@ -43,11 +59,29 @@ public struct TaskEditDraft: Hashable, Codable, Identifiable, Sendable {
         self.notes = notes
         self.unsavedNotes = unsavedNotes
         self.subtasks = subtasks
+        self.startedSubtasks = startedSubtasks
         self.comment = comment
     }
 
     public var isEmpty: Bool {
         title == nil && notes == nil && unsavedNotes == nil && subtasks.isEmpty && comment == nil
+    }
+
+    /// How many edits it holds: each field's text, and each subtask (the sign-out question
+    /// counts them, audit B-6).
+    var editCount: Int {
+        [title != nil, notes != nil, unsavedNotes != nil, comment != nil].count { $0 } + subtasks.count
+    }
+
+    /// Without the started subtasks whose ID is in `stored`.
+    func removing(storedSubtasks stored: Set<TaskID>) -> TaskEditDraft {
+        var draft = self
+        for subtask in startedSubtasks ?? [] where stored.contains(subtask.id) {
+            if let index = draft.subtasks.firstIndex(of: subtask.title) { draft.subtasks.remove(at: index) }
+        }
+        draft.startedSubtasks = startedSubtasks?.filter { !stored.contains($0.id) }
+        if draft.startedSubtasks?.isEmpty == true { draft.startedSubtasks = nil }
+        return draft
     }
 }
 
@@ -63,6 +97,14 @@ protocol TaskEditor: AnyObject {
     var unfinishedEdit: TaskEditDraft? { get }
     /// Waits for the writes in progress and saves what may be saved without asking.
     func finishEdits(addsSubtask: Bool) async
+    /// The editor goes on with the copy that takes its task's place (issue #334), as the
+    /// task detail does. One that stays with the task it opened, as the comment field does
+    /// (the screen builds the copy's own), hands its text over to the copy's editor.
+    var followsCopy: Bool { get }
+}
+
+extension TaskEditor {
+    var followsCopy: Bool { true }
 }
 
 /// The unsaved text of one account's task details: title, notes, "Add subtask" and the
@@ -100,6 +142,9 @@ public final class TaskEditDraftStore {
     private var editors: [UUID: WeakEditor] = [:]
     /// Tasks that were replaced by a copy (issue #334): drafts follow the copy.
     private var copies: [TaskID: TaskID] = [:]
+    /// Editors whose text went to the copy of their task (``move(_:to:)``): they hold and
+    /// write nothing any more.
+    private var handedOver: Set<UUID> = []
     private var isFileUnreadable = false
     /// ``drafts`` is not what the file holds, because the last write failed.
     private var isWriteNeeded = false
@@ -125,6 +170,7 @@ public final class TaskEditDraftStore {
         drafts = []
         editors = [:]
         copies = [:]
+        handedOver = []
     }
 
     // MARK: - Leaving the app
@@ -132,6 +178,23 @@ public final class TaskEditDraftStore {
     /// Whether an editor has unsaved text or a write in progress.
     public var needsSaving: Bool {
         activeEditors.contains { $0.isSavingEdits || $0.unfinishedEdit != nil }
+    }
+
+    /// How many edits are not saved: what the open editors hold and what the file keeps
+    /// for later, as ``TaskEditDraft/editCount`` counts them. Sign-out deletes them with the
+    /// account's data, so its question counts them with the unsent changes (audit B-6).
+    /// `nil` when the file could not be read, so nobody knows (audit B-7).
+    public var unsavedEditCount: Int? {
+        guard !isClosed else { return 0 }
+        var counted = drafts
+        if isFileUnreadable, let file {
+            guard let earlier = try? read(file) else { return nil }
+            counted = earlier.filter { draft in !drafts.contains { $0.id == draft.id } } + drafts
+        }
+        for editor in activeEditors {
+            Self.set(resolved(editor.unfinishedEdit), by: editor.editorID, in: &counted)
+        }
+        return counted.reduce(0) { $0 + $1.editCount }
     }
 
     /// Writes the unsaved text of every open editor to the file, now.
@@ -171,7 +234,7 @@ public final class TaskEditDraftStore {
 
     /// Writes the unsaved text of `editor`, or removes it once there is none.
     func record(_ editor: any TaskEditor) {
-        guard !isClosed else { return }
+        guard !isClosed, !handedOver.contains(editor.editorID) else { return }
         var updated = drafts
         Self.set(resolved(editor.unfinishedEdit), by: editor.editorID, in: &updated)
         store(updated)
@@ -198,13 +261,42 @@ public final class TaskEditDraftStore {
         store(updated)
     }
 
+    /// Drops the subtasks of the drafts of `taskID` free for `editor` whose write had started
+    /// and that are stored by now (audit C-6): the app ended after the write and before the
+    /// file said so. So `editor` does not add them a second time.
+    func removeStoredSubtasks(of taskID: TaskID, for editor: any TaskEditor, in repository: any Repository) async {
+        let started = drafts(of: taskID, for: editor).flatMap { $0.startedSubtasks ?? [] }
+        var stored: Set<TaskID> = []
+        for subtask in started where (try? await repository.currentTask(subtask.id)) != nil {
+            stored.insert(subtask.id)
+        }
+        guard !stored.isEmpty, !isClosed else { return }
+        var updated = drafts
+        for draft in drafts(of: taskID, for: editor) {
+            Self.set(draft.removing(storedSubtasks: stored), by: draft.id, in: &updated)
+        }
+        store(updated)
+    }
+
     // MARK: - Tasks
 
-    /// `copy` took the place of `taskID` (issue #334): its drafts are the copy's.
+    /// `copy` took the place of `taskID` (issue #334): its drafts are the copy's. The text
+    /// of an open editor that does not follow the copy (``TaskEditor/followsCopy``) becomes
+    /// a draft that no editor holds, so the copy's own editor takes it over (audit C-5).
     func move(_ taskID: TaskID, to copy: TaskID) {
         guard !isClosed, copy != taskID else { return }
         copies[taskID] = copy
-        store(drafts.map { resolved($0) ?? $0 })
+        var updated = drafts.map { resolved($0) ?? $0 }
+        for editor in activeEditors where !editor.followsCopy {
+            guard let draft = editor.unfinishedEdit, draft.taskID == taskID else { continue }
+            handedOver.insert(editor.editorID)
+            Self.set(nil, by: editor.editorID, in: &updated)
+            let free = TaskEditDraft(
+                id: UUID(), taskID: copy, title: draft.title, notes: draft.notes, unsavedNotes: draft.unsavedNotes,
+                subtasks: draft.subtasks, startedSubtasks: draft.startedSubtasks, comment: draft.comment)
+            Self.set(free, by: free.id, in: &updated)
+        }
+        store(updated)
     }
 
     /// The task is gone or out of the user's reach, and its text with it.
@@ -232,7 +324,9 @@ public final class TaskEditDraftStore {
     // MARK: - Private
 
     private var activeEditors: [any TaskEditor] {
-        editors.values.compactMap(\.editor).filter { $0.isEditorOpen || $0.isSavingEdits }
+        editors.values.compactMap(\.editor).filter {
+            ($0.isEditorOpen || $0.isSavingEdits) && !handedOver.contains($0.editorID)
+        }
     }
 
     private func resolved(_ draft: TaskEditDraft?) -> TaskEditDraft? {

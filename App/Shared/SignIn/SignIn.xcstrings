@@ -505,6 +505,22 @@
         }
       }
     },
+    "If this sign-in asks for a passkey, continue in your browser.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fragt diese Anmeldung nach einem Passkey, fahre im Browser fort."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If this sign-in asks for a passkey, continue in your browser."
+          }
+        }
+      }
+    },
     "In the OpenTodo web app, open Settings › Integrations › API tokens and create a new token with Full access. Copy it and paste it here.": {
       "localizations": {
         "de": {

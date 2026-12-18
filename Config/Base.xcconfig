@@ -34,9 +34,15 @@ PRODUCT_BUNDLE_IDENTIFIER_WATCH_COMPLICATION = $(PRODUCT_BUNDLE_IDENTIFIER_WATCH
 // "App Group"), derived from the prefix and the team, never written down. iPhone: an iOS-style
 // group, registered in the developer account. Mac: the group prefixed with the team ID,
 // which macOS grants by the signature's team. Both apps and the extensions read it from their
-// Info.plist (OpenTodoAppGroup). The Watch complication has none.
+// Info.plist (OpenTodoAppGroup).
 OPENTODO_APP_GROUP = group.$(BUNDLE_ID_PREFIX)
 OPENTODO_APP_GROUP[sdk=macosx*] = $(DEVELOPMENT_TEAM).$(BUNDLE_ID_PREFIX)
+// The Watch's own App Group (audit G-20): the Watch app writes what its complications and
+// Smart Stack card show, and the New Task control leaves its request there. A group of its
+// own, registered in the developer account like the iPhone's: the Watch shares nothing with
+// the iPhone's folder, which is on another device. The Watch app and the complication read it
+// from their Info.plist (OpenTodoAppGroup).
+OPENTODO_WATCH_APP_GROUP = group.$(BUNDLE_ID_PREFIX).watch
 // The app's entitlements file (project.yml): the one Local.xcconfig names, else the App Group
 // only. Both files list the App Group.
 OPENTODO_APP_ENTITLEMENTS_FILE = $(OPENTODO_APP_ENTITLEMENTS:default=App/OpenTodo.entitlements)

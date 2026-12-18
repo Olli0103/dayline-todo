@@ -17,8 +17,10 @@ import SwiftUI
 /// - **Reduce Transparency:** an opaque fill instead of glass. The fill is one of the
 ///   backgrounds ``SecondaryTextPalette`` and ``AccentPalette`` are checked on, with a
 ///   hairline around it, since the fill alone is close to the list behind it.
-/// - **Increase Contrast:** an outline of at least 3:1 against the fill and against every
-///   background the control floats over (WCAG 1.4.11), with or without glass.
+/// - **Increase Contrast:** on the opaque fill, and around a chip's faint fill, an outline
+///   of at least 3:1 against the fill and against every background the control floats
+///   over (WCAG 1.4.11). Glass gets no line of its own: with Increase Contrast the
+///   system's glass draws its own border, and a second one doubled it (audit H-8).
 public enum ControlSurfacePalette {
     /// What the surface is made of.
     public enum Treatment: Hashable, Sendable {
@@ -38,18 +40,31 @@ public enum ControlSurfacePalette {
         isDark ? SRGBColor(hex: 0x2C2C2E) : SRGBColor(hex: 0xF2F2F7)
     }
 
-    /// The line around the surface, or `nil` for plain glass, which needs none.
+    /// The line around a surface of `treatment`, or `nil` for glass, which draws its own:
+    /// none normally, a border of the system's with Increase Contrast (audit H-8).
     ///
-    /// With Increase Contrast it is the control's boundary, at 3:1 or more
-    /// (``minimumOutlineContrast``). Without it, on the opaque fill, it is a hairline in
-    /// the separator's grey that only sets the fill off from the list.
-    public static func outline(isDark: Bool, increasedContrast: Bool, reduceTransparency: Bool) -> SRGBColor? {
-        if increasedContrast {
-            // 4.69:1 on #F2F2F7 and 3.81:1 on #DCDCDC; 4.85:1 on #2C2C2E and 3.29:1 on #464646.
-            return isDark ? SRGBColor(hex: 0x98989D) : SRGBColor(hex: 0x6C6C70)
+    /// Around the opaque fill it is, with Increase Contrast, the control's boundary at 3:1
+    /// or more (``minimumOutlineContrast``); without it, a hairline in the separator's grey
+    /// that only sets the fill off from the list.
+    public static func outline(isDark: Bool, increasedContrast: Bool, treatment: Treatment) -> SRGBColor? {
+        switch treatment {
+        case .glass: nil
+        case .opaque:
+            increasedContrast ? boundary(isDark: isDark) : isDark ? SRGBColor(hex: 0x48484A) : SRGBColor(hex: 0xC6C6C8)
         }
-        guard reduceTransparency else { return nil }
-        return isDark ? SRGBColor(hex: 0x48484A) : SRGBColor(hex: 0xC6C6C8)
+    }
+
+    /// The line around a control that keeps its own faint fill (a chip): the boundary of
+    /// ``outline(isDark:increasedContrast:treatment:)`` with Increase Contrast, otherwise
+    /// none.
+    public static func chipOutline(isDark: Bool, increasedContrast: Bool) -> SRGBColor? {
+        increasedContrast ? boundary(isDark: isDark) : nil
+    }
+
+    /// The Increase Contrast line. 4.69:1 on #F2F2F7 and 3.81:1 on #DCDCDC; 4.85:1 on
+    /// #2C2C2E and 3.29:1 on #464646.
+    private static func boundary(isDark: Bool) -> SRGBColor {
+        isDark ? SRGBColor(hex: 0x98989D) : SRGBColor(hex: 0x6C6C70)
     }
 
     /// The outline's width in points: 1.5 with Increase Contrast, otherwise 1.
@@ -85,7 +100,8 @@ private struct ControlSurfaceModifier<Surface: InsettableShape>: ViewModifier {
     func body(content: Content) -> some View {
         surface(content, isDark: colorScheme == .dark)
             .overlay {
-                ControlSurfaceOutline(shape: shape, reduceTransparency: reduceTransparency)
+                ControlSurfaceOutline(
+                    shape: shape, kind: .surface(ControlSurfacePalette.treatment(reduceTransparency: reduceTransparency)))
             }
     }
 
@@ -100,19 +116,32 @@ private struct ControlSurfaceModifier<Surface: InsettableShape>: ViewModifier {
     }
 }
 
-/// The line of ``ControlSurfacePalette/outline(isDark:increasedContrast:reduceTransparency:)``
-/// inside `shape`; nothing where the palette has none. Decoration: not hit, not read.
+/// The line of ``ControlSurfacePalette`` inside `shape`; nothing where the palette has
+/// none. Decoration: not hit, not read.
 private struct ControlSurfaceOutline<Surface: InsettableShape>: View {
+    /// What the line goes around.
+    enum Kind {
+        /// A surface of ``ControlSurfacePalette/outline(isDark:increasedContrast:treatment:)``.
+        case surface(ControlSurfacePalette.Treatment)
+        /// A control with its own fill (``ControlSurfacePalette/chipOutline(isDark:increasedContrast:)``).
+        case chip
+    }
+
     let shape: Surface
-    let reduceTransparency: Bool
+    let kind: Kind
 
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let increased = contrast == .increased
-        let color = ControlSurfacePalette.outline(
-            isDark: colorScheme == .dark, increasedContrast: increased, reduceTransparency: reduceTransparency)
+        let isDark = colorScheme == .dark
+        let color =
+            switch kind {
+            case .surface(let treatment):
+                ControlSurfacePalette.outline(isDark: isDark, increasedContrast: increased, treatment: treatment)
+            case .chip: ControlSurfacePalette.chipOutline(isDark: isDark, increasedContrast: increased)
+            }
         if let color {
             shape
                 .strokeBorder(Color(color), lineWidth: ControlSurfacePalette.outlineWidth(increasedContrast: increased))
@@ -124,8 +153,9 @@ private struct ControlSurfaceOutline<Surface: InsettableShape>: View {
 
 extension View {
     /// Liquid Glass behind this control, in `shape`, with the fallbacks of
-    /// ``ControlSurfacePalette``: an opaque fill with Reduce Transparency and an outline
-    /// with Increase Contrast. Use it wherever the app would call `glassEffect` itself.
+    /// ``ControlSurfacePalette``: an opaque fill with Reduce Transparency, and around it
+    /// an outline with Increase Contrast. The glass draws its own border then. Use it
+    /// wherever the app would call `glassEffect` itself.
     ///
     /// - Parameter isInteractive: The glass reacts to touch, for a surface that is one
     ///   control (the Add Task bar).
@@ -137,7 +167,7 @@ extension View {
     /// control that keeps its own fill (a chip). Nothing without Increase Contrast.
     public func controlOutline(in shape: some InsettableShape) -> some View {
         overlay {
-            ControlSurfaceOutline(shape: shape, reduceTransparency: false)
+            ControlSurfaceOutline(shape: shape, kind: .chip)
         }
     }
 }

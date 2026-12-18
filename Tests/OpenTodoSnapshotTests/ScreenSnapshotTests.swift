@@ -97,6 +97,17 @@ struct ScreenSnapshotTests {
             ScreenFixture(), variant)
     }
 
+    /// After a sign-out the sign-in flow offers what the first run's welcome did: the demo
+    /// data and the privacy policy, below the server (audit I-6).
+    @Test("Sign-in after a sign-out, with the demo data and the privacy policy", arguments: ScreenVariant.allCases)
+    func signInAfterSignOut(_ variant: ScreenVariant) async throws {
+        let model = SignInModel(service: FakeSignInService(scenario: .offline))
+        let alternatives = SignInAlternatives(privacyPolicy: PrivacyPolicy.url, tryDemo: {})
+        try await snapshot(
+            SignInFlowView(model: model, alternatives: alternatives).environment(\.signInFocusesFields, false),
+            ScreenFixture(), variant)
+    }
+
     /// The hint of a browser sign-in that has waited 20 seconds (issue #419), as the
     /// first sign-in shows it: how to reload the browser page, and the one-time code in
     /// the app as the other way.
@@ -131,6 +142,21 @@ struct ScreenSnapshotTests {
         try await snapshot(
             SheetHost {
                 WhenPickerView(mode: .tasks([task]), style: .sheet) { _, _ in } onCancel: {}
+                    .whenSheetPresentation()
+            }, fixture, variant, redrawsUntilStable: true)
+    }
+
+    /// The end of the When picker at the largest text size (issue #3): the time switch, the
+    /// time with its label, and the note on Someday, none of them cut.
+    @Test("When picker's time and note at the largest text size", arguments: [ScreenVariant.ax5])
+    func whenPickerEnd(_ variant: ScreenVariant) async throws {
+        let fixture = ScreenFixture()
+        // Due today at 18:00: the time row is on.
+        let task = fixture.task(.longTitle)
+        try await snapshot(
+            SheetHost {
+                WhenPickerView(mode: .tasks([task]), style: .sheet) { _, _ in } onCancel: {}
+                    .defaultScrollAnchor(.bottom)
                     .whenSheetPresentation()
             }, fixture, variant, redrawsUntilStable: true)
     }
@@ -579,6 +605,25 @@ struct ScreenSnapshotTests {
             NavigationStack {
                 ProjectsScreen(lists: fixture.lists, scrollAnchor: .constant(nil), model: overview)
             }, fixture, variant, when: { overview.hasLoadedEverything && !overview.archivedItems.isEmpty })
+    }
+
+    /// Right to left (audit H-15): the chevrons of Home's sub-projects (open) and of the
+    /// Archived row (closed) mirror, so the closed one points to the trailing edge, the left.
+    @Test("Projects right to left", arguments: [ScreenVariant.light])
+    func projectsRightToLeft(_ variant: ScreenVariant) async throws {
+        let fixture = ScreenFixture { data in
+            let garden = Fixtures.SampleProject.garden.id(FixtureScenario.uiLanguage)
+            guard let index = data.projects.firstIndex(where: { $0.id == garden }) else { return }
+            data.projects[index].isArchived = true
+        }
+        let (overview, observing) = observedOverview(fixture)
+        defer { observing.cancel() }
+        try await snapshot(
+            NavigationStack {
+                ProjectsScreen(lists: fixture.lists, scrollAnchor: .constant(nil), model: overview)
+            }
+            .environment(\.layoutDirection, .rightToLeft),
+            fixture, variant, when: { overview.hasLoadedEverything && !overview.archivedItems.isEmpty })
     }
 
     @Test("Projects in the second of two workspaces", arguments: ScreenVariant.allCases)
@@ -1179,6 +1224,16 @@ struct ScreenSnapshotTests {
         return (model, Task { await model.run() })
     }
 
+    /// The Inbox in the shell's tabs after its first task was completed: the accessory says
+    /// "Completed: …" with Undo and Add task, and keeps saying it.
+    private func inboxAfterCompleting(_ fixture: ScreenFixture) async throws -> some View {
+        let lists = fixture.lists
+        lists.undo.autoDismissesToast = false
+        let task = try #require(fixture.dataset.tasks.first { $0.isInInbox && $0.parentID == nil && !$0.isCompleted })
+        #expect(await lists.undo.toggleCompletion(of: task, playsFeedback: false))
+        return phoneTabs(fixture, NavigationState(selection: .inbox))
+    }
+
     /// The shell's tabs on the fixtures, at `state`.
     private func phoneTabs(_ fixture: ScreenFixture, _ state: NavigationState) -> some View {
         let lists = fixture.lists
@@ -1221,6 +1276,25 @@ struct ScreenSnapshotTests {
         try await snapshot(
             phoneTabs(fixture, NavigationState(selection: .inbox)), fixture, variant,
             when: { fixture.lists.inbox.hasLoaded })
+    }
+
+    /// TestFlight feedback: Undo and the compact Add task button read as one control.
+    @Test("Undo set apart from Add task in the capture accessory", arguments: ScreenVariant.allCases)
+    func undoInAccessory(_ variant: ScreenVariant) async throws {
+        let fixture = ScreenFixture()
+        try await snapshot(
+            try await inboxAfterCompleting(fixture), fixture, variant,
+            when: { fixture.lists.inbox.hasLoaded && fixture.lists.undo.toast != nil })
+    }
+
+    /// Button Shapes (Settings › Accessibility; "Show Borders" from iOS 26.1) draws a shape
+    /// behind Undo and Add task, plain buttons the system leaves alone (audit H-17).
+    @Test("Undo and Add task with Button Shapes", arguments: [ScreenVariant.light])
+    func undoInAccessoryWithButtonShapes(_ variant: ScreenVariant) async throws {
+        let fixture = ScreenFixture()
+        try await snapshot(
+            try await inboxAfterCompleting(fixture).environment(\._accessibilityShowButtonShapes, true), fixture,
+            variant, when: { fixture.lists.inbox.hasLoaded && fixture.lists.undo.toast != nil })
     }
 
     @Test("Project editor with Save enabled on open Duo", arguments: ScreenVariant.appearances)
@@ -1784,11 +1858,6 @@ enum ScreenWindow {
     /// Time for the screen's tasks to read the fixture data and for a sheet to settle.
     static let settleTime = Duration.seconds(2)
 
-    /// Only the decoded image branch counts. Initials and placeholders never signal readiness.
-    private final class Pictures {
-        var visible = 0
-    }
-
     /// - Parameter redrawsUntilStable: Lay the views out anew and draw again until two
     ///   images in a row are the same, for a screen with a system view that finishes its
     ///   layout late (the When sheet's graphical calendar, whose rows can still change after
@@ -1811,12 +1880,11 @@ enum ScreenWindow {
             window.traitOverrides.horizontalSizeClass = sizeClasses.horizontal
             window.traitOverrides.verticalSizeClass = sizeClasses.vertical
         }
-        let pictures = Pictures()
+        // Only the decoded image branch counts. Initials and placeholders never signal readiness.
+        let pictures = SnapshotAvatarVisibility()
         if expectedPictures > 0 {
             window.rootViewController = UIHostingController(
-                rootView: content.environment(\.snapshotAvatarVisibility) { appeared in
-                    pictures.visible += appeared ? 1 : -1
-                })
+                rootView: content.environment(\.snapshotAvatarVisibility, pictures))
         } else {
             window.rootViewController = UIHostingController(rootView: content)
         }

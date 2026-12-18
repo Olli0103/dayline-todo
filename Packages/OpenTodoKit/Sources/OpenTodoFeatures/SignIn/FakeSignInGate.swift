@@ -30,7 +30,8 @@ extension SignInGateModel {
             gate.onSignInAgain = { (freshSession: Bool) async throws(AppError) -> Bool in
                 let outcome = try await service.signInWithAccess(
                     at: account.server, freshSession: freshSession, route: account.accessLoginRoute ?? .webView)
-                return outcome != .cancelled
+                if case .signedIn = outcome { return true }
+                return false
             }
         }
         return gate

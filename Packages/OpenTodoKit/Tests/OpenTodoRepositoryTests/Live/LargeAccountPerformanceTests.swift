@@ -1,10 +1,12 @@
 import Foundation
+import GRDB
 import OpenTodoFeatures
 import OpenTodoFixtures
 import OpenTodoModel
-import OpenTodoPersistence
+@testable import OpenTodoPersistence
 import OpenTodoSync
 import OpenTodoWatchBridge
+import Synchronization
 import Testing
 @testable import OpenTodoRepository
 
@@ -345,4 +347,294 @@ struct LargeAccountPerformanceTests {
         if large { print("PERF \(name): \(start.duration(to: .now))") }
         return result
     }
+
+    // MARK: - The completed history and the shared observations (audit A-3, A-4, C-7)
+
+    /// The audit's completed history: 35,000 completed tasks beside 1,000 open ones and 3,000
+    /// subtasks in 200 projects (a small copy in the normal suite). Two windows observe the
+    /// subtask rows and the completed counts, one shows Completed › All. Every statement the
+    /// store runs is timed with SQLite's profile trace, and the time per commit is reported
+    /// by query: for commits that change no completed task (a title) and for completions.
+    @Test(.timeLimit(.minutes(10)))
+    func completedHistoryPerCommit() async throws {
+        let sizes =
+            large
+            ? (completed: 35_000, open: 1_000, subtasks: 3_000, projects: 200)
+            : (completed: 600, open: 40, subtasks: 60, projects: 8)
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dayline-history-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let profile = StatementProfile()
+        var configuration = Configuration()
+        configuration.prepareDatabase { db in
+            db.trace(options: .profile) { event in profile.record(event) }
+        }
+        let pool = try DatabasePool(
+            path: folder.appendingPathComponent("history.sqlite").path, configuration: configuration)
+        let store = try SQLiteLocalStore(writer: pool, faultInjector: nil)
+        let history = CompletedHistory(
+            sizes.completed, open: sizes.open, subtasks: sizes.subtasks, projects: sizes.projects)
+        try await timed("seed \(sizes.completed) completed tasks") { try await history.seed(store) }
+
+        let h = try await Harness()
+        let repo = LiveRepository(
+            store: store, client: h.client, clock: h.clock.clock, calendar: Fixtures.referenceCalendar,
+            options: .init(autoSync: false), dayChanges: .never)
+        // Two windows (``TaskLists`` observes both in each), and Completed › All in one.
+        let subtasks = [repo.subtaskRows(), repo.subtaskRows()].map(LatestValue.init)
+        let counts = [repo.completedTaskCounts(), repo.completedTaskCounts()].map(LatestValue.init)
+        let page = LatestValue(repo.completed(.all, limit: CompletedList.pageSize))
+        defer {
+            for latest in subtasks { latest.cancel() }
+            for latest in counts { latest.cancel() }
+            page.cancel()
+        }
+        try await waitUntil {
+            page.value?.totalCount == history.completedCount && subtasks.allSatisfy { $0.value != nil }
+        }
+        try await waitUntil { counts.allSatisfy { $0.value?.values.reduce(0, +) == history.completedInProjects } }
+
+        let rounds = large ? 20 : 4
+        try await measureCommits("title edit", in: store, rounds: rounds, profile: profile) { round in
+            var task = history.openTask(round)
+            task.title = "Synthetic title \(round)"
+            return task
+        }
+        let before = page.value?.totalCount ?? 0
+        try await measureCommits("completion", in: store, rounds: rounds, profile: profile) { round in
+            var task = history.openTask(rounds + round)
+            task.completedAt = Fixtures.referenceDate
+            return task
+        }
+        try await waitUntil { page.value?.totalCount == before + rounds }
+
+        var snapshotTime = Duration.zero
+        for _ in 0..<rounds {
+            let start = ContinuousClock.now
+            let snapshot = try await store.completedSnapshot(.all, limit: CompletedList.pageSize)
+            snapshotTime += start.duration(to: .now)
+            #expect(snapshot.totalCount == before + rounds)
+        }
+        if large { print("PERF Completed › All snapshot: \(snapshotTime / rounds) on average") }
+    }
+
+    /// Writes `rounds` tasks one at a time, each after the observations settled, and reports
+    /// the statements run per commit by query.
+    private func measureCommits(
+        _ name: String, in store: SQLiteLocalStore, rounds: Int, profile: StatementProfile,
+        _ change: (Int) -> TaskItem
+    ) async throws {
+        try await Task.sleep(for: .milliseconds(200))
+        profile.reset()
+        for round in 0..<rounds {
+            let task = change(round)
+            try await store.write { try $0.upsertTask(task) }
+            try await Task.sleep(for: .milliseconds(large ? 60 : 20))
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        let totals = profile.take()
+        if large {
+            for (kind, total) in totals.sorted(by: { $0.key < $1.key }) {
+                let perCommit = total.duration / Double(rounds) * 1_000
+                print(
+                    "PERF per \(name) commit, \(kind): \(String(format: "%.2f", perCommit)) ms in "
+                        + "\(String(format: "%.1f", Double(total.count) / Double(rounds))) statements")
+            }
+        }
+    }
+
+    /// One Today with 500 tasks, a fifth of them assigned to someone else and hidden: the
+    /// reads of one pass of the Today screen's body (``TodayModel`` and the outline rows),
+    /// 1,000 times.
+    @Test(.timeLimit(.minutes(5)))
+    @MainActor
+    func todayGroupReads() async throws {
+        let count = large ? 500 : 50
+        let day = CalendarDay(Fixtures.referenceDate, in: Fixtures.referenceCalendar)
+        let tasks = (0..<count).map { index in
+            TaskItem(
+                id: TaskID("today-\(index)"), title: "Synthetic \(index)",
+                due: index % 10 == 0 ? .allDay(day.adding(days: -1)) : .allDay(day),
+                evening: index % 7 == 0, assigneeID: index % 5 == 0 ? "other" : nil,
+                createdAt: Fixtures.referenceDate, position: Double(index))
+        }
+        let repository = FixtureRepository(
+            tasks: tasks, calendar: Fixtures.referenceCalendar, now: { Fixtures.referenceDate })
+        await repository.setTeam(Team(me: "me", memberships: [ProjectMembership(projectID: "shared", role: .editor)]))
+        let lists = TaskLists(
+            repository: repository, now: { Fixtures.referenceDate }, calendar: Fixtures.referenceCalendar)
+        let run = Task { await lists.run() }
+        defer { run.cancel() }
+        try await waitUntilOnMain { lists.today.hasLoaded && lists.team.team.me == "me" }
+        #expect(lists.today.tasks.count == count - count / 5)
+
+        let passes = large ? 1_000 : 50
+        let start = ContinuousClock.now
+        var rows = 0
+        for _ in 0..<passes {
+            let model = lists.today
+            _ = model.phase
+            for section in model.sections {
+                rows += lists.dayRows(section.tasks, among: Set(model.tasks.map(\.id))).count
+            }
+            _ = (model.buckets.overdue.isEmpty, lists.todayRows.count, model.badgeCount)
+        }
+        #expect(rows == passes * (count - count / 5))
+        if large { print("PERF Today body pass (\(count) tasks): \(start.duration(to: .now) / passes) on average") }
+
+        // The groups alone (audit C-7), without the outline's rows.
+        let groupsStart = ContinuousClock.now
+        var shown = 0
+        for _ in 0..<passes {
+            let model = lists.today
+            _ = (model.phase, model.badgeCount, model.dayOrderRows.count, model.tasks.count)
+            for section in model.sections { shown += model.tasks(in: section.group).count }
+        }
+        #expect(shown == passes * (count - count / 5))
+        if large {
+            print("PERF Today groups read (\(count) tasks): \(groupsStart.duration(to: .now) / passes) on average")
+        }
+    }
+
+    private func waitUntil(_ predicate: @Sendable () -> Bool) async throws {
+        let end = ContinuousClock.now.advanced(by: .seconds(60))
+        while !predicate() && ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let satisfied = predicate()
+        try #require(satisfied)
+    }
+
+    @MainActor
+    private func waitUntilOnMain(_ predicate: @MainActor () -> Bool) async throws {
+        let end = ContinuousClock.now.advanced(by: .seconds(60))
+        while !predicate() && ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        let satisfied = predicate()
+        try #require(satisfied)
+    }
+}
+
+/// The completed history of ``LargeAccountPerformanceTests/completedHistoryPerCommit()``:
+/// completed tasks every ten minutes back from the reference date, a quarter of them
+/// without a project; open tasks; and subtasks of the open tasks, every other one completed.
+private struct CompletedHistory {
+    let completedCount: Int
+    let openCount: Int
+    let subtaskCount: Int
+    let projects: [Project]
+
+    init(_ completed: Int, open: Int, subtasks: Int, projects: Int) {
+        completedCount = completed + subtasks / 2
+        openCount = open
+        subtaskCount = subtasks
+        self.projects = (0..<projects).map { Project(id: ProjectID("history-project-\($0)"), name: "Synthetic \($0)") }
+        self.plainCompleted = completed
+    }
+
+    private let plainCompleted: Int
+
+    /// The completed tasks in a project.
+    var completedInProjects: Int {
+        (0..<plainCompleted).filter { !$0.isMultiple(of: 4) }.count + subtaskCount / 2
+    }
+
+    func openTask(_ index: Int) -> TaskItem {
+        TaskItem(
+            id: TaskID("history-open-\(index)"), title: "Synthetic open \(index)",
+            due: index.isMultiple(of: 3)
+                ? .allDay(CalendarDay(Fixtures.referenceDate, in: Fixtures.referenceCalendar)) : nil,
+            projectID: projects[index % projects.count].id, createdAt: Fixtures.referenceDate,
+            position: Double(index))
+    }
+
+    func seed(_ store: SQLiteLocalStore) async throws {
+        let projects = projects
+        try await store.write { tx in for project in projects { try tx.upsertProject(project) } }
+        var batch: [TaskItem] = []
+        func flush() async throws {
+            let tasks = batch
+            batch = []
+            try await store.write { tx in for task in tasks { try tx.upsertTask(task) } }
+        }
+        for index in 0..<plainCompleted {
+            let completedAt = Fixtures.referenceDate.addingTimeInterval(-Double(index + 1) * 600)
+            batch.append(
+                TaskItem(
+                    id: TaskID("history-done-\(index)"), title: "Synthetic done \(index)", completedAt: completedAt,
+                    projectID: index.isMultiple(of: 4) ? nil : projects[index % projects.count].id,
+                    createdAt: completedAt.addingTimeInterval(-3_600)))
+            if batch.count == 2_000 { try await flush() }
+        }
+        for index in 0..<openCount { batch.append(openTask(index)) }
+        for index in 0..<subtaskCount {
+            let parent = openTask(index % openCount)
+            batch.append(
+                TaskItem(
+                    id: TaskID("history-sub-\(index)"), title: "Synthetic subtask \(index)",
+                    completedAt: index.isMultiple(of: 2) ? Fixtures.referenceDate.addingTimeInterval(-60) : nil,
+                    projectID: parent.projectID, parentID: parent.id, createdAt: Fixtures.referenceDate,
+                    position: Double(index)))
+            if batch.count == 2_000 { try await flush() }
+        }
+        try await flush()
+    }
+}
+
+/// Every statement's time, summed by what it reads (SQLite's profile trace on every
+/// connection of the pool).
+final class StatementProfile: Sendable {
+    struct Total: Sendable {
+        var count = 0
+        var duration: TimeInterval = 0
+    }
+
+    private let totals = Mutex<[String: Total]>([:])
+
+    func record(_ event: Database.TraceEvent) {
+        guard case let .profile(statement, duration) = event else { return }
+        let kind = Self.kind(of: statement.sql)
+        totals.withLock { totals in
+            totals[kind, default: Total()].count += 1
+            totals[kind, default: Total()].duration += duration
+        }
+    }
+
+    func reset() { totals.withLock { $0 = [:] } }
+
+    func take() -> [String: Total] { totals.withLock { $0 } }
+
+    static func kind(of sql: String) -> String {
+        if sql.contains("t.parent_id IS NOT NULL AND t.id <> t.parent_id") { return "subtask rows" }
+        if sql.contains("COUNT(*)") && sql.contains("completed_at IS NOT NULL") {
+            let oneProject = sql.contains("t.project_id = ") || sql.contains("t.project_id IS NULL AND")
+            return oneProject ? "completed count, one project" : "completed counts, whole history"
+        }
+        if sql.contains("ORDER BY t.completed_at DESC") { return "Completed page" }
+        if sql.hasPrefix("INSERT INTO tasks") { return "write" }
+        return "other"
+    }
+}
+
+/// The latest value of a stream, kept by a task until ``cancel()``.
+private final class LatestValue<Value: Sendable>: Sendable {
+    private final class Box: Sendable {
+        let latest = Mutex<Value?>(nil)
+    }
+
+    private let box = Box()
+    private let task: Task<Void, Never>
+
+    init(_ stream: AsyncStream<Value>) {
+        let box = box
+        task = Task {
+            for await value in stream { box.latest.withLock { $0 = value } }
+        }
+    }
+
+    var value: Value? { box.latest.withLock { $0 } }
+
+    func cancel() { task.cancel() }
 }

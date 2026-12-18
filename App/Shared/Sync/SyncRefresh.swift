@@ -1,14 +1,29 @@
+import OpenTodoFeatures
 import SwiftUI
 
 /// Runs a full sync and waits for it: pull to refresh on iPhone, View › Refresh (⌘R) on
 /// the Mac. Set at the app root while there is something to sync (a live account is
 /// open); `nil` on fixture data and while signed out.
-struct SyncRefreshAction: Sendable {
-    let run: @MainActor @Sendable () async -> Void
+///
+/// A value that names the app's sync triggers rather than a closure, so SwiftUI can compare
+/// it and the lists and the menu that read it are not invalidated with every update of the
+/// app's root (a closure in an `@Entry` can't be compared; ``PassRequestsOn``).
+struct SyncRefreshAction: Equatable, Sendable {
+    /// The app's sync triggers, which live as long as the app; the account behind them
+    /// changes.
+    private let sync: SyncScheduler
+
+    init(sync: SyncScheduler) {
+        self.sync = sync
+    }
+
+    static func == (lhs: SyncRefreshAction, rhs: SyncRefreshAction) -> Bool {
+        lhs.sync === rhs.sync
+    }
 
     @MainActor
     func callAsFunction() async {
-        await run()
+        await sync.refresh()
     }
 }
 

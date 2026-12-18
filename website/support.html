@@ -59,7 +59,7 @@
             <p>
               Install Apple’s
               <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a>
-              app on your iPhone or Mac, then open the
+              app on your iPhone, iPad or Mac, then open the
               <a href="https://testflight.apple.com/join/XfPDGUBB">Dayline beta invitation</a>
               and tap Accept. TestFlight installs Dayline and tells you when a new build is ready.
             </p>
@@ -69,17 +69,20 @@
             <p>
               Choose Try the Demo Data to explore without a server. For your own tasks you’ll need an
               <a href="https://open-todo.app/">OpenTodo</a>
-              server, your own or one you have access to, and either an iPhone running iOS&nbsp;26 or later or a
-              Mac running macOS&nbsp;26 or later. The Watch app needs a paired iPhone and watchOS&nbsp;26 or later.
+              server, your own or one you have access to, and an iPhone running iOS&nbsp;26 or later, an iPad running
+              iPadOS&nbsp;26 or later or a Mac running macOS&nbsp;26 or later. The Watch app needs a paired iPhone and
+              watchOS&nbsp;26 or later.
               Dayline is an app for your server and does not run a task server of its own.
             </p>
           </details>
           <details>
             <summary>My server is behind Cloudflare Access. Does that work?</summary>
             <p>
-              Yes. When you sign in, Dayline notices that the server is protected and opens the additional
-              Cloudflare Access login. You still need your OpenTodo API token. Servers behind a Cloudflare Tunnel
-              without Access work like any other server.
+              Yes. When you sign in, Dayline notices that the server is protected. “Continue in Browser” opens the
+              Cloudflare Access login in your browser and works with every sign-in method of your server, such as
+              Google, GitHub, passkeys or your own identity provider. “Sign In with Email Code” opens it inside the
+              app, for a one-time PIN by email. You still need your OpenTodo API token. Servers behind a Cloudflare
+              Tunnel without Access work like any other server.
             </p>
           </details>
           <details>
@@ -116,6 +119,10 @@
             <p>
               You can also open Quick Entry from File › Quick Entry in the app, or show it in the menu bar with
               File › Show Quick Entry in Menu Bar.
+            </p>
+            <p>
+              To turn text from another app into a task, select it and choose the app’s menu › Services › New Task
+              in Dayline. Quick Entry opens with the first line as the title; the rest goes into the task’s notes.
             </p>
           </details>
         </div>
@@ -165,14 +172,14 @@
       </div>
       <div class="langbody" id="de" lang="de">
         <h1>Wie können wir helfen?</h1>
-        <p class="sub">Hier findest du Antworten zu Dayline für iPhone, Mac und Apple Watch.</p>
+        <p class="sub">Hier findest du Antworten zu Dayline für iPhone, iPad, Mac und Apple Watch.</p>
         <div class="faq">
           <details>
             <summary>Wie nehme ich am Betatest teil?</summary>
             <p>
               Installiere Apples App
               <a href="https://apps.apple.com/app/testflight/id899247664">TestFlight</a>
-              auf deinem iPhone oder Mac. Öffne dann die
+              auf deinem iPhone, iPad oder Mac. Öffne dann die
               <a href="https://testflight.apple.com/join/XfPDGUBB">Einladung zum Dayline-Betatest</a>
               und tippe auf „Annehmen“. TestFlight installiert Dayline und benachrichtigt dich, sobald ein neuer
               Build verfügbar ist.
@@ -184,7 +191,8 @@
               Mit den Demodaten kannst du Dayline ohne Server ausprobieren. Für eigene Aufgaben brauchst du Zugang
               zu einem
               <a href="https://open-todo.app/">OpenTodo</a>
-              -Server und ein iPhone mit iOS&nbsp;26 oder neuer oder einen Mac mit macOS&nbsp;26 oder neuer. Für
+              -Server und ein iPhone mit iOS&nbsp;26 oder neuer, ein iPad mit iPadOS&nbsp;26 oder neuer oder einen Mac mit
+              macOS&nbsp;26 oder neuer. Für
               die Watch-App brauchst du eine mit deinem iPhone gekoppelte Apple&nbsp;Watch mit watchOS&nbsp;26 oder
               neuer. Dayline ist eine App für deinen Server und betreibt keinen eigenen Aufgabenserver.
             </p>
@@ -192,9 +200,11 @@
           <details>
             <summary>Funktioniert Dayline mit Cloudflare Access?</summary>
             <p>
-              Ja. Dayline erkennt den Schutz bei der Anmeldung. Mit Google oder GitHub meldest du dich im Browser
-              an, mit einem E-Mail-Code direkt in der App. Ein Cloudflare Tunnel ohne Access funktioniert wie jede
-              andere Serververbindung.
+              Ja. Dayline erkennt den Schutz bei der Anmeldung. „Im Browser fortfahren“ öffnet die Anmeldung bei
+              Cloudflare Access in deinem Browser und klappt mit jeder Anmeldeart deines Servers, etwa Google,
+              GitHub, Passkeys oder einem eigenen Identitätsanbieter. „Mit E-Mail-Code anmelden“ öffnet sie in der
+              App, für eine Einmal-PIN per E-Mail. Dein OpenTodo-API-Token brauchst du danach trotzdem. Ein
+              Cloudflare Tunnel ohne Access funktioniert wie jede andere Serververbindung.
             </p>
           </details>
           <details>
@@ -232,6 +242,11 @@
             <p>
               In Dayline öffnest du das Fenster über „Ablage › Schnelleingabe“. Mit „Ablage › Schnelleingabe in der
               Menüleiste zeigen“ erreichst du es auch über die Menüleiste.
+            </p>
+            <p>
+              Um Text aus einer anderen App zur Aufgabe zu machen, markiere ihn und wähle im App-Menü „Dienste › Neue
+              Aufgabe in Dayline“. Die Schnelleingabe öffnet sich mit der ersten Zeile als Titel, der Rest kommt in die
+              Notizen der Aufgabe.
             </p>
           </details>
         </div>

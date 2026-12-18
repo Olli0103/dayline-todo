@@ -54,6 +54,14 @@ public struct SharedTaskDraft: Hashable, Sendable {
 
     /// The draft for `items`; `nil` when they hold neither text nor a web address.
     public init?(items: SharedItems) {
+        guard let (title, body) = Self.titleAndBody(of: items) else { return nil }
+        self.title = title
+        self.notes = body.isEmpty ? nil : Self.prefix(body, maximumUTF8Bytes: Self.maximumNotesBytes)
+    }
+
+    /// The title for `items` and the text for their notes, before the notes are cut to
+    /// ``maximumNotesBytes``; `nil` when they hold neither text nor a web address.
+    static func titleAndBody(of items: SharedItems) -> (title: String, body: String)? {
         var urls: [URL] = []
         var texts: [String] = []
         func addURL(_ url: URL) {
@@ -97,8 +105,7 @@ public struct SharedTaskDraft: Hashable, Sendable {
         if !missingURLs.isEmpty {
             body += (body.isEmpty ? "" : "\n\n") + missingURLs.joined(separator: "\n")
         }
-        self.title = title
-        self.notes = body.isEmpty ? nil : Self.prefix(body, maximumUTF8Bytes: Self.maximumNotesBytes)
+        return (title, body)
     }
 
     /// The draft as the app stores it (title and notes trimmed; empty notes are none).

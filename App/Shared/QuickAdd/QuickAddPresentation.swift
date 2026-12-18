@@ -50,7 +50,8 @@ enum QuickAddLaunchOptions {
 /// Every window's Quick Add shares one `CoalescingQuickAddDraftStore` around the account's
 /// store, and the Mac's Quick Entry panel has one of its own (`QuickAddDraftSlot`), so
 /// typing writes the file at most twice a second, not on every keystroke (WP-61, issue #32;
-/// issue #253), and every window reads the same unwritten text. `flush()` writes both at
+/// issue #253). Each window's Quick Add keeps a draft of its own on it
+/// (`QuickAddWindowDrafts`, audit E-8). `flush()` writes both at
 /// once: when the app leaves the foreground or resigns active (`AppAccounts.scenePhaseChanged`,
 /// `OpenTodoApp`) and before it terminates (`OpenTodoApp`). The Quick Entry panel, which
 /// takes typing while the app stays inactive, also writes its draft when it closes or
@@ -312,21 +313,67 @@ private struct QuickAddPopoverModifier: ViewModifier {
     }
 }
 
-/// Lets the sheet grow out of the control that opened it (iPhone).
+/// How the Quick Add sheet comes in on iPhone (WP-18, docs/design.md "Motion").
+///
+/// The Add task control and the sheet are glass of two layers: the tab bar's accessory and a
+/// presentation of its own. A `glassEffectID` morph needs both shapes in one
+/// `GlassEffectContainer`, which can't reach into a sheet; the zoom transition is the system's
+/// morph from a glass control into the sheet it presents, so the sheet's glass grows out of
+/// the control's. With Reduce Motion nothing grows or moves: the sheet cross-fades (iOS 27),
+/// or comes in as a standard sheet where the system has no cross-fade for sheets (iOS 26).
+enum QuickAddSheetMotion: Equatable {
+    /// Grows out of the control that opened it.
+    case zoom
+    /// Fades in where it sits (Reduce Motion).
+    case crossFade
+    /// The system's own sheet presentation.
+    case standard
+
+    init(hasSource: Bool, reduceMotion: Bool, supportsCrossFade: Bool) {
+        if reduceMotion {
+            self = supportsCrossFade ? .crossFade : .standard
+        } else {
+            self = hasSource ? .zoom : .standard
+        }
+    }
+}
+
+/// Lets the sheet grow out of the control that opened it (iPhone), or cross-fade in with
+/// Reduce Motion (``QuickAddSheetMotion``).
 private struct ZoomTransition: ViewModifier {
     let sourceID: String?
     let namespace: Namespace.ID?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func body(content: Content) -> some View {
         #if os(iOS)
-        if let sourceID, let namespace {
-            content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
-        } else {
+        switch QuickAddSheetMotion(
+            hasSource: sourceID != nil && namespace != nil, reduceMotion: reduceMotion,
+            supportsCrossFade: Self.supportsCrossFade)
+        {
+        case .zoom:
+            if let sourceID, let namespace {
+                content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+            } else {
+                content
+            }
+        case .crossFade:
+            if #available(iOS 27, *) {
+                content.navigationTransition(.crossFade)
+            } else {
+                content
+            }
+        case .standard:
             content
         }
         #else
         content
         #endif
+    }
+
+    private static var supportsCrossFade: Bool {
+        if #available(iOS 27, *) { true } else { false }
     }
 }
 

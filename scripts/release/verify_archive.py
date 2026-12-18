@@ -24,8 +24,10 @@ Called by scripts/release/archive.sh after each `xcodebuild archive`, and again 
   extension, or its bundle ID (`<app>.share`), version, build number or App Group do not match
   the app;
 - the Watch complication (`OpenTodoWatch.app/PlugIns/OpenTodoWatchComplication.appex`) is
-  missing, is not a WidgetKit extension, or its bundle ID (`<Watch app>.widgets`), version
-  or build number do not match the Watch app;
+  missing, is not a WidgetKit extension, or its bundle ID (`<Watch app>.widgets`), version,
+  build number or App Group do not match the Watch app;
+- the Watch app has not the Watch's own App Group (`OpenTodoAppGroup`: the app's group plus
+  `.watch`, audit G-20), where it writes what the complications show;
 - the app has no App Group (`OpenTodoAppGroup`), or an iPhone group that does not start with
   `group.`;
 - the bundle ID is still the placeholder prefix `com.example`, or, given `--expect-bundle-id
@@ -58,8 +60,9 @@ Called by scripts/release/archive.sh after each `xcodebuild archive`, and again 
 - given the widget or Share extension's signed entitlements: it lacks the App Group, has a push
   entitlement or the app's Keychain access group (it holds no credentials), or on the Mac is not
   sandboxed or may make outgoing connections (it never uses the network);
-- given the Watch complication's signed entitlements: it has a push entitlement or a Keychain
-  access group (it shows no data and holds nothing).
+- given the Watch app's signed entitlements: they lack the Watch's App Group;
+- given the Watch complication's signed entitlements: it lacks the Watch's App Group, or has a
+  push entitlement or a Keychain access group (it holds no credentials).
 
 Prints the result of each check. Signing identifiers and hostnames stay out of the report.
 """
@@ -102,7 +105,8 @@ LABS_FILES = re.compile(r"(Labs|LabsAccess|MultiServer)\.(strings|stringsdict|lo
 TEST_MARKERS = (
     b"FakeSignInService", b"--sign-in-scenario", b"--show-sign-in", b"--ramble-available",
     b"--fixture-database-retry", b"OpenTodoResetSettings", b"OpenTodoResetQuickAddDraft",
-    b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted",
+    b"OpenTodoResetWorkCompleted", b"OpenTodoResetHomeCompleted", b"OpenTodoResetNavigation",
+    b"OpenTodoQuickAction", b"--quick-actions-fixture-count",
 )
 USER_DEFAULTS_API = "NSPrivacyAccessedAPICategoryUserDefaults"
 USER_DEFAULTS_REASON = "CA92.1"
@@ -117,6 +121,8 @@ APP_IDENTIFIER_ENTITLEMENTS = (
 APP_STORE_CONNECT_METHOD = "app-store-connect"
 PROVISIONING_PROFILE_NAME = "embedded.provisionprofile"
 WATCH_SUFFIX = ".watchkitapp"
+# The Watch's own App Group is the app's plus this (OPENTODO_WATCH_APP_GROUP, audit G-20).
+WATCH_GROUP_SUFFIX = ".watch"
 # Reverse-DNS: at least two dot-separated parts of letters, digits and hyphens.
 BUNDLE_ID_PATTERN = re.compile(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 
@@ -375,12 +381,15 @@ def check_extension(
     app_group: str | None,
     entitlements: Path | None,
     keychain_group: str,
+    holds_no_keychain: bool = False,
 ) -> None:
     """An app extension embedded in `container` (the app's or the Watch app's bundle contents):
     `PlugIns/<name>`, WP-51.
 
     `bundle_id` is the extension's expected bundle ID. `app_group` is the App Group it must
-    share with the app; `None` for an extension that needs none (the Watch complication).
+    share with its container (the Watch complication: the Watch's own, audit G-20); `None` for
+    an extension that needs none. `holds_no_keychain` fails any Keychain access group in its
+    entitlements, as does `app_group=None`.
     """
     is_mac = platform == "macos"
     extension = container / "PlugIns" / name
@@ -411,7 +420,7 @@ def check_extension(
         if app_group is not None:
             report.check(
                 bool(app_group) and info.get("OpenTodoAppGroup") == app_group,
-                f"{platform}: {label} uses the app's App Group")
+                f"{platform}: {label} uses the {container_label}'s App Group")
     check_privacy_manifest(
         report, extension_resources / "PrivacyInfo.xcprivacy", f"{platform}: {label}",
         uses_defaults=name == WIDGETS_NAME)
@@ -429,10 +438,10 @@ def check_extension(
             "register the App Group (docs/release.md, \"App Group\")")
     present = [key for key in PUSH_ENTITLEMENTS if key in values]
     report.check(not present, f"{label} has no push entitlement", ", ".join(present))
-    if app_group is None:
+    if app_group is None or holds_no_keychain:
         report.check(
             not values.get("keychain-access-groups"),
-            f"{label} has no Keychain access group", "it shows no data and holds no credentials")
+            f"{label} has no Keychain access group", "it holds no credentials")
     elif keychain_group:
         report.check(
             keychain_group not in (values.get("keychain-access-groups") or []),
@@ -545,6 +554,7 @@ def verify(
 
     if platform == "ios":
         watch = app / "Watch" / WATCH_APP_NAME
+        watch_group = f"{app_group}{WATCH_GROUP_SUFFIX}" if app_group else ""
         if report.check(watch.is_dir(), f"ios: {WATCH_APP_NAME} embedded in the app"):
             watch_info = load_plist(watch / "Info.plist")
             if report.check(watch_info is not None, "ios: Watch app Info.plist readable"):
@@ -569,16 +579,25 @@ def verify(
                 report.check(
                     watch_info.get("CFBundleVersion") == build_number,
                     "ios: Watch build number matches the requested number")
-                # The New Task complication (WP-51), embedded in the Watch app. It shows no
-                # data, so it has no App Group.
+                # The Watch's own App Group (audit G-20): the Watch app writes what the
+                # complications show there. None when the app has no group to derive it from.
+                report.check(
+                    bool(watch_group) and watch_info.get("OpenTodoAppGroup") == watch_group,
+                    "ios: Watch app has the Watch's App Group (OpenTodoAppGroup)",
+                    "OPENTODO_WATCH_APP_GROUP in Config/Base.xcconfig: the app's group plus "
+                    f"{WATCH_GROUP_SUFFIX}")
+                # The complications, Smart Stack card and New Task control (WP-51, audit G-20),
+                # embedded in the Watch app. They read the Watch's App Group and hold no
+                # credentials.
                 check_extension(
                     report, watch, platform, name=COMPLICATION_NAME, label="Watch complication",
                     kind="WidgetKit extension", extension_point=WIDGETKIT_EXTENSION_POINT,
                     container_label="Watch app", bundle_id=f"{watch_id}.widgets", version=version,
-                    build_number=build_number, app_group=None, entitlements=complication_entitlements,
-                    keychain_group="")
+                    build_number=build_number, app_group=watch_group, entitlements=complication_entitlements,
+                    keychain_group="", holds_no_keychain=True)
             check_privacy_manifest(report, watch / "PrivacyInfo.xcprivacy", "ios: Watch app", uses_defaults=True)
-            check_entitlements(report, watch_entitlements, "ios: Watch app", is_mac=False, keychain_group="")
+            check_entitlements(
+                report, watch_entitlements, "ios: Watch app", is_mac=False, keychain_group="", app_group=watch_group)
 
     return report.failures
 

@@ -17,22 +17,26 @@ import SwiftUI
 /// ``TrashScreen``.
 struct FiltersAndLabelsView: View {
     let lists: TaskLists
+    /// The Mac window's list a filter's tasks are (audit F-1); `nil` on the iPhone and iPad.
+    let window: FiltersWindowList?
     let onOpen: (TaskID) -> Void
 
-    init(lists: TaskLists, onOpen: @escaping (TaskID) -> Void) {
+    init(lists: TaskLists, window: FiltersWindowList? = nil, onOpen: @escaping (TaskID) -> Void) {
         self.lists = lists
+        self.window = window
         self.onOpen = onOpen
     }
 
     var body: some View {
         // Another account's lists start afresh: an ID open here means nothing there.
-        FiltersAndLabelsContent(lists: lists, onOpen: onOpen)
+        FiltersAndLabelsContent(lists: lists, window: window, onOpen: onOpen)
             .id(ObjectIdentifier(lists))
     }
 }
 
 private struct FiltersAndLabelsContent: View {
     let lists: TaskLists
+    let window: FiltersWindowList?
     let onOpen: (TaskID) -> Void
 
     @State private var model: FiltersAndLabelsModel
@@ -46,8 +50,9 @@ private struct FiltersAndLabelsContent: View {
     @State private var failure: StructureFailure?
     @Environment(\.locale) private var locale
 
-    init(lists: TaskLists, onOpen: @escaping (TaskID) -> Void) {
+    init(lists: TaskLists, window: FiltersWindowList?, onOpen: @escaping (TaskID) -> Void) {
         self.lists = lists
+        self.window = window
         self.onOpen = onOpen
         _model = State(initialValue: lists.filtersAndLabelsModel())
     }
@@ -103,9 +108,9 @@ private struct FiltersAndLabelsContent: View {
             FilterTaskList(
                 model: model, tasks: model.tasks(in: filter), phase: model.phase(of: filter), query: taskQuery,
                 scope: FiltersText.scope(of: filter), hidesOthersTasks: model.hidesOthersTasks(in: filter),
-                onOpen: onOpen)
+                window: window, onOpen: onOpen)
         case let .label(id):
-            LabelTaskList(model: model, labelID: id, query: taskQuery, onOpen: onOpen)
+            LabelTaskList(model: model, labelID: id, query: taskQuery, window: window, onOpen: onOpen)
                 .id(id)
         }
     }
@@ -153,6 +158,8 @@ private struct FiltersAndLabelsContent: View {
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
                             .keyboardShortcut("[", modifiers: .command)
+                            // A tooltip names a button that shows only its symbol (audit F-20).
+                            .help(Text("Back to Filters & Labels", tableName: "Filters"))
                     }
                     title
                         .font(.title2.bold())
@@ -180,6 +187,7 @@ private struct FiltersAndLabelsContent: View {
                             .labelStyle(.iconOnly)
                         }
                         .buttonStyle(.borderless)
+                        .help(Text("Clear Search", tableName: "Filters"))
                         .accessibilityIdentifier(FiltersIdentifiers.clearSearch)
                     }
                 }
@@ -217,6 +225,9 @@ private struct FiltersAndLabelsContent: View {
                     Image(systemName: "plus")
                 }
             }
+            #if os(macOS)
+            .help(Text("New Label…", tableName: "Structure"))
+            #endif
             .accessibilityIdentifier(FiltersIdentifiers.newLabel)
         } else if let label = openLabel {
             LabelActionsMenu(label: label, editor: $editor, deletion: $deletion, move: move)
@@ -431,6 +442,9 @@ private struct LabelActionsMenu: View {
         .buttonStyle(.borderless)
         .menuIndicator(.hidden)
         .fixedSize()
+        #if os(macOS)
+        .help(Text("Actions for \(label.name)", tableName: "Filters"))
+        #endif
     }
 }
 
@@ -440,12 +454,17 @@ private struct LabelActionsMenu: View {
 private struct LabelTaskList: View {
     let model: FiltersAndLabelsModel
     let query: String
+    let window: FiltersWindowList?
     let onOpen: (TaskID) -> Void
     @State private var tasks: LabelTasksModel
 
-    init(model: FiltersAndLabelsModel, labelID: LabelID, query: String, onOpen: @escaping (TaskID) -> Void) {
+    init(
+        model: FiltersAndLabelsModel, labelID: LabelID, query: String, window: FiltersWindowList?,
+        onOpen: @escaping (TaskID) -> Void
+    ) {
         self.model = model
         self.query = query
+        self.window = window
         self.onOpen = onOpen
         _tasks = State(initialValue: model.lists.labelTasksModel(labelID))
     }
@@ -467,7 +486,8 @@ private struct LabelTaskList: View {
             } else {
                 FilterTaskList(
                     model: model, tasks: tasks.tasks, phase: tasks.phase, query: query,
-                    scope: FiltersText.labelScope, hidesOthersTasks: false, openLabel: tasks.labelID, onOpen: onOpen)
+                    scope: FiltersText.labelScope, hidesOthersTasks: false, openLabel: tasks.labelID, window: window,
+                    onOpen: onOpen)
             }
         }
         .task { await tasks.run() }
@@ -484,6 +504,8 @@ private struct FilterTaskList: View {
     let hidesOthersTasks: Bool
     /// The label the page is about, which its rows leave out.
     var openLabel: LabelID?
+    /// The Mac window's list the rows are (audit F-1).
+    let window: FiltersWindowList?
     let onOpen: (TaskID) -> Void
 
     @State private var selection: Set<TaskID> = []
@@ -491,13 +513,22 @@ private struct FilterTaskList: View {
 
     private var lists: TaskLists { model.lists }
 
+    /// The rows' selection: the window's on the Mac, the page's own in a preview.
+    private var rowSelection: Set<TaskID> {
+        #if os(macOS)
+        window?.selection.wrappedValue ?? selection
+        #else
+        selection
+        #endif
+    }
+
     var body: some View {
         let shown = FiltersSearch.tasks(tasks, matching: query)
         // Without tasks the scope still shows, above "No open tasks".
         FiltersScaffold(
             lists: lists, phase: phase == .empty ? .content : phase, rowIDs: shown.map(\.id.rawValue),
             anchor: $anchor, selection: $selection,
-            commands: FilterRowCommands(open: onOpen, complete: complete(shown))
+            commands: FilterRowCommands(open: onOpen, complete: complete(shown)), window: window
         ) {
             Section {
                 if tasks.isEmpty {
@@ -519,7 +550,7 @@ private struct FilterTaskList: View {
                 ForEach(shown) { task in
                     FilterTaskRow(
                         lists: lists, task: task, labelNames: labelNames(of: task),
-                        isSelected: selection.contains(task.id),
+                        isSelected: rowSelection.contains(task.id),
                         onToggleCompletion: { await model.toggleCompletion(of: task) },
                         onOpen: { onOpen(task.id) }
                     )
@@ -539,6 +570,9 @@ private struct FilterTaskList: View {
                 .accessibilityIdentifier(FiltersIdentifiers.scope)
             }
         }
+        // The Task menu acts on the rows shown, as in every list of the window.
+        .onChange(of: shown, initial: true) { _, rows in window?.show(rows) }
+        .onDisappear { window?.show([]) }
     }
 
     private func labelNames(of task: TaskItem) -> [String] {

@@ -6,8 +6,9 @@ import SwiftUI
 
 /// Today on the Watch: one vertical list (Digital Crown scrolls it), Overdue first,
 /// then Today, then This Evening, then tasks dictated on this Watch; the freshness
-/// footer under the last group. "+" opens capture, and so does the New Task complication
-/// (WP-51, `ExtensionLink.quickAdd`). No project tree, no token entry (docs/design.md).
+/// footer under the last group. "+" opens capture, and so do the New Task complication
+/// (WP-51, `ExtensionLink.quickAdd`) and the New Task control (audit G-20,
+/// ``WatchQuickAddRequests``). No project tree, no token entry (docs/design.md).
 ///
 /// Before the first snapshot from the iPhone it says "Waiting for iPhone"; when the two
 /// apps speak different message schemas it asks to update the older one, above the
@@ -31,6 +32,8 @@ struct WatchTodayView: View {
     #endif
     /// A tapped reminder notification asks to show its task (issue #27).
     var reminders: WatchReminderRouter?
+    /// The New Task control asks to open dictation (audit G-20).
+    var quickAdd: WatchQuickAddRequests?
 
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
     @State private var isCapturing = false
@@ -110,10 +113,12 @@ struct WatchTodayView: View {
             .onOpenURL { url in
                 // The New Task complication (WP-51): straight to dictation, over Today.
                 guard ExtensionLink(url: url) == .quickAdd else { return }
-                path = []
-                // Signed out on the iPhone: the list says so, and there is nothing to add to.
-                guard model.acceptsChanges else { return }
-                beginCapture()
+                openCapture()
+            }
+            .onChange(of: quickAdd?.isPending, initial: true) { _, pending in
+                // The New Task control (audit G-20): the same as the complication.
+                guard pending == true, quickAdd?.take() == true else { return }
+                openCapture()
             }
             .sheet(isPresented: $isCapturing) {
                 WatchCaptureView(
@@ -127,6 +132,14 @@ struct WatchTodayView: View {
     private func beginCapture() {
         captureAccount = model.phoneAccount
         isCapturing = true
+    }
+
+    /// Dictation over Today, from the New Task complication or control.
+    private func openCapture() {
+        path = []
+        // Signed out on the iPhone: the list says so, and there is nothing to add to.
+        guard model.acceptsChanges else { return }
+        beginCapture()
     }
 
     var sections: some View {

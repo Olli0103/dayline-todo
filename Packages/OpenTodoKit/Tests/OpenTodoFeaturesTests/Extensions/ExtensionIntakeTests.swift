@@ -87,7 +87,7 @@ struct ExtensionIntakeTests {
         #expect(await currentValue(of: repository.task(T.labelBoxes.en))??.completedAt == command.issuedAt)
         #expect(folders.container.queuedCommands().isEmpty)
         #expect(
-            try await repository.commandSyncStateSnapshot(command.id) != .unknown,
+            await repository.commandSyncStateSnapshot(command.id) != .unknown,
             "The task's own completion carries the queued ID")
     }
 
@@ -404,7 +404,7 @@ struct ExtensionIntakeTests {
             await repository.task(T.labelBoxes.en)?.isCompleted == true,
             "Only the task: its subtask completed with it stays completed, as in the lists")
         #expect(
-            try await repository.commandSyncStateSnapshot(reopen.id) != .unknown, "The reopen carries the queued ID")
+            await repository.commandSyncStateSnapshot(reopen.id) != .unknown, "The reopen carries the queued ID")
         #expect(folders.container.queuedCommands().isEmpty)
         #expect(await app.takenInCommandIDs == [done.id, reopen.id])
 
@@ -589,7 +589,6 @@ struct SharedTodayPublisherTests {
             container: folders.container, account: SharedAccount(id: account), calendar: Fixtures.referenceCalendar, timing: waiting, now: { now },
             onChange: { reloads.increment() })
         let ahead = try #require(await currentValue(of: repository.todayAhead(days: TodayAhead.sharedDays)))
-        let buckets = ahead.buckets(now: now, calendar: Fixtures.referenceCalendar)
         await publisher.todayChanged(ahead)
         await publisher.stop()
         await publisher.todayChanged(ahead)

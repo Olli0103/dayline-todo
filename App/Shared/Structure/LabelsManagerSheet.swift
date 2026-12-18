@@ -107,6 +107,8 @@ struct LabelsManagerSheet: View {
                 .labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
+            // Symbols only: the pointer's tooltips name them (audit F-20).
+            .help(Text("Edit…", tableName: "Structure"))
             Button(role: .destructive) {
                 deletion = .label(label)
             } label: {
@@ -118,6 +120,7 @@ struct LabelsManagerSheet: View {
                 .labelStyle(.iconOnly)
             }
             .buttonStyle(.borderless)
+            .help(Text("Delete", tableName: "Structure"))
         }
         .contextMenu {
             StructureLabelMenu(label: label, editor: $editor, deletion: $deletion) { step in

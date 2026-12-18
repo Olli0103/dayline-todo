@@ -144,6 +144,10 @@ public struct TaskRowPresentation: Hashable, Sendable {
     /// The whole row for VoiceOver: title, notes preview, due, deadline, project,
     /// assignee, labels, priority, status.
     public var accessibilityLabel: String
+    /// What Voice Control users say to tap the row (audit H-3), never the whole
+    /// ``accessibilityLabel`` with its metadata: the title, and for a longer title also
+    /// its first words (``shortTitle(_:)``). An encrypted title is its placeholder.
+    public var inputLabels: [String]
     /// The name of the retry action, when a failed change can be retried.
     public var retryActionName: String?
     /// The row's named accessibility actions, in order: complete (or reopen), then
@@ -256,6 +260,27 @@ public struct TaskRowPresentation: Hashable, Sendable {
             syncStatus?.accessibilityLabel,
         ]
         accessibilityLabel = parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+        let spoken = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        inputLabels = [spoken, Self.shortTitle(spoken)].compactMap { $0 }.filter { !$0.isEmpty }
+    }
+
+    /// The most words of a title's short form for Voice Control.
+    static let maximumShortTitleWords = 3
+
+    /// The first words of `title` for Voice Control: up to ``maximumShortTitleWords``, and
+    /// only up to the end of the first clause ("Renew passport" for "Renew passport: book
+    /// an appointment"); `nil` when that is the whole title.
+    static func shortTitle(_ title: String) -> String? {
+        let clauseMarks: Set<Character> = [":", ";", ",", ".", "!", "?", "–", "—", "(", ")"]
+        var words: [Substring] = []
+        for word in title.split(whereSeparator: \.isWhitespace) {
+            words.append(word)
+            if words.count == maximumShortTitleWords || word.last.map(clauseMarks.contains) == true { break }
+        }
+        let short = words.joined(separator: " ").trimmingCharacters(
+            in: CharacterSet(charactersIn: String(clauseMarks)).union(.whitespaces))
+        let whole = title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return short.isEmpty || short == whole ? nil : short
     }
 
     /// Whether the row has a metadata line at all.

@@ -26,8 +26,7 @@ struct WatchDueText: View {
             } icon: {
                 Image(systemName: "exclamationmark.circle")
             }
-            // The same overdue colour as on iPhone (system red on the Watch's dark
-            // background).
+            // The same overdue colour as on iPhone (the dark red of `StatusPalette`).
             .foregroundStyle(StatusTint(.overdue))
         case .todayAllDay:
             Text("Today")

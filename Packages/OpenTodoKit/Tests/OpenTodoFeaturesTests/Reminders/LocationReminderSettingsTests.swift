@@ -113,6 +113,50 @@ struct LocationReminderSettingsTests {
         #expect(!settings.needsSystemSettings)
     }
 
+    /// Finding D-11: iOS asks for "Always" once per install. The model forgot at the next
+    /// launch that it had asked, so it offered Allow, which could no longer ask anything,
+    /// instead of Open Settings.
+    @Test("That Always was asked is kept on the device: the next launch still offers Open Settings")
+    func alwaysWasAskedIsKept() async {
+        let authorizer = FakeLocationAuthorizer(allowsAlways: false)
+        let store = InMemoryLocationReminderPreferencesStore()
+        let first = model(authorizer, store: store)
+        await first.setEnabled(true)
+        await first.continueFromExplanation()
+        #expect(first.needsSystemSettings)
+        #expect(store.load().alwaysWasAsked)
+
+        let next = model(authorizer, store: store)
+        await next.refresh()
+        #expect(next.status == .needsAlways(.whenInUse))
+        #expect(next.alwaysWasAsked)
+        #expect(next.needsSystemSettings, "iOS will not ask again")
+        await next.askAgain()
+        #expect(authorizer.requests == ["whenInUse", "always"], "Nothing more is asked")
+
+        // Turned off and on again: still asked.
+        await next.setEnabled(false)
+        #expect(store.load().alwaysWasAsked)
+    }
+
+    @Test("Location access reset in the system Settings: iOS may ask for Always again, so the app does too")
+    func resetAccessForgetsTheQuestion() async {
+        let authorizer = FakeLocationAuthorizer(allowsAlways: false)
+        let store = InMemoryLocationReminderPreferencesStore(.init(isEnabled: true, alwaysWasAsked: true))
+        let settings = model(authorizer, store: store)
+        await settings.refresh()
+        #expect(settings.status == .needsAlways(.notDetermined))
+        #expect(!settings.alwaysWasAsked)
+        #expect(!store.load().alwaysWasAsked)
+    }
+
+    @Test("Preferences stored before the question was kept read as not asked")
+    func olderPreferencesDecode() throws {
+        let data = Data(#"{"isEnabled":true}"#.utf8)
+        let preferences = try JSONDecoder().decode(LocationReminderPreferences.self, from: data)
+        #expect(preferences == LocationReminderPreferences(isEnabled: true, alwaysWasAsked: false))
+    }
+
     @Test("On without a question asked yet (a new install restored its settings): Allow asks again")
     func askAgain() async {
         let authorizer = FakeLocationAuthorizer()

@@ -29,8 +29,11 @@ public struct CommentPresentation: Hashable, Sendable {
     /// The comment is the signed-in account's own.
     public var isOwn: Bool
     /// What VoiceOver reads: "Reply" for a reply, the author, their role, the time, then
-    /// the text.
+    /// the text as stored. The row reads Markdown as plain text instead
+    /// (``accessibilityLabel(readingBodyAs:)``).
     public var accessibilityLabel: String
+    /// ``accessibilityLabel`` up to the text: reply, author, role and time.
+    private var accessibilityPrefix: [String]
 
     /// - Parameters:
     ///   - comment: The comment.
@@ -76,8 +79,17 @@ public struct CommentPresentation: Hashable, Sendable {
                 return comment.isEdited ? "\(when) · \(text(.commentEdited))" : when
             }
         }
-        accessibilityLabel = ([isReply ? text(.commentReply) : nil, author, role, time, body] as [String?])
-            .compactMap { $0 }.joined(separator: ", ")
+        accessibilityPrefix = ([isReply ? text(.commentReply) : nil, author, role, time] as [String?])
+            .compactMap { $0 }
+        accessibilityLabel = (accessibilityPrefix + [body]).joined(separator: ", ")
+    }
+
+    /// ``accessibilityLabel`` with `spokenBody` in place of the text: the comment's Markdown
+    /// as VoiceOver should read it, without its marks and link addresses (audit H-12).
+    /// A placeholder is read as it is.
+    public func accessibilityLabel(readingBodyAs spokenBody: String) -> String {
+        guard !isPlaceholder else { return accessibilityLabel }
+        return (accessibilityPrefix + [spokenBody]).joined(separator: ", ")
     }
 
     /// "Today, 14:02", "Yesterday, 9:15" or "Fri 13 Mar, 8:00" (with the year when it is

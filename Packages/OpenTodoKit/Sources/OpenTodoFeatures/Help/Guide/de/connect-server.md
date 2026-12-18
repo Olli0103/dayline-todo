@@ -16,7 +16,7 @@ Du brauchst zwei Dinge: die Adresse, unter der du OpenTodo im Browser öffnest, 
 2. Gib die **Serveradresse** ein, zum Beispiel `opentodo.example.com`, und wähle **Weiter**.
 3. Füge dein Token unter **API-Token** ein und wähle **Anmelden**.
 
-Dayline lädt dann eine Kopie deiner Aufgaben auf dieses Gerät. Wiederhole die Schritte auf jedem iPhone und Mac. Die Apple Watch nutzt das Konto auf deinem iPhone.
+Dayline lädt dann eine Kopie deiner Aufgaben auf dieses Gerät. Wiederhole die Schritte auf jedem iPhone, iPad und Mac. Die Apple Watch nutzt das Konto auf deinem iPhone.
 
 ## Wenn Cloudflare Access deinen Server schützt
 

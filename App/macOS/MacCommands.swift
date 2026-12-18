@@ -1,39 +1,272 @@
 #if os(macOS)
+import AppKit
 import OpenTodoFeatures
 import OpenTodoModel
 import SwiftUI
 
-/// What the menu commands can do in the key window. Each window publishes its own
-/// (`focusedSceneValue`), so commands act on that window's selection. An action that
-/// is `nil` can't be done right now and its menu item is disabled (or hidden, for
-/// features that don't exist yet).
-struct MacWindowCommands {
-    /// Quick Add in the current context; `nil` until Quick Add exists (WP-12).
-    var newTask: (() -> Void)?
-    /// Quick Add starting with Ramble; `nil` while Ramble is unavailable.
-    var newTaskWithRamble: (() -> Void)?
-    var focusSearch: () -> Void
-    var show: (SidebarItem) -> Void
-    /// View › Show Completed of the selected project (#168); `nil` (item disabled) when no
-    /// project is selected.
-    var showsCompleted: Bool?
-    var toggleShowsCompleted: () -> Void
-    var isInspectorShown: Bool
-    var toggleInspector: () -> Void
-    /// Edit › Undo and Edit › Redo.
-    var undo: MacUndoMenuState
-    /// Runs Edit › Undo or Redo on the undo stack the item names (``MacUndoMenu/perform(_:)``).
-    var performUndo: (MacUndoMenuState.Action) -> Void
-    /// Actions on the selected task; `nil` without one.
-    var selection: MacSelectionCommands?
-    /// Actions on the project selected in the sidebar; `nil` without one, and under a sheet.
-    var project: MacProjectCommands?
-    /// Retries changes that failed to sync; `nil` when there are none.
-    var retrySync: (() -> Void)?
+/// The menu bar's commands for one window (``MacCommands``). Each window keeps one and
+/// publishes it (`focusedSceneValue`), so the commands act on the key window's selection.
+///
+/// A reference, not a value of closures: a focused value is compared on every update of the
+/// window, and closures can't be compared, so every menu was built again each time. The
+/// menus read ``menu``, which changes only when what they show changes, and a command runs
+/// through ``run(_:)``, which hands it to the window. The window works the command out from
+/// its state at that moment, so nothing the menus hold goes stale.
+@MainActor
+@Observable
+final class MacWindowCommands {
+    /// What the menus show, and which of their items are enabled.
+    private(set) var menu = MacWindowMenu()
+    /// Edit › Undo and Edit › Redo of the window (``MacUndoMenuItems``); `nil` once the
+    /// window closed.
+    private(set) var undo: MacUndoMenu?
+    /// Runs a command in the window; `nil` once the window closed, so a closed window's
+    /// commands keep nothing of it alive.
+    @ObservationIgnored private var perform: (@MainActor (MacWindowCommand) -> Void)?
+    /// The selected tasks as text for the Services menu (``MacServices``); `nil` once the
+    /// window closed.
+    @ObservationIgnored private var selectionText: (@MainActor () -> String?)?
+
+    init(undo: MacUndoMenu) {
+        self.undo = undo
+    }
+
+    /// The window's state changed: the menus are told only when what they show differs,
+    /// and later commands go to `perform`. `undo` connects Edit › Undo again after
+    /// ``detach()``.
+    func update(
+        _ menu: MacWindowMenu, undo: MacUndoMenu? = nil, perform: @escaping @MainActor (MacWindowCommand) -> Void
+    ) {
+        self.perform = perform
+        if let undo, self.undo !== undo { self.undo = undo }
+        if self.menu != menu { self.menu = menu }
+    }
+
+    /// Runs `command` in the window, unless the menus show it dimmed.
+    func run(_ command: MacWindowCommand) {
+        guard menu.allows(command) else { return }
+        perform?(command)
+    }
+
+    /// What Services sends from this window is worked out by `text` when it is asked for
+    /// (audit F-20).
+    func provideServicesText(_ text: @escaping @MainActor () -> String?) {
+        selectionText = text
+    }
+
+    /// The selected tasks as text for the Services menu, worked out now; `nil` without any.
+    func servicesText() -> String? {
+        selectionText?()
+    }
+
+    /// The window closed: its commands are dimmed and do nothing.
+    func detach() {
+        perform = nil
+        selectionText = nil
+        undo = nil
+        menu = MacWindowMenu()
+    }
+}
+
+/// A command of the menu bar for the key window (``MacWindowCommands``).
+enum MacWindowCommand: Hashable {
+    /// File › New Task: Quick Add in the current context.
+    case newTask
+    /// File › New Task with Ramble….
+    case newTaskWithRamble
     /// File › New Project… (issue #320).
-    var newProject: () -> Void
+    case newProject
     /// File › Labels…: the labels sheet (issue #320).
-    var manageLabels: () -> Void
+    case manageLabels
+    /// Edit › Find….
+    case focusSearch
+    /// View › Inbox, Today, Upcoming and Completed.
+    case show(SidebarItem)
+    /// View › Show Completed of the selected project (#168).
+    case toggleShowsCompleted
+    /// File › Print… (⌘P): the list the window shows (audit F-20).
+    case print
+    /// View › Show Inspector or Hide Inspector.
+    case toggleInspector
+    /// Task › Retry Sync.
+    case retrySync
+    /// The Task menu, on the selection.
+    case task(MacTaskCommand)
+    /// The Project menu, on the project selected in the sidebar.
+    case project(MacProjectCommand)
+}
+
+/// The Task menu's commands on the selected tasks (``MacSelectionCommands``).
+enum MacTaskCommand: Hashable {
+    case toggleCompletion
+    case skip
+    case editTitle
+    case reorder(ManualOrder.Step)
+    case schedule(ScheduleOption)
+    case applyWhen(WhenChoice)
+    case pickDate
+    case move(ProjectID?)
+    case pickProject
+    case setPriority(Int)
+    case delete
+}
+
+/// The Project menu's commands on the selected project (``MacProjectCommands``).
+enum MacProjectCommand: Hashable {
+    case edit
+    case newSubproject
+    case sections
+    case move(ManualOrder.Step)
+    case archive
+    case restore
+    case delete
+}
+
+/// What the menu bar shows for the key window. An item whose command ``allows(_:)`` refuses
+/// is dimmed (or hidden, for features that don't exist yet).
+struct MacWindowMenu: Equatable {
+    /// File › New Task.
+    var offersNewTask = false
+    /// File › New Task with Ramble…, only while Ramble is available.
+    var offersRamble = false
+    /// Quick Add or one of the window's sheets is in front of the list: the commands on the
+    /// window's content are dimmed (audit F-12).
+    var isCovered = false
+    /// View › Show Completed of the selected project (#168); `nil` (dimmed) without a project.
+    var showsCompleted: Bool?
+    var isInspectorShown = false
+    /// The list has an inspector: not the Trash or the project overview (audit F-10).
+    var offersInspector = false
+    /// File › Print…: the list has tasks to print, not Reporting, the project overview or the
+    /// Trash (``MacListPrintout``).
+    var canPrint = false
+    /// The Task menu; `nil` without a selection, and under a sheet.
+    var selection: MacSelectionMenu?
+    /// The Project menu; `nil` without a selected project, and under a sheet.
+    var project: MacProjectMenu?
+    /// Changes failed to sync.
+    var canRetrySync = false
+
+    /// Whether `command` can run now.
+    func allows(_ command: MacWindowCommand) -> Bool {
+        switch command {
+        case .newTask: offersNewTask && !isCovered
+        case .newTaskWithRamble: offersRamble && !isCovered
+        case .newProject, .manageLabels, .focusSearch, .show: !isCovered
+        case .toggleShowsCompleted: showsCompleted != nil && !isCovered
+        case .toggleInspector: offersInspector && !isCovered
+        case .print: canPrint && !isCovered
+        case .retrySync: canRetrySync
+        case let .task(command): selection?.allows(command) ?? false
+        case let .project(command): project?.allows(command) ?? false
+        }
+    }
+}
+
+/// The Task menu's state for the selection: what ``MacSelectionCommands`` offers, without its
+/// actions.
+struct MacSelectionMenu: Equatable {
+    var isCompleted: Bool
+    var isSkipped: Bool
+    var canToggleCompletion: Bool
+    var canSkip: Bool
+    var canEditTitle: Bool
+    var canMoveUp: Bool
+    var canMoveDown: Bool
+    /// One task's Schedule items.
+    var offersSchedule: Bool
+    /// Several tasks' Schedule items: the When picker's quick choices.
+    var offersWhenChoices: Bool
+    var canPickDate: Bool
+    var sharedProject: SharedValue<ProjectID?>?
+    var projectOptions: [ProjectRow]
+    var priority: Int?
+    var canDelete: Bool
+
+    init(
+        isCompleted: Bool, isSkipped: Bool, canToggleCompletion: Bool, canSkip: Bool, canEditTitle: Bool,
+        canMoveUp: Bool, canMoveDown: Bool, offersSchedule: Bool, offersWhenChoices: Bool, canPickDate: Bool,
+        sharedProject: SharedValue<ProjectID?>?, projectOptions: [ProjectRow], priority: Int?, canDelete: Bool
+    ) {
+        self.isCompleted = isCompleted
+        self.isSkipped = isSkipped
+        self.canToggleCompletion = canToggleCompletion
+        self.canSkip = canSkip
+        self.canEditTitle = canEditTitle
+        self.canMoveUp = canMoveUp
+        self.canMoveDown = canMoveDown
+        self.offersSchedule = offersSchedule
+        self.offersWhenChoices = offersWhenChoices
+        self.canPickDate = canPickDate
+        self.sharedProject = sharedProject
+        self.projectOptions = projectOptions
+        self.priority = priority
+        self.canDelete = canDelete
+    }
+
+    /// What `commands` offers.
+    init(_ commands: MacSelectionCommands) {
+        self.init(
+            isCompleted: commands.isCompleted, isSkipped: commands.isSkipped,
+            canToggleCompletion: commands.canToggleCompletion, canSkip: commands.skip != nil,
+            canEditTitle: commands.editTitle != nil, canMoveUp: commands.reorder?.canMoveUp == true,
+            canMoveDown: commands.reorder?.canMoveDown == true, offersSchedule: commands.schedule != nil,
+            offersWhenChoices: commands.applyWhen != nil, canPickDate: commands.pickDate != nil,
+            sharedProject: commands.sharedProject, projectOptions: commands.projectOptions,
+            priority: commands.priority, canDelete: commands.delete != nil)
+    }
+
+    func allows(_ command: MacTaskCommand) -> Bool {
+        switch command {
+        case .toggleCompletion: canToggleCompletion
+        case .skip: canSkip
+        case .editTitle: canEditTitle
+        case .reorder(.up): canMoveUp
+        case .reorder(.down): canMoveDown
+        case .reorder: false
+        case .schedule: offersSchedule
+        case .applyWhen: offersWhenChoices
+        case .pickDate: canPickDate
+        case .move, .pickProject, .setPriority: true
+        case .delete: canDelete
+        }
+    }
+}
+
+/// The Project menu's state for the selected project: what ``MacProjectCommands`` offers.
+struct MacProjectMenu: Equatable {
+    var canEdit = false
+    var canAddSubproject = false
+    var canEditSections = false
+    var canMove = false
+    var canArchive = false
+    var canRestore = false
+    var canDelete = false
+
+    init() {}
+
+    /// What `commands` offers.
+    init(_ commands: MacProjectCommands) {
+        canEdit = commands.edit != nil
+        canAddSubproject = commands.newSubproject != nil
+        canEditSections = commands.sections != nil
+        canMove = commands.move != nil
+        canArchive = commands.archive != nil
+        canRestore = commands.restore != nil
+        canDelete = commands.delete != nil
+    }
+
+    func allows(_ command: MacProjectCommand) -> Bool {
+        switch command {
+        case .edit: canEdit
+        case .newSubproject: canAddSubproject
+        case .sections: canEditSections
+        case .move: canMove
+        case .archive: canArchive
+        case .restore: canRestore
+        case .delete: canDelete
+        }
+    }
 }
 
 /// The Task menu's and the context menu's actions on the selection: one task, or several
@@ -89,6 +322,24 @@ struct MacSelectionCommands {
     func isCurrentProject(_ projectID: ProjectID?) -> Bool {
         sharedProject.map { $0.value == projectID } ?? false
     }
+
+    /// Runs the Task menu's `command`, if offered.
+    @MainActor
+    func run(_ command: MacTaskCommand) {
+        switch command {
+        case .toggleCompletion: toggleCompletion()
+        case .skip: skip?()
+        case .editTitle: editTitle?()
+        case let .reorder(step): reorder?.move(step)
+        case let .schedule(option): schedule?(option)
+        case let .applyWhen(choice): applyWhen?(choice)
+        case .pickDate: pickDate?()
+        case let .move(projectID): move(projectID)
+        case .pickProject: pickProject()
+        case let .setPriority(level): setPriority(level)
+        case .delete: delete?()
+        }
+    }
 }
 
 /// The Project menu's actions on the project selected in the sidebar: those of its context
@@ -103,10 +354,63 @@ struct MacProjectCommands {
     /// An archived project's only action.
     var restore: (() -> Void)?
     var delete: (() -> Void)?
+
+    /// Runs the Project menu's `command`, if offered.
+    @MainActor
+    func run(_ command: MacProjectCommand) {
+        switch command {
+        case .edit: edit?()
+        case .newSubproject: newSubproject?()
+        case .sections: sections?()
+        case let .move(step): move?(step)
+        case .archive: archive?()
+        case .restore: restore?()
+        case .delete: delete?()
+        }
+    }
+}
+
+extension MacSelectionCommands {
+    /// The Task menu's items for `menu`: each runs its command in `window`, and one the
+    /// selection doesn't allow is `nil` (dimmed).
+    @MainActor
+    init(menu: MacSelectionMenu, window: MacWindowCommands) {
+        let run: @MainActor (MacTaskCommand) -> Void = { window.run(.task($0)) }
+        self.init(
+            isCompleted: menu.isCompleted, isSkipped: menu.isSkipped, canToggleCompletion: menu.canToggleCompletion,
+            sharedProject: menu.sharedProject, projectOptions: menu.projectOptions,
+            toggleCompletion: { run(.toggleCompletion) },
+            skip: menu.canSkip ? { run(.skip) } : nil,
+            editTitle: menu.canEditTitle ? { run(.editTitle) } : nil,
+            reorder: .window(window, canMoveUp: menu.canMoveUp, canMoveDown: menu.canMoveDown),
+            schedule: menu.offersSchedule ? { run(.schedule($0)) } : nil,
+            applyWhen: menu.offersWhenChoices ? { run(.applyWhen($0)) } : nil,
+            pickDate: menu.canPickDate ? { run(.pickDate) } : nil,
+            move: { run(.move($0)) },
+            pickProject: { run(.pickProject) },
+            priority: menu.priority,
+            setPriority: { run(.setPriority($0)) },
+            delete: menu.canDelete ? { run(.delete) } : nil)
+    }
+}
+
+extension MacProjectCommands {
+    /// The Project menu's items for `menu`: each runs its command through `run`.
+    @MainActor
+    init(menu: MacProjectMenu, run: @escaping @MainActor (MacProjectCommand) -> Void) {
+        self.init(
+            edit: menu.canEdit ? { run(.edit) } : nil,
+            newSubproject: menu.canAddSubproject ? { run(.newSubproject) } : nil,
+            sections: menu.canEditSections ? { run(.sections) } : nil,
+            move: menu.canMove ? { run(.move($0)) } : nil,
+            archive: menu.canArchive ? { run(.archive) } : nil,
+            restore: menu.canRestore ? { run(.restore) } : nil,
+            delete: menu.canDelete ? { run(.delete) } : nil)
+    }
 }
 
 extension FocusedValues {
-    /// The key window's commands.
+    /// The key window's commands: one reference per window (``MacWindowCommands``).
     @Entry var macWindow: MacWindowCommands?
 }
 
@@ -117,6 +421,7 @@ extension FocusedValues {
 ///   (only while Ramble is available), New Window ⇧⌘N, Quick Entry (the floating
 ///   panel, ``QuickEntryController``) and Show Quick Entry in Menu Bar (off by default).
 ///   New Project… and Labels… (issue #320) add a project and open the labels sheet.
+///   Page Setup… ⇧⌘P and Print… ⌘P print the window's list (``MacListPrinter``, audit F-20).
 /// - Edit: Undo ⌘Z and Redo ⇧⌘Z name the action ("Undo Complete"): every command is
 ///   registered with the window's `UndoManager` (``MacUndoRegistrar``), and the two
 ///   items take their titles from ``MacUndoMenu`` and act on the undo stack they name:
@@ -162,8 +467,8 @@ struct MacCommands: Commands {
             Button {
                 // Without a task window in front (all are closed, or Help is), the task is
                 // captured in Quick Entry.
-                if let newTask = window?.newTask {
-                    newTask()
+                if let window {
+                    window.run(.newTask)
                 } else {
                     quickEntry.show(from: .menu)
                 }
@@ -171,12 +476,16 @@ struct MacCommands: Commands {
                 Text("New Task", tableName: "Mac")
             }
             .keyboardShortcut("n")
+            .disabled(window.map { !$0.menu.allows(.newTask) } ?? false)
 
-            if let newTaskWithRamble = window?.newTaskWithRamble {
-                Button(action: newTaskWithRamble) {
+            if window?.menu.offersRamble == true {
+                Button {
+                    window?.run(.newTaskWithRamble)
+                } label: {
                     Text("New Task with Ramble…", tableName: "Mac")
                 }
                 .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(!allows(.newTaskWithRamble))
             }
 
             Button {
@@ -191,18 +500,18 @@ struct MacCommands: Commands {
             // Managing projects and labels (issue #320). No shortcut: ⌘N, ⌥⌘N and ⇧⌘N
             // are taken.
             Button {
-                window?.newProject()
+                window?.run(.newProject)
             } label: {
                 Text("New Project…", tableName: "Structure")
             }
-            .disabled(window == nil)
+            .disabled(!allows(.newProject))
 
             Button {
-                window?.manageLabels()
+                window?.run(.manageLabels)
             } label: {
                 Text("Labels…", tableName: "Structure")
             }
-            .disabled(window == nil)
+            .disabled(!allows(.manageLabels))
 
             Divider()
 
@@ -219,52 +528,44 @@ struct MacCommands: Commands {
             Divider()
         }
 
+        // File › Page Setup… and Print… (audit F-20): the list the window shows, laid out for
+        // paper (``MacListPrinter``), not a picture of the window.
+        CommandGroup(replacing: .printItem) {
+            Button {
+                NSApp.runPageLayout(nil)
+            } label: {
+                Text("Page Setup…", tableName: "Mac")
+            }
+            .keyboardShortcut("p", modifiers: [.command, .shift])
+
+            Button {
+                window?.run(.print)
+            } label: {
+                Text("Print…", tableName: "Mac")
+            }
+            .keyboardShortcut("p")
+            .disabled(!allows(.print))
+        }
+
         CommandGroup(replacing: .undoRedo) {
             MacUndoMenuItems()
         }
 
         CommandGroup(before: .textEditing) {
             Button {
-                window?.focusSearch()
+                window?.run(.focusSearch)
             } label: {
                 Text("Find…", tableName: "Mac")
             }
             .keyboardShortcut("f")
-            .disabled(window == nil)
+            .disabled(!allows(.focusSearch))
         }
 
         CommandGroup(before: .sidebar) {
-            Button {
-                window?.show(.inbox)
-            } label: {
-                Text("Inbox", tableName: "Mac")
-            }
-            .keyboardShortcut("1")
-            .disabled(window == nil)
-
-            Button {
-                window?.show(.today)
-            } label: {
-                Text("Today", tableName: "Mac")
-            }
-            .keyboardShortcut("2")
-            .disabled(window == nil)
-
-            Button {
-                window?.show(.upcoming)
-            } label: {
-                Text("Upcoming", tableName: "Mac")
-            }
-            .keyboardShortcut("3")
-            .disabled(window == nil)
-
-            Button {
-                window?.show(.completed)
-            } label: {
-                Text("Completed", tableName: "Mac")
-            }
-            .keyboardShortcut("4")
-            .disabled(window == nil)
+            showButton(.inbox, key: "1") { Text("Inbox", tableName: "Mac") }
+            showButton(.today, key: "2") { Text("Today", tableName: "Mac") }
+            showButton(.upcoming, key: "3") { Text("Upcoming", tableName: "Mac") }
+            showButton(.completed, key: "4") { Text("Completed", tableName: "Mac") }
 
             Divider()
 
@@ -272,35 +573,36 @@ struct MacCommands: Commands {
             // Show Completed in Reminders.
             Toggle(
                 isOn: Binding {
-                    window?.showsCompleted == true
+                    window?.menu.showsCompleted == true
                 } set: { _ in
-                    window?.toggleShowsCompleted()
+                    window?.run(.toggleShowsCompleted)
                 }
             ) {
                 Text("Show Completed", tableName: "Mac")
             }
             .keyboardShortcut("h", modifiers: [.command, .shift])
-            .disabled(window?.showsCompleted == nil)
+            .disabled(!allows(.toggleShowsCompleted))
 
             Divider()
 
             Button {
-                window?.toggleInspector()
+                window?.run(.toggleInspector)
             } label: {
-                if window?.isInspectorShown == true {
+                if window?.menu.isInspectorShown == true {
                     Text("Hide Inspector", tableName: "Mac")
                 } else {
                     Text("Show Inspector", tableName: "Mac")
                 }
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
-            .disabled(window == nil)
+            // Not where the list has no inspector, such as the Trash (audit F-10).
+            .disabled(!allows(.toggleInspector))
 
             Divider()
         }
 
         CommandMenu(Text("Task", tableName: "Mac")) {
-            let selection = window?.selection
+            let selection = taskCommands
 
             Button {
                 selection?.toggleCompletion()
@@ -389,16 +691,44 @@ struct MacCommands: Commands {
             Divider()
 
             Button {
-                window?.retrySync?()
+                window?.run(.retrySync)
             } label: {
                 Text("Retry Sync", tableName: "Mac")
             }
-            .disabled(window?.retrySync == nil)
+            .disabled(!allows(.retrySync))
         }
 
         CommandMenu(Text("Project", tableName: "Mac")) {
-            MacProjectMenuItems(project: window?.project)
+            MacProjectMenuItems(project: projectCommands)
         }
+    }
+
+    /// Whether the key window can run `command` now; `false` without a task window.
+    private func allows(_ command: MacWindowCommand) -> Bool {
+        window?.menu.allows(command) ?? false
+    }
+
+    /// View › Inbox, Today, Upcoming and Completed (⌘1–⌘4): the list, with the keyboard in it.
+    private func showButton(_ item: SidebarItem, key: KeyEquivalent, label: () -> Text) -> some View {
+        Button {
+            window?.run(.show(item))
+        } label: {
+            label()
+        }
+        .keyboardShortcut(key)
+        .disabled(!allows(.show(item)))
+    }
+
+    /// The Task menu's items for the key window's selection; `nil` without one.
+    private var taskCommands: MacSelectionCommands? {
+        guard let window, let menu = window.menu.selection else { return nil }
+        return MacSelectionCommands(menu: menu, window: window)
+    }
+
+    /// The Project menu's items for the key window's selected project; `nil` without one.
+    private var projectCommands: MacProjectCommands? {
+        guard let window, let menu = window.menu.project else { return nil }
+        return MacProjectCommands(menu: menu) { window.run(.project($0)) }
     }
 }
 
@@ -411,7 +741,7 @@ struct MacUndoMenuItems: View {
     private let responder = MacUndoMenu.responder
 
     var body: some View {
-        let undo = window?.undo ?? responder.state
+        let undo = window?.undo?.state ?? responder.state
 
         Button(undo.undoTitle) { perform(.undo) }
             .keyboardShortcut("z")
@@ -423,8 +753,8 @@ struct MacUndoMenuItems: View {
     }
 
     private func perform(_ action: MacUndoMenuState.Action) {
-        if let window {
-            window.performUndo(action)
+        if let undo = window?.undo {
+            undo.perform(action)
         } else {
             responder.perform(action)
         }

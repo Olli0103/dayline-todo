@@ -35,13 +35,21 @@ Apple failures keep a test summary and available fixture PNGs from failed iPhone
 | Topic branch or draft with code | Early Linux feedback. An open PR handles new pushes to its branch. |
 | Review-ready changes to approved features or mapped UI test suites in up to six existing files, at most three suites and 100 lines added and deleted combined (excluding `README.md` and `.md` files under `docs/`) | Full Linux tests and lint, Mac feature tests, app unit tests on both platforms and targeted UI tests on two Apple runners. |
 | Workflow YAML, Dependabot config or top-level Python and shell scripts, the test manifest or Xcode Cloud usage tooling in `scripts/ci`, optionally with Markdown docs | Linux checks workflow syntax, shell scripts, CI planner, partition, result verification and tooling tests. No Xcode or Swift build. |
-| Other review-ready code, including sign-in, sync, storage and reference images | Full Linux and Apple matrix. |
+| Other review-ready code, including sign-in, sync, storage and reference images | Full Linux and Apple matrix, including the 6.1-inch iPhone, iPad mini and Release runs. |
 
 The [CI workflow](../.github/workflows/ci.yml) decides from the diff, including both sides of renames. GitHub-hosted runners handle public contributions. Maintainers review external changes before authorising a run. Keep credentials and signing jobs out of PR workflows.
 
 The [scope planner](../scripts/ci/change_scope.py) chooses Content, CI, Quick, Focused, Full or Verified merge. For a full PR run, the **Change scope** summary also reports [candidate suites](../scripts/ci/apple_plan.py) for broader routing when available. They do not reduce coverage. A change to `docs/roadmap.md` still checks the generated page. Other docs-only changes skip that comparison. Static hosting changes validate the website directory, site name and compatibility date. The [PR test script](../scripts/ci/pr-apple.sh) checks the selected targets, suites and smoke tests against the Xcode result tree. A missing or entirely skipped selection fails the job. The [full matrix](ci/benchmark.md) runs Mac and Watch, iOS visuals and three iPhone jobs. Both plans reuse an ad-hoc signed Mac build for the app unit and UI tests.
 
-When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count. The full matrix runs Inbox drag and accent persistence as separate Xcode invocations after the editing suite on its existing build. The navigation job requires every wide sidebar test to pass on both a regular-width iPhone and an iPad. The compact test run excludes that suite.
+Full runs add three checks on fresh simulators. A verified merge relies on these from the PR's Full run. Quick and Focused runs keep their selection. [`run-apple-tests.sh`](../scripts/ci/run-apple-tests.sh) creates each simulator on iOS 27.2 and deletes it afterwards:
+
+- **Largest text** (`largest-text`, after the remaining suites): the AX5 cases of Quick Add and the task detail on a 6.1-inch iPhone 17e, the narrowest current iPhone.
+- **iPad mini** (`small-ipad`, after the editing suites): the regular-width suites, as on the wide shard's iPad Pro 13. Flows the iPad mini can't show are listed in `SMALL_IPAD_SKIPS` in [partition.py](../scripts/ci/partition.py), each with its reason.
+- **Release** (`release`, after the app snapshots): the iPhone app and its UI tests built in Release through the `OpenTodoReleaseUI` scheme, which leaves out the app's unit tests because they import the app `@testable`. `ReleaseBuildTests` checks that a first launch with the UI tests' arguments still shows the onboarding, and that the demo data opens Today, Quick Add and Settings. It runs only in Release builds. A Debug build leaves it out.
+
+Every Apple target that ships builds with warnings as errors (`SWIFT_TREAT_WARNINGS_AS_ERRORS` in `project.yml`), in Debug and Release: the app, the widgets, the share extension, the Watch app and its complication. In Full runs, the package tests on macOS fail on a warning in the package's own targets (`swift test -Xswiftc -warnings-as-errors`); the dependencies keep theirs suppressed. Linux builds without the flag for now. One of its warnings is Linux-only (the `Sendable` conformance of `ResponseProtocol` in `URLSessionResponseLimitTests.swift`) and has to be fixed and checked on Linux first. Fix a warning instead of silencing it.
+
+When a check fails, find the first failed step and compare it with a passing run. Reproduce assertion failures and add a regression test. If the evidence points to a runner or simulator interruption, retry only the failed jobs once and keep the original run linked. Investigate repeated failures. Check the executed test count. The full matrix runs Inbox drag and accent persistence as separate Xcode invocations after the editing suite on its existing build. The navigation job requires every wide sidebar test to pass on both a regular-width iPhone and an iPad, and the iPad keyboard and menu flows on the iPad as well. The compact test run excludes that suite.
 
 For a merged fork PR, main can reuse a successful public Full run only when the source and destination repositories, source branch, commit, base, merged tree and required jobs match. Changes under `.github` or `scripts/ci`, missing evidence and Focused results require fresh Full coverage for app changes. Forks cannot use private statuses.
 
@@ -80,11 +88,26 @@ XCUITest's accessibility audit runs on the fixture data in English and German.
 | Test class | Where | Checks | An issue |
 |---|---|---|---|
 | `AccessibilityAuditTests` | iPhone screens | Descriptions | Fails the test |
-| `AccessibilityVisualAuditTests` | iPhone screens | Contrast, hit regions, Dynamic Type, clipped text (German: the two text checks) | Is reported |
+| `AccessibilityVisualAuditTests` | iPhone screens | Contrast, hit regions, Dynamic Type, clipped text (German: the two text checks) | Fails the test on Settings (English and German) and the English Inbox, is reported on the others |
 | `WideAccessibilityAuditTests` | Regular width: large iPhone in landscape, iPad | All of the above | Is reported |
 | `MacAccessibilityAuditTests` | Mac window | Descriptions, contrast, hit regions | Is reported |
+| `ReleaseBuildTests` | Today with the demo data, Release build | Descriptions | Fails the test |
 
-A reported issue is written to the log and attached to the result, and the test passes. These checks also judge what the system draws, such as the tab bar and glass, and their first findings still have to be sorted. After that, pass `.required` instead of `.reported` for the screen. To let reported issues fail:
+A reported issue is written to the log and attached to the result, and the test passes. These checks also judge what the system draws, such as the tab bar and glass. Screens move from `.reported` to `.required` one at a time, once only accepted issues are left. There is no global switch.
+
+An issue that is no defect of the app is accepted through the audit's issue handler, with its reason (`AcceptedAuditIssue` in `Tests/OpenTodoUITests/AccessibilityAudit.swift`). An accepted issue names one audit type and where its element is, never a whole type. An issue without an element is never accepted. Accepted issues go to the log and the result, so they stay visible. Two are accepted on every screen:
+
+- contrast of an element that reaches past the window's edge, where the audit measures it under the scroll edge effect;
+- Dynamic Type in the bottom accessory and the Upcoming week strip. Like the tab bar, they stop growing at the largest standard size and use the large content viewer.
+
+Open findings on the reported screens (December 2026):
+
+- the contrast of secondary text on glass and in the iPad sidebar;
+- text that doesn't fully follow Dynamic Type in the task detail (Subtasks, Comments, Delete) and in the Projects list's rows;
+- the shell's hidden ⌘N and ⌘Z buttons, which the audit measures although they are hidden from accessibility;
+- the German "Aufgabe hinzufügen" in the accessory, which may be clipped.
+
+Mac findings still have to be sorted. To let reported issues fail:
 
 ```bash
 TEST_RUNNER_OPENTODO_ACCESSIBILITY_AUDIT=strict scripts/ci/xcodebuild.sh test -scheme OpenTodo -destination 'platform=iOS Simulator,name=iPhone 17' -only-testing:OpenTodoUITests/AccessibilityVisualAuditTests
@@ -92,7 +115,7 @@ TEST_RUNNER_OPENTODO_ACCESSIBILITY_AUDIT=strict scripts/ci/xcodebuild.sh test -s
 
 ## Performance
 
-The performance tests measure; they assert no budget. They are skipped unless the test runner's environment has `OPENTODO_PERFORMANCE=1`, because a number taken on a busy machine says nothing and each test launches the app several times. They run on the app's fictional `large` data set with 2,750 tasks: 250 in the Inbox and in each of ten projects.
+The performance tests measure, and on a machine with baselines they hold the app to them. They are skipped unless the test runner's environment has `OPENTODO_PERFORMANCE=1`, because a number taken on a busy machine says nothing and each test launches the app several times. They run on the app's fictional `large` data set with 2,750 tasks: 250 in the Inbox and in each of ten projects.
 
 | What | Test | Metric |
 |---|---|---|
@@ -115,6 +138,17 @@ TEST_RUNNER_OPENTODO_PERFORMANCE=1 ONLY_TESTING=OpenTodoUITests/MacPerformanceTe
 
 These runs use a Debug build, because fixture data is compiled out of Release builds. They compare one revision with another on the same machine. They are not the app's speed on a device.
 
+**Budgets** are Xcode's baselines in `OpenTodo.xcodeproj/xcshareddata/xcbaselines`, one set per Mac and Simulator. A metric that is slower than its baseline by more than its allowance fails the test, and so does a run whose measurements spread more than allowed (20 % for the launch, 30 % for Quick Add, 10 % for scrolling): run it again on a quieter machine. A faster run passes. On a Mac or Simulator without baselines the tests only measure. The first baselines are for an M1 Max Mac with the iPhone 17 Simulator, recorded while the machine was busy with other builds:
+
+| Metric | Baseline | Allowed regression |
+|---|---|---|
+| Launch to the first list (`LaunchToFirstList`) | 2.09 s | 25 % |
+| Launch to the first responsive frame (`XCTApplicationLaunchMetric`) | 5.40 s | 25 % |
+| Quick Add to its editor (`QuickAddToEditor`) | 0.075 s | 50 % |
+| Scrolling Today, the Inbox or a project (duration) | 2.58 s | 10 % |
+
+Record them again on a quiet machine, and for another Mac or Simulator: run the tests in Xcode, open the run in the Report navigator, choose Set Baseline for each metric (Edit sets the allowance), and commit the changed files. The Mac's performance tests have no baselines yet.
+
 **Release builds on a device** are measured with Instruments and your own account or a local set of fictional tasks. The app's signposts are in the subsystem `OpenTodo`, category `Performance` (`App/Shared/LaunchSignpost.swift`, `App/Shared/QuickAdd/QuickAddSignpost.swift`):
 
 - `LaunchToFirstList`, with `LaunchAccounts`, `LaunchConnect` and its parts inside it, and the event `LaunchFirstWindow`. Use the App Launch template for a cold launch, after a restart of the device, and for what happens before the app's own code runs. For a warm launch, terminate the app and open it again.
@@ -122,7 +156,7 @@ These runs use a Debug build, because fixture data is compiled out of Release bu
 - Scrolling hitches: the Animation Hitches template, in Today, the Inbox and a project with 250 tasks.
 - Idle wake-ups on the Mac: Instruments, for example the System Trace template, with the window open and nothing happening. Sync work is started by `SyncScheduler` and `LiveUpdates`. Compare a run with the network off to tell it apart from UI updates.
 
-No budgets are set yet. They follow the first measurements on real hardware. A report names the hardware class, the OS version, the build configuration, the size of the data set, the number of runs and the summary timings. Share the summary and keep raw traces private, because a trace can hold task titles.
+Budgets for devices follow the first measurements on real hardware. A report names the hardware class, the OS version, the build configuration, the size of the data set, the number of runs and the summary timings. Share the summary and keep raw traces private, because a trace can hold task titles.
 
 ## Release decisions
 

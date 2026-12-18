@@ -34,6 +34,18 @@ private func response(
     return ReminderNotificationResponse(identifier: identifier, action: action, request: request)
 }
 
+/// Show task titles, as the app's settings hold it.
+@MainActor
+private final class TitlesSwitch {
+    var isOn = false
+}
+
+/// How often the handler asked for a reschedule.
+@MainActor
+private final class Counter {
+    var count = 0
+}
+
 /// Snooze on a reminder notification (issue #336): Snooze 10 Min, Snooze 1 Hour and Tomorrow
 /// Morning schedule the notification again on this device only; opening or completing the
 /// task removes it.
@@ -44,8 +56,10 @@ struct ReminderSnoozeTests {
     private let repository = FixtureRepository(
         tasks: [reminderTask("t"), reminderTask("u"), reminderTask("done", completed: true)], now: { reminderNow })
 
+    /// Titles are on, as for the notifications below, which show "Buy milk".
     private func handler(calendar: Calendar = calendar("Europe/Berlin")) -> ReminderResponseHandler {
-        let handler = ReminderResponseHandler(center: center, now: { reminderNow }, calendar: calendar)
+        let handler = ReminderResponseHandler(
+            center: center, showsTitles: { true }, now: { reminderNow }, calendar: calendar)
         handler.follow(repository, account: owner)
         return handler
     }
@@ -113,6 +127,67 @@ struct ReminderSnoozeTests {
         _ = await handler.handle(response(.snoozeTomorrowMorning, request, snoozed: true))
         #expect(center.snoozes.map(\.fireAt) == [date("2026-12-09T08:00:00Z")])
         #expect(await repository.pendingCommands().isEmpty)
+    }
+
+    /// Finding D-2: the delivered notification was written while titles were on; Show task
+    /// titles is off when it is snoozed, so the snoozed one shows neither title nor project.
+    @Test("A snooze follows Show task titles as it is now, not as it was when the reminder was written")
+    func snoozeFollowsTitles() async throws {
+        let titles = TitlesSwitch()
+        let handler = ReminderResponseHandler(
+            center: center, showsTitles: { titles.isOn }, now: { reminderNow }, calendar: calendar("Europe/Berlin"))
+        handler.follow(repository, account: owner)
+        var request = notification()
+        request.project = .named("Errands")
+        request.due = .allDay(CalendarDay(year: 2026, month: 12, day: 8))
+
+        _ = await handler.handle(response(.snoozeTenMinutes, request))
+        let hidden = try #require(center.snoozes.first)
+        #expect(hidden.reminder.title == nil)
+        #expect(hidden.reminder.project == nil)
+        #expect(hidden.reminder.due == request.due, "The due time stays, as on every reminder without titles")
+        #expect(hidden.identifier == "opentodo.snooze.r")
+        #expect(hidden.reminder.category == request.category)
+
+        titles.isOn = true
+        _ = await handler.handle(response(.snoozeOneHour, request, snoozed: true))
+        #expect(center.snoozes.map(\.reminder) == [request], "With titles on it keeps what it showed")
+    }
+
+    /// Finding D-7: iOS keeps the 64 notifications that fire first and drops the rest, which
+    /// could be the snooze the user just asked for.
+    @Test("A snooze with 64 notifications pending makes room: the reminder that fires last goes")
+    func snoozeMakesRoom() async throws {
+        let pending = (0..<ReminderSelection.limit).map { index in
+            ReminderNotificationRequest(
+                reminderID: ReminderID("p\(index)"), taskID: "u", fireAt: reminderNow.adding(minutes: Double(index + 1)),
+                title: nil, accountID: owner)
+        }
+        center.setPending(pending.map(PendingReminderNotification.init))
+        let reschedules = Counter()
+        let handler = ReminderResponseHandler(
+            center: center, reschedule: { reschedules.count += 1 }, showsTitles: { true }, now: { reminderNow },
+            calendar: calendar("Europe/Berlin"))
+        handler.follow(repository, account: owner)
+
+        _ = await handler.handle(response(.snoozeTomorrowMorning, notification()))
+
+        #expect(center.pendingRequests == Array(pending.dropLast()))
+        #expect(center.snoozes.count == 1)
+        #expect(reschedules.count == 1, "The schedule is planned again with the snooze counted")
+
+        // Snoozed again: it replaces itself, so nothing more makes room.
+        _ = await handler.handle(response(.snoozeOneHour, notification(), snoozed: true))
+        #expect(center.pendingRequests.count == ReminderSelection.limit - 1)
+        #expect(center.snoozes.count == 1)
+    }
+
+    @Test("With room to spare, a snooze removes nothing")
+    func snoozeWithRoom() async {
+        let handler = handler()
+        _ = await handler.handle(response(.snoozeTenMinutes, notification()))
+        #expect(!center.calls.contains { $0.hasPrefix("remove") })
+        #expect(center.snoozes.count == 1)
     }
 
     @Test("A completed, deleted or unknown task, or another account's, is not snoozed")

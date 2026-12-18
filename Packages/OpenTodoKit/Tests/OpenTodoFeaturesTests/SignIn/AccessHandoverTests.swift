@@ -7,7 +7,7 @@ import Testing
 
 /// The pieces of Cloudflare's `cloudflared` token handover (issue #115, mode T), checked
 /// against what `cloudflared` does at commit `bb90f30` (`token/transfer.go`, `token/token.go`,
-/// `token/encrypt.go`; docs/research/access-system-browser.md › 1). Nothing here talks to a
+/// `token/encrypt.go`; docs/cloudflare.md, "Mode T in the app"). Nothing here talks to a
 /// network: the relay and the server are never called in tests.
 @Suite("Access handover")
 struct AccessHandoverTests {

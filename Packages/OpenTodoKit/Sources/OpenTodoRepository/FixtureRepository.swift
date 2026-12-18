@@ -856,11 +856,15 @@ public actor FixtureRepository: Repository {
         return action.id
     }
 
-    /// The occurrence action a `complete` of an open series stands for, or `nil`.
+    /// The occurrence action a `complete` of an open series stands for, or `nil`. A
+    /// completion of an occurrence the task no longer stands on is dropped, as the live
+    /// repository does (``CommandError/occurrenceMoved(_:)``, C-3).
     private func occurrenceAction(for command: Command) throws -> OccurrenceAction? {
-        guard case let .complete(id, taskID, completedAt) = command, let series = tasks[taskID], series.isRecurring,
-            !series.isCompleted, !series.isDeleted
-        else { return nil }
+        guard case let .complete(id, taskID, completedAt, _) = command else { return nil }
+        if command.missesOccurrence(of: tasks[taskID]) { throw CommandError.occurrenceMoved(taskID) }
+        guard let series = tasks[taskID], series.isRecurring, !series.isCompleted, !series.isDeleted else {
+            return nil
+        }
         guard let date = series.currentOccurrence else { throw CommandError.unsupported(taskID, .recurringCompletion) }
         return OccurrenceAction(id: id, kind: .complete, seriesID: taskID, date: date, at: completedAt)
     }

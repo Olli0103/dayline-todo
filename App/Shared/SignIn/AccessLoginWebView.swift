@@ -38,6 +38,14 @@ import WebKit
 /// **Google.** Google refuses OAuth inside embedded web views, so a navigation to
 /// Google's sign-in is stopped and the sheet explains that another method (one-time PIN,
 /// GitHub) is needed, instead of showing Google's error or hanging.
+///
+/// **Passkeys** (TF-1). A web view can't use the passkeys of a domain the app has not
+/// associated, and Dayline can't associate every self-hosted identity provider
+/// (docs/cloudflare.md, "Any identity provider"). WebKit tells the app nothing about a
+/// passkey request, so while the page shown is neither the server's, nor Cloudflare
+/// Access's team domain, nor GitHub's (``AccessLoginCoordinator/isOwnSignInPage(_:of:)``),
+/// the sheet offers to continue in the browser, where the app has that login. The page
+/// stays usable: a password works in the sheet.
 @Observable
 @MainActor
 final class AccessLoginController {
@@ -53,6 +61,24 @@ final class AccessLoginController {
     enum Notice: Hashable {
         /// The chosen identity provider refuses to sign in inside an app's web view.
         case providerRefusesWebViews
+        /// The login shows an identity provider's page, where a passkey can't be used in
+        /// this web view: the sheet offers the browser.
+        case identityProviderPage
+    }
+
+    /// Whether the sign-in has the Access login in the system browser to hand over to.
+    let offersBrowser: Bool
+
+    /// - Parameter offersBrowser: `true` where the login can go on in the system browser
+    ///   (``AccessLoginWebResult/continueInBrowser``).
+    init(offersBrowser: Bool = false) {
+        self.offersBrowser = offersBrowser
+    }
+
+    /// "Continue in Browser" on the notice: ends the login here, so the sign-in goes on in
+    /// the system browser.
+    func continueInBrowser() {
+        finish(.continueInBrowser)
     }
 
     /// The login the sheet shows; `nil` hides it.
@@ -167,8 +193,13 @@ struct AccessLoginSheet: View {
                     }
                 }
                 .safeAreaInset(edge: .top) {
-                    if controller.notice == .providerRefusesWebViews {
+                    switch controller.notice {
+                    case .providerRefusesWebViews:
                         AccessLoginProviderNotice { controller.restart() }
+                    case .identityProviderPage:
+                        AccessLoginBrowserNotice { controller.continueInBrowser() }
+                    case nil:
+                        EmptyView()
                     }
                 }
                 .navigationTitle(Text("Cloudflare Access", tableName: "SignIn"))
@@ -224,14 +255,44 @@ struct AccessLoginProviderNotice: View {
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("accessLogin.back")
         }
-        .padding()
-        .frame(maxWidth: .infinity, alignment: .leading)
-        // Floats over the login page, which scrolls under it.
-        .controlSurface(in: .rect(cornerRadius: Radius.large))
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("accessLogin.providerNotice")
+        .accessLoginNotice("accessLogin.providerNotice")
+    }
+}
+
+/// Offers the system browser while the login shows an identity provider's page, where a
+/// passkey can't be used in this web view (TF-1). The page stays usable under it.
+struct AccessLoginBrowserNotice: View {
+    let onContinue: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label {
+                Text("If this sign-in asks for a passkey, continue in your browser.", tableName: "SignIn")
+            } icon: {
+                Image(systemName: "person.badge.key")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Button(action: onContinue) {
+                Text("Continue in Browser", tableName: "SignIn")
+                    .onAccentLabel()
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("accessLogin.continueInBrowser")
+        }
+        .accessLoginNotice("accessLogin.browserNotice")
+    }
+}
+
+extension View {
+    /// A notice of the login sheet: floats over the login page, which scrolls under it.
+    fileprivate func accessLoginNotice(_ identifier: String) -> some View {
+        padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .controlSurface(in: .rect(cornerRadius: Radius.large))
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(identifier)
     }
 }
 
@@ -287,6 +348,20 @@ extension AccessLoginWebView: NSViewRepresentable {
 final class AccessLoginCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver {
     /// Google's sign-in host; Google refuses OAuth in embedded web views.
     static let refusingProviderHosts: Set<String> = ["accounts.google.com"]
+    /// Hosts whose sign-in works in this web view: GitHub's password login.
+    static let ownSignInHosts: Set<String> = ["github.com"]
+    /// Cloudflare Access's team domains (`<team>.cloudflareaccess.com`): its login page and
+    /// the one-time PIN.
+    static let accessTeamDomain = "cloudflareaccess.com"
+
+    /// `true` for a page of the login itself: the configured server, Cloudflare Access's
+    /// team domain, or GitHub. Any other page is an identity provider's, whose passkey this
+    /// web view can't use (TF-1, docs/cloudflare.md, "Any identity provider").
+    static func isOwnSignInPage(_ url: URL, of server: ServerAddress) -> Bool {
+        guard let host = url.host()?.lowercased() else { return true }
+        return host == server.url.host()?.lowercased() || ownSignInHosts.contains(host)
+            || host.hasSuffix("." + accessTeamDomain)
+    }
 
     private let request: AccessLoginController.Request
     private let controller: AccessLoginController
@@ -328,6 +403,16 @@ final class AccessLoginCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate
         guard count != restartCount else { return }
         restartCount = count
         loadLoginPage()
+    }
+
+    /// Follows the page the web view shows: offers the browser on an identity provider's
+    /// page and takes the offer back on the login's own pages. Google's notice stays until
+    /// its Back button; nothing is offered without the browser login.
+    func showPage(_ url: URL) {
+        guard !finished, controller.offersBrowser, controller.notice != .providerRefusesWebViews else { return }
+        let notice: AccessLoginController.Notice? =
+            Self.isOwnSignInPage(url, of: request.server) ? nil : .identityProviderPage
+        if controller.notice != notice { controller.notice = notice }
     }
 
     // MARK: Cookie watch
@@ -375,6 +460,12 @@ final class AccessLoginCoordinator: NSObject, WKNavigationDelegate, WKUIDelegate
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         isLoading?.wrappedValue = true
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // The main frame shows a new page (redirects included): the provider's, or the
+        // login's own again.
+        if let url = webView.url { showPage(url) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

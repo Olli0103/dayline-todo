@@ -145,14 +145,16 @@ extension NavigationState {
 public struct WideSidebarVisibility: Hashable, Sendable {
     /// The list column's least width beside an open task.
     public static let minimumListWidth: Double = 360
-    /// The inspector's usual width.
-    public static let inspectorWidth: Double = 340
+    /// The inspector's width at the usual text size.
+    public static let usualInspectorWidth: Double = 340
 
     /// What the user chose with the sidebar button or its command.
     public private(set) var prefersSidebar: Bool
     /// The window's width; `nil` before the first layout.
     private var width: Double?
     private var sidebarWidth: Double = 0
+    /// The inspector's usual width scaled with the text size.
+    private var scaledInspectorWidth = Self.usualInspectorWidth
     private var hasInspector = false
 
     public init(prefersSidebar: Bool = true) {
@@ -162,17 +164,34 @@ public struct WideSidebarVisibility: Hashable, Sendable {
     /// The sidebar is on screen.
     public var isShown: Bool { prefersSidebar && !isCrowded }
 
+    /// Whether ``isShown`` is known: with a task open it waits for the window's width. The
+    /// split view takes the columns it starts with for the user's and reports them back
+    /// once it has laid out, so it must not start with a guess.
+    public var isDecided: Bool { !hasInspector || width != nil }
+
     /// An open task leaves no room for the sidebar.
     private var isCrowded: Bool {
         guard hasInspector, let width else { return false }
-        return width < sidebarWidth + Self.minimumListWidth + Self.inspectorWidth
+        return width < sidebarWidth + Self.minimumListWidth + inspectorWidth
     }
 
-    /// - Parameter width: The window's new width; `nil` when only the sidebar's changed (the
-    ///   text size).
-    public mutating func layoutChanged(width: Double? = nil, sidebarWidth: Double) {
+    /// The inspector's width: its usual width grown with the text size (audit E-6), at most
+    /// half the window and never so wide that the list is left less than its least width. It
+    /// is never narrower than usual.
+    public var inspectorWidth: Double {
+        let preferred = max(scaledInspectorWidth, Self.usualInspectorWidth)
+        guard let width else { return Self.usualInspectorWidth }
+        return min(preferred, max(Self.usualInspectorWidth, min(width / 2, width - Self.minimumListWidth)))
+    }
+
+    /// - Parameters:
+    ///   - width: The window's new width; `nil` when only the text size changed.
+    ///   - inspectorWidth: The inspector's usual width scaled with the text size; `nil`
+    ///     keeps the last one.
+    public mutating func layoutChanged(width: Double? = nil, sidebarWidth: Double, inspectorWidth: Double? = nil) {
         if let width { self.width = width }
         self.sidebarWidth = sidebarWidth
+        if let inspectorWidth { scaledInspectorWidth = inspectorWidth }
     }
 
     public mutating func inspectorChanged(isShown: Bool) {

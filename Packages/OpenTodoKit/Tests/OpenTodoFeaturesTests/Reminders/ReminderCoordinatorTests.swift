@@ -70,13 +70,45 @@ struct ReminderCoordinatorTests {
         #expect(changes == [ReminderPreferences(isEnabled: false, showsTitles: true)])
     }
 
-    @Test("UserDefaults store: defaults when nothing is stored, then what was saved")
+    /// A new install shows titles (TestFlight feedback TF-2b): iOS and macOS hide a
+    /// notification's preview on a locked device by themselves ("Show Previews: When
+    /// Unlocked"). Reminders stay off until the user turns them on.
+    @Test("UserDefaults store: a new install shows titles, then what was saved")
     func userDefaultsStore() throws {
-        let defaults = try #require(UserDefaults(suiteName: "reminder-tests-\(UUID().uuidString)"))
-        let store = UserDefaultsReminderPreferencesStore(defaults: defaults)
-        #expect(store.load() == ReminderPreferences())
-        store.save(ReminderPreferences(isEnabled: true, showsTitles: true))
-        #expect(store.load() == ReminderPreferences(isEnabled: true, showsTitles: true))
+        try withDefaults { defaults in
+            let store = UserDefaultsReminderPreferencesStore(defaults: defaults)
+            #expect(store.load() == ReminderPreferences(isEnabled: false, showsTitles: true))
+            store.save(ReminderPreferences(isEnabled: true, showsTitles: false))
+            #expect(store.load() == ReminderPreferences(isEnabled: true, showsTitles: false))
+        }
+    }
+
+    /// An install that was used before (its onboarding is finished) and never changed the
+    /// switch keeps what it had: titles off.
+    @Test("UserDefaults store: an install used before keeps titles off")
+    func existingInstallKeepsTitlesOff() throws {
+        try withDefaults { defaults in
+            defaults.set(true, forKey: UserDefaultsOnboardingStorage.completedKey)
+            #expect(UserDefaultsReminderPreferencesStore(defaults: defaults).load() == ReminderPreferences())
+        }
+    }
+
+    /// The default is decided once, at the first launch, and kept: finishing the
+    /// onboarding afterwards does not turn titles off again.
+    @Test("UserDefaults store: the first launch's default is kept")
+    func firstDefaultIsKept() throws {
+        try withDefaults { defaults in
+            #expect(UserDefaultsReminderPreferencesStore(defaults: defaults).load().showsTitles)
+            defaults.set(true, forKey: UserDefaultsOnboardingStorage.completedKey)
+            #expect(UserDefaultsReminderPreferencesStore(defaults: defaults).load().showsTitles)
+        }
+    }
+
+    private func withDefaults(_ body: (UserDefaults) throws -> Void) throws {
+        let name = "reminder-tests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        try body(defaults)
     }
 
     // MARK: - Coordinator
@@ -303,6 +335,96 @@ struct ReminderCoordinatorTests {
         await coordinator.waitUntilIdle()
         let adds = center.calls.dropFirst(after.count).filter { $0.hasPrefix("add ") }
         #expect(adds.sorted() == ["add 1", "add 2"])
+    }
+
+    /// Finding D-2: a snoozed notification is not one of the reminders the plan writes, so
+    /// turning titles off left its title and project on the lock screen until it fired.
+    @Test("Turning titles off writes a pending snoozed notification again without its title and project")
+    func titlesOffHideSnoozedTitles() async throws {
+        let center = FakeNotificationCenter()
+        let settings = ReminderSettingsModel(
+            store: InMemoryReminderPreferencesStore(ReminderPreferences(isEnabled: true, showsTitles: true)),
+            center: center)
+        let coordinator = ReminderCoordinator(
+            scheduler: ReminderScheduler(center: center, now: { reminderNow }), settings: settings)
+        coordinator.follow(FakeReminderSource(snapshot("t", [("a", 5)])))
+        await coordinator.waitUntilIdle()
+        let titled = SnoozedReminderRequest(
+            reminder: ReminderNotificationRequest(
+                reminderID: "old", taskID: "t", fireAt: reminderNow.adding(minutes: -5), title: "Buy milk",
+                due: .allDay(CalendarDay(year: 2026, month: 12, day: 8)), project: .named("Errands")),
+            fireAt: reminderNow.adding(minutes: 10))
+        await center.addSnooze(titled)
+        #expect(center.pendingRequests.first?.title == "Task t")
+
+        settings.setShowsTitles(false)
+        await coordinator.waitUntilIdle()
+
+        var hidden = titled
+        hidden.reminder.title = nil
+        hidden.reminder.project = nil
+        #expect(center.snoozes == [hidden], "Same identifier, time, task, due and buttons; no title or project")
+        #expect(center.pendingRequests.first?.title == nil)
+
+        // Nothing to hide any more: the next replan leaves it alone.
+        let before = center.calls
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(!center.calls.dropFirst(before.count).contains { $0.hasPrefix("addSnooze") })
+    }
+
+    /// Finding D-7: iOS keeps the 64 notifications that fire first and drops the rest, so a
+    /// full schedule of reminders pushed a snoozed notification out.
+    @Test("Pending snoozed notifications count against the system's limit; a delivered one frees its slot")
+    func snoozesCountAgainstTheLimit() async {
+        let center = FakeNotificationCenter()
+        let settings = ReminderSettingsModel(
+            store: InMemoryReminderPreferencesStore(ReminderPreferences(isEnabled: true)), center: center)
+        let coordinator = ReminderCoordinator(
+            scheduler: ReminderScheduler(center: center, now: { reminderNow }, limit: 3), settings: settings)
+        coordinator.follow(FakeReminderSource(snapshot("t", [("a", 5), ("b", 6), ("c", 7), ("d", 8)])))
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.reminderID) == ["a", "b", "c"])
+
+        let snooze = SnoozedReminderRequest(
+            reminder: ReminderNotificationRequest(
+                reminderID: "old", taskID: "t", fireAt: reminderNow.adding(minutes: -5), title: nil),
+            fireAt: reminderNow.adding(minutes: 60))
+        await center.addSnooze(snooze)
+        await coordinator.rescheduleNow(reconcileSince: .now)
+        #expect(center.pendingRequests.map(\.reminderID) == ["a", "b"], "The reminder that fires last makes room")
+        #expect(center.snoozes == [snooze])
+
+        center.deliver(snooze)
+        coordinator.appBecameActive()
+        await coordinator.waitUntilIdle()
+        #expect(center.pendingRequests.map(\.reminderID) == ["a", "b", "c"], "The delivered snooze freed its slot")
+    }
+
+    @Test("A snoozed notification the coordinator removes as stale frees its slot in the same plan")
+    func staleSnoozeFreesItsSlot() async {
+        let center = FakeNotificationCenter()
+        let settings = ReminderSettingsModel(
+            store: InMemoryReminderPreferencesStore(ReminderPreferences(isEnabled: true)), center: center)
+        let coordinator = ReminderCoordinator(
+            scheduler: ReminderScheduler(center: center, now: { reminderNow }, limit: 2), settings: settings)
+        let source = FakeReminderSource(snapshot("t", [("a", 5), ("b", 6)]))
+        coordinator.follow(source)
+        await coordinator.waitUntilIdle()
+        let snooze = SnoozedReminderRequest(
+            reminder: ReminderNotificationRequest(
+                reminderID: "old", taskID: "gone", fireAt: reminderNow.adding(minutes: -5), title: nil),
+            fireAt: reminderNow.adding(minutes: 60))
+        await center.addSnooze(snooze)
+        await coordinator.rescheduleNow(reconcileSince: .now)
+        #expect(center.pendingRequests.map(\.reminderID) == ["a"])
+
+        // The snoozed task is gone: the snooze is removed, and "b" takes its slot again.
+        source.set(snapshot("t", [("a", 5), ("b", 6)]))
+        source.closeForSnooze("gone")
+        await coordinator.rescheduleNow()
+        #expect(center.snoozes.isEmpty)
+        #expect(center.pendingRequests.map(\.reminderID) == ["a", "b"])
     }
 
     @Test("Switching accounts while reading discards the old schedule")
