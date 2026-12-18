@@ -68,8 +68,7 @@ int main(int argc, char **argv) {
         id device = [[context defaultDeviceSetWithError:&error] devicesByUDID][udid];
         if (![device respondsToSelector:@selector(setHardwareKeyboardEnabled:keyboardType:error:)])
             return fail(error.localizedDescription ?: @"Simulator unavailable");
-        id client = [[clientClass alloc] initWithDevice:device error:&error];
-        if (!client) return fail(error.localizedDescription ?: @"Cannot open simulator input");
+        NSLog(@"iPad keyboard ready on %@", udid);
 
         // USB keyboard usages. Accept only the six navigation keys used by the tests.
         NSDictionary *keys = @{@"down": @81, @"up": @82, @"right": @79, @"left": @80, @"space": @44, @"escape": @41};
@@ -89,7 +88,14 @@ int main(int argc, char **argv) {
             // XCTest can have detached the keyboard during the preceding text edit.
             if (![device setHardwareKeyboardEnabled:YES keyboardType:40 error:&error])
                 return fail(error.localizedDescription ?: @"Cannot connect keyboard");
-            usleep(300000); // Allow iPadOS to register the keyboard before key down.
+            // Bind after XCTest has configured the simulator keyboard. A client
+            // opened before xcodebuild can predate the current input session.
+            id client = [[clientClass alloc] initWithDevice:device error:&error];
+            if (!client) return fail(error.localizedDescription ?: @"Cannot open simulator input");
+            // Prime the connection with unmodified left Shift, like typeShortcut.
+            // Never resend the navigation key, even if the UI does not respond.
+            if (!press(client, message, 225)) return fail(@"Cannot prime simulator input");
+            NSLog(@"Sending %@ on %@", key, udid);
             if (!press(client, message, usage.unsignedIntValue) || unlink(file.fileSystemRepresentation))
                 return fail([@"Cannot deliver " stringByAppendingString:key]);
         }
