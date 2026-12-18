@@ -244,6 +244,18 @@ public struct SharedContainer: Hashable, Sendable {
         try? FileManager.default.removeItem(at: queueFile(id))
     }
 
+    /// Intake may have suspended after reading the queue. An ID alone does not
+    /// authorize deleting a replacement from another account or a revised draft.
+    package func removeCommand(ifMatching original: ExtensionCommand) {
+        guard original.id.isWellFormed else { return }
+        let file = queueFile(original.id)
+        try? withQueueLock {
+            let current = try ExtensionCoder.decode(ExtensionCommand.self, from: Data(contentsOf: file))
+            guard current == original else { return }
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
     /// Removes every queued command (sign-out: nothing is kept for a later account).
     public func removeAllCommands() {
         try? FileManager.default.removeItem(at: queueFolder)

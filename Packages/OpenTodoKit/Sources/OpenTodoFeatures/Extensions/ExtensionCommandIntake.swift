@@ -172,25 +172,27 @@ public actor ExtensionCommandIntake {
             // Signed out (or switched) while this intake ran: nothing more, not even another
             // account's command is touched (audit 1).
             guard !container.isRetired(accountID) else { return }
-            if ledger.contains(command.id) {
-                // Only once the ledger on disk knows it (a write that failed before): the
-                // sign-out question finds every save in the queue or in that file (audit 1).
-                if persistLedger() { container.removeCommand(command.id) }
-                report.alreadyTakenIn.append(command.id)
-                continue
-            }
             guard command.accountID == accountID else {
                 if !hasReadShownAccount {
                     shownAccount = container.readState()?.account?.id
                     hasReadShownAccount = true
                 }
                 if container.isRetired(command.accountID) || shownAccount == accountID {
-                    container.removeCommand(command.id)
+                    container.removeCommand(ifMatching: command)
                     report.dropped.append(command.id)
                 }
                 continue
             }
-            switch await perform(command) {
+            if ledger.contains(command.id) {
+                // Only once the ledger on disk knows it (a write that failed before): the
+                // sign-out question finds every save in the queue or in that file (audit 1).
+                if persistLedger() { container.removeCommand(ifMatching: command) }
+                report.alreadyTakenIn.append(command.id)
+                continue
+            }
+            let outcome = await perform(command)
+            guard !container.isRetired(accountID) else { return }
+            switch outcome {
             case .needsEditing:
                 // Never discard an older share as refused or block unrelated saves.
                 if shareForReview == nil { shareForReview = command }
@@ -199,15 +201,15 @@ public actor ExtensionCommandIntake {
                 // No suspension from here to the removal: the ledger is on disk before the
                 // file goes, and the file stays when it could not be written.
                 ledger.record(command.id, at: now())
-                if persistLedger() { container.removeCommand(command.id) }
+                if persistLedger() { container.removeCommand(ifMatching: command) }
                 report.stored.append(command.id)
             case .nothingToDo:
                 ledger.record(command.id, at: now())
-                if persistLedger() { container.removeCommand(command.id) }
+                if persistLedger() { container.removeCommand(ifMatching: command) }
                 report.alreadyTakenIn.append(command.id)
             case .refused:
                 if ledger.forgetPlan(command.id) { persistLedger() }
-                container.removeCommand(command.id)
+                container.removeCommand(ifMatching: command)
                 report.dropped.append(command.id)
             case .partiallyStored:
                 // The task's own completion is stored, in order with the commands after it;
@@ -314,6 +316,7 @@ public actor ExtensionCommandIntake {
             // One write: stored whole or not at all.
             switch await write(own) {
             case .stored: return .stored
+            case .superseded: return .nothingToDo
             case .refused: return .refused
             case .failed: return .notStored
             }
@@ -341,6 +344,12 @@ public actor ExtensionCommandIntake {
     /// Writes `plan` to the ledger, then carries it out; nothing is changed when the ledger
     /// cannot be written.
     private func start(_ plan: ExtensionCompletionPlan, resuming: Bool = false) async -> Outcome {
+        var plan = plan
+        do {
+            plan.revisions = try await repository.completionRevisions(of: plan.completions.map(\.taskID))
+        } catch {
+            return .notStored
+        }
         let before = ledger
         ledger.setPlan(plan)
         guard persistLedger() else {
@@ -380,7 +389,8 @@ public actor ExtensionCommandIntake {
                 }
             }
             if !plan.isSettled(own.id) {
-                switch await write(own) {
+                switch await write(own, expected: plan.revisions?[own.taskID]) {
+                case .superseded: return .nothingToDo
                 case .stored: wrote = true
                 case .refused: return .refused
                 case .failed: return .notStored
@@ -425,11 +435,13 @@ public actor ExtensionCommandIntake {
                     continue
                 }
             }
-            switch await write(completion) {
+            let result = await write(completion, expected: plan.revisions?[completion.taskID])
+            guard !Task.isCancelled, !container.isRetired(accountID) else { return .notStored }
+            switch result {
             case .stored:
                 wrote = true
                 plan.settle(completion.id)
-            case .refused: plan.settle(completion.id)
+            case .refused, .superseded: plan.settle(completion.id)
             case .failed: failed = true
             }
         }
@@ -453,15 +465,23 @@ public actor ExtensionCommandIntake {
 
     private enum Write {
         case stored
+        case superseded
         /// Refused by this client for good (``CommandError``).
         case refused
         /// Could not be stored now.
         case failed
     }
 
-    private func write(_ command: Command) async -> Write {
+    private func write(_ command: Command, expected: CompletionRevision? = nil) async -> Write {
+        guard !Task.isCancelled, !container.isRetired(accountID) else { return .failed }
         do {
-            try await repository.perform(command)
+            if let expected {
+                guard try await repository.performCompletion(command, ifUnchangedSince: expected) else {
+                    return .superseded
+                }
+            } else {
+                try await repository.perform(command)
+            }
             return .stored
         } catch is CommandError {
             return .refused
@@ -618,8 +638,10 @@ struct ExtensionCommandLedger: Hashable, Sendable, Codable {
         let data: Data
         do {
             data = try Data(contentsOf: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            return .missing
         } catch {
-            return FileManager.default.fileExists(atPath: file.path) ? .unreadable : .missing
+            return .unreadable
         }
         guard let ledger = try? JSONDecoder().decode(ExtensionCommandLedger.self, from: data) else { return .damaged }
         return .loaded(ledger)
@@ -651,6 +673,9 @@ struct ExtensionCompletionPlan: Hashable, Sendable, Codable {
     /// command is exact: its task, time and, for a series, occurrence
     /// (``Command/missesOccurrence(of:)``).
     private(set) var completions: [Command]
+    /// A later completion and reopen leaves the same open row but a different revision.
+    /// Older plans have only command IDs and occurrence checks.
+    var revisions: [TaskID: CompletionRevision]?
     /// The completions stored, or settled otherwise: found stored, refused by this client, or
     /// no longer to do.
     private(set) var settled: Set<CommandID> = []

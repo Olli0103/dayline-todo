@@ -72,10 +72,28 @@ struct LiveExtensionIntakeTests {
         #expect(container.queuedCommands().isEmpty)
     }
 
+    @Test("Local completion edits supersede the plan before sync", arguments: StoreKind.allCases)
+    func pendingReopen(kind: StoreKind) async throws {
+        let now = Fixtures.referenceDate
+        let child = TaskItem(id: "child", title: "Check the meter", createdAt: now)
+        let h = try await Harness(kind, tasks: [child])
+        let plan = Command.complete(child, at: now)
+        let revisions = try await h.repository.completionRevisions(of: [child.id])
+        let expected = try #require(revisions[child.id])
+        try await h.repository.perform(.complete(child, at: now.addingTimeInterval(1)))
+        let completed = try #require(try await h.task(child.id))
+        let reopen = try #require(Command.uncomplete(completed))
+        try await h.repository.perform(reopen)
+        let applied = try await h.repository.performCompletion(plan, ifUnchangedSince: expected)
+        #expect(!applied)
+        #expect(try await h.task(child.id)?.isCompleted == false)
+        #expect(try await h.repository.commandSyncStateSnapshot(plan.id) == .unknown)
+    }
+
     @Test(
         "Stopped between the subtasks and synced meanwhile: a relaunch sends each completion once (audit 4)",
-        .timeLimit(.minutes(1)), arguments: StoreKind.allCases)
-    func resumesAfterStop(kind: StoreKind) async throws {
+        .timeLimit(.minutes(1)), arguments: StoreKind.allCases, [false, true])
+    func resumesAfterStop(kind: StoreKind, reopened: Bool) async throws {
         let now = Fixtures.referenceDate
         let parent = TaskItem(
             id: "open-task", title: "Call the plumber", due: .allDay(CalendarDay(now, in: Fixtures.referenceCalendar)),
@@ -96,17 +114,29 @@ struct LiveExtensionIntakeTests {
 
         // The app is ended while it takes the completion in, before child-b's write...
         let gate = HeldWrites(before: "child-b")
-        _ = Task {
+        let running = Task {
             await ExtensionCommandIntake(
                 container: container, accountID: account, repository: HeldRepository(base: h.repository, gate: gate),
                 ledgerFile: ledger, now: { now }
             ).takeIn()
         }
         await gate.reached()
+        running.cancel()
+        await gate.release()
+        _ = await running.value
         // ...after what it stored was sent: the outbox no longer knows those commands.
         await h.repository.flush()
         #expect(ops(h.server, parent.id, "completed_at").count == 1)
         #expect(ops(h.server, "child-a", "completed_at").count == 1)
+
+        if reopened {
+            try await h.repository.perform(.complete(children[1], at: now.addingTimeInterval(1)))
+            await h.repository.flush()
+            let completed = try #require(try await h.task("child-b"))
+            let reopen = try #require(Command.uncomplete(completed))
+            try await h.repository.perform(reopen)
+            await h.repository.flush()
+        }
 
         let relaunched = LiveRepository(
             store: h.store, client: h.client, clock: h.clock.clock, calendar: Fixtures.referenceCalendar,
@@ -114,17 +144,18 @@ struct LiveExtensionIntakeTests {
         let report = await ExtensionCommandIntake(
             container: container, accountID: account, repository: relaunched, ledgerFile: ledger, now: { now }
         ).takeIn()
-        #expect(report.stored == [completion.id])
+        #expect((reopened ? report.alreadyTakenIn : report.stored) == [completion.id])
         await relaunched.flush()
         for id in [parent.id, "child-a", "child-b"] as [TaskID] {
-            #expect(ops(h.server, id, "completed_at").count == 1, "\(id) sent once")
-            #expect(try await h.task(id)?.isCompleted == true)
+            let manuallyReopened = reopened && id == "child-b"
+            #expect(ops(h.server, id, "completed_at").count == (manuallyReopened ? 2 : 1))
+            #expect(try await h.task(id)?.isCompleted == !manuallyReopened)
         }
         #expect(container.queuedCommands().isEmpty)
     }
 }
 
-/// Holds the write of one task for good: the app was ended just before it.
+/// Pauses a write until the test cancels the intake, simulating a process exit.
 private actor HeldWrites {
     private let task: TaskID
     private var hasArrival = false
@@ -143,6 +174,11 @@ private actor HeldWrites {
         await withCheckedContinuation { held.append($0) }
     }
 
+    func release() {
+        for writer in held { writer.resume() }
+        held.removeAll()
+    }
+
     func reached() async {
         guard !hasArrival else { return }
         await withCheckedContinuation { watchers.append($0) }
@@ -154,8 +190,13 @@ private struct HeldRepository: Repository {
     let base: LiveRepository
     let gate: HeldWrites
 
+    func completionRevisions(of ids: [TaskID]) async throws -> [TaskID: CompletionRevision] {
+        try await base.completionRevisions(of: ids)
+    }
+
     func perform(_ command: Command) async throws -> CommandID {
         await gate.pass(command)
+        try Task.checkCancellation()
         return try await base.perform(command)
     }
 

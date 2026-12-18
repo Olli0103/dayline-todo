@@ -24,22 +24,22 @@ private struct Folders {
         ledger = root.appendingPathComponent("Account/Extensions/intake-ledger.json")
     }
 
-    /// Whether the ledger's folder takes new files: a folder that does not is a ledger that
-    /// cannot be written (a full disk, a protected folder).
-    func ledgerIsWritable(_ writable: Bool) throws {
-        let folder = ledger.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes([.posixPermissions: writable ? 0o755 : 0o555], ofItemAtPath: folder.path)
+    /// A directory in the file's place blocks reads and atomic writes even as root in CI.
+    private var backup: URL { root.appendingPathComponent("saved-ledger") }
+
+    func blockLedger() throws {
+        let files = FileManager.default
+        if files.fileExists(atPath: ledger.path) { try files.moveItem(at: ledger, to: backup) }
+        try files.createDirectory(at: ledger, withIntermediateDirectories: true)
     }
 
-    /// Whether the ledger file can be read (a file that exists but cannot be read now).
-    func ledgerIsReadable(_ readable: Bool) throws {
-        try FileManager.default.setAttributes([.posixPermissions: readable ? 0o644 : 0o000], ofItemAtPath: ledger.path)
+    func restoreLedger() throws {
+        let files = FileManager.default
+        try files.removeItem(at: ledger)
+        if files.fileExists(atPath: backup.path) { try files.moveItem(at: backup, to: ledger) }
     }
 
     func cleanUp() {
-        try? ledgerIsWritable(true)
-        try? ledgerIsReadable(true)
         try? FileManager.default.removeItem(at: root)
     }
 }
@@ -77,18 +77,18 @@ private func writes(of task: TaskID, in repository: FixtureRepository) async -> 
     await repository.pendingCommands().filter { $0.taskID == task }.count
 }
 
-/// The app stops (is ended by the system) while it takes in a widget's completion: the
-/// intake is held for good before the write of `task`, and never comes back.
-private func stoppedIntake(_ folders: Folders, _ base: FixtureRepository, before task: TaskID) async
-    -> Task<ExtensionIntakeReport, Never>
-{
+/// Stop before the target write and release the suspended test task without
+/// persisting progress. The next intake sees just the pre-crash ledger.
+private func stoppedIntake(_ folders: Folders, _ base: FixtureRepository, before task: TaskID) async {
     let gate = WriteGate()
     let stopping = FailingWritesRepository(
-        base: base, beforeWrite: { if $0.taskID == task { await gate.pass() } }, fails: { _ in false })
+        base: base, beforeWrite: { if $0.taskID == task { await gate.pass() } }, fails: { _ in Task.isCancelled })
     let app = intake(folders, stopping)
     let running = Task { await app.takeIn() }
     await gate.reached()
-    return running
+    running.cancel()
+    await gate.open()
+    _ = await running.value
 }
 
 /// Audit 4 (A2): a widget's completion of a task with subtasks is planned on disk before the
@@ -106,7 +106,7 @@ struct ExtensionIntakeRecoveryTests {
         let command = completion()
         try folders.container.enqueue(command)
 
-        _ = await stoppedIntake(folders, base, before: stoppedBefore)
+        await stoppedIntake(folders, base, before: stoppedBefore)
         #expect(await base.task(parentID)?.completedAt == command.issuedAt)
         #expect(await base.task(stoppedBefore)?.isCompleted == false)
         // Not taken in yet (audit 1): the sign-out question counts it in the queue.
@@ -138,7 +138,7 @@ struct ExtensionIntakeRecoveryTests {
         let base = await makeRepository()
         let command = completion()
         try folders.container.enqueue(command)
-        _ = await stoppedIntake(folders, base, before: "child-b")
+        await stoppedIntake(folders, base, before: "child-b")
 
         // Before the intake runs again, the user reopens child-a and adds a subtask.
         let childA = try #require(await base.pendingCommands().first { $0.taskID == "child-a" })
@@ -163,7 +163,7 @@ struct ExtensionIntakeRecoveryTests {
         let base = await makeRepository()
         let command = completion()
         try folders.container.enqueue(command)
-        _ = await stoppedIntake(folders, base, before: "child-a")
+        await stoppedIntake(folders, base, before: "child-a")
         await base.setKeepsOpenSubtasks(true)
 
         let report = await intake(folders, base).takeIn()
@@ -196,16 +196,15 @@ struct ExtensionIntakeRecoveryTests {
         let base = await makeRepository()
         let command = completion()
         try folders.container.enqueue(command)
-        try folders.ledgerIsWritable(false)
-
         let app = intake(folders, base)
+        try folders.blockLedger()
         let blocked = await app.takeIn()
         #expect(blocked.stoppedEarly)
         #expect(!blocked.hasChanges)
         #expect(await base.pendingCommands().isEmpty, "Not even the task's own completion")
         #expect(folders.container.queuedCommands().map(\.id) == [command.id])
 
-        try folders.ledgerIsWritable(true)
+        try folders.restoreLedger()
         #expect(await app.takeIn().stored == [command.id])
         for task in [parentID, "child-a", "child-b"] as [TaskID] {
             #expect(await base.task(task)?.completedAt == command.issuedAt)
@@ -227,14 +226,14 @@ struct ExtensionIntakeRecoveryTests {
         // The plan is on disk by the first write; from then on the ledger cannot be written.
         let breaking = FailingWritesRepository(
             base: base,
-            beforeWrite: { if $0.taskID == parentID { try? folders.ledgerIsWritable(false) } },
+            beforeWrite: { if $0.taskID == parentID { try? folders.blockLedger() } },
             fails: { failing.contains($0.taskID) })
         let first = await intake(folders, breaking).takeIn()
         #expect(first.hasChanges)
         #expect(folders.container.queuedCommands().map(\.id) == [command.id], "Kept: the ledger does not know it")
 
         // The app starts again; the ledger can be written, the subtask too.
-        try folders.ledgerIsWritable(true)
+        try folders.restoreLedger()
         failing.clear()
         let report = await intake(folders, base).takeIn()
         if subtaskFails {
@@ -264,14 +263,14 @@ struct ExtensionIntakeRecoveryTests {
 
         // The app starts again while the ledger cannot be read (data protection, an I/O error).
         failing.clear()
-        try folders.ledgerIsReadable(false)
+        try folders.blockLedger()
         let app = intake(folders, base)
         let waiting = await app.takeIn()
         #expect(waiting.stoppedEarly)
         #expect(!waiting.hasChanges)
         #expect(await base.task("child-b")?.isCompleted == false)
         #expect(folders.container.queuedCommands().map(\.id) == [command.id])
-        try folders.ledgerIsReadable(true)
+        try folders.restoreLedger()
         #expect(try Data(contentsOf: folders.ledger) == onDisk, "Not overwritten")
 
         #expect(await app.takeIn().stored == [command.id])
@@ -368,6 +367,54 @@ struct ExtensionIntakeRecoveryTests {
         #expect(reportB.stored == [forB.id])
         #expect(await b.task(parentID)?.isCompleted == true)
         #expect(await a.task(parentID)?.isCompleted == false, "Never on A")
+    }
+
+    @Test("A ledger entry never consumes the next account's command with the same ID")
+    func reusedID() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let app = intake(folders, await makeRepository())
+        var command = completion(T.buyMilk.en)
+        try folders.container.enqueue(command)
+        #expect(await app.takeIn().stored == [command.id])
+        command.accountID = "account-b"
+        try folders.container.writeState(showing(command.accountID))
+        try folders.container.enqueue(command)
+        #expect(await app.takeIn() == ExtensionIntakeReport())
+        #expect(folders.container.queuedCommands() == [command])
+    }
+
+    @Test("An in-flight intake leaves a replacement from another account under the same ID")
+    func replacedDuringWrite() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let command = completion(T.buyMilk.en)
+        try folders.container.enqueue(command)
+        let replacement = ExtensionCommand(
+            id: command.id, accountID: "account-b", action: .complete(parentID), issuedAt: now, source: .widget)
+        let swapping = FailingWritesRepository(
+            base: await makeRepository(),
+            beforeWrite: { _ in try? folders.container.enqueue(replacement) }, fails: { _ in false })
+        #expect(await intake(folders, swapping).takeIn().stored == [command.id])
+        #expect(folders.container.queuedCommands() == [replacement])
+    }
+
+    @Test("Retiring the account during the parent's write stops all later subtask writes")
+    func retiredDuringPlan() async throws {
+        let folders = Folders()
+        defer { folders.cleanUp() }
+        let base = await makeRepository()
+        try folders.container.enqueue(completion())
+        let retiring = FailingWritesRepository(
+            base: base,
+            beforeWrite: { command in
+                if command.taskID == parentID {
+                    _ = try? folders.container.retire(account) { _ in true }
+                }
+            }, fails: { _ in false })
+        _ = await intake(folders, retiring).takeIn()
+        #expect(folders.container.isRetired(account))
+        #expect(await base.pendingCommands().map(\.taskID) == [parentID])
     }
 
     @Test("Another account's saves are removed only once it signed out, or by the account the widgets show")

@@ -502,12 +502,12 @@ struct ExtensionIntakeTests {
         let repository = makeIntakeRepository()
         let share = create("Read later")
         try folders.container.enqueue(share)
+        let first = intake(folders, repository)
         // The account's folder can't take the ledger: a file stands where its folder goes.
         let accountFolder = folders.root.appendingPathComponent("Account")
         try FileManager.default.createDirectory(at: folders.root, withIntermediateDirectories: true)
         try Data().write(to: accountFolder)
 
-        let first = intake(folders, repository)
         #expect(await first.takeIn().stored == [share.id])
         #expect(
             folders.container.queuedCommands().map(\.id) == [share.id],

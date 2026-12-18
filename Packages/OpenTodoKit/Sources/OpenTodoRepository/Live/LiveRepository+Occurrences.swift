@@ -150,7 +150,7 @@ extension LiveRepository {
     ///   ``UnsupportedWrite/recurringCompletion`` for a series without a due date, and for
     ///   a completion made more than a minute ago (a late delivery from the Watch) when
     ///   the series' due date has changed since: it would complete another occurrence.
-    func occurrenceAction(for command: Command) async throws -> OccurrenceAction? {
+    func occurrenceAction(for command: Command, expected: CompletionRevision? = nil) async throws -> OccurrenceAction? {
         guard case let .complete(id, taskID, completedAt, _) = command else { return nil }
         // Retry of a completion that got no answer: the same occurrence, whatever was
         // pulled since (issue #223).
@@ -161,6 +161,9 @@ extension LiveRepository {
             if command.missesOccurrence(of: current) { throw CommandError.occurrenceMoved(taskID) }
             guard let series = current, series.isRecurring, !series.isCompleted, !series.isDeleted else {
                 return nil
+            }
+            if let expected, try Self.completionRevision(of: taskID, in: tx) != expected {
+                throw CompletionSuperseded()
             }
             // A viewer completes nothing in a shared project (issue #159).
             if Team(me: nil, memberships: try TeamDirectory.read(tx)).isReadOnly(series) {

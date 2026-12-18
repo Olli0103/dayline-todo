@@ -97,6 +97,7 @@ public actor FixtureRepository: Repository {
     /// ``LiveRepository`` does. Fixed for the repository's lifetime.
     public nonisolated let dayStartMinutes: Int
 
+    private var completionVersions: [TaskID: Int64] = [:]
     private var tasks: [TaskID: TaskItem]
     private var projectList: [Project]
     private var sectionList: [ProjectSection]
@@ -1416,7 +1417,16 @@ public actor FixtureRepository: Repository {
         return fields.filter(\.1).map(\.0)
     }
 
+    public func completionRevisions(of ids: [TaskID]) async throws -> [TaskID: CompletionRevision] {
+        var revisions: [TaskID: CompletionRevision] = [:]
+        for id in ids {
+            revisions[id] = .edited(timestamp: completionVersions[id, default: 0], device: "fixture")
+        }
+        return revisions
+    }
+
     private func store(_ task: TaskItem, for id: TaskID) {
+        if tasks[id]?.completedAt != task.completedAt { completionVersions[id, default: 0] += 1 }
         tasks[id] = task
     }
 

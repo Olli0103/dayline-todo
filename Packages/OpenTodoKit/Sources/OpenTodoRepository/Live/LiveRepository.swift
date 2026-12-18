@@ -988,8 +988,51 @@ public actor LiveRepository: Repository {
 
     // MARK: - Writes
 
+    public func completionRevisions(of ids: [TaskID]) async throws -> [TaskID: CompletionRevision] {
+        try await store.read { tx in
+            var revisions: [TaskID: CompletionRevision] = [:]
+            for id in ids { revisions[id] = try Self.completionRevision(of: id, in: tx) }
+            return revisions
+        }
+    }
+
+    static func completionRevision(of id: TaskID, in tx: any LocalStoreTransaction) throws -> CompletionRevision {
+        let entity = EntityRef.task(id)
+        let field = TaskField.completedAt.rawValue
+        let register = try tx.fieldRegister(entity, field: field)
+        let winners = RowMaterializer.winners(
+            registers: register.map { [$0] } ?? [],
+            pending: try tx.pendingOps(.entity(entity), limit: nil).filter { $0.field == field })
+        guard let winner = winners[field] else { return .initial }
+        // The first pull can supply an explicit null for an open task that had
+        // no local register yet. A null from the creation snapshot is not a reopen.
+        if winner.value == Data("null".utf8),
+            let created = try tx.fieldRegister(entity, field: TaskField.createdAt.rawValue),
+            created.ts == winner.ts, created.device == winner.device
+        {
+            return .initial
+        }
+        return .edited(timestamp: winner.ts, device: winner.device)
+    }
+
+    public func performCompletion(_ command: Command, ifUnchangedSince revision: CompletionRevision) async throws
+        -> Bool
+    {
+        guard case .complete = command else { return false }
+        do {
+            _ = try await perform(command, expected: revision)
+            return true
+        } catch is CompletionSuperseded {
+            return false
+        }
+    }
+
     @discardableResult
     public func perform(_ command: Command) async throws -> CommandID {
+        try await perform(command, expected: nil)
+    }
+
+    private func perform(_ command: Command, expected: CompletionRevision?) async throws -> CommandID {
         if log[command.id] != nil || occurrenceSteps[command.id] != nil { return command.id }
         // Issue #334: a move into another sharing scope is a copy plus tombstones, planned
         // and undone like a structure change.
@@ -1001,7 +1044,9 @@ public actor LiveRepository: Repository {
             return try await perform(StructureCommand(.moveTaskAcrossScopes(taskID, to: to), id: command.id))
         }
         // Issue #221: completing an open series is an occurrence action the server plans.
-        if let action = try await occurrenceAction(for: command) { return try await actOnOccurrence(action) }
+        if let action = try await occurrenceAction(for: command, expected: expected) {
+            return try await actOnOccurrence(action)
+        }
         // Reserve the ID before the first suspension, so a concurrent duplicate returns.
         log[command.id] = LogEntry(command: command)
         do {
@@ -1017,6 +1062,10 @@ public actor LiveRepository: Repository {
             // keeps the resolved command so that undo restores every field.
             let (resolved, carried) = try await store.write { tx in
                 let current = try WriteSafety.current(command.taskID, in: tx)
+                // Recheck inside the write transaction, after all suspensions.
+                if let expected, try Self.completionRevision(of: command.taskID, in: tx) != expected {
+                    throw CompletionSuperseded()
+                }
                 // A sync can change the destination after the editor checked it. Keep
                 // this final check in the same transaction as the outbox write.
                 switch command {
