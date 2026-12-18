@@ -102,14 +102,14 @@ struct SharedItemDraftTests {
         #expect(draft.notes == words + "\nsecond line")
     }
 
-    @Test("Notes are cut to the server's note size at a whole character")
+    /// Audit 7: they used to be cut to 64,000 UTF-8 bytes without a word (ShareSizeLimitTests).
+    @Test("Notes longer than the server's note size are kept whole, and the draft says they are too long")
     func longNotes() throws {
         let body = String(repeating: "ä", count: SharedTaskDraft.maximumNotesBytes)
         let draft = try #require(SharedTaskDraft(items: SharedItems(texts: ["Title\n" + body])))
-        let notes = try #require(draft.notes)
-        #expect(notes.utf8.count <= SharedTaskDraft.maximumNotesBytes)
-        #expect(notes.utf8.count > SharedTaskDraft.maximumNotesBytes - 2)
-        #expect(notes.allSatisfy { $0 == "ä" })
+        #expect(draft.notes == body)
+        #expect(draft.fieldsTooLongToSync == [.notes])
+        #expect(!draft.canSave)
     }
 
     @Test("The edited draft is stored trimmed; a blank title cannot be saved")
