@@ -84,7 +84,11 @@ public enum LiveAccounts {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(
-                    with: Result { try OpenedRepository.live(databaseAt: url, client: client, userID: userID) })
+                    with: Result {
+                        try AccountLaunchSteps.openingDatabase {
+                            try OpenedRepository.live(databaseAt: url, client: client, userID: userID)
+                        }
+                    })
             }
         }
     }
