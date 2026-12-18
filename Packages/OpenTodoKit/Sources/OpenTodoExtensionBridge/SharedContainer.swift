@@ -341,20 +341,33 @@ public struct SharedContainer: Hashable, Sendable {
     ///   account open (a launch while signed out): then every command goes, as nobody can
     ///   take it in.
     /// - Returns: `true` when the state file changed.
-    /// - Throws: when the lock could not be taken or the signed-out state could not be
-    ///   written: the cleanup is not done (audit 6). Until the app writes it
-    ///   (``writeState(_:)``), the state of a retired account reads as signed out
-    ///   (``readState()``).
+    /// - Throws: if the lock, retirement record or signed-out state is unavailable.
     @discardableResult
     public func reset(retiring account: String? = nil) throws -> Bool {
+        try reset(retiring: account, preservingQueue: false)
+    }
+
+    /// A retry must still fence the old publisher but cannot discard any more saves.
+    package func reset(retiring account: String?, preservingQueue: Bool) throws -> Bool {
         try withQueueLock {
             if let account {
-                try? recordRetired(account)
-                removeCommands(of: account)
-            } else {
-                removeAllCommands()
+                do {
+                    try recordRetired(account)
+                } catch {
+                    // Hide titles if possible, but keep the retirement pending. A
+                    // neutral snapshot alone cannot prevent a late write from A.
+                    _ = try? storeState(.signedOut)
+                    throw error
+                }
             }
-            try? FileManager.default.removeItem(at: openRequestFile)
+            if !preservingQueue {
+                if let account {
+                    removeCommands(of: account)
+                } else {
+                    removeAllCommands()
+                }
+                try? FileManager.default.removeItem(at: openRequestFile)
+            }
             return try storeState(.signedOut)
         }
     }

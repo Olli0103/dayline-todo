@@ -193,13 +193,12 @@ public enum SharedTodayWrite: Hashable, Sendable {
 /// and while the signed-in account has no open repository. `AppExtensionLink` runs one
 /// ``Step`` per change of account, once the previous account's publisher stopped.
 ///
-/// - **Done once on disk.** A step is done once the signed-out state is in the file. One that
+/// - **Done once on disk.** Both the signed-out state and any retirement must persist. A step that
 ///   failed stays open (``pending``) and is tried again by ``retryPending()``, which the app
 ///   calls when it becomes active and after a background run. Meanwhile the widgets show
 ///   nothing of an account that signed out (``SharedContainer/readState()``).
-/// - **Only the state, when tried again.** A sign-out's first try is the whole reset
-///   (``SharedContainer/reset(retiring:)``); a try again writes the signed-out state and
-///   nothing else, so no save is removed that the sign-out question did not count (audit 1).
+/// - **Preserve queued saves on retry.** Only the first reset removes commands. A retry
+///   verifies retirement and writes the signed-out state without changing the queue.
 /// - **Never over the next account.** Once the next account's publisher takes over
 ///   (``handOver()``), nothing open is tried again: its own list replaces the old state.
 /// - **Reloads.** The widgets reload after each step, so they read the folder again also when
@@ -230,39 +229,31 @@ public final class SharedTodayCleanup {
     /// Runs `step`; it stays open when it failed. Reloads the widgets either way.
     @discardableResult
     public func run(_ step: Step) -> SharedTodayWrite {
-        let outcome: SharedTodayWrite
+        apply(step, retrying: false)
+    }
+
+    /// Retry the pending step without clearing any newly queued commands.
+    @discardableResult
+    public func retryPending() -> SharedTodayWrite? {
+        guard let pending else { return nil }
+        return apply(pending, retrying: true)
+    }
+
+    private func apply(_ step: Step, retrying: Bool) -> SharedTodayWrite {
         do {
             let changed: Bool
             switch step {
-            case let .signOut(retiring): changed = try container.reset(retiring: retiring)
+            case let .signOut(retiring): changed = try container.reset(retiring: retiring, preservingQueue: retrying)
             case .hide: changed = try container.writeState(.signedOut)
             }
-            outcome = changed ? .written : .unchanged
             pending = nil
+            reload()
+            return changed ? .written : .unchanged
         } catch {
-            outcome = .failed
             pending = step
-        }
-        reload()
-        return outcome
-    }
-
-    /// Writes the signed-out state of the open step again. `nil`, and no work, when nothing
-    /// is open.
-    @discardableResult
-    public func retryPending() -> SharedTodayWrite? {
-        guard pending != nil else { return nil }
-        let outcome: SharedTodayWrite
-        do {
-            outcome = try container.writeState(.signedOut) ? .written : .unchanged
-        } catch {
+            if !retrying { reload() }
             return .failed
         }
-        pending = nil
-        // The widgets may still show what they read before: they read the file again, also
-        // when it turns out to hold the signed-out state already.
-        reload()
-        return outcome
     }
 
     /// The next account's publisher takes the folder over: what is open is dropped, never

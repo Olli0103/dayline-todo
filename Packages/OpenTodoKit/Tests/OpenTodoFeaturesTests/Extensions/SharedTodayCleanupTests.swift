@@ -140,6 +140,40 @@ struct SharedTodayCleanupTests {
         #expect(reloads.value == 2)
     }
 
+    @Test("A signed-out file cannot settle a failed retirement, and retry preserves queued saves")
+    func retirementMustPersist() throws {
+        let folder = Folder()
+        defer { folder.cleanUp() }
+        let container = folder.container
+        try container.writeState(state(of: "A"))
+        let waiting = share("Waiting", account: "A", id: "a1")
+        try container.enqueue(waiting)
+        let record = container.url.appendingPathComponent("retired-accounts.json")
+        try FileManager.default.createDirectory(at: record, withIntermediateDirectories: false)
+        let reloads = Counter()
+        let cleanup = SharedTodayCleanup(container: container, reload: { reloads.increment() })
+        #expect(cleanup.run(.signOut(retiring: "A")) == .failed)
+        #expect(!folder.fileNames("A"))
+        #expect(cleanup.retryPending() == .failed)
+        #expect(cleanup.pending == .signOut(retiring: "A"))
+        #expect(reloads.value == 1)
+        #expect(container.queuedCommands() == [waiting])
+
+        try FileManager.default.removeItem(at: record)
+        let other = share("Unrelated", account: "B", id: "b1")
+        try container.enqueue(other)
+        #expect(cleanup.retryPending() == .unchanged)
+        #expect(cleanup.retryPending() == nil)
+        #expect(reloads.value == 2)
+        #expect(container.queuedCommands() == [waiting, other])
+        #expect(container.isRetired("A"))
+        #expect(throws: SharedContainerError.accountSignedOut) {
+            try container.writeState(state(of: "A"))
+        }
+        try container.writeState(state(of: "B"))
+        #expect(folder.drawnTitles() == ["\(marker) B dentist"])
+    }
+
     @Test("A try again writes the state only: saves the sign-out question did not count stay queued (audit 1)")
     func keepsUncountedSaves() throws {
         let folder = Folder()
