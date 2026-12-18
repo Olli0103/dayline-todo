@@ -163,23 +163,22 @@ final class OnboardingTests: XCTestCase {
             ],
             flags: ["--onboarding"])
         let next = app.buttons["onboarding.continue"]
-        XCTAssertTrue(next.waitForExistence(timeout: 10))
+        guard waitForStableControl(next, "Continue settles", in: app) else { return }
         next.tap()
 
         let server = app.buttons["onboarding.connectServer"]
         let demo = app.buttons["onboarding.tryDemo"]
-        XCTAssertTrue(server.waitForExistence(timeout: 5))
-        XCTAssertTrue(server.isHittable)
+        guard waitForStableControl(server, "The server button settles after Continue", in: app) else { return }
         for _ in 0..<4 {
             if demo.exists && demo.isHittable && demo.frame.maxY <= server.frame.minY { break }
             app.swipeUp()
         }
-        XCTAssertTrue(demo.isHittable)
+        guard waitForStableControl(demo, "The demo action settles after scrolling", in: app) else { return }
         XCTAssertTrue(server.isHittable)
         XCTAssertGreaterThanOrEqual(demo.frame.height, 44)
         XCTAssertLessThanOrEqual(demo.frame.maxY, server.frame.minY)
         demo.tap()
-        XCTAssertTrue(app.buttons["onboarding.startDemo"].waitForExistence(timeout: 5))
+        waitUntil("The demo opens", in: app) { app.buttons["onboarding.startDemo"].exists }
     }
 
     // MARK: - Helpers

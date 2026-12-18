@@ -172,7 +172,9 @@ extension XCTestCase {
     @MainActor
     private static func description(of issue: XCUIAccessibilityAuditIssue) -> String {
         var lines = [issue.compactDescription, issue.detailedDescription]
-        if let element = issue.element, element.exists {
+        // An audit can report a row SwiftUI has already replaced. Capture its
+        // diagnostics in one read instead of resolving three separate queries.
+        if let element = issue.element, let element = try? element.snapshot() {
             lines.append("\"\(element.label)\", identifier \"\(element.identifier)\", frame \(element.frame)")
         } else {
             lines.append("no element")

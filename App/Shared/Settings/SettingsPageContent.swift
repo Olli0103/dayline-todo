@@ -732,7 +732,7 @@ private struct PrivacySettings: View {
             Text("What leaves this device", tableName: "Settings")
         } footer: {
             Text(
-                "The app talks only to your own server, through Cloudflare when you set it up that way. No analytics, no tracking.",
+                "Tasks sync with your server, through Cloudflare if configured. Apple handles optional tips. No analytics or tracking.",
                 tableName: "Settings")
         }
         if let url = PrivacyPolicy.url {
@@ -913,6 +913,7 @@ private struct AboutSettings: View {
             ShowWelcomeSection(actions: onboarding)
         }
         FeedbackSection(app: app)
+        SupportDaylineSection()
         Section {
             ForEach(ThirdPartyNotice.all) { ThirdPartyNoticeRow(notice: $0) }
         } header: {

@@ -34,7 +34,7 @@ final class FocusRestorationTests: XCTestCase {
         // was in the list's visible bounds. Check without scrolling it ourselves.
         let add = app.buttons["quick-add-open"].firstMatch
         waitUntil("The row is clear of Add Task", in: app) {
-            add.exists && row.exists && row.frame.maxY <= add.frame.minY + 1
+            add.exists && add.isHittable && row.exists && row.isHittable && row.frame.maxY <= add.frame.minY + 1
         }
     }
 

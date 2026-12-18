@@ -275,6 +275,26 @@ final class SettingsTests: XCTestCase {
     }
 
     @MainActor
+    func testSupportIsOptionalAndCanBeDismissedWithoutBuying() {
+        let app = launch(resettingSettings: true)
+        openSettings(in: app)
+        open(page: "about", in: app)
+        let support = app.buttons["settings-support-dayline"].firstMatch
+        let version = element("settings-app-version", in: app)
+        XCTAssertTrue(version.waitForExistence(timeout: 5))
+        for _ in 0..<3 where !support.isHittable { version.swipeUp() }
+        XCTAssertTrue(support.waitForExistence(timeout: 2))
+        support.tap()
+        let done = app.buttons["support-dayline-done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        let free = NSPredicate(format: "label CONTAINS %@", "All features stay free.")
+        XCTAssertTrue(app.staticTexts.containing(free).firstMatch.exists)
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(support.exists)
+    }
+
+    @MainActor
     func testAboutShowsTheFullLicenceText() {
         let app = launch(resettingSettings: true)
         openSettings(in: app)
@@ -326,21 +346,7 @@ final class SettingsTests: XCTestCase {
     private func open(page: String, in app: XCUIApplication) {
         let row = app.buttons["settings-page-\(page)"].firstMatch
         XCTAssertTrue(scrollTo(row, in: app), "Settings lists \(page)")
-        // A sheet can expose its rows before the presentation has finished moving them.
-        var previous: CGRect?
-        guard
-            waitUntil(
-                "Settings row \(page) is stable and tappable", in: app,
-                {
-                    guard row.exists, row.isHittable, row.isEnabled else {
-                        previous = nil
-                        return false
-                    }
-                    let frame = row.frame
-                    defer { previous = frame }
-                    return !frame.isEmpty && frame == previous
-                })
-        else { return }
+        guard waitForStableControl(row, "Settings row \(page) is stable and tappable", in: app) else { return }
         row.tap()
     }
 
@@ -367,9 +373,8 @@ final class SettingsTests: XCTestCase {
         _ row: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
     ) {
         let control = row.switches.firstMatch
-        waitUntil("The location switch is ready for a single tap", in: app, file: file, line: line) {
-            control.exists && control.isEnabled && control.isHittable
-        }
+        guard waitForStableControl(control, "The location switch settles", in: app, file: file, line: line)
+        else { return }
         XCTAssertEqual(
             control.value as? String, "0", "The switch is off before it is turned on", file: file, line: line)
         control.tap()

@@ -397,7 +397,9 @@ jobs:
     if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
     name: iOS builds and snapshots
     runs-on: xcode-27
-    timeout-minutes: ${{ inputs.repeat_snapshots && 155 || 105 }}
+    # Cold hosted runners can spend 20+ minutes just building the package and
+    # another 30 building Release. Leave time to compare both locales and report.
+    timeout-minutes: ${{ inputs.repeat_snapshots && 210 || 165 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DERIVED_DATA: build/DerivedData
@@ -438,12 +440,13 @@ jobs:
       - name: Design-system snapshot tests on pinned iPhone simulator
         if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
         working-directory: Packages/OpenTodoKit
-        timeout-minutes: 20
+        timeout-minutes: 35
         env:
           TEST_RUNNER_SNAPSHOT_ARTIFACTS: ${{ github.workspace }}/${{ env.RESULTS }}/snapshot-artifacts
           RESULT_BUNDLE: ${{ github.workspace }}/${{ env.RESULTS }}/test-designsystem-ios.xcresult
         run: |
           SNAPSHOT_DESTINATION="$(../../scripts/ci/ios-simulator-destination.py --name 'iPhone 17' --os 27.0 --per-runner "$RUNNER_NAME")"
+          xcrun simctl bootstatus "${SNAPSHOT_DESTINATION##*id=}" -b
           mkdir -p "$TEST_RUNNER_SNAPSHOT_ARTIFACTS"
           args=(test
             -scheme OpenTodoKit-Package -destination "$SNAPSHOT_DESTINATION"
@@ -462,7 +465,7 @@ jobs:
       - name: Build app screen snapshot tests for pinned iPhone simulator
         id: build_snapshots
         if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
-        timeout-minutes: 16
+        timeout-minutes: 30
         run: |
           DESTINATION="$(scripts/ci/ios-simulator-destination.py --name 'iPhone 17' --os 27.0 --per-runner "$RUNNER_NAME")"
           echo "destination=$DESTINATION" >> "$GITHUB_OUTPUT"
@@ -523,7 +526,7 @@ jobs:
         group: [navigation, editing, remaining]
     runs-on: xcode-27
     # Includes the iPad mini (editing) and the 6.1-inch iPhone (remaining).
-    timeout-minutes: 110
+    timeout-minutes: 150
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DERIVED_DATA: build/DerivedData
@@ -602,7 +605,7 @@ jobs:
       # purpose: the owner's private workflow generator finds those two by their text.
       - name: Test the regular-width layout on an iPad mini
         if: ${{ !cancelled() && steps.build_iphone.outcome == 'success' && matrix.group == 'editing' }}
-        timeout-minutes: 30
+        timeout-minutes: 45
         env:
           DESTINATION: ${{ steps.simulator.outputs.destination }}
           GROUP: small-ipad

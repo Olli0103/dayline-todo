@@ -557,6 +557,17 @@ struct ScreenSnapshotTests {
             repository: fixture.repository, language: fixture.language.rawValue, delay: .zero, sleep: { _ in })
         editor.query = "Post"
         await editor.waitForSearch()
+        // Search results and saved places arrive on separate streams. Prime the latter
+        // before SwiftUI lays out the form, then hand observation back to WhereEditor.
+        let observing = Task { await editor.run() }
+        defer { observing.cancel() }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while editor.savedPlaces.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try #require(!editor.savedPlaces.isEmpty, "Missing saved location for Post")
+        observing.cancel()
+        await observing.value
         try await snapshot(
             NavigationStack {
                 WhereEditor(current: TaskDetailWhere.none, actions: WhereActions(model: detail), editor: editor) {}
@@ -574,11 +585,12 @@ struct ScreenSnapshotTests {
                 to: task, kind: .arrive, radiusMeters: Reminder.defaultRadius,
                 reminderID: ReminderID("snapshot-library-arrive"), at: Fixtures.referenceDate))
         let detail = fixture.lists.detailModel(task.id, initialTask: task)
+        let observing = Task { await detail.run() }
+        defer { observing.cancel() }
         try await snapshot(
             NavigationStack {
                 TaskDetailRemindersScreen(model: detail)
-            }
-            .task { await detail.run() }, fixture, variant)
+            }, fixture, variant, when: { detail.reminders.count == 2 })
     }
 
     @Test("Projects", arguments: ScreenVariant.allCases)

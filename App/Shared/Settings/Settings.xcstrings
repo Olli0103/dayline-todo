@@ -1,6 +1,182 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Test purchase complete. You haven’t been charged.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testkauf abgeschlossen. Dir wurde nichts berechnet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test purchase complete. You haven’t been charged."
+          }
+        }
+      }
+    },
+    "Support Dayline": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline unterstützen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Support Dayline"
+          }
+        }
+      }
+    },
+    "Dayline is free and open source. A one-time tip helps fund development. All features stay free.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline ist kostenlos und Open Source. Mit einem einmaligen Beitrag unterstützt du die Weiterentwicklung. Alle Funktionen bleiben kostenlos."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dayline is free and open source. A one-time tip helps fund development. All features stay free."
+          }
+        }
+      }
+    },
+    "Thank you for supporting Dayline!": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Danke, dass du Dayline unterstützt!"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thank you for supporting Dayline!"
+          }
+        }
+      }
+    },
+    "Your purchase is awaiting approval.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein Kauf wartet auf Genehmigung."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your purchase is awaiting approval."
+          }
+        }
+      }
+    },
+    "The purchase couldn’t be verified. Check your App Store purchase history.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Kauf ließ sich nicht verifizieren. Prüfe deinen Kaufverlauf im App Store."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The purchase couldn’t be verified. Check your App Store purchase history."
+          }
+        }
+      }
+    },
+    "Processing purchase…": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kauf wird verarbeitet …"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Processing purchase…"
+          }
+        }
+      }
+    },
+    "The purchase couldn’t be completed.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Kauf konnte nicht abgeschlossen werden."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The purchase couldn’t be completed."
+          }
+        }
+      }
+    },
+    "In-app purchases are disabled on this device.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In-App-Käufe sind auf diesem Gerät deaktiviert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In-app purchases are disabled on this device."
+          }
+        }
+      }
+    },
+    "Tips are currently unavailable.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beiträge sind derzeit nicht verfügbar."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tips are currently unavailable."
+          }
+        }
+      }
+    },
+    "Try Again": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erneut versuchen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try Again"
+          }
+        }
+      }
+    },
     "This shared task is waiting on this device. Edit it to fit before saving.": {
       "localizations": {
         "de": {
@@ -2039,18 +2215,18 @@
         }
       }
     },
-    "The app talks only to your own server, through Cloudflare when you set it up that way. No analytics, no tracking." : {
+    "Tasks sync with your server, through Cloudflare if configured. Apple handles optional tips. No analytics or tracking." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die App spricht nur mit deinem eigenen Server, über Cloudflare, wenn du es so eingerichtet hast. Keine Analyse, kein Tracking."
+            "value" : "Aufgaben werden mit deinem Server synchronisiert, auf Wunsch über Cloudflare. Apple wickelt freiwillige Beiträge ab. Keine Analyse, kein Tracking."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The app talks only to your own server, through Cloudflare when you set it up that way. No analytics, no tracking."
+            "value" : "Tasks sync with your server, through Cloudflare if configured. Apple handles optional tips. No analytics or tracking."
           }
         }
       }

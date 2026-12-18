@@ -478,15 +478,20 @@ struct SpotlightTaskIndexerTests {
     }
 
     @Test("A failed clear is retried before indexing the new account")
-    func accountSwitchWaitsForClear() async {
+    func accountSwitchWaitsForClear() async throws {
         let index = FakeIndex()
-        let indexer = SpotlightTaskIndexer(index: index)
+        let pauses = ManualPauses()
+        let indexer = SpotlightTaskIndexer(index: index, wait: pauses.pause)
         indexer.follow(makeRepository())
         #expect(await eventually { !indexer.indexed.isEmpty })
         let priorCalls = index.calls.count
         index.failNextCall()
         let next = FixtureRepository(tasks: [TaskItem(id: "next", title: "Next account", createdAt: now)])
         indexer.follow(next)
+        try #require(await eventually { pauses.waiting == 1 })
+        #expect(pauses.requested == [.seconds(1)])
+        #expect(Array(index.calls.dropFirst(priorCalls)) == [.removeAll])
+        pauses.endPause()
         #expect(await eventually { index.calls.count >= priorCalls + 3 })
         #expect(Array(index.calls.dropFirst(priorCalls)) == [.removeAll, .removeAll, .index(["next"])])
         #expect(index.items.keys.sorted() == ["next"])
@@ -497,14 +502,19 @@ struct SpotlightTaskIndexerTests {
     // Security review S06: a purge that failed is never dropped.
 
     @Test("S06: a purge that fails at sign-out is tried again until the index is empty")
-    func signOutRetriesAFailedPurge() async {
+    func signOutRetriesAFailedPurge() async throws {
         let index = FakeIndex()
-        let indexer = SpotlightTaskIndexer(index: index)
+        let pauses = ManualPauses()
+        let indexer = SpotlightTaskIndexer(index: index, wait: pauses.pause)
         indexer.follow(makeRepository())
         #expect(await eventually { !indexer.indexed.isEmpty })
         let priorCalls = index.calls.count
         index.failNextCall()
         indexer.follow(nil)
+        try #require(await eventually { pauses.waiting == 1 })
+        #expect(pauses.requested == [.seconds(1)])
+        #expect(Array(index.calls.dropFirst(priorCalls)) == [.removeAll])
+        pauses.endPause()
         // No change of the signed-out account will ever come: the indexer retries by itself.
         #expect(await eventually { index.items.isEmpty })
         await indexer.waitUntilIdle()
