@@ -15,6 +15,8 @@ public final class TaskTree {
 
     private var children: [TaskID: [TaskItem]] = [:]
     private var expanded: Set<TaskID> = []
+    /// For tests: how often an outline was worked out (``rows(_:reserving:team:expandingAll:)``).
+    @ObservationIgnored private(set) var rowsBuilt = 0
 
     func update(_ tasks: [TaskItem]) {
         var next: [TaskID: [TaskItem]] = [:]
@@ -43,6 +45,7 @@ public final class TaskTree {
         _ tasks: [TaskItem], reserving otherGroups: Set<TaskID> = [], team: TeamModel? = nil,
         expandingAll: Bool = false
     ) -> [Row] {
+        rowsBuilt += 1
         guard tasks.contains(where: { children[$0.id] != nil }) else { return flatRows(tasks) }
         let local = Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var visited = Set<TaskID>()

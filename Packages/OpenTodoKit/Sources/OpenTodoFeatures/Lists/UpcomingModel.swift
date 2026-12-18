@@ -401,6 +401,8 @@ public final class UpcomingModel {
 
     /// Fast membership test when rendering many days with nested rows.
     public private(set) var listedIDs: Set<TaskID> = []
+    /// For tests: how often ``listedIDs`` was worked out.
+    @ObservationIgnored private(set) var listedIDsBuilds = 0
 
     private func show() {
         allDays = (usesDayParts ? latest.map { $0.orderedByDayPart(calendar: calendar) } : latest).map { day in
@@ -412,6 +414,7 @@ public final class UpcomingModel {
         let listed = Set(latest.flatMap { $0.tasks.map(\.id) })
         plannedTasks = latestPlanned.filter { !listed.contains($0.id) }
         listedIDs = listed.union(plannedTasks.map(\.id))
+        listedIDsBuilds += 1
         // Last, once the days and the planned tasks are both the new ones.
         storedDerived = nil
     }
