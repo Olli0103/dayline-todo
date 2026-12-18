@@ -71,4 +71,124 @@ struct LiveExtensionIntakeTests {
         #expect(ops(h.server, shared.taskID, "title").count == 1)
         #expect(container.queuedCommands().isEmpty)
     }
+
+    @Test(
+        "Stopped between the subtasks and synced meanwhile: a relaunch sends each completion once (audit 4)",
+        .timeLimit(.minutes(1)), arguments: StoreKind.allCases)
+    func resumesAfterStop(kind: StoreKind) async throws {
+        let now = Fixtures.referenceDate
+        let parent = TaskItem(
+            id: "open-task", title: "Call the plumber", due: .allDay(CalendarDay(now, in: Fixtures.referenceCalendar)),
+            createdAt: now.addingTimeInterval(-86_400))
+        let children = ["child-a", "child-b"].enumerated().map { index, id in
+            TaskItem(
+                id: TaskID(id), title: "Subtask \(index + 1)", parentID: parent.id, createdAt: parent.createdAt,
+                position: Double(index + 1))
+        }
+        let h = try await Harness(kind, tasks: [parent] + children)
+        for task in [parent] + children { h.server.seed(task) }
+        let container = folder()
+        let ledger = container.url.appendingPathComponent("Account/intake-ledger.json")
+        defer { try? FileManager.default.removeItem(at: container.url) }
+        let completion = ExtensionCommand(
+            accountID: account, action: .complete(parent.id), issuedAt: now, source: .widget)
+        try container.enqueue(completion)
+
+        // The app is ended while it takes the completion in, before child-b's write...
+        let gate = HeldWrites(before: "child-b")
+        _ = Task {
+            await ExtensionCommandIntake(
+                container: container, accountID: account, repository: HeldRepository(base: h.repository, gate: gate),
+                ledgerFile: ledger, now: { now }
+            ).takeIn()
+        }
+        await gate.reached()
+        // ...after what it stored was sent: the outbox no longer knows those commands.
+        await h.repository.flush()
+        #expect(ops(h.server, parent.id, "completed_at").count == 1)
+        #expect(ops(h.server, "child-a", "completed_at").count == 1)
+
+        let relaunched = LiveRepository(
+            store: h.store, client: h.client, clock: h.clock.clock, calendar: Fixtures.referenceCalendar,
+            options: LiveRepository.Options(autoSync: false, jitter: { 0.5 }))
+        let report = await ExtensionCommandIntake(
+            container: container, accountID: account, repository: relaunched, ledgerFile: ledger, now: { now }
+        ).takeIn()
+        #expect(report.stored == [completion.id])
+        await relaunched.flush()
+        for id in [parent.id, "child-a", "child-b"] as [TaskID] {
+            #expect(ops(h.server, id, "completed_at").count == 1, "\(id) sent once")
+            #expect(try await h.task(id)?.isCompleted == true)
+        }
+        #expect(container.queuedCommands().isEmpty)
+    }
+}
+
+/// Holds the write of one task for good: the app was ended just before it.
+private actor HeldWrites {
+    private let task: TaskID
+    private var hasArrival = false
+    private var watchers: [CheckedContinuation<Void, Never>] = []
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    init(before task: TaskID) {
+        self.task = task
+    }
+
+    func pass(_ command: Command) async {
+        guard command.taskID == task else { return }
+        hasArrival = true
+        for watcher in watchers { watcher.resume() }
+        watchers.removeAll()
+        await withCheckedContinuation { held.append($0) }
+    }
+
+    func reached() async {
+        guard !hasArrival else { return }
+        await withCheckedContinuation { watchers.append($0) }
+    }
+}
+
+/// A live repository whose writes first pass ``HeldWrites``.
+private struct HeldRepository: Repository {
+    let base: LiveRepository
+    let gate: HeldWrites
+
+    func perform(_ command: Command) async throws -> CommandID {
+        await gate.pass(command)
+        return try await base.perform(command)
+    }
+
+    func today() -> AsyncStream<TodayBuckets> { base.today() }
+    func upcoming() -> AsyncStream<[UpcomingDay]> { base.upcoming() }
+    func planned() -> AsyncStream<[TaskItem]> { base.planned() }
+    func openTaskCounts() -> AsyncStream<OpenTaskCounts> { base.openTaskCounts() }
+    func inbox() -> AsyncStream<[TaskItem]> { base.inbox() }
+    func projects() -> AsyncStream<[Project]> { base.projects() }
+    func project(_ id: ProjectID) -> AsyncStream<[TaskItem]> { base.project(id) }
+    func sections(_ projectID: ProjectID) -> AsyncStream<[ProjectSection]> { base.sections(projectID) }
+    func groupedProject(_ id: ProjectID) -> AsyncStream<[SectionGroup]> { base.groupedProject(id) }
+    func labels() -> AsyncStream<[TaskLabel]> { base.labels() }
+    func labelTasks(_ id: LabelID) -> AsyncStream<[TaskItem]> { base.labelTasks(id) }
+    func places() -> AsyncStream<[Place]> { base.places() }
+    func reminders(of taskID: TaskID) -> AsyncStream<[Reminder]> { base.reminders(of: taskID) }
+    func subtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> { base.subtasks(of: taskID) }
+    func task(_ id: TaskID) -> AsyncStream<TaskItem?> { base.task(id) }
+    func keepsOpenSubtasks() -> AsyncStream<Bool> { base.keepsOpenSubtasks() }
+    func setKeepsOpenSubtasks(_ keeps: Bool) async throws { try await base.setKeepsOpenSubtasks(keeps) }
+    func groupsTodayByDayPart() -> AsyncStream<Bool> { base.groupsTodayByDayPart() }
+    func offersTimeSectors() -> AsyncStream<Bool> { base.offersTimeSectors() }
+    func weekStart() -> AsyncStream<WeekStart> { base.weekStart() }
+    func search(_ text: String) -> AsyncStream<[TaskItem]> { base.search(text) }
+    func status() -> AsyncStream<RepositoryStatus> { base.status() }
+    func completedToday() -> AsyncStream<[TaskItem]> { base.completedToday() }
+    func completed(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage> {
+        base.completed(scope, limit: limit)
+    }
+    func commandSyncState(_ id: CommandID) -> AsyncStream<CommandSyncState> { base.commandSyncState(id) }
+    func commandSyncStateSnapshot(_ id: CommandID) async throws -> CommandSyncState {
+        try await base.commandSyncStateSnapshot(id)
+    }
+    func undo(_ commandID: CommandID) async throws -> CommandID { try await base.undo(commandID) }
+    func retryFailed() async { await base.retryFailed() }
 }

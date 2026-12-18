@@ -189,6 +189,9 @@ struct ExtensionIntakeTests {
         series.serverFacts.recurrence = "every day"
         #expect(series.canChangeCompletion)
         let repository = makeIntakeRepository(extra: [series])
+        // The widgets show this account: nobody else can take another account's command in.
+        try folders.container.writeState(
+            SharedTodayState(account: SharedAccount(id: account), today: TodaySnapshot(generatedAt: now, items: [])))
         let commands = [
             complete(T.callPlumber.en, account: "someone-else"),
             complete("unknown-task"),
@@ -213,11 +216,15 @@ struct ExtensionIntakeTests {
         defer { folders.cleanUp() }
         let (a, b) = (makeIntakeRepository(), makeIntakeRepository())
         let ledgerB = folders.root.appendingPathComponent("AccountB/Extensions/intake-ledger.json")
-        // Queued in the widget while A was open; the app has switched to B since.
+        // Queued in the widget while A was open; the app has switched to B since, and the
+        // widgets show B.
         let forA = complete(T.callPlumber.en, account: "account-a")
         let forB = complete(T.buyMilk.en, account: "account-b", at: now.addingTimeInterval(1))
         try folders.container.enqueue(forA)
         try folders.container.enqueue(forB)
+        let showsB = SharedTodayState(
+            account: SharedAccount(id: "account-b"), today: TodaySnapshot(generatedAt: now, items: []))
+        try folders.container.writeState(showsB)
 
         let intakeB = ExtensionCommandIntake(
             container: folders.container, accountID: "account-b", repository: b, ledgerFile: ledgerB, now: { now })
