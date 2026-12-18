@@ -348,13 +348,17 @@ struct LargeAccountPerformanceTests {
         return result
     }
 
-    // MARK: - The completed history and the shared observations (audit A-3, A-4, C-7)
+    // MARK: - The completed history and the shared observations (audit A-3, A-4, C-7, R6)
 
     /// The audit's completed history: 35,000 completed tasks beside 1,000 open ones and 3,000
-    /// subtasks in 200 projects (a small copy in the normal suite). Two windows observe the
-    /// subtask rows and the completed counts, one shows Completed › All. Every statement the
-    /// store runs is timed with SQLite's profile trace, and the time per commit is reported
-    /// by query: for commits that change no completed task (a title) and for completions.
+    /// subtasks in 200 projects (a small copy in the normal suite). Every open task is the
+    /// parent of three subtasks. Two windows observe the subtask rows and the completed
+    /// counts, one shows Completed › All. Every statement the store runs is timed with
+    /// SQLite's profile trace, one commit at a time, for five kinds of commit: a parent's
+    /// title and its completion, the title of a completed task without subtasks, and a
+    /// subtask's title and its completion. The observations' queries run on the writer
+    /// before the commit's write returns, so each commit's statements are its own. A commit
+    /// that changes a subtask row also reports when both windows have it.
     @Test(.timeLimit(.minutes(10)))
     func completedHistoryPerCommit() async throws {
         let sizes =
@@ -394,8 +398,10 @@ struct LargeAccountPerformanceTests {
             page.value?.totalCount == history.completedCount && subtasks.allSatisfy { $0.value != nil }
         }
         try await waitUntil { counts.allSatisfy { $0.value?.values.reduce(0, +) == history.completedInProjects } }
+        #expect(subtasks.allSatisfy { $0.value?.count == history.visibleSubtaskCount })
 
-        let rounds = large ? 20 : 4
+        // Enough single commits per kind for a 95th percentile in the audit workload.
+        let rounds = large ? 100 : 4
         try await measureCommits("title edit", in: store, rounds: rounds, profile: profile) { round in
             var task = history.openTask(round)
             task.title = "Synthetic title \(round)"
@@ -408,39 +414,102 @@ struct LargeAccountPerformanceTests {
             return task
         }
         try await waitUntil { page.value?.totalCount == before + rounds }
+        try await measureCommits("independent title edit", in: store, rounds: rounds, profile: profile) { round in
+            var task = history.completedTask(round)
+            task.title = "Synthetic done title \(round)"
+            return task
+        }
+        // Open subtasks have odd indexes. Completions take the first ones, titles later ones.
+        try await measureCommits(
+            "subtask title edit", in: store, rounds: rounds, profile: profile, windows: subtasks,
+            shows: { task, rows in rows.contains { $0.id == task.id && $0.title == task.title } }
+        ) { round in
+            var task = history.subtask(2 * (2 * rounds + round) + 1)
+            task.title = "Synthetic subtask title \(round)"
+            return task
+        }
+        try await measureCommits(
+            "subtask completion", in: store, rounds: rounds, profile: profile, windows: subtasks,
+            shows: { task, rows in rows.contains { $0.id == task.id && $0.isCompleted } }
+        ) { round in
+            var task = history.subtask(2 * round + 1)
+            task.completedAt = Fixtures.referenceDate
+            return task
+        }
+        #expect(subtasks.allSatisfy { $0.value?.count == history.visibleSubtaskCount })
+        try await waitUntil { page.value?.totalCount == before + 2 * rounds }
 
         var snapshotTime = Duration.zero
         for _ in 0..<rounds {
             let start = ContinuousClock.now
             let snapshot = try await store.completedSnapshot(.all, limit: CompletedList.pageSize)
             snapshotTime += start.duration(to: .now)
-            #expect(snapshot.totalCount == before + rounds)
+            #expect(snapshot.totalCount == before + 2 * rounds)
         }
         if large { print("PERF Completed › All snapshot: \(snapshotTime / rounds) on average") }
     }
 
-    /// Writes `rounds` tasks one at a time, each after the observations settled, and reports
-    /// the statements run per commit by query.
+    /// Writes `rounds` tasks one at a time and reports, per commit, the time of the
+    /// subtask-row statements and of all statements, the commit as its caller waits for it
+    /// (the observations' queries on the writer included) and, with `shows`, the time until
+    /// every one of `windows` shows the written task. p50 and p95 are nearest-rank values of
+    /// the single commits.
     private func measureCommits(
         _ name: String, in store: SQLiteLocalStore, rounds: Int, profile: StatementProfile,
+        windows: [LatestValue<[TaskItem]>] = [], shows: (@Sendable (TaskItem, [TaskItem]) -> Bool)? = nil,
         _ change: (Int) -> TaskItem
     ) async throws {
-        try await Task.sleep(for: .milliseconds(200))
-        profile.reset()
+        // Queued behind every observation's start on the writer: nothing of theirs is counted.
+        try await store.write { _ in }
+        var subtaskTimes: [Double] = []
+        var statementTimes: [Double] = []
+        var commitTimes: [Double] = []
+        var deliveryTimes: [Double] = []
+        var totals: [String: StatementProfile.Total] = [:]
+        var subtaskStatements = 0
+        var statements = 0
         for round in 0..<rounds {
             let task = change(round)
+            profile.reset()
+            let start = ContinuousClock.now
             try await store.write { try $0.upsertTask(task) }
-            try await Task.sleep(for: .milliseconds(large ? 60 : 20))
-        }
-        try await Task.sleep(for: .milliseconds(300))
-        let totals = profile.take()
-        if large {
-            for (kind, total) in totals.sorted(by: { $0.key < $1.key }) {
-                let perCommit = total.duration / Double(rounds) * 1_000
-                print(
-                    "PERF per \(name) commit, \(kind): \(String(format: "%.2f", perCommit)) ms in "
-                        + "\(String(format: "%.1f", Double(total.count) / Double(rounds))) statements")
+            commitTimes.append(start.duration(to: .now).milliseconds)
+            let kinds = profile.take()
+            if let shows {
+                for window in windows { await window.wait { shows(task, $0) } }
+                deliveryTimes.append(start.duration(to: .now).milliseconds)
             }
+            let subtask = kinds.filter { $0.key.hasPrefix("subtask rows") }.values
+            subtaskTimes.append(subtask.reduce(0) { $0 + $1.duration } * 1_000)
+            statementTimes.append(kinds.values.reduce(0) { $0 + $1.duration } * 1_000)
+            subtaskStatements += subtask.reduce(0) { $0 + $1.count }
+            statements += kinds.values.reduce(0) { $0 + $1.count }
+            for (kind, total) in kinds {
+                totals[kind, default: .init()].count += total.count
+                totals[kind, default: .init()].duration += total.duration
+            }
+        }
+        guard large else { return }
+        for (kind, total) in totals.sorted(by: { $0.key < $1.key }) {
+            let perCommit = total.duration / Double(rounds) * 1_000
+            print(
+                "PERF per \(name) commit, \(kind): \(String(format: "%.2f", perCommit)) ms in "
+                    + "\(String(format: "%.2f", Double(total.count) / Double(rounds))) statements")
+        }
+        func percentiles(_ values: [Double]) -> String {
+            let sorted = values.sorted()
+            func rank(_ p: Double) -> Double { sorted[max(0, Int((Double(sorted.count) * p).rounded(.up)) - 1)] }
+            return String(format: "p50 %.3f ms, p95 %.3f ms, max %.3f ms", rank(0.5), rank(0.95), sorted.last ?? 0)
+        }
+        print(
+            "PERF \(name), \(rounds) single commits: subtask SQL \(percentiles(subtaskTimes)), "
+                + String(format: "%.2f", Double(subtaskStatements) / Double(rounds)) + " subtask statements per commit")
+        print(
+            "PERF \(name), \(rounds) single commits: all SQL \(percentiles(statementTimes)), "
+                + String(format: "%.2f", Double(statements) / Double(rounds)) + " statements per commit")
+        print("PERF \(name), \(rounds) single commits: commit \(percentiles(commitTimes))")
+        if !deliveryTimes.isEmpty {
+            print("PERF \(name), \(rounds) single commits: both windows show it \(percentiles(deliveryTimes))")
         }
     }
 
@@ -541,12 +610,34 @@ private struct CompletedHistory {
         (0..<plainCompleted).filter { !$0.isMultiple(of: 4) }.count + subtaskCount / 2
     }
 
+    /// The subtask rows: every subtask's parent is open and in its project.
+    var visibleSubtaskCount: Int { subtaskCount }
+
     func openTask(_ index: Int) -> TaskItem {
         TaskItem(
             id: TaskID("history-open-\(index)"), title: "Synthetic open \(index)",
             due: index.isMultiple(of: 3)
                 ? .allDay(CalendarDay(Fixtures.referenceDate, in: Fixtures.referenceCalendar)) : nil,
             projectID: projects[index % projects.count].id, createdAt: Fixtures.referenceDate,
+            position: Double(index))
+    }
+
+    /// A completed task without subtasks; every fourth one has no project.
+    func completedTask(_ index: Int) -> TaskItem {
+        let completedAt = Fixtures.referenceDate.addingTimeInterval(-Double(index + 1) * 600)
+        return TaskItem(
+            id: TaskID("history-done-\(index)"), title: "Synthetic done \(index)", completedAt: completedAt,
+            projectID: index.isMultiple(of: 4) ? nil : projects[index % projects.count].id,
+            createdAt: completedAt.addingTimeInterval(-3_600))
+    }
+
+    /// The subtask of an open task, completed when `index` is even.
+    func subtask(_ index: Int) -> TaskItem {
+        let parent = openTask(index % openCount)
+        return TaskItem(
+            id: TaskID("history-sub-\(index)"), title: "Synthetic subtask \(index)",
+            completedAt: index.isMultiple(of: 2) ? Fixtures.referenceDate.addingTimeInterval(-60) : nil,
+            projectID: parent.projectID, parentID: parent.id, createdAt: Fixtures.referenceDate,
             position: Double(index))
     }
 
@@ -560,23 +651,12 @@ private struct CompletedHistory {
             try await store.write { tx in for task in tasks { try tx.upsertTask(task) } }
         }
         for index in 0..<plainCompleted {
-            let completedAt = Fixtures.referenceDate.addingTimeInterval(-Double(index + 1) * 600)
-            batch.append(
-                TaskItem(
-                    id: TaskID("history-done-\(index)"), title: "Synthetic done \(index)", completedAt: completedAt,
-                    projectID: index.isMultiple(of: 4) ? nil : projects[index % projects.count].id,
-                    createdAt: completedAt.addingTimeInterval(-3_600)))
+            batch.append(completedTask(index))
             if batch.count == 2_000 { try await flush() }
         }
         for index in 0..<openCount { batch.append(openTask(index)) }
         for index in 0..<subtaskCount {
-            let parent = openTask(index % openCount)
-            batch.append(
-                TaskItem(
-                    id: TaskID("history-sub-\(index)"), title: "Synthetic subtask \(index)",
-                    completedAt: index.isMultiple(of: 2) ? Fixtures.referenceDate.addingTimeInterval(-60) : nil,
-                    projectID: parent.projectID, parentID: parent.id, createdAt: Fixtures.referenceDate,
-                    position: Double(index)))
+            batch.append(subtask(index))
             if batch.count == 2_000 { try await flush() }
         }
         try await flush()
@@ -607,7 +687,10 @@ final class StatementProfile: Sendable {
     func take() -> [String: Total] { totals.withLock { $0 } }
 
     static func kind(of sql: String) -> String {
-        if sql.contains("t.parent_id IS NOT NULL AND t.id <> t.parent_id") { return "subtask rows" }
+        if sql.contains("t.parent_id IS NOT NULL AND t.id <> t.parent_id") {
+            // Only the children of the parents a commit touched (audit R6), or all of them.
+            return sql.contains("json_each") ? "subtask rows, touched parents" : "subtask rows"
+        }
         if sql.contains("COUNT(*)") && sql.contains("completed_at IS NOT NULL") {
             let oneProject = sql.contains("t.project_id = ") || sql.contains("t.project_id IS NULL AND")
             return oneProject ? "completed count, one project" : "completed counts, whole history"
@@ -620,8 +703,13 @@ final class StatementProfile: Sendable {
 
 /// The latest value of a stream, kept by a task until ``cancel()``.
 private final class LatestValue<Value: Sendable>: Sendable {
+    private struct State {
+        var value: Value?
+        var waiters: [CheckedContinuation<Void, Never>] = []
+    }
+
     private final class Box: Sendable {
-        let latest = Mutex<Value?>(nil)
+        let state = Mutex(State())
     }
 
     private let box = Box()
@@ -630,11 +718,40 @@ private final class LatestValue<Value: Sendable>: Sendable {
     init(_ stream: AsyncStream<Value>) {
         let box = box
         task = Task {
-            for await value in stream { box.latest.withLock { $0 = value } }
+            for await value in stream {
+                let waiters = box.state.withLock { state in
+                    state.value = value
+                    defer { state.waiters = [] }
+                    return state.waiters
+                }
+                for waiter in waiters { waiter.resume() }
+            }
         }
     }
 
-    var value: Value? { box.latest.withLock { $0 } }
+    var value: Value? { box.state.withLock { $0.value } }
+
+    /// Returns when the latest value satisfies `predicate`, woken by each new value (no
+    /// polling). Only for values that are sure to come: it does not time out by itself.
+    func wait(until predicate: (Value) -> Bool) async {
+        while true {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                let isSatisfied = box.state.withLock { state in
+                    if let value = state.value, predicate(value) { return true }
+                    state.waiters.append(continuation)
+                    return false
+                }
+                if isSatisfied { continuation.resume() }
+            }
+            if let value, predicate(value) { return }
+        }
+    }
 
     func cancel() { task.cancel() }
+}
+
+extension Duration {
+    fileprivate var milliseconds: Double {
+        Double(components.seconds) * 1_000 + Double(components.attoseconds) / 1e15
+    }
 }
