@@ -262,7 +262,7 @@ extension LiveRepository {
         let attempt: OccurrenceAttempt
         if let saved {
             attempt = saved
-            guard case .completed = await syncEngine.sync().outcome else {
+            guard case .completed = try await syncEngine.syncForOccurrence() else {
                 throw syncEngine.currentActivity.lastError ?? AppError.offline
             }
         } else {
@@ -292,7 +292,7 @@ extension LiveRepository {
             do {
                 answer = try await occurrences.actOnWatchOccurrence(action)
             } catch let refusal as OpenTodoRefusal {
-                guard case .completed = await syncEngine.sync().outcome else {
+                guard case .completed = try await syncEngine.syncForOccurrence() else {
                     throw syncEngine.currentActivity.lastError ?? AppError.offline
                 }
                 guard let reconciled = try await watchCompletionEvidence(attempt) else {
@@ -399,7 +399,7 @@ extension LiveRepository {
         let seriesID = action.seriesID
         if let attempt = occurrenceAttempts[action.id] {
             if !(try await checkSeries(seriesID)) {
-                await syncEngine.sync()
+                try await syncEngine.syncForOccurrence()
                 guard try await checkSeries(seriesID) else {
                     throw syncEngine.currentActivity.lastError ?? AppError.offline
                 }
@@ -413,7 +413,7 @@ extension LiveRepository {
             if try await checkSeries(seriesID) { break }
             guard runs < 3 else { throw syncEngine.currentActivity.lastError ?? AppError.offline }
             runs += 1
-            if case .completed = await syncEngine.sync().outcome { continue }
+            if case .completed = try await syncEngine.syncForOccurrence() { continue }
             // A run that stopped may still have sent the series' changes.
             guard try await checkSeries(seriesID) else {
                 throw syncEngine.currentActivity.lastError ?? AppError.offline
@@ -506,7 +506,7 @@ extension LiveRepository {
 
     private func writeUndo(_ undo: OccurrenceUndo) async throws -> CommandID {
         if !(try await isPulled(undo)) {
-            await syncEngine.sync()
+            try await syncEngine.syncForOccurrence()
             guard try await isPulled(undo) else { throw syncEngine.currentActivity.lastError ?? AppError.offline }
         }
         let undoID = CommandID.generate()

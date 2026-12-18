@@ -82,6 +82,81 @@ struct SyncRunProgressTests {
 
     // MARK: - A repeated answer
 
+    private struct CachedAnswer: SyncTransport {
+        let response: SyncResponse
+        func exchange(_ request: SyncRequest) async throws -> SyncResponse { response }
+    }
+
+    @Test("A cached pull answer cannot acknowledge an unseen push or advance its checkpoint")
+    func staleAnswerToPush() async throws {
+        let server = FakeSyncServer()
+        let device = Device("opentodo-apple:device-a")
+        remoteTasks(server, count: 1, pageSize: 1)
+        let request = SyncRequest(device: "other", cursor: 0, ops: [])
+        let cached = try await server.exchange(request)
+        let count = try await device.createTask("local", title: "Not yet delivered")
+        let ids = try await device.store.pendingOps(.sendable, limit: nil).map(\.id)
+        let engine = device.engine(CachedAnswer(response: cached), configuration: configuration(cap: 2))
+
+        let report = await engine.sync()
+
+        #expect(report.outcome == .stopped(.contract()))
+        #expect(report.opsAcknowledged == 0)
+        #expect(try await device.store.syncCheckpoint().cursor == 0)
+        #expect(try await device.store.pendingOps(.sendable, limit: nil).map(\.id) == ids)
+        let retry = await device.engine(server, configuration: configuration(cap: 2)).sync()
+        #expect(retry.outcome == .completed)
+        #expect(server.applied == count)
+        #expect(duplicates(server) == 0)
+    }
+
+    @Test("An invalid batch cannot use a foreign or repeated refusal, negative counts, or overflowing counts")
+    func malformedBatch() async throws {
+        let server = FakeSyncServer()
+        let device = Device("opentodo-apple:device-a")
+        let count = try await device.createTask("local", title: "Keep")
+        let plan = try await device.store.write { tx in
+            try ExchangePlan.prepare(in: tx, opLimit: 500, byteLimit: 4_000_000, timeZone: .gmt, now: device.clock.now)
+        }
+        let first = try #require(plan.sent.first)
+        server.update { state in state.refuse = { $0.id == first.id.rawValue ? "forbidden" : nil } }
+        var response = try await server.exchange(plan.request)
+        #expect(plan.accountsForBatch(response))
+        let rejection = try #require(response.rejected.first)
+        response.rejected[0].id = "foreign"
+        #expect(!plan.accountsForBatch(response))
+        response.rejected = [rejection, rejection]
+        response.applied = count - 2
+        #expect(!plan.accountsForBatch(response))
+        response.rejected = []
+        response.applied = -1
+        response.duplicates = count + 1
+        #expect(!plan.accountsForBatch(response))
+        response.applied = Int.max
+        response.duplicates = Int.max
+        #expect(!plan.accountsForBatch(response))
+    }
+
+    @Test("A series action waits for the remaining pages without issuing extra manual requests")
+    func occurrenceWaits() async throws {
+        let server = FakeSyncServer()
+        remoteTasks(server, count: 5, pageSize: 1)
+        let device = Device("opentodo-apple:device-a")
+        let engine = device.engine(server, configuration: configuration(cap: 2, automatic: true))
+        #expect(try await engine.syncForOccurrence() == .completed)
+        #expect(server.requests.map(\.cursor) == [0, 1, 2, 3, 4])
+    }
+
+    @Test("Exhausting the automatic page budget for a series action does not report offline or retry forever")
+    func occurrenceDeadline() async throws {
+        let server = FakeSyncServer()
+        remoteTasks(server, count: 5, pageSize: 1)
+        let device = Device("opentodo-apple:device-a")
+        let engine = device.engine(server, configuration: configuration(cap: 2, automatic: true, continuations: 1))
+        await #expect(throws: AppError.timeout()) { try await engine.syncForOccurrence() }
+        #expect(server.requests.map(\.cursor) == [0, 1, 2, 3])
+    }
+
     @Test("A page a proxy repeats stops the run as stalled after one repeat, not at the allowance")
     func repeatedPage() async throws {
         let server = FakeSyncServer()
@@ -481,6 +556,29 @@ struct SyncRunProgressTests {
     }
 
     // MARK: - Retry-After across a restart
+
+    @Test("An incomplete manual pull does not release automatic runs before Retry-After, even after restart")
+    func earlyManualYield() async throws {
+        let server = FakeSyncServer()
+        remoteTasks(server, count: 4, pageSize: 1)
+        server.update { $0.faults = [.failure(.rateLimited(retryAfter: 120))] }
+        let device = Device("opentodo-apple:device-a")
+        let sleeper = ManualSleeper()
+        let engine = device.engine(
+            server, configuration: configuration(cap: 2, automatic: true),
+            clock: device.clock.engineClock(sleep: { try await sleeper.sleep($0) }))
+        #expect(await engine.sync().outcome == .stopped(.rateLimited(retryAfter: 120)))
+        #expect(await engine.sync().outcome == .yielded)
+        await engine.waitUntilIdle()
+        #expect(server.requests.count == 2)
+        await engine.cancelScheduledRuns()
+
+        let restarted = device.engine(server, configuration: configuration(cap: 2))
+        #expect(await restarted.sync(manual: false).outcome == .skipped)
+        device.clock.advance(by: 120)
+        #expect(await restarted.sync(manual: false).outcome == .completed)
+        #expect(server.requests.map(\.cursor) == [0, 1, 2, 3])
+    }
 
     @Test("A 429 on the continuation of a yielded run holds the launch after a restart; the rest then converges")
     func retryAfterAcrossRestartAfterYield() async throws {

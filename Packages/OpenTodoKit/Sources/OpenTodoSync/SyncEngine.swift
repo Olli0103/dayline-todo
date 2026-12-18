@@ -172,6 +172,24 @@ public actor SyncEngine {
         return await enqueueRun(cursorHint: nil, manual: manual).value
     }
 
+    /// A recurrence action needs a complete pull before it can interpret a missing record.
+    /// Join the bounded follow-up work without issuing another manual request (which would
+    /// reset the allowance and bypass Retry-After). A depleted allowance is not offline.
+    @discardableResult
+    package func syncForOccurrence() async throws -> SyncRunReport.Outcome {
+        var outcome = await sync().outcome
+        var observed: Task<SyncRunReport, Never>?
+        for _ in 0..<configuration.maximumContinuations {
+            guard outcome == .yielded, let next = tail, next != observed else { break }
+            try Task.checkCancellation()
+            observed = next
+            outcome = await next.value.outcome
+        }
+        try Task.checkCancellation()
+        if outcome == .yielded { throw currentActivity.lastError ?? AppError.timeout() }
+        return outcome
+    }
+
     /// Reports a reason to sync; returns at once.
     public func trigger(_ trigger: SyncTrigger) {
         continuationsStopped = false
@@ -355,10 +373,13 @@ public actor SyncEngine {
                 activity = SyncActivity()
             }
         case .yielded:
-            // Every exchange was answered and the run moved forward: no failure to keep, and
-            // the server's wait is over as after a completed run. The rest runs next.
+            // A manual page can succeed during Retry-After. The remaining pages are
+            // automatic, so preserve the deadline (also on disk) and its wake-up.
+            if deferredForServerRetryHint() {
+                broadcast.update { $0.isSyncing = false }
+                return
+            }
             consecutiveFailures = 0
-            clearServerRetryHint()
             retryTask?.cancel()
             retryTask = nil
             let continues = queueContinuation()
@@ -619,6 +640,10 @@ public actor SyncEngine {
                 return (report, nil)
             }
             report.exchanges += 1
+            guard plan.accountsForBatch(response) else {
+                report.outcome = .stopped(.contract())
+                return (report, nil)
+            }
 
             let result: ExchangeResult
             var releasedNow = 0
