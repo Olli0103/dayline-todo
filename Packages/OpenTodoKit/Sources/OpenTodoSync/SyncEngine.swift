@@ -25,6 +25,19 @@ import OpenTodoPersistence
 /// retries with backoff (``SyncEngineConfiguration/retry``) until the policy gives up;
 /// `offline` waits for ``SyncTrigger/networkAvailable``.
 ///
+/// **How a run ends** (audit R2). An exchange moves the run forward when the stored cursor
+/// got newer, the answer is a catch-up page (`backfillSeq`) not acknowledged or seen before
+/// in the run, it settled sent ops the exchange before had not (acknowledged, refused, kept
+/// as failed), it restamped skewed ops, released held ones, or the server was restored
+/// (once per run). Two exchanges in a row without any of it end the run as
+/// ``SyncRunReport/Outcome/stalled``; an answer with a second new generation in the same run
+/// is not applied, so the registers are not sent again a second time. Only `hasMore: false`
+/// with nothing left to send is ``SyncRunReport/Outcome/completed``. A run that used up
+/// ``SyncEngineConfiguration/maximumExchangesPerRun`` without stalling is
+/// ``SyncRunReport/Outcome/yielded``: everything it applied is stored, and with automatic
+/// sync the next run is queued at once, at most ``SyncEngineConfiguration/maximumContinuations``
+/// in a row; ``cancelScheduledRuns()`` stops them.
+///
 /// **The server's `Retry-After`** (issue #31): no automatic run is sent before the time a
 /// `429` named, at most an hour away; one retry is armed for that time while the retry
 /// policy has attempts left. Only the user's own request (``sync(manual:)`` with `true`,
@@ -57,10 +70,15 @@ public actor SyncEngine {
     private let signals = TeamSignalBroadcast()
 
     private var tail: Task<SyncRunReport, Never>?
-    private var queued: (id: UUID, task: Task<SyncRunReport, Never>, cursorHint: Int64?, manual: Bool)?
+    private var queued: QueuedRun?
     private var debounce: (id: UUID, task: Task<Void, Never>, firstRequest: Date)?
     private var retryTask: Task<Void, Never>?
     private var consecutiveFailures = 0
+    /// Runs queued after a yielded run since the last run that a trigger or a caller started.
+    private var continuations = 0
+    /// Set by ``cancelScheduledRuns()``: no run is queued after a yielded one, and one queued
+    /// already does not start. The next trigger, sync or Retry clears it.
+    private var continuationsStopped = false
     /// Held ops that were sent again and blocked again, in a row; and the earliest time of
     /// the next release (`HeldOps`).
     private var blockedReleases = 0
@@ -146,13 +164,17 @@ public actor SyncEngine {
     ///   "Error taxonomy"): before the server's time it sends nothing and reports
     ///   ``SyncRunReport/Outcome/skipped``, and the retry armed for that time sends the
     ///   changes.
+    /// - Returns: the report of this run. ``SyncRunReport/Outcome/yielded`` says that work is
+    ///   left; ``waitUntilIdle()`` also waits for the run queued after it.
     @discardableResult
     public func sync(manual: Bool = true) async -> SyncRunReport {
-        await enqueueRun(cursorHint: nil, manual: manual).value
+        continuationsStopped = false
+        return await enqueueRun(cursorHint: nil, manual: manual).value
     }
 
     /// Reports a reason to sync; returns at once.
     public func trigger(_ trigger: SyncTrigger) {
+        continuationsStopped = false
         if trigger != .manual, deferredForServerRetryHint() { return }
         switch trigger {
         case .localChange:
@@ -174,6 +196,7 @@ public actor SyncEngine {
     /// for the next launch (the "Retry" action, before ``sync(manual:)``).
     public func resetFailures() async {
         consecutiveFailures = 0
+        continuationsStopped = false
         blockedReleases = 0
         releaseNotBefore = nil
         // Retry is the user's answer to the hint, wherever it was read from.
@@ -203,19 +226,25 @@ public actor SyncEngine {
         }
     }
 
-    /// Stops pending debounce and retry timers (sign-out). A running exchange finishes.
+    /// Stops pending debounce and retry timers (sign-out) and the runs that would follow a
+    /// yielded one, also one queued already. A running exchange finishes.
     public func cancelScheduledRuns() {
         debounce?.task.cancel()
         debounce = nil
         retryTask?.cancel()
         retryTask = nil
+        continuationsStopped = true
     }
 
-    private func enqueueRun(cursorHint: Int64?, manual: Bool = false) -> Task<SyncRunReport, Never> {
+    private func enqueueRun(
+        cursorHint: Int64?, manual: Bool = false, continuation: Bool = false
+    ) -> Task<SyncRunReport, Never> {
         if let queued {
             // A run that has not started will see everything up to now.
             if queued.cursorHint != nil, cursorHint == nil { self.queued?.cursorHint = nil }
             if manual { self.queued?.manual = true }
+            // Somebody else asked for it too: no longer only the rest of a yielded run.
+            if !continuation { self.queued?.continuation = false }
             return queued.task
         }
         let previous = tail
@@ -225,7 +254,7 @@ public actor SyncEngine {
             return await self.performRun(id)
         }
         tail = task
-        queued = (id, task, cursorHint, manual)
+        queued = QueuedRun(id: id, task: task, cursorHint: cursorHint, manual: manual, continuation: continuation)
         return task
     }
 
@@ -260,15 +289,19 @@ public actor SyncEngine {
     private func performRun(_ id: UUID) async -> SyncRunReport {
         await restoreServerRetryHint()
         var hint: Int64?
-        if queued?.id == id {
-            hint = queued?.cursorHint
-            let manual = queued?.manual == true
+        if let run = queued, run.id == id {
+            hint = run.cursorHint
             queued = nil
+            if run.continuation {
+                if continuationsStopped { return endWithoutExchange(.cancelled) }
+            } else {
+                continuations = 0
+            }
             // A preceding exchange may have received a 429 after this run was queued.
-            if !manual, deferredForServerRetryHint() { return SyncRunReport(outcome: .skipped) }
+            if !run.manual, deferredForServerRetryHint() { return endWithoutExchange(.skipped) }
         }
         if let hint, await isAlreadyAt(hint) {
-            return SyncRunReport(outcome: .skipped)
+            return endWithoutExchange(.skipped)
         }
         broadcast.update { $0.isSyncing = true }
         let (report, refusal) = await runLoop()
@@ -276,6 +309,25 @@ public actor SyncEngine {
         await storeServerRetryHint()
         if report.opsPulled > 0, let afterPull { await afterPull(report) }
         return report
+    }
+
+    /// A run that sends nothing. The status stops saying syncing, which a yielded run left
+    /// on for the run queued after it.
+    private func endWithoutExchange(_ outcome: SyncRunReport.Outcome) -> SyncRunReport {
+        broadcast.update { $0.isSyncing = false }
+        return SyncRunReport(outcome: outcome)
+    }
+
+    /// Queues the rest of a yielded run, at most ``SyncEngineConfiguration/maximumContinuations``
+    /// in a row; `true` when it did. Not before the server's `Retry-After`: the queued run is
+    /// automatic.
+    private func queueContinuation() -> Bool {
+        guard configuration.automaticSync, !continuationsStopped,
+            continuations < configuration.maximumContinuations
+        else { return false }
+        continuations += 1
+        _ = enqueueRun(cursorHint: nil, continuation: true)
+        return true
     }
 
     /// `true` when the stored cursor has reached `cursor` and nothing waits to be sent
@@ -301,6 +353,27 @@ public actor SyncEngine {
             retryTask = nil
             broadcast.update { activity in
                 activity = SyncActivity()
+            }
+        case .yielded:
+            // Every exchange was answered and the run moved forward: no failure to keep, and
+            // the server's wait is over as after a completed run. The rest runs next.
+            consecutiveFailures = 0
+            clearServerRetryHint()
+            retryTask?.cancel()
+            retryTask = nil
+            let continues = queueContinuation()
+            broadcast.update { activity in
+                activity = SyncActivity(isSyncing: continues)
+            }
+        case .stalled:
+            // The server's answers do not move: nothing retries them by a timer (the
+            // retry policy never retries `contract`); the next trigger runs again.
+            consecutiveFailures += 1
+            broadcast.update { activity in
+                activity.isSyncing = false
+                activity.isOffline = false
+                activity.lastError = .contract()
+                activity.lastRefusal = nil
             }
         case let .stopped(error):
             consecutiveFailures += 1
@@ -477,6 +550,7 @@ public actor SyncEngine {
         // Held ops are released once per run, so a block that is still there stops it.
         var mayRelease = releaseNotBefore.map { clock.monotonicNow() >= $0 } ?? true
         var released = false
+        var progress = RunProgress()
         for _ in 0..<configuration.maximumExchangesPerRun {
             if Task.isCancelled {
                 report.outcome = .cancelled
@@ -552,12 +626,22 @@ public actor SyncEngine {
                 let sent = plan.sent
                 let receivedAt = clock.now()
                 let release = mayRelease
-                (result, releasedNow) = try await store.write { tx in
+                let mayRestore = progress.restores < Self.maximumRestoresPerRun
+                let applied: (ExchangeResult, Int)? = try await store.write { tx in
+                    // A second restore within one run is two servers answering in turn, not a
+                    // backup: re-emitting every register again would only send it all twice.
+                    // Not applied, as if the answer had been lost; the sent ops stay queued.
+                    if !mayRestore, try Self.namesNewGeneration(response, in: tx) { return nil }
                     let result = try ExchangeApplier.apply(response, sent: sent, receivedAt: receivedAt, in: tx)
                     // The server answered: what blocked the held ops is gone.
                     let released = release && result.temporary == nil ? try HeldOps.release(in: tx) : 0
                     return (result, released)
                 }
+                guard let applied else {
+                    report.outcome = .stalled
+                    return (report, nil)
+                }
+                (result, releasedNow) = applied
             } catch {
                 report.outcome = .localStoreFailure
                 return (report, nil)
@@ -583,15 +667,15 @@ public actor SyncEngine {
                     return (report, nil)
                 }
             }
+            progress.record(
+                plan, response: response, result: result, settled: Self.settledOps(response, sent: plan.sent),
+                released: releasedNow)
             if result.regenerated { continue }
             if result.hasMore {
-                // "A page always carries at least one op" or moves the cursor; a page that
-                // does neither would loop for ever.
-                let progressed =
-                    response.cursor > plan.cursor || !response.ops.isEmpty || response.backfillSeq != nil
-                    || result.acknowledged > 0
-                guard progressed else {
-                    report.outcome = .stopped(.contract())
+                // "A page always carries at least one op" and moves the cursor (or is a new
+                // catch-up page); a page repeated without either would loop for ever.
+                guard !progress.isStalled else {
+                    report.outcome = .stalled
                     return (report, nil)
                 }
                 continue
@@ -612,10 +696,34 @@ public actor SyncEngine {
                 report.outcome = .localStoreFailure
                 return (report, nil)
             }
+            // An exchange that sent nothing may be followed by changes made meanwhile; a
+            // second one in a row that settles nothing will not move either.
+            guard !progress.isStalled else {
+                report.outcome = .stalled
+                return (report, nil)
+            }
         }
-        // Still more to do: the next trigger continues from the stored cursor.
-        report.outcome = .completed
+        // The requests are used up without a stall and work is left: the next run goes on
+        // from the stored cursor and outbox.
+        report.outcome = .yielded
         return (report, nil)
+    }
+
+    /// Restores (a changed `generation`) a run applies; a further one stops it as stalled.
+    static let maximumRestoresPerRun = 1
+
+    /// `true` when `response` names a generation other than the stored one (docs/sync.md,
+    /// "Log generation"; ``ExchangeApplier`` resets for it).
+    private static func namesNewGeneration(_ response: SyncResponse, in tx: any LocalStoreTransaction) throws -> Bool {
+        guard !response.generation.isEmpty, let stored = try tx.syncCheckpoint().generation else { return false }
+        return response.generation != stored
+    }
+
+    /// The sent ops the answer settled: acknowledged, refused for good, or kept as failed
+    /// (`unknown_field`). Not those to be restamped or retried after a rate limit.
+    private static func settledOps(_ response: SyncResponse, sent: [PendingOp]) -> Set<OpID> {
+        let answer = ExchangeApplier.Classification(response, sent: sent)
+        return Set(answer.acknowledged).union(answer.final.map(\.opID)).union(answer.unknownField)
     }
 
     /// Marks the ops of a blocked request failed and holds them (`HeldOps`). Each time ops
@@ -658,6 +766,51 @@ public actor SyncEngine {
         case 401: return .unauthorized
         default: return .contract()
         }
+    }
+}
+
+/// A run waiting for the one before it (``SyncEngine``).
+private struct QueuedRun {
+    var id: UUID
+    var task: Task<SyncRunReport, Never>
+    /// The cursor of a wake-up: skipped when the store is there and nothing waits to be sent.
+    var cursorHint: Int64?
+    /// The user's own request: sent before the server's `Retry-After`.
+    var manual: Bool
+    /// Only the rest of a yielded run, which nobody else asked for since.
+    var continuation: Bool
+}
+
+/// Whether the exchanges of one run move it forward (``SyncEngine``, "How a run ends").
+private struct RunProgress {
+    /// Exchanges in a row that moved nothing forward.
+    private(set) var idleExchanges = 0
+    /// New generations applied in this run.
+    private(set) var restores = 0
+    /// Catch-up pages (`backfillSeq`) answered in this run.
+    private var catchUpPages: Set<Int64> = []
+    /// The ops the exchange before settled: settling them again is no news.
+    private var settledBefore: Set<OpID> = []
+
+    /// `true` once two exchanges in a row moved nothing forward.
+    var isStalled: Bool { idleExchanges >= 2 }
+
+    /// Takes in one applied exchange.
+    mutating func record(
+        _ plan: ExchangePlan, response: SyncResponse, result: ExchangeResult, settled: Set<OpID>, released: Int
+    ) {
+        let cursorAdvanced = response.cursor > plan.cursor
+        var newCatchUpPage = false
+        if let page = response.backfillSeq, page != plan.request.backfillAck {
+            newCatchUpPage = catchUpPages.insert(page).inserted
+        }
+        let newlySettled = !settled.isSubset(of: settledBefore)
+        settledBefore = settled
+        if result.regenerated { restores += 1 }
+        let advanced =
+            cursorAdvanced || newCatchUpPage || newlySettled || result.restamped > 0 || released > 0
+            || result.regenerated
+        idleExchanges = advanced ? 0 : idleExchanges + 1
     }
 }
 
