@@ -145,8 +145,7 @@ struct LiveDeletedProjectCreateTests {
     @MainActor
     func quickAddHeldAfterCheck(kind: StoreKind) async throws {
         let h = try await harness(kind)
-        let gate = PerformGate()
-        let repository = GatedRepository(base: h.repository, gate: gate)
+        let repository = GatedRepository(base: h.repository)
         let draftStore = InMemoryQuickAddDraftStore()
         let model = QuickAddModel(
             repository: repository,
@@ -162,11 +161,15 @@ struct LiveDeletedProjectCreateTests {
         let due = model.due
         #expect(due != nil)
 
-        let save = Task { await model.save() }
-        // Held at the write: the target check has passed.
-        await gate.reached()
+        let save = Task {
+            defer { repository.arrival.continuation.finish() }
+            return await model.save()
+        }
+        // Fail promptly if validation returns early, and release the writer even on timeout.
+        defer { repository.release.continuation.finish() }
+        try #require(await firstValue(from: repository.arrival.stream) != nil)
         await apply(.projectDeleted, h)
-        await gate.open()
+        repository.release.continuation.finish()
 
         #expect(await save.value == false)
         #expect(model.failure == .projectUnavailable)
@@ -193,40 +196,15 @@ struct LiveDeletedProjectCreateTests {
     }
 }
 
-/// Holds every task write until the test opens it, and tells the test when one is there.
-private actor PerformGate {
-    private var isOpen = false
-    private var hasArrival = false
-    private var held: [CheckedContinuation<Void, Never>] = []
-    private var watchers: [CheckedContinuation<Void, Never>] = []
-
-    func pass() async {
-        hasArrival = true
-        for watcher in watchers { watcher.resume() }
-        watchers.removeAll()
-        guard !isOpen else { return }
-        await withCheckedContinuation { held.append($0) }
-    }
-
-    func reached() async {
-        guard !hasArrival else { return }
-        await withCheckedContinuation { watchers.append($0) }
-    }
-
-    func open() {
-        isOpen = true
-        for write in held { write.resume() }
-        held.removeAll()
-    }
-}
-
-/// A repository whose task writes wait at `gate` first; everything else is `base`'s.
+/// Pauses the first write between Quick Add's validation and the repository transaction.
 private struct GatedRepository: Repository {
     let base: any Repository
-    let gate: PerformGate
+    let arrival = AsyncStream.makeStream(of: Void.self)
+    let release = AsyncStream.makeStream(of: Void.self)
 
     func perform(_ command: Command) async throws -> CommandID {
-        await gate.pass()
+        arrival.continuation.yield(())
+        for await _ in release.stream {}
         return try await base.perform(command)
     }
 
