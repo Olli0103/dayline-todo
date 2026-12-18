@@ -15,7 +15,13 @@ run_partition() {
     echo "Testing $label on $destination"
     local -a runner=(xcodebuild)
     if [[ $label == ipad || $label == small-ipad ]]; then
-        runner=(bash scripts/ci/ipad-keyboard.sh "${destination##*id=}" xcodebuild)
+        # The dedicated iPad runner handles XCTest input directly. The host
+        # HID client acknowledges events there without moving the selection.
+        if [[ ${RUNNER_NAME:-} == dayline-mini ]]; then
+            echo "Using XCTest keyboard input on the dedicated iPad runner"
+        else
+            runner=(bash scripts/ci/ipad-keyboard.sh "${destination##*id=}" xcodebuild)
+        fi
     fi
     "${runner[@]}" -project OpenTodo.xcodeproj test-without-building \
         -scheme "$scheme" -destination "$destination" \

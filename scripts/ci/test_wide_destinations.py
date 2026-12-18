@@ -24,7 +24,8 @@ WIDE = [suite + "/" + method for suite in load_groups()["wide"] for method in RE
 
 
 class DeviceRunTests(unittest.TestCase):
-    def run_group(self, group, reports, destination="platform=iOS Simulator,id=phone", keyboard_fails=False):
+    def run_group(self, group, reports, destination="platform=iOS Simulator,id=phone", keyboard_fails=False,
+                  runner="shared"):
         """Runs run-apple-tests.sh for `group` with fake tools. `reports` maps a result
         bundle's label to the cases that passed in it."""
         with tempfile.TemporaryDirectory() as directory:
@@ -64,13 +65,13 @@ esac""" % "\n".join(cases),
                 script.chmod(0o755)
             env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], GROUP=group,
                        DERIVED_DATA=directory, RESULTS=directory, GITHUB_STEP_SUMMARY=str(root / "summary"),
-                       DESTINATION=destination, KEYBOARD_FAILS=str(int(keyboard_fails)))
+                       DESTINATION=destination, RUNNER_NAME=runner, KEYBOARD_FAILS=str(int(keyboard_fails)))
             run = subprocess.run(["bash", "scripts/ci/run-apple-tests.sh"], env=env,
                                  capture_output=True, text=True)
             builds = (root / "builds").read_text().splitlines()
             calls = (root / "calls").read_text().splitlines()
             active = [call for call in calls if call.startswith("keyboard active ")]
-            if group in ("wide", "small-ipad") and not keyboard_fails:
+            if group in ("wide", "small-ipad") and not keyboard_fails and runner != "dayline-mini":
                 self.assertEqual(calls.count("keyboard owned-device"), 1, run.stderr)
                 self.assertEqual(len(active), 1, run.stderr)
                 self.assertIn("id=owned-device", active[0])
@@ -103,6 +104,20 @@ esac""" % "\n".join(cases),
         self.assertIn("iPad keyboard failed to start", run.stderr)
         self.assertEqual(builds, [])
         self.assert_fresh_device(calls, "iPad-mini-A17-Pro")
+
+    def test_dedicated_runner_uses_xctest_and_still_requires_keyboard_flows(self):
+        for group, label in (("wide", "ipad"), ("small-ipad", "small-ipad")):
+            with self.subTest(group=group):
+                tablet = WIDE + list(PAD_FLOWS)
+                reports = {"wide": WIDE, label: tablet}
+                run, builds, calls = self.run_group(group, reports, runner="dayline-mini")
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertFalse(any("clang" in call or "keyboard" in call for call in calls))
+                self.assertIn("-only-testing:OpenTodoUITests/WideSidebarUITests", builds[-1])
+                tablet.remove(PAD_FLOWS[0])
+                run, _, _ = self.run_group(group, reports, runner="dayline-mini")
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("No passing cases for " + PAD_FLOWS[0], run.stderr)
 
     def test_both_devices_pass(self):
         run = self.run_wide(False)
