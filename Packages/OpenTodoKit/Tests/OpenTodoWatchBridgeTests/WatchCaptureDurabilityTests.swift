@@ -234,6 +234,9 @@ struct WatchCaptureDurabilityTests {
         queueStorage.setSaveFailure(TestFailure.diskFull)
         #expect(store.capture(stamps, startedFor: store.phoneAccount) == .notSaved)
         // The user cancels: the page closes, the words are gone.
+        let cancelled = try #require(store.unsavedCapture)
+        store.endCapture()
+        #expect(store.unsavedCapture == nil)
         queueStorage.setSaveFailure(nil)
 
         let restarted = makeStore()
@@ -246,6 +249,9 @@ struct WatchCaptureDurabilityTests {
         let plumber = WatchDictation(line: "Call the plumber")
         #expect(store.capture(plumber, startedFor: store.phoneAccount) == nil)
         let delivery = try #require(store.delivery(isPhoneReachable: true, force: true))
+        let next = try #require(delivery.commands.first)
+        #expect(next.id != cancelled.commandID)
+        #expect(next.taskID != cancelled.taskID)
         let (transport, repository) = (FakeTransport(), repository())
         await phone(transport, repository).receive(try WatchEnvelope.commands(delivery.commands))
         #expect(await tasks(titled: "Buy stamps", in: repository).isEmpty, "No ghost of the cancelled one")
@@ -312,17 +318,32 @@ struct WatchCaptureDurabilityTests {
         #expect(makeStore().queue.changes.count == 2)
     }
 
+    @Test("An error after the atomic write is resolved by reading the exact queue back")
+    func verifiedAfterWriteError() throws {
+        let storage = WritesThenFails()
+        let store = makeStore(queue: storage)
+        store.receive(.snapshot(snapshot("account-a")))
+        storage.setFailsAfterWriting(true)
+        #expect(store.capture(stamps, startedFor: store.phoneAccount) == nil)
+        #expect(store.unsavedCapture == nil)
+        let restarted = makeStore(queue: storage)
+        #expect(restarted.queue.changes.count == 1)
+        #expect(restarted.queue.changes == store.queue.changes)
+    }
+
     @Test("A save whose outcome the Watch cannot know: the retry is the same change, never a second")
     func unknownOutcome() throws {
         let storage = WritesThenFails()
         let store = makeStore(queue: storage)
         store.receive(.snapshot(snapshot("account-a")))
         storage.setFailsAfterWriting(true)
+        storage.stored.setLoadFailure(TestFailure.diskFull)
         #expect(store.capture(stamps, startedFor: store.phoneAccount) == .notSaved)
         let id = try #require(store.unsavedCapture)
         #expect(store.delivery(isPhoneReachable: true, force: true) == nil)
 
         storage.setFailsAfterWriting(false)
+        storage.stored.setLoadFailure(nil)
         #expect(store.capture(stamps, startedFor: store.phoneAccount) == nil)
         #expect(store.queue.changes.map(\.id) == [id.commandID])
         let restarted = makeStore(queue: storage)

@@ -281,10 +281,13 @@ public final class WatchTodayStore {
 
     /// The IDs of the last dictated task that could not be saved (audit 3). It was never queued
     /// or sent, so the next try takes them again: a retry, with the same or changed words, is the
-    /// same task and the same delivery (audit 2), never a second one. That next try may also be
-    /// the next capture after the user cancelled: still nothing was ever made under them. `nil`
-    /// once a capture is saved. In memory only: nothing promises the words after the app stops.
+    /// same task and the same delivery (audit 2). Cleared on success or dismissal.
     private(set) var unsavedCapture: WatchCaptureID?
+
+    /// A new sheet starts a new task, even if the previous write had an uncertain outcome.
+    public func endCapture() {
+        unsavedCapture = nil
+    }
 
     // MARK: - Unassigned captures
 

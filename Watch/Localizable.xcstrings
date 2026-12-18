@@ -809,18 +809,18 @@
         }
       }
     },
-    "This Watch couldn't save the task. Your words are still here: try again, edit them or cancel." : {
+    "Try again or edit this draft. Closing may lose it." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Watch konnte die Aufgabe nicht sichern. Deine Worte sind noch da: Versuche es erneut, bearbeite sie oder brich ab."
+            "value" : "Versuche es erneut oder ändere den Entwurf. Beim Schließen kann er verloren gehen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This Watch couldn't save the task. Your words are still here: try again, edit them or cancel."
+            "value" : "Try again or edit this draft. Closing may lose it."
           }
         }
       }

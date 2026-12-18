@@ -89,7 +89,7 @@ struct WatchCaptureView: View {
         case .blank: "The title is empty."
         case .tooLong: "The text is too long for a title. Dictate a shorter one."
         case .signedOut: "Signed out on iPhone"
-        case .notSaved: "This Watch couldn't save the task. Your words are still here: try again, edit them or cancel."
+        case .notSaved: "Try again or edit this draft. Closing may lose it."
         }
     }
 }
@@ -233,7 +233,7 @@ struct WatchCaptureNotSavedNotice: View {
         VStack(alignment: .leading, spacing: 4) {
             WatchLabel("Not saved", systemImage: "exclamationmark.triangle")
                 .font(.headline)
-            WatchText("This Watch couldn't save the task. Your words are still here: try again, edit them or cancel.")
+            WatchText("Try again or edit this draft. Closing may lose it.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

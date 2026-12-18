@@ -253,7 +253,14 @@ public final class WatchCommandOutbox {
             // The notice, also when saving fails now: the copy is set aside either way.
             next.unreadableSince = queue.unreadableSince
         }
-        guard storage.saveValue(next) else { return false }
+        guard let data = try? WatchMessageCoder.encode(next) else { return false }
+        do {
+            try storage.save(data)
+        } catch {
+            // An atomic replacement can have completed before an error was reported.
+            // Only the exact bytes for this attempt prove what a restart will deliver.
+            guard (try? storage.load()) == data else { return false }
+        }
         queue = next
         isPersisted = true
         return true

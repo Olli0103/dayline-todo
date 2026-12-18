@@ -191,11 +191,15 @@ final class WatchTodayModel {
         return nil
     }
 
+    func endCapture() {
+        store.endCapture()
+    }
+
     /// What VoiceOver says when a dictated task could not be saved: what the review page shows.
     static var notSavedAnnouncement: ActionAnnouncement {
         let title = String(localized: "Not saved")
         let explanation = String(
-            localized: "This Watch couldn't save the task. Your words are still here: try again, edit them or cancel.")
+            localized: "Try again or edit this draft. Closing may lose it.")
         return .failure("\(title). \(explanation)")
     }
 

@@ -61,9 +61,9 @@ struct WatchStringsTests {
         #expect(catalog["Edit task"]?["de"] == ["Aufgabe bearbeiten"])
         #expect(catalog["Cancel"]?["de"] == ["Abbrechen"])
         let explanation =
-            "This Watch couldn't save the task. Your words are still here: try again, edit them or cancel."
+            "Try again or edit this draft. Closing may lose it."
         #expect(catalog[explanation]?["en"] == [explanation])
-        #expect(catalog[explanation]?["de"]?.first?.contains("nicht sichern") == true)
+        #expect(catalog[explanation]?["de"]?.first?.contains("Entwurf") == true)
     }
 
     @Test("A queued change waits to sync; only a failed one is not synced (design review E-2)")

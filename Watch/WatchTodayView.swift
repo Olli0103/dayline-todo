@@ -120,7 +120,7 @@ struct WatchTodayView: View {
                 guard pending == true, quickAdd?.take() == true else { return }
                 openCapture()
             }
-            .sheet(isPresented: $isCapturing) {
+            .sheet(isPresented: $isCapturing, onDismiss: { model.endCapture() }) {
                 WatchCaptureView(
                     read: { model.dictation($0) }, dayStartMinutes: model.snapshot.dayStartMinutes ?? 0,
                     isUnassigned: captureAccount.key == nil || captureAccount != model.phoneAccount,
@@ -130,6 +130,8 @@ struct WatchTodayView: View {
     }
 
     private func beginCapture() {
+        // A second Quick Add request must not retarget an open draft after an account switch.
+        guard !isCapturing else { return }
         captureAccount = model.phoneAccount
         isCapturing = true
     }
