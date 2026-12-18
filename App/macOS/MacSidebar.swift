@@ -163,6 +163,10 @@ struct MacSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        // Rows that scroll under the window's buttons are covered, not only softened: in a
+        // small window "Inbox" stayed readable behind them (TestFlight, 2026-12-16), as the
+        // iPad's rows did behind its title (issue #382).
+        .scrollEdgeEffectStyle(.hard, for: .top)
         .accessibilityIdentifier("sidebar")
         // A bar, not an inset: the system fades the rows that scroll under it, so Help never
         // sits on top of a project's name.

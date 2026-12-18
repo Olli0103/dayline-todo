@@ -461,15 +461,27 @@ public actor PhoneWatchBridge {
         schedulePublish()
     }
 
+    /// The account's day at `date` with the day start the Repository applies now
+    /// (``Port/dayStartMinutes``), read once, so the buckets, the completed rows and the day
+    /// start the snapshot carries all follow the same one; `minutes` is that day start as
+    /// the port gave it (`nil` when the repository has none).
+    private func dayContext(at date: Date) -> (context: DayContext, minutes: Int?) {
+        let minutes = port.dayStartMinutes()
+        return (DayContext(at: date, calendar: calendar, dayStartMinutes: minutes ?? 0), minutes)
+    }
+
     /// Today at `date`. From ``TodayAhead`` by the clock, so it is right also when the app
     /// was suspended since the list came, and the day turned.
     private func buckets(at date: Date) -> TodayBuckets? {
+        buckets(at: date, in: dayContext(at: date).context)
+    }
+
+    /// Today at `date` on the account's day of `context`.
+    private func buckets(at date: Date, in context: DayContext) -> TodayBuckets? {
         switch latest {
-        case let .ahead(ahead):
-            let dayStart = DayStart(minutes: port.dayStartMinutes() ?? 0)
-            return ahead.buckets(now: dayStart.accountTime(date, in: calendar), calendar: calendar)
-        case let .buckets(buckets): return buckets
-        case nil: return nil
+        case let .ahead(ahead): ahead.buckets(now: context.accountTime(date), calendar: calendar)
+        case let .buckets(buckets): buckets
+        case nil: nil
         }
     }
 
@@ -563,20 +575,20 @@ public actor PhoneWatchBridge {
 
     private func makeSnapshot() -> TodaySnapshot? {
         let date = now()
-        guard let latest, let buckets = buckets(at: date) else { return nil }
         // "Today" is the account's day, which turns at its day start (as the Repository's
-        // Today list and the Watch's re-bucketing).
-        let account = TodaySnapshot(generatedAt: date, items: [], dayStartMinutes: port.dayStartMinutes())
-        let today = account.accountDay(date, in: calendar)
-        let isToday: (TodaySnapshot.Item) -> Bool = { item in
-            item.completedAt.map { account.accountDay($0, in: self.calendar) == today } ?? false
+        // Today list and the Watch's re-bucketing); one reading of the day start for all of it.
+        let (context, dayStartMinutes) = dayContext(at: date)
+        guard let latest, let buckets = buckets(at: date, in: context) else { return nil }
+        let today = context.today
+        let isToday: @Sendable (TodaySnapshot.Item) -> Bool = { item in
+            item.completedAt.map { context.day(of: $0) == today } ?? false
         }
         // A repeating task the Watch completed shows as the record the server wrote for
         // today's occurrence (issue #221), not as the series, which moved on.
         completedFromWatch = completedFromWatch.filter { isToday($1) && completedRecord(of: $0) == nil }
         // The Repository's completions win over the Watch's own copy of the same task.
         var completedByID = completedFromWatch
-        for item in completedTodayItems(now: account.accountTime(date, in: calendar)) where isToday(item) {
+        for item in completedTodayItems(now: context.accountTime(date)) where isToday(item) {
             completedByID[item.id] = item
         }
         // An open row wins: the task was reopened on the iPhone (or the Today list is
@@ -595,11 +607,11 @@ public actor PhoneWatchBridge {
         case let .ahead(ahead):
             return TodaySnapshot(
                 at: date, ahead: ahead, calendar: calendar, completed: Array(completed), appliedCommandIDs: appliedIDs,
-                dayStartMinutes: account.dayStartMinutes, accountKey: accountKey)
+                dayStartMinutes: dayStartMinutes, accountKey: accountKey)
         case .buckets:
             return TodaySnapshot(
                 generatedAt: date, buckets: buckets, completed: Array(completed), appliedCommandIDs: appliedIDs,
-                dayStartMinutes: account.dayStartMinutes, accountKey: accountKey)
+                dayStartMinutes: dayStartMinutes, accountKey: accountKey)
         }
     }
 

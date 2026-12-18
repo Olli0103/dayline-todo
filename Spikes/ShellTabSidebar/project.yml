@@ -1,0 +1,73 @@
+# XcodeGen spec for the WP-20 shell spike (Dayline audit e8a3454, finding E-2 long term).
+#
+# A throwaway iOS app, not part of OpenTodo.xcodeproj, its schemes or CI. It builds one
+# `TabView` with `.sidebarAdaptable` over the app's real `NavigationState`,
+# `WideSidebarItem` and `WideSidebarVisibility` (OpenTodoFeatures) and fake lists, to
+# answer the three questions of the spike. README.md has the findings and how to run it.
+#
+#     cd Spikes/ShellTabSidebar && xcodegen generate
+#
+# The generated ShellTabSidebar.xcodeproj is not committed (.gitignore).
+name: ShellTabSidebar
+
+options:
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "26.1"  # tabViewBottomAccessory(isEnabled:); the app has a 26.0 fallback (phoneBottomAccessory)
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+packages:
+  OpenTodoKit:
+    path: ../../Packages/OpenTodoKit
+
+targets:
+  ShellTabSidebar:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    dependencies:
+      - package: OpenTodoKit
+        product: OpenTodoFeatures
+      - package: OpenTodoKit
+        product: OpenTodoModel
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.dayline.spike.shelltabsidebar
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSupportsMultipleScenes: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        TARGETED_DEVICE_FAMILY: "1,2"
+
+  ShellTabSidebarUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: ShellTabSidebar
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ShellTabSidebar
+        PRODUCT_BUNDLE_IDENTIFIER: app.dayline.spike.shelltabsidebar.uitests
+
+schemes:
+  ShellTabSidebar:
+    build:
+      targets:
+        ShellTabSidebar: all
+        ShellTabSidebarUITests: [test]
+    test:
+      targets:
+        - ShellTabSidebarUITests

@@ -129,6 +129,22 @@
         }
       }
     },
+    "Dayline can't open your tasks right now. Open Dayline and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline kann deine Aufgaben gerade nicht öffnen. Öffne Dayline und versuche es erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dayline can't open your tasks right now. Open Dayline and try again."
+          }
+        }
+      }
+    },
     "Inbox" : {
       "localizations" : {
         "de" : {

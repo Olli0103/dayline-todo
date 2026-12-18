@@ -17,7 +17,7 @@ The Watch app shows **Today** and takes new tasks by dictation. It works togethe
 - Tap the plus sign and dictate a task. Check the recognised date, then choose **Add to Inbox**.
 - Add the **New Task** complication to a watch face to start dictating at once.
 
-Projects, search and editing are on iPhone and Mac.
+Projects, search and editing are on iPhone, iPad and Mac.
 
 ## When the iPhone isn't near
 

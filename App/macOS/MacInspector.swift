@@ -16,6 +16,8 @@ struct MacInspector: View {
     var focus: FocusState<MacFocus?>.Binding
     /// Schedule › Pick Date…: counts up when the When popover should open.
     var whenRequest = 0
+    /// Hears which task is shown, for the Task menu (audit F-1).
+    var shownTasks: MacShownTasks?
 
     var body: some View {
         Group {
@@ -35,7 +37,8 @@ struct MacInspector: View {
                 .accessibilityIdentifier("inspector-multiple")
             } else if let taskID {
                 MacTaskDetail(
-                    lists: lists, taskID: taskID, initialTask: initialTask, focus: focus, whenRequest: whenRequest
+                    lists: lists, taskID: taskID, initialTask: initialTask, focus: focus, whenRequest: whenRequest,
+                    shownTasks: shownTasks
                 )
                 .id(taskID)
             } else {
@@ -101,16 +104,19 @@ struct MacTaskDetail: View {
     @Environment(\.commentAccountID) private var commentAccountID
 
     private let lists: TaskLists
+    /// Hears which task is shown, for the Task menu (audit F-1).
+    private let shownTasks: MacShownTasks?
 
     init(
         lists: TaskLists, taskID: TaskID, initialTask: TaskItem?, focus: FocusState<MacFocus?>.Binding,
-        whenRequest: Int
+        whenRequest: Int, shownTasks: MacShownTasks? = nil
     ) {
         self.lists = lists
         _model = State(initialValue: lists.detailModel(taskID, initialTask: initialTask))
         _appends = State(initialValue: lists.noteAppendsModel(taskID))
         self.focus = focus
         self.whenRequest = whenRequest
+        self.shownTasks = shownTasks
     }
 
     var body: some View {
@@ -160,10 +166,13 @@ struct MacTaskDetail: View {
             // Leaving the "Add subtask" field adds what was typed, as on the iPhone.
             if old == .subtask, new != .subtask { Task { await model.commitSubtask() } }
         }
+        // The Task menu acts on the task shown here also where no list shows its row.
+        .onChange(of: model.task, initial: true) { _, task in shownTasks?.inspected = task }
         .onDisappear {
             // Another task was selected while editing: save what was typed. Saving an
             // unchanged title or note does nothing.
             model.leave()
+            shownTasks?.inspectorClosed(model.taskID)
         }
     }
 
@@ -188,14 +197,15 @@ struct MacTaskDetail: View {
             ZStack(alignment: .topLeading) {
                 TextField(
                     text: $model.notesDraft,
-                    prompt: Text("Notes", tableName: "Mac").foregroundColor(.readablePrompt),
+                    // Notes are primary text and the empty field's prompt is secondary, so
+                    // neither reads as the other (audit H-2).
+                    prompt: Text("Notes", tableName: "Mac").foregroundStyle(.secondaryText),
                     axis: .vertical
                 ) {
                     Text("Notes", tableName: "Mac")
                 }
                 .labelsHidden()
                 .lineLimit(3...)
-                .foregroundStyle(.secondaryText)
                 .focused(focus, equals: .notes)
                 .onExitCommand { focus.wrappedValue = .list }
                 .disabled(!canEdit)
@@ -209,7 +219,7 @@ struct MacTaskDetail: View {
 
                 if isFormatted {
                     FormattedNotes(NotesMarkdown(model.notesDraft))
-                        .foregroundStyle(.secondaryText)
+                        .foregroundStyle(.primary)
                         .contentShape(Rectangle())
                         // A click on a link opens the link; a double-click anywhere else
                         // opens the raw text. Notes that can't be changed here stay as
@@ -390,12 +400,12 @@ struct MacTaskDetail: View {
 
 /// The task's direct subtasks as a checklist, as in the iPhone's detail (issue #408): the
 /// circle completes or reopens a subtask, and a completed one stays, struck through.
-/// VoiceOver reads each as its title and state; activating it toggles it.
+/// VoiceOver reads each as its title, priority and state; activating it toggles it.
 ///
 /// Below them, on an open task, the "Add subtask" field: Return adds the subtask at the
 /// end and keeps the field focused for the next one; leaving the field adds what was
 /// typed; Escape drops it and returns to the list. Each added subtask is one undo step.
-private struct MacTaskSubtasks: View {
+struct MacTaskSubtasks: View {
     let subtasks: [TaskItem]
     /// Shows the "Add subtask" field.
     let canAdd: Bool
@@ -415,14 +425,19 @@ private struct MacTaskSubtasks: View {
                     CompletionButton(isCompleted: subtask.isCompleted, priority: subtask.priority) {
                         onToggle(subtask)
                     }
-                    Text(verbatim: subtask.title)
+                    // An end-to-end encrypted title is the placeholder, never `enc:v1:…` (audit F-2).
+                    Text(taskTitle: subtask.title, locale: locale)
                         .strikethrough(subtask.isCompleted)
                         .foregroundStyle(subtask.isCompleted ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    // "P1" beside a circle that only its colour marks, with Differentiate
+                    // Without Color, as in the iPhone's checklist.
+                    PriorityCue(priority: subtask.priority, isCompleted: subtask.isCompleted)
+                        .font(.subheadline)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: subtask.title))
-                .accessibilityValue(Text(verbatim: presentation.statusText ?? ""))
+                .accessibilityLabel(Text(verbatim: Self.spokenLabel(of: subtask, locale: locale)))
+                .accessibilityValue(Text(verbatim: Self.spokenValue(of: subtask, locale: locale)))
                 .accessibilityHint(Text(verbatim: presentation.actionName))
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { onToggle(subtask) }
@@ -436,6 +451,22 @@ private struct MacTaskSubtasks: View {
         } header: {
             Text("Subtasks", tableName: "TaskDetail")
         }
+    }
+
+    /// What VoiceOver reads for a subtask: its title, or "Encrypted title" for one that is
+    /// end-to-end encrypted (``TaskTitlePresentation``).
+    static func spokenLabel(of subtask: TaskItem, locale: Locale) -> String {
+        TaskTitlePresentation.text(subtask.title, locale: locale)
+    }
+
+    /// What VoiceOver reads after the title: the priority, which the circle shows as a
+    /// colour only, then the state ("Priority 1, Completed").
+    static func spokenValue(of subtask: TaskItem, locale: Locale) -> String {
+        [
+            PriorityPresentation(priority: subtask.priority, locale: locale)?.accessibilityLabel,
+            CompletionPresentation(isCompleted: subtask.isCompleted, locale: locale).statusText,
+        ]
+        .compactMap { $0 }.joined(separator: ", ")
     }
 
     /// A plus where the checklist has its circles, then the field.

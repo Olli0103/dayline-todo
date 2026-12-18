@@ -13,7 +13,10 @@ import OpenTodoModel
 ///   "Sign in" recovery runs the Access login, so sign-in works either way.
 /// - **Access login:** the ``AccessLoginPresenter`` of the chosen ``AccessLoginRoute`` (the
 ///   app's web view, or the system browser of ``BrowserAccessLogin``), then the health probe
-///   again **with** the new credential: OpenTodo's JSON proves it gets through.
+///   again **with** the new credential: OpenTodo's JSON proves it gets through. When the
+///   user leaves the web view for the browser (``AccessLoginOutcome/continueInBrowser``),
+///   the sign-in flow starts the browser login; without one, that ends the login like
+///   Cancel.
 /// - **Token:** `GET /api/v1/me` with the token and the Access credential. The scope must
 ///   be `full` (or `admin`/`app`, which act as `full`); a workspace-limited token (`otw_…`,
 ///   or a 403 `token_restricted`) and a 403 `insufficient_scope` are `insufficientScope`.
@@ -71,6 +74,7 @@ public struct LiveSignInService: SignInService {
         switch await chosen.logIn(at: server, freshSession: freshSession) {
         case let .token(value): token = value
         case .cancelled: return .cancelled
+        case .continueInBrowser: return browserPresenter == nil ? .cancelled : .continueInBrowser
         case let .failed(error): throw error
         }
         let credential = AccessCredential.loginToken(token)

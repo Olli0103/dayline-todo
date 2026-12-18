@@ -194,8 +194,8 @@ extension LiveRepository {
     }
 
     /// The row of a task whose stored row cannot be read, derived from its synced values and
-    /// unsent edits as ``RowMaterializer`` derives it during a sync, with the fields whose
-    /// values did not decode. `nil` without a title to derive it from.
+    /// unsent edits as a sync derives it (``RowMaterializer/task(_:current:winners:)``), with
+    /// the date fields whose values did not decode. `nil` without a title to derive it from.
     private static func derivedTask(
         _ id: TaskID, in tx: any LocalStoreTransaction
     ) throws -> (task: TaskItem, undecoded: [StoredDateRepair.Field: Data])? {
@@ -203,25 +203,11 @@ extension LiveRepository {
         let winners = RowMaterializer.winners(
             registers: try tx.fieldRegisters(of: entity), pending: try tx.pendingOps(.entity(entity), limit: nil))
         guard winners[TaskField.title.rawValue] != nil else { return nil }
-        var task = TaskItem(id: id, title: "", createdAt: Date(timeIntervalSince1970: 0))
-        var applied: Set<TaskField> = []
+        let (row, skipped) = RowMaterializer.task(id, current: nil, winners: winners)
+        guard let task = row else { return nil }
         var undecoded: [StoredDateRepair.Field: Data] = [:]
-        for field in TaskField.allCases {
-            guard let winner = winners[field.rawValue] else { continue }
-            do {
-                try field.apply(winner.value, to: &task)
-                applied.insert(field)
-            } catch {
-                if let date = StoredDate.fields.first(where: { $0.rawValue == field.rawValue }) {
-                    undecoded[date] = winner.value
-                }
-            }
-        }
-        task.serverFacts = RowMaterializer.serverFacts(winners)
-        // The defaults of RowMaterializer.task: from the registers only.
-        if let oldest = winners.values.map(\.ts).min() {
-            if !applied.contains(.createdAt) { task.createdAt = Date(timeIntervalSince1970: Double(oldest) / 1_000) }
-            if !applied.contains(.position) { task.position = Double(JSONCoding.milliseconds(task.createdAt)) }
+        for field in StoredDate.fields where skipped.contains(field.rawValue) {
+            undecoded[field] = winners[field.rawValue]?.value
         }
         return (task, undecoded)
     }

@@ -7,7 +7,10 @@ import XCTest
 /// German runs only the two text checks, because its words are longer and its colours and
 /// touch targets are the same.
 ///
-/// The issues are reported and don't fail the tests yet (``AuditOutcome/reported``).
+/// Screen by screen, the audits go from reported to required (F-21): Settings in both
+/// languages and the English Inbox fail on any issue that isn't accepted with its reason
+/// (``AcceptedAuditIssue``). The other screens still report theirs (``AuditOutcome/reported``)
+/// until their findings are fixed; docs/workflow.md, "Accessibility audits".
 final class AccessibilityVisualAuditTests: XCTestCase {
     private static var all: XCUIAccessibilityAuditType { [.contrast, .hitRegion, .dynamicType, .textClipped] }
     private static var text: XCUIAccessibilityAuditType { [.dynamicType, .textClipped] }
@@ -18,7 +21,7 @@ final class AccessibilityVisualAuditTests: XCTestCase {
 
     @MainActor
     func testTodayAndInbox() throws {
-        try auditTodayAndInbox(in: .english, for: Self.all)
+        try auditTodayAndInbox(in: .english, for: Self.all, inbox: .required)
     }
 
     @MainActor
@@ -69,11 +72,13 @@ final class AccessibilityVisualAuditTests: XCTestCase {
     // MARK: - Screens
 
     @MainActor
-    private func auditTodayAndInbox(in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws {
+    private func auditTodayAndInbox(
+        in language: AuditLanguage, for types: XCUIAccessibilityAuditType, inbox: AuditOutcome = .reported
+    ) throws {
         guard let app = launchForAudit(in: language) else { return }
         try audit(app, "Today", for: types, outcome: .reported)
         guard openForAudit(.inbox, in: app, language: language) else { return }
-        try audit(app, "Inbox", for: types, outcome: .reported)
+        try audit(app, "Inbox", for: types, outcome: inbox)
     }
 
     @MainActor
@@ -107,7 +112,7 @@ final class AccessibilityVisualAuditTests: XCTestCase {
     @MainActor
     private func auditSettings(in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws {
         guard let app = launchForAudit(in: language), openSettingsForAudit(in: app) else { return }
-        try audit(app, "Settings", for: types, outcome: .reported)
+        try audit(app, "Settings", for: types)
     }
 }
 

@@ -511,6 +511,8 @@ private struct ShortcutsSettings: View {
         // Quick Entry's own global shortcut (issue #309), then the Shortcuts app's route,
         // which stays.
         QuickEntryShortcutSection(model: QuickEntryController.shared.shortcut)
+        // The shortcut works while Dayline is open: it can open at login (audit F-8).
+        OpenAtLoginSection()
         Section {
             Text("1. In the Shortcuts app, make a shortcut with Dayline's “New Task” action.", tableName: "Settings")
             Text("2. Open the shortcut's details and choose Add Keyboard Shortcut.", tableName: "Settings")
@@ -754,13 +756,13 @@ private struct PrivacySettings: View {
 private struct FeedbackSection: View {
     let app: SettingsDiagnostics.AppInfo
 
-    /// The app doesn't tell iPhone Duo from other iPhones; the form's list lets the
-    /// reporter correct it.
+    /// An iPad says iPad (finding D-6). The app doesn't tell iPhone Duo from other iPhones;
+    /// the form's list lets the reporter correct it.
     private var device: FeedbackLinks.Device {
         #if os(macOS)
         .mac
         #else
-        .iPhone
+        .touchDevice(isPad: UIDevice.current.userInterfaceIdiom == .pad)
         #endif
     }
 

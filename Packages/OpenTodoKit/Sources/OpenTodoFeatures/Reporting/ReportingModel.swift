@@ -104,8 +104,8 @@ public final class ReportingModel {
     @ObservationIgnored private let projects: ProjectsModel
     @ObservationIgnored private let team: TeamModel
     @ObservationIgnored private let status: StatusModel
-    @ObservationIgnored private let calendar: Calendar
-    @ObservationIgnored private let now: @Sendable () -> Date
+    /// The account's day (``DayContext``) on the model's clock and calendar.
+    @ObservationIgnored private let dayContexts: DayContextSource
     @ObservationIgnored private var generation = 0
 
     /// What a set of rows was read for.
@@ -127,8 +127,7 @@ public final class ReportingModel {
         self.projects = projects
         self.team = team
         self.status = status
-        self.now = now
-        self.calendar = calendar
+        dayContexts = repository.dayContexts(calendars: .fixed(calendar), now: now)
     }
 
     // MARK: - What to load
@@ -149,14 +148,14 @@ public final class ReportingModel {
             unsentChanges: status.isOffline ? unsent : min(unsent, 1))
     }
 
-    private var dayStart: DayStart { DayStart(minutes: repository.dayStartMinutes) }
-
     /// The account's day now.
-    public var today: CalendarDay { dayStart.day(of: now(), in: calendar) }
+    public var today: CalendarDay { dayContexts.current.today }
 
-    /// The query the filters ask for.
+    /// The query the filters ask for: whole account days of one ``DayContext``, so the
+    /// period's first and last day and their starts follow the same day start.
     var query: ActivityQuery {
-        let days = period.days(today: today)
+        let context = dayContexts.current
+        let days = period.days(today: context.today)
         let actor: UserID? =
             switch person {
             case .everyone, .team: nil
@@ -164,8 +163,8 @@ public final class ReportingModel {
             case let .member(id): id
             }
         return ActivityQuery(
-            from: dayStart.start(of: days.first, in: calendar),
-            until: dayStart.start(of: days.last.adding(days: 1), in: calendar),
+            from: context.start(of: days.first),
+            until: context.start(of: days.last.adding(days: 1)),
             project: project, actor: actor, categories: categories)
     }
 
@@ -188,7 +187,8 @@ public final class ReportingModel {
     }
 
     public var days: [ActivityDay] {
-        ActivityDay.grouping(visibleEvents, calendar: calendar, dayStart: dayStart)
+        let context = dayContexts.current
+        return ActivityDay.grouping(visibleEvents, calendar: context.calendar, dayStart: context.dayStart)
     }
 
     public var summary: ActivitySummary { ActivitySummary(visibleEvents, me: team.team.me) }

@@ -45,6 +45,8 @@ import SwiftUI
 ///   deadline, project, labels, priority, status (``TaskRowPresentation``); the notes
 ///   preview is left out when it only repeats the title. "Complete" / "Mark as not done"
 ///   and, for a failed change, "Retry" are named custom actions.
+/// - Voice Control names the row by its title, and a long title also by its first words
+///   ("Tap Renew passport"), not by the whole spoken label (``TaskRowPresentation/inputLabels``).
 /// - The metadata items sit side by side while they fit; an item that doesn't fit
 ///   moves to the next line as a whole (``MetadataFlowLayout``), so no word is broken
 ///   (issue #187: "Thurs-day" on iPhone Duo's cover display). An item wider than the
@@ -209,6 +211,8 @@ public struct TaskRow: View {
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: presentation.accessibilityLabel))
+        // Voice Control: "Tap" and the title, or its first words (audit H-3).
+        .accessibilityInputLabels(presentation.inputLabels.map { Text(verbatim: $0) })
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .modifier(TaskArrival(id: task.id))
         // The list answered the completion but kept the row: a repeating task moved on to

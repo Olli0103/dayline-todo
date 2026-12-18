@@ -9,6 +9,8 @@ struct OpenTodoWatchApp: App {
     private let connectivity: WatchConnectivityLink?
     /// The iPhone's reminder notifications tapped on the Watch (issue #27).
     @State private var reminders: WatchReminderRouter
+    /// The New Task control's requests to open dictation (audit G-20).
+    @State private var quickAdd: WatchQuickAddRequests
     #if DEBUG
     /// The pretend iPhone, only in the Debug prototype (launch arguments, see
     /// ``WatchPrototypeConfiguration``).
@@ -41,6 +43,7 @@ struct OpenTodoWatchApp: App {
             let model = WatchTodayModel(snapshot: snapshot, link: link, calendar: calendar)
             _model = State(initialValue: model)
             _reminders = State(initialValue: Self.reminderRouter(for: model))
+            _quickAdd = State(initialValue: Self.quickAddRequests())
             connectivity = nil
             return
         }
@@ -49,12 +52,22 @@ struct OpenTodoWatchApp: App {
         // The real iPhone link: the last snapshot and the change queue from disk at once,
         // then snapshots, durable commands and acks over WatchConnectivity.
         let link = WatchConnectivityLink()
-        let model = WatchTodayModel(store: .applicationSupport(calendar: calendar), link: link)
+        // What the complications and the Smart Stack show, from the first moment (audit G-20).
+        let model = WatchTodayModel(
+            store: .applicationSupport(calendar: calendar), link: link, complications: .appGroup())
         link.activate()
         _model = State(initialValue: model)
         connectivity = link
         // Before any window: a tap on a notification that launched the app arrives right after.
         _reminders = State(initialValue: Self.reminderRouter(for: model))
+        _quickAdd = State(initialValue: Self.quickAddRequests())
+    }
+
+    /// Listens for the New Task control from launch: its intent may run in this process.
+    private static func quickAddRequests() -> WatchQuickAddRequests {
+        let requests = WatchQuickAddRequests(container: WatchAppGroup.container)
+        requests.start()
+        return requests
     }
 
     private static func reminderRouter(for model: WatchTodayModel) -> WatchReminderRouter {
@@ -82,8 +95,11 @@ struct OpenTodoWatchApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
             // Back from the background (the loop above was suspended): maybe a new day.
-            if phase == .active { model.refresh() }
+            model.refresh()
+            // Opened by the New Task control: dictation.
+            quickAdd.check()
         }
         // Snapshots and acks that arrive while the app is in the background (or not
         // running): the system wakes the app, the session hands them over, the model saves
@@ -96,9 +112,9 @@ struct OpenTodoWatchApp: App {
     @ViewBuilder
     private var todayView: some View {
         #if DEBUG
-        WatchTodayView(model: model, simulation: simulation, reminders: reminders)
+        WatchTodayView(model: model, simulation: simulation, reminders: reminders, quickAdd: quickAdd)
         #else
-        WatchTodayView(model: model, reminders: reminders)
+        WatchTodayView(model: model, reminders: reminders, quickAdd: quickAdd)
         #endif
     }
 }

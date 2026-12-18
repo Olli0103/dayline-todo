@@ -36,10 +36,11 @@ import UIKit
 /// confirmation, closes the screen, and the list's accessory offers Undo ("Deleted: …").
 /// It is not offered for a task this client cannot delete (an occurrence record).
 ///
-/// The When chip opens the When picker (WP-37b) as a sheet of this screen, and the
-/// choice is applied through the screen's model, so a task that the choice takes out
-/// of every list (Someday) still shows its new plan here. Where and the location
-/// reminders are pushed.
+/// The When chip opens the When picker (WP-37b) as a sheet, and the choice is applied
+/// through the screen's model, so a task that the choice takes out of every list (Someday)
+/// still shows its new plan here. The window presents the detail's sheets, not this screen
+/// (``TaskDetailContinuity``): a window that changes its layout replaces the screen, and the
+/// sheet stays open (audit E-2). Where and the location reminders are pushed.
 ///
 /// A note that became a document in the OpenTodo web app is read-only here; **Add to
 /// Note…** under it queues text for its end (issue #321, ``AddToNoteSheet``).
@@ -48,13 +49,12 @@ import UIKit
 /// file; its parts are in App/iOS/TaskDetail/.
 struct TaskDetailScreen: View {
     @State private var model: TaskDetailModel
-    @State private var isShowingWhen = false
-    @State private var isShowingDeadline = false
     /// Text added to a note document (issue #321).
     @State private var appends: NoteAppendsModel
-    @State private var isAddingToNote = false
-    /// The Repeat menu's Custom… editor (issue #312).
-    @State private var isShowingCustomRepeat = false
+    /// The sheet of a screen outside the shell (a preview). In the shell and in a task's own
+    /// window the window presents it (``TaskDetailContinuity``), so it outlasts a change of
+    /// layout (audit E-2).
+    @State private var ownSheet: TaskDetailSheet?
     /// The Where editor, the location reminders or the member picker, pushed from their
     /// chips.
     @State private var pushed: Pushed?
@@ -63,8 +63,6 @@ struct TaskDetailScreen: View {
     @FocusState private var focusedField: Field?
     /// The formatted notes were tapped: the field replaces them and takes the focus.
     @State private var opensNotes = false
-    /// Both versions of a note that another device changed during editing (issue #27).
-    @State private var isComparingNoteVersions = false
 
     @Environment(\.calendar) private var calendar
     @Environment(\.dismiss) private var dismiss
@@ -75,8 +73,6 @@ struct TaskDetailScreen: View {
     @Environment(\.commentAccountID) private var commentAccountID
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.locale) private var locale
-    /// Weekend's day (``WhenPreferences``), as the When picker reads it.
-    @AppStorage(WhenPreferences.weekendDayKey) private var weekend = WhenWeekendDay.default
 
     /// The text being edited. Internal, not private: the checklist's "Add subtask" field
     /// (``TaskDetailSubtasks``) takes part in the same focus.
@@ -141,14 +137,14 @@ struct TaskDetailScreen: View {
             if appends.taskID != model.taskID { appends = lists.noteAppendsModel(model.taskID) }
             await appends.run()
         }
-        .sheet(isPresented: $isAddingToNote) {
-            AddToNoteSheet(model: appends)
-        }
         // Opening the task removes its snoozed reminder notification (issue #336).
         .task(id: model.taskID) { await AppReminders.shared.responses.taskOpened(model.taskID) }
         .onChange(of: focusedField) { old, new in
             continuity?.edited(new)
             commit(old)
+            // Return or Escape: the list beside the detail takes the keyboard back. A field
+            // that took the keyboard instead keeps it (``SelectableTaskList``).
+            if old == .title, new == nil { continuity?.returnKeyboardToList() }
         }
         .onAppear { continuity?.opened(openedID, model: model) }
         // Edit Title, and the field that was edited before the window changed its layout.
@@ -160,17 +156,21 @@ struct TaskDetailScreen: View {
             // This window only: on iPad another one can stay in front.
             if phase == .background { model.enterBackground() }
         }
-        .sheet(isPresented: $isShowingWhen) {
-            whenPicker
+        .sheet(item: $ownSheet) { sheet in
+            TaskDetailSheetContent(sheet: sheet, model: model, lists: lists) { ownSheet = nil }
         }
-        .sheet(isPresented: $isShowingDeadline) {
-            deadlinePicker
+        // As the window does with its sheets (``TaskDetailContinuity/present(_:)``).
+        .onChange(of: ownSheet) { closed, _ in closed?.closed(in: model) }
+        .onChange(of: ownSheet?.isSettled(in: model) == true) { _, isSettled in
+            if isSettled { ownSheet = nil }
         }
-        .sheet(isPresented: $isShowingCustomRepeat) {
-            customRepeat
-        }
-        .refusedChangeSheet(model)
-        .noteDraftConflictSheet(model, isPresented: $isComparingNoteVersions)
+        // The menu bar's commands are dimmed under it (audit E-1).
+        .coversWindow(while: ownSheet != nil)
+    }
+
+    /// Opens `sheet` (``TaskDetailSheetContent``), or closes the open one with `nil`.
+    private func show(_ sheet: TaskDetailSheet?) {
+        if let continuity { continuity.present(sheet) } else { ownSheet = sheet }
     }
 
     /// The widest the form gets (about 70 characters of body text, design review D-7).
@@ -238,13 +238,16 @@ struct TaskDetailScreen: View {
                             .font(.title3.weight(.semibold))
                             .accessibilityIdentifier("task-title-encrypted")
                     } else {
-                        TaskDetailTitleField(text: $model.titleDraft, isFocused: focusedField == .title) { editing in
-                            if editing {
-                                focusedField = .title
-                            } else if focusedField == .title {
-                                focusedField = nil
-                            }
-                        }
+                        TaskDetailTitleField(
+                            text: $model.titleDraft, isFocused: focusedField == .title,
+                            onFocusChange: { editing in
+                                if editing {
+                                    focusedField = .title
+                                } else if focusedField == .title {
+                                    focusedField = nil
+                                }
+                            },
+                            onEscape: cancelTitle)
                         .focused($focusedField, equals: .title)
                         .onChange(of: model.titleDraft) { _, text in
                             // A title is one line: Return ends editing and saves.
@@ -266,12 +269,12 @@ struct TaskDetailScreen: View {
                 // A draft that could not simply be saved (issue #27): another device changed
                 // the note, or it became read-only. The user decides what happens to it.
                 if model.noteConflict != nil || model.unsavedNoteDraft != nil {
-                    NoteDraftNotice(model: model) { isComparingNoteVersions = true }
+                    NoteDraftNotice(model: model) { show(.noteConflict) }
                         .padding(.leading, isTitleStacked ? 0 : CompletionButton.titleInset)
                 }
 
                 if task.serverFacts.hasNoteDocument, !task.areNotesEncrypted {
-                    NoteAppendsView(appends: appends.appends) { isAddingToNote = true }
+                    NoteAppendsView(appends: appends.appends) { show(.addToNote) }
                         .padding(.leading, isTitleStacked ? 0 : CompletionButton.titleInset)
                 }
 
@@ -280,16 +283,21 @@ struct TaskDetailScreen: View {
                         state: task.syncState,
                         onRetry: { Task { await model.retrySync() } },
                         // Offered for "Change refused" only (issue #299).
-                        onKeepServerVersion: { Task { await model.showRefusedChange(calendar: calendar) } })
+                        onKeepServerVersion: {
+                            Task {
+                                await model.showRefusedChange(calendar: calendar)
+                                if model.refusedChange != nil { show(.refusedChange) }
+                            }
+                        })
                 }
 
                 if let chips = model.chips(calendar: calendar) {
                     TaskDetailChipRow(
                         task: task, chips: chips, model: model,
                         actions: TaskDetailChipActions(
-                            when: { isShowingWhen = true },
-                            deadline: { isShowingDeadline = true },
-                            customRepeat: { isShowingCustomRepeat = true },
+                            when: { show(.when) },
+                            deadline: { show(.deadline) },
+                            customRepeat: { show(.customRepeat) },
                             location: { pushed = .location },
                             reminders: { pushed = .reminders },
                             assignee: { pushed = .assignee }))
@@ -385,51 +393,6 @@ struct TaskDetailScreen: View {
         }
     }
 
-    /// The When picker of WP-37b for this task: a quick choice, a day or No Date applies
-    /// at once and closes the sheet.
-    @ViewBuilder
-    private var whenPicker: some View {
-        if let task = model.task {
-            WhenPickerView(mode: .tasks([task]), style: .sheet) { choice, time in
-                isShowingWhen = false
-                Task { await model.applyWhen(choice, time: time, calendar: calendar, weekend: weekend) }
-            } onCancel: {
-                isShowingWhen = false
-            }
-            .whenSheetPresentation()
-        }
-    }
-
-    /// The Deadline sheet: a choice, a day or No Deadline applies at once and closes it.
-    @ViewBuilder
-    private var deadlinePicker: some View {
-        if let task = model.task {
-            TaskDetailDeadlineSheet(deadline: task.deadline) { day in
-                isShowingDeadline = false
-                Task { await model.setDeadline(day) }
-            } onCancel: {
-                isShowingDeadline = false
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
-    }
-
-    /// Custom… of the Repeat chip (issue #312): a rule typed in upstream's grammar.
-    @ViewBuilder
-    private var customRepeat: some View {
-        if let task = model.task {
-            RepeatCustomEditor(initial: task.serverFacts.recurrence) { rule in
-                isShowingCustomRepeat = false
-                Task { await model.setRepeat(rule, calendar: calendar) }
-            } onCancel: {
-                isShowingCustomRepeat = false
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
-    }
-
     /// The notes (issues #391 and #401): formatted when reading, the raw text in the
     /// field while it has the focus, the "Notes" field for a task without notes, and a
     /// placeholder for an end-to-end encrypted note (``TaskDetailNotesMode``).
@@ -453,8 +416,10 @@ struct TaskDetailScreen: View {
             let canEdit = mode.canEdit
             Group {
                 if isFormatted {
+                    // Notes are primary text and the empty field's prompt is secondary, so
+                    // neither reads as the other (audit H-2).
                     FormattedNotes(NotesMarkdown(model.notesDraft))
-                        .foregroundStyle(.secondaryText)
+                        .foregroundStyle(.primary)
                         .contentShape(Rectangle())
                         // A tap on a link opens the link; a tap anywhere else opens the
                         // raw text. Notes that can't be changed here stay as they are.
@@ -471,13 +436,12 @@ struct TaskDetailScreen: View {
                         text: $model.notesDraft,
                         // At the accessibility text sizes the screen draws the prompt itself
                         // (``TaskDetailNotesPrompt``), so the field has none of its own there.
-                        prompt: drawsNotesPrompt ? Text(verbatim: "") : Text("Notes").foregroundColor(.readablePrompt),
+                        prompt: drawsNotesPrompt ? Text(verbatim: "") : Text("Notes").foregroundStyle(.secondaryText),
                         axis: .vertical
                     ) {
                         Text("Notes")
                     }
                     .lineLimit(1...)
-                    .foregroundStyle(.secondaryText)
                     .focused($focusedField, equals: .notes)
                     // The empty field's placeholder stops at the largest standard text size, so
                     // at AX5 it doesn't stand as large as the title (design review D-8); notes
@@ -499,6 +463,13 @@ struct TaskDetailScreen: View {
             }
             .padding(.leading, inset)
         }
+    }
+
+    /// Escape in the title puts back the saved title and ends editing, as on the Mac (audit
+    /// E-4).
+    private func cancelTitle() {
+        if let title = model.task?.editableTitle { model.titleDraft = title }
+        focusedField = nil
     }
 
     /// Deletes the task with its subtree and goes back to the list, where Undo is offered.
@@ -536,8 +507,9 @@ struct TaskDetailScreen: View {
 
 /// "Notes" over the empty notes field at the accessibility text sizes (issue #407), in
 /// the body font of a fixed size: the largest standard size while the field is not being
-/// edited, the reader's size once it is, where the first typed line takes its place.
-/// Decorative: VoiceOver reads the field's own label.
+/// edited, the reader's size once it is, where the first typed line takes its place. In
+/// secondary text, as the field's own prompt (audit H-2). Decorative: VoiceOver reads the
+/// field's own label.
 private struct TaskDetailNotesPrompt: View {
     /// Stop at the largest standard text size.
     let isCapped: Bool
@@ -548,7 +520,7 @@ private struct TaskDetailNotesPrompt: View {
     var body: some View {
         Text("Notes")
             .font(.system(size: pointSize))
-            .foregroundStyle(isEnabled ? AnyShapeStyle(Color.readablePrompt) : AnyShapeStyle(.tertiary))
+            .foregroundStyle(isEnabled ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.tertiary))
             .lineLimit(1)
             .accessibilityHidden(true)
             .allowsHitTesting(false)

@@ -70,12 +70,7 @@ private struct MacSettingsContent: View {
     /// Brings a main window to the front, or opens one when none is open.
     private func showMainWindow() {
         NSApplication.shared.activate()
-        let main = NSApplication.shared.windows.first { window in
-            window.isVisible && window.identifier?.rawValue.hasPrefix(MacWindow.id) == true
-        }
-        if let main {
-            main.makeKeyAndOrderFront(nil)
-        } else {
+        if !MacMainWindows.shared.bringFront(of: NSApplication.shared.orderedWindows) {
             openWindow(id: MacWindow.id)
         }
     }
@@ -145,9 +140,10 @@ private struct MacSettingsContent: View {
         Task {
             // The live account's count waits for a database that is still opening; Settings can
             // be open before it is. Without a live account, the model's.
-            let count: Int
-            if let live = await gate.unsentChangeCount?() {
-                count = live
+            // `nil`: the live account's store could not be read (audit B-7).
+            let count: Int?
+            if let live = gate.unsentChangeCount {
+                count = await live()
             } else {
                 count = await model.unsentChangeCount(status: status.status)
             }

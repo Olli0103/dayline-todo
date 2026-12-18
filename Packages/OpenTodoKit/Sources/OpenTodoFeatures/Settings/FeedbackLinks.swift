@@ -5,7 +5,7 @@ import Foundation
 /// version, the kind of device and the system version already filled in.
 ///
 /// The app sends nothing itself: no network call, no token. The link carries only what
-/// ``SettingsDiagnostics/AppInfo`` holds (versions) and one of four fixed device names.
+/// ``SettingsDiagnostics/AppInfo`` holds (versions) and one of five fixed device names.
 /// It never contains the server's address, anything about the account, or any task text;
 /// `FeedbackLinksTests` checks the exact URLs.
 public enum FeedbackLinks {
@@ -13,8 +13,16 @@ public enum FeedbackLinks {
     public enum Device: String, CaseIterable, Hashable, Sendable {
         case iPhone = "iPhone"
         case iPhoneDuo = "iPhone Duo"
+        case iPad = "iPad"
         case mac = "Mac"
         case appleWatch = "Apple Watch"
+
+        /// The device the iPhone app runs on: an iPad, or an iPhone (finding D-6). The app
+        /// does not tell iPhone Duo from other iPhones; the form's list lets the reporter
+        /// correct it.
+        public static func touchDevice(isPad: Bool) -> Device {
+            isPad ? .iPad : .iPhone
+        }
     }
 
     /// The tracker's "new issue" page, without a query.

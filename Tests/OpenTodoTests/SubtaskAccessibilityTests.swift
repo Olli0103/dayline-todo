@@ -9,16 +9,17 @@ import Testing
 @Suite("Subtasks in VoiceOver")
 @MainActor
 struct SubtaskAccessibilityTests {
-    @Test("The outline's toggle reads its progress and whether it is open")
+    @Test("The outline's toggle reads its progress in words and whether it is open")
     func disclosure() {
         func value(_ isExpanded: Bool, _ language: String) -> String {
             TaskOutlineRow<EmptyView>.disclosureValue(
                 done: 1, total: 3, isExpanded: isExpanded, locale: Locale(identifier: language))
         }
-        #expect(value(true, "en") == "1/3, Expanded")
-        #expect(value(false, "en") == "1/3, Collapsed")
-        #expect(value(true, "de") == "1/3, Ausgeklappt")
-        #expect(value(false, "de") == "1/3, Eingeklappt")
+        // In words: VoiceOver reads "1/3" as the fraction "one third" (audit H-11).
+        #expect(value(true, "en") == "1 of 3 done, Expanded")
+        #expect(value(false, "en") == "1 of 3 done, Collapsed")
+        #expect(value(true, "de") == "1 von 3 erledigt, Ausgeklappt")
+        #expect(value(false, "de") == "1 von 3 erledigt, Eingeklappt")
     }
 
     #if os(iOS)

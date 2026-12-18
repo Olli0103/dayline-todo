@@ -81,18 +81,18 @@
         }
       }
     },
-    "Reminders of the next 7 days arrive as notifications once this device has synced. Without titles, they say only “Dayline reminder” and the due time." : {
+    "Reminders of the next 7 days arrive as notifications once this device has synced. Without titles, they say only “Dayline reminder” and the due time, and notifications about shared tasks say only “A shared task”." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erinnerungen der nächsten 7 Tage kommen als Mitteilungen, sobald dieses Gerät synchronisiert hat. Ohne Titel stehen darin nur „Dayline-Erinnerung“ und die Fälligkeit."
+            "value" : "Erinnerungen der nächsten 7 Tage kommen als Mitteilungen, sobald dieses Gerät synchronisiert hat. Ohne Titel stehen darin nur „Dayline-Erinnerung“ und die Fälligkeit, und Mitteilungen zu geteilten Aufgaben zeigen nur „Eine geteilte Aufgabe“."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reminders of the next 7 days arrive as notifications once this device has synced. Without titles, they say only “Dayline reminder” and the due time."
+            "value" : "Reminders of the next 7 days arrive as notifications once this device has synced. Without titles, they say only “Dayline reminder” and the due time, and notifications about shared tasks say only “A shared task”."
           }
         }
       }

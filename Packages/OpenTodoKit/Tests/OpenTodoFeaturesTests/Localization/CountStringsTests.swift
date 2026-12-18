@@ -16,7 +16,7 @@ struct CountStringsTests {
     /// ("3 selected", "3 ausgewählt").
     static let notCounted: Set<String> = [
         "%@ · %lld open", "%lld Waiting", "%lld completed", "%lld in Inbox · %lld today", "%lld more",
-        "%lld of %lld", "%lld selected", "%lld unread", "All day · Day %lld of %lld", "Completed, %lld",
+        "%lld of %lld", "%lld of %lld done", "%lld selected", "%lld unread", "All day · Day %lld of %lld", "Completed, %lld",
         "Every month on day %lld", "From week %lld", "HTTP status %lld", "Other reminders: %lld", "P%lld",
         "Priority %lld", "Priority set to %lld", "Q%1$lld %2$@", "Week %1$lld, %2$@", "Week %lld",
         "Unread (%lld)", "labels.overflow",

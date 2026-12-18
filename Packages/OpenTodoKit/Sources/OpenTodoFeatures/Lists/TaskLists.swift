@@ -124,6 +124,25 @@ public final class TaskLists {
         }
     }
 
+    /// Observes what a task's own window reads, until the calling task is cancelled (audit
+    /// E-7): the detail and its sheets (the sync status, the projects, the labels, the
+    /// sections and the team), the account's week and day start for its dates
+    /// (``UpcomingModel/runSettings()``), and Today and the Inbox for the completion
+    /// feedback. The window shows no list, no sidebar, no search and no workspaces, so it
+    /// leaves out their observations; the shell's lists (``run()``) remove stale drafts.
+    public func runForTaskWindow() async {
+        await withDiscardingTaskGroup { group in
+            group.addTask { await self.status.run() }
+            group.addTask { await self.projects.run() }
+            group.addTask { await self.labels.run() }
+            group.addTask { await self.structure.run() }
+            group.addTask { await self.today.run() }
+            group.addTask { await self.inbox.run() }
+            group.addTask { await self.upcoming.runSettings() }
+            group.addTask { await self.team.run() }
+        }
+    }
+
     private func observeSubtasks() async {
         for await rows in repository.subtaskRows() {
             tree.update(rows)

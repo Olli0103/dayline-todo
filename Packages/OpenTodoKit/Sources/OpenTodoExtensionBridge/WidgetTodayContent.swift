@@ -98,10 +98,10 @@ public struct WidgetTodayContent: Hashable, Sendable {
     ) -> WidgetTodayContent {
         guard let state, state.version == ExtensionSchema.version else { return WidgetTodayContent(status: .notReady) }
         guard let account = state.account else { return WidgetTodayContent(status: .signedOut) }
+        let context = state.today.dayContext(at: now, in: calendar)
         let completions = queued.compactMap { command -> (id: TaskID, isToday: Bool)? in
             guard command.accountID == account.id, case let .complete(id) = command.action else { return nil }
-            let day = state.today.accountDay(command.issuedAt, in: calendar)
-            return (id, day >= state.today.accountDay(now, in: calendar))
+            return (id, context.day(of: command.issuedAt) >= context.today)
         }
         let completed = Set(completions.map(\.id))
         // Like a task completed in the app: gone once the day turned.
@@ -128,7 +128,7 @@ public struct WidgetTodayContent: Hashable, Sendable {
     /// The account's day at `now` (``dayStart``): the day the list is of, which a due line
     /// on it leaves unsaid.
     public func today(at now: Date, calendar: Calendar) -> CalendarDay {
-        dayStart.day(of: now, in: calendar)
+        DayContext(at: now, calendar: calendar, dayStart: dayStart).today
     }
 
     /// When the app built the state, as shown at `now`: the time, with the date on another day
@@ -148,8 +148,7 @@ public struct WidgetTodayContent: Hashable, Sendable {
     /// unless the content is ready.
     public static func nextDayStart(state: SharedTodayState?, now: Date, calendar: Calendar) -> Date? {
         guard let state, state.account != nil else { return nil }
-        let today = state.today.accountDay(now, in: calendar)
-        return state.today.start(of: today.adding(days: 1), in: calendar)
+        return state.today.dayContext(at: now, in: calendar).nextDayStart
     }
 
     /// The times a timeline made at `now` needs an entry for: now, and each start of the
@@ -158,10 +157,10 @@ public struct WidgetTodayContent: Hashable, Sendable {
     /// Empty unless the content is ready.
     public static func timelineDates(state: SharedTodayState?, now: Date, calendar: Calendar) -> [Date] {
         guard let state, state.version == ExtensionSchema.version, state.account != nil else { return [] }
-        let today = state.today.accountDay(now, in: calendar)
-        let covered = state.today.coveredThrough.map { today.days(until: $0) } ?? 0
+        let context = state.today.dayContext(at: now, in: calendar)
+        let covered = state.today.coveredThrough.map { context.today.days(until: $0) } ?? 0
         let last = min(max(covered, 0) + 1, maximumTimelineDays)
-        return [now] + (1...last).compactMap { state.today.start(of: today.adding(days: $0), in: calendar) }
+        return [now] + (1...last).compactMap { context.start(of: context.today.adding(days: $0)) }
     }
 
     /// Enough for the days the app sends; a wrong clock must not make a timeline of years.

@@ -32,6 +32,7 @@ public final class SQLiteLocalStore: LocalStore {
     private let writer: any DatabaseWriter
     private let faultInjector: FaultInjector?
     private let reminderCache: ReminderSnapshotCache
+    private let completedCounter: CompletedTaskCounter
     private let reminderObservation: AnyDatabaseCancellable
     private let readFaultInjector: ReadFaultInjector?
     private let retryDelay: @Sendable (Int) -> Duration
@@ -77,6 +78,11 @@ public final class SQLiteLocalStore: LocalStore {
         self.readFaultInjector = readFaultInjector
         self.retryDelay = retryDelay
         try Self.migrate(writer)
+        do {
+            completedCounter = try CompletedTaskCounter(installingOn: writer)
+        } catch {
+            throw DatabaseUnavailable(.openFailed)
+        }
         let cache = ReminderSnapshotCache()
         reminderCache = cache
         // The callback and snapshot read both run on the writer queue, so no projection
@@ -105,7 +111,9 @@ public final class SQLiteLocalStore: LocalStore {
     /// - the applied migrations cannot be read: ``DatabaseProblem/openFailed``;
     /// - the database names a migration this version does not know, so a newer version
     ///   wrote it: ``DatabaseProblem/newerSchema``, checked before any migration runs
-    ///   (GRDB itself would ignore the unknown names and go on);
+    ///   (GRDB itself would ignore the unknown names and go on). A newer migration that only
+    ///   adds indexes (``SQLiteSchema/indexOnlySuffix``) is no reason: this version reads
+    ///   and writes the database as before, and SQLite keeps the index (audit A-6);
     /// - a migration fails: ``DatabaseProblem/migrationFailed``. Each migration runs in its
     ///   own transaction, so the failed one is rolled back and the earlier ones stay. The
     ///   unsent changes are then counted in the outbox, which every schema since `v1` has.
@@ -113,7 +121,7 @@ public final class SQLiteLocalStore: LocalStore {
         let migrator = SQLiteSchema.migrator(deviceID: { SyncCheckpoint.makeDeviceID() })
         let isNewer: Bool
         do {
-            isNewer = try writer.read { db in try migrator.hasBeenSuperseded(db) }
+            isNewer = try writer.read { db in try SQLiteSchema.isSuperseded(db, by: migrator) }
         } catch {
             throw DatabaseUnavailable(.openFailed)
         }
@@ -174,9 +182,10 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func openTaskCountsSnapshot(now: Date, calendar: Calendar) async throws -> OpenTaskCounts {
-        try await writer.read { db in
+        let counter = completedCounter
+        return try await writer.read { db in
             var counts = try SQLiteQueries.openTaskCounts(db, now: now, calendar: calendar)
-            counts.completedProjects = try SQLiteQueries.completedTaskCounts(db)
+            counts.completedProjects = try SQLiteQueries.completedTaskCounts(db, counter: counter)
             return counts
         }
     }
@@ -288,7 +297,10 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func completedSnapshot(_ scope: CompletedScope, limit: Int) async throws -> CompletedPage {
-        try await writer.read { db in try SQLiteQueries.completed(db, scope: scope, limit: limit) }
+        let counter = completedCounter
+        return try await writer.read { db in
+            try SQLiteQueries.completed(db, scope: scope, limit: limit, counter: counter)
+        }
     }
 
     public func commandRecord(_ id: CommandID) async throws -> CommandRecord {
@@ -349,7 +361,8 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func observeCompletedTaskCounts() -> AsyncStream<[ProjectID: Int]> {
-        observe { db, _ in try SQLiteQueries.completedTaskCounts(db) }
+        let counter = completedCounter
+        return observe { db, _ in try SQLiteQueries.completedTaskCounts(db, counter: counter) }
     }
 
     public func observeInbox() -> AsyncStream<[TaskItem]> {
@@ -439,7 +452,10 @@ public final class SQLiteLocalStore: LocalStore {
     }
 
     public func observeCompleted(_ scope: CompletedScope, limit: Int) -> AsyncStream<CompletedPage> {
-        observe { db, unreadable in try SQLiteQueries.completed(db, scope: scope, limit: limit, unreadable: unreadable) }
+        let counter = completedCounter
+        return observe { db, unreadable in
+            try SQLiteQueries.completed(db, scope: scope, limit: limit, counter: counter, unreadable: unreadable)
+        }
     }
 
     public func observeCommandRecord(_ id: CommandID) -> AsyncStream<CommandRecord> {
@@ -511,6 +527,10 @@ final class SQLiteTransaction: LocalStoreTransaction, SendableOutboxPaging {
 
     func trashTasks(includingLiveChildren: Bool) throws -> [TaskItem] {
         try SQLiteQueries.trashTasks(db, includingLiveChildren: includingLiveChildren)
+    }
+
+    func listedTrashTasks() throws -> [TaskItem] {
+        try SQLiteQueries.trashTasks(db, includingLiveChildren: false, unreadable: UnreadableTasks())
     }
 
     func tasks(inSection id: SectionID) throws -> [TaskItem] {

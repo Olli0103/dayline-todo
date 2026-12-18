@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 /// "Save as Task" in the share sheet (WP-51; docs/design.md, "Capture"): the title and the
 /// notes made from what was shared, both editable, the Inbox as the destination, and Save.
@@ -6,7 +11,9 @@ import SwiftUI
 /// small sheet with the buttons at the bottom on the Mac. Glass only where the system puts it
 /// (the bar and its buttons); the form sits on the system's grouped background.
 ///
-/// Signed out, it says so and offers only Cancel: nothing is queued for nobody.
+/// Signed out, it says so and offers only Cancel: nothing is queued for nobody. When the
+/// account changed while the sheet was open, Save queued nothing, and the draft stays with
+/// Copy Text, so nothing typed is lost (audit G-13).
 struct ShareView: View {
     @Bindable var model: ShareModel
 
@@ -73,7 +80,7 @@ struct ShareView: View {
         case .loading:
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-        case .editing:
+        case .editing, .accountChanged:
             ShareForm(model: model)
         case .signedOut:
             ContentUnavailableView {
@@ -128,22 +135,26 @@ private struct ShareForm: View {
                 .lineLimit(2...6)
                 .foregroundStyle(.secondary)
             }
-            Section {
-                LabeledContent {
-                    Text("Inbox", tableName: "Share")
-                } label: {
-                    Label {
-                        Text("Save to", tableName: "Share")
-                    } icon: {
-                        Image(systemName: "tray")
+            if model.phase == .accountChanged {
+                NotSavedSection(text: model.draftText)
+            } else {
+                Section {
+                    LabeledContent {
+                        Text("Inbox", tableName: "Share")
+                    } label: {
+                        Label {
+                            Text("Save to", tableName: "Share")
+                        } icon: {
+                            Image(systemName: "tray")
+                        }
                     }
-                }
-            } footer: {
-                if model.saveFailed {
-                    Text("The task could not be saved. Try again.", tableName: "Share")
-                        .foregroundStyle(ErrorText())
-                } else {
-                    Text("OpenTodo adds it to your Inbox and syncs it when it next runs.", tableName: "Share")
+                } footer: {
+                    if model.saveFailed {
+                        Text("The task could not be saved. Try again.", tableName: "Share")
+                            .foregroundStyle(ErrorText())
+                    } else {
+                        Text("OpenTodo adds it to your Inbox and syncs it when it next runs.", tableName: "Share")
+                    }
                 }
             }
         }
@@ -154,12 +165,61 @@ private struct ShareForm: View {
     }
 }
 
-/// An error in red at 4.5:1 or more in light mode, where system red is 3.6:1 on white: the
-/// design system's `StatusTint(.error)`, which this extension does not link.
+/// Why nothing was saved after the account changed, and Copy Text for the draft: the title
+/// and the notes stay above it, so the user can also select a part of them.
+private struct NotSavedSection: View {
+    let text: String
+
+    @State private var isCopied = false
+
+    var body: some View {
+        Section {
+            Button {
+                copy()
+            } label: {
+                Label {
+                    if isCopied {
+                        Text("Copied", tableName: "Share")
+                    } else {
+                        Text("Copy Text", tableName: "Share")
+                    }
+                } icon: {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                }
+            }
+            .disabled(text.isEmpty)
+        } header: {
+            Text("Not Saved", tableName: "Share")
+        } footer: {
+            Text(
+                "The signed-in account changed while this was open, so nothing was saved. Copy the text, then share again.",
+                tableName: "Share")
+        }
+    }
+
+    private func copy() {
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #else
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        #endif
+        isCopied = true
+    }
+}
+
+/// An error in red at 4.5:1 or more in light and dark mode, where system red is 3.6:1 on
+/// white and 4.06:1 on the sheet's dark rows (#2C2C2E): the design system's
+/// `StatusTint(.error)` (`StatusPalette`), which this extension does not link.
 private struct ErrorText: ShapeStyle {
     func resolve(in environment: EnvironmentValues) -> Color {
-        guard environment.colorScheme == .light else { return .red }
-        return environment.colorSchemeContrast == .increased
+        let increased = environment.colorSchemeContrast == .increased
+        guard environment.colorScheme == .light else {
+            return increased
+                ? Color(.sRGB, red: 1, green: 0x99 / 255, blue: 0x99 / 255)
+                : Color(.sRGB, red: 1, green: 0x80 / 255, blue: 0x80 / 255)
+        }
+        return increased
             ? Color(.sRGB, red: 0xB0 / 255, green: 0, blue: 0x0D / 255)
             : Color(.sRGB, red: 0xD7 / 255, green: 0, blue: 0x15 / 255)
     }

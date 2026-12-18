@@ -243,6 +243,9 @@ public protocol LocalStoreTransaction {
     func projectsWithDeletionDates() throws -> [(project: Project, deletedAt: Date?)]
     /// Tombstones and, when requested for traversal, live tasks that have a parent.
     func trashTasks(includingLiveChildren: Bool) throws -> [TaskItem]
+    /// The tombstones the Trash lists: a task whose stored values cannot be decoded is left
+    /// out, where ``trashTasks(includingLiveChildren:)`` throws (audit A-5).
+    func listedTrashTasks() throws -> [TaskItem]
     /// The tasks that are not deleted whose `section_id` is `id`, open and completed, in
     /// no particular order (issue #320).
     func tasks(inSection id: SectionID) throws -> [TaskItem]

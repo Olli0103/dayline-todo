@@ -231,6 +231,8 @@ struct ProjectsScreen: View {
         }
         .structureDeletion($deletion, structure: lists.structure)
         .structureFailureAlert($failure)
+        // The iPad's menu bar commands are dimmed under the editors (audit E-1).
+        .coversWindow(while: editor != nil || deletion != nil || failure != nil)
         .task { await model.run() }
     }
 
@@ -378,6 +380,8 @@ struct ProjectsScreen: View {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(.tint)
                 .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                // Towards the trailing edge while closed, also right to left (audit H-15).
+                .flipsForRightToLeftLayoutDirection(true)
                 .frame(width: Self.disclosureWidth)
                 .frame(minHeight: 44)
                 .padding(.leading, 20)
@@ -516,6 +520,8 @@ struct ArchivedProjectsToggle: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(.tint)
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    // Towards the trailing edge while closed, also right to left (audit H-15).
+                    .flipsForRightToLeftLayoutDirection(true)
             }
             .contentShape(.rect)
         }

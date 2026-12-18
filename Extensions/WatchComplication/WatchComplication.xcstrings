@@ -1,6 +1,40 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A task due soon, in the Smart Stack." : {
+      "comment" : "Description of the Smart Stack card of a task due at a time.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine bald fällige Aufgabe im Smart Stack."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A task due soon, in the Smart Stack."
+          }
+        }
+      }
+    },
+    "Book the train" : {
+      "comment" : "An example task in the complication's preview in the face gallery.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zug buchen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Book the train"
+          }
+        }
+      }
+    },
     "Dictate a task for your Inbox." : {
       "comment" : "Description of the Watch complication in the face editor.",
       "localizations" : {
@@ -35,6 +69,40 @@
         }
       }
     },
+    "Due" : {
+      "comment" : "Parameter of the Smart Stack card: when its task is due. Not shown in the app.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fällig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due"
+          }
+        }
+      }
+    },
+    "Due Soon" : {
+      "comment" : "Name of the Smart Stack card of a task due at a time.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bald fällig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Due Soon"
+          }
+        }
+      }
+    },
     "New Task" : {
       "comment" : "Name of the Watch complication and its label.",
       "localizations" : {
@@ -48,6 +116,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "New Task"
+          }
+        }
+      }
+    },
+    "Task" : {
+      "comment" : "Parameter of the Smart Stack card: which task it shows. Not shown in the app.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aufgabe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Task"
+          }
+        }
+      }
+    },
+    "Today" : {
+      "comment" : "Name of the Today complication in the face editor.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
+          }
+        }
+      }
+    },
+    "Water the plants" : {
+      "comment" : "An example task in the complication's preview in the face gallery.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blumen gießen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Water the plants"
+          }
+        }
+      }
+    },
+    "Your open tasks for today." : {
+      "comment" : "Description of the Today complication in the face editor.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine offenen Aufgaben für heute."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your open tasks for today."
           }
         }
       }

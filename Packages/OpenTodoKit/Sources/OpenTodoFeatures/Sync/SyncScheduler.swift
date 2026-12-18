@@ -214,11 +214,12 @@ public final class SyncScheduler {
     /// paused.
     ///
     /// - Parameter manual: `true` (the default) for the user's own request: pull to
-    ///   refresh, ⌘R, Sync Now. A run the app starts itself passes `false`: the background
-    ///   flush and refresh, a change from Siri, a Shortcut or a widget, a notification's
-    ///   action. It sends nothing before the server's `Retry-After` has passed; the retry
-    ///   the engine armed for that time sends the changes (docs/architecture.md, "Error
-    ///   taxonomy").
+    ///   refresh, ⌘R, Sync Now, Retry. A run the app starts itself passes `false`: the
+    ///   background flush and refresh, a change from Siri, a Shortcut or a widget, a
+    ///   notification's action, and the sync once the Keychain reads again when the app
+    ///   becomes active (``AccountSession/recoverSignIn()``). It sends nothing before the
+    ///   server's `Retry-After` has passed; the retry the engine armed for that time sends
+    ///   the changes (docs/architecture.md, "Error taxonomy").
     public func refresh(manual: Bool = true) async {
         guard let target, !isPaused else { return }
         await target.refresh(manual)

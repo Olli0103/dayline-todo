@@ -105,7 +105,53 @@ struct AccessLoginRouteTests {
         #expect(model.accessLoginRoute == nil)
     }
 
+    @Test("Continue in Browser on the web view's notice: the login goes on in the browser, which the account remembers")
+    func webViewHandsOverToBrowser() async throws {
+        let (model, service) = await Self.accessModel(
+            .init(
+                probe: Self.accessProbe, accessLogin: [.success(.continueInBrowser)],
+                browserAccessLogin: [.success(.signedIn(FakeSignInService.loginCredential))]))
+        await model.signInWithCloudflare()
+        #expect(model.error == nil)
+        #expect(model.step == .apiToken)
+        #expect(model.accessLoginRoute == .systemBrowser)
+        model.apiToken = SignInModelTests.token
+        await model.submitAPIToken()
+        #expect(try #require(model.result).account.accessLoginRoute == .systemBrowser)
+        #expect(
+            await service.calls == [
+                .probe(Self.address), .accessLogin(Self.address, freshSession: false),
+                .browserAccessLogin(Self.address, freshSession: false),
+                .validateToken(Self.address, accessMode: .accessLogin),
+            ])
+    }
+
+    @Test("Without a browser login, the web view's hand-over ends the login like Cancel")
+    func handOverWithoutBrowser() async {
+        let (model, service) = await Self.accessModel(
+            .init(probe: Self.accessProbe, accessLogin: [.success(.continueInBrowser)], offersBrowserLogin: false))
+        await model.signInWithCloudflare()
+        #expect(model.step == .accessLogin)
+        #expect(model.error == nil)
+        #expect(await service.calls == [.probe(Self.address), .accessLogin(Self.address, freshSession: false)])
+    }
+
     // MARK: Live service
+
+    @Test("The live service passes the web view's hand-over on, and only where it offers the browser")
+    nonisolated func liveServiceHandOver() async throws {
+        let transport = ScriptedTransport()
+        let webView = ScriptedPresenter(.continueInBrowser)
+        let browser = ScriptedPresenter(.token(Secret(liveAccessToken)))
+        let service = LiveSignInService(
+            transport: transport, presenter: webView, browserPresenter: browser, environment: testEnvironment)
+        #expect(try await service.signInWithAccess(at: liveServer, freshSession: true) == .continueInBrowser)
+        #expect(browser.calls.isEmpty, "the sign-in flow starts the browser, remembering it")
+
+        let alone = LiveSignInService(transport: transport, presenter: webView, environment: testEnvironment)
+        #expect(try await alone.signInWithAccess(at: liveServer, freshSession: false) == .cancelled)
+        #expect(transport.requests.isEmpty, "nothing was checked with the server")
+    }
 
     @Test("The live service runs the browser presenter for the browser route, the web view otherwise")
     nonisolated func liveService() async throws {
@@ -158,6 +204,38 @@ struct AccessLoginRouteTests {
         #expect(used.calls == [.logIn(liveServer, freshSession: true)])
         #expect(unused.calls.isEmpty)
         #expect(manager.currentAccount?.account.accessLoginRoute == route)
+    }
+
+    @Test("Sign in again: Continue in Browser on the web view's notice goes on in the browser, from then on")
+    nonisolated func reauthenticateHandsOverToBrowser() async throws {
+        let browser = ScriptedPresenter(.token(Secret(accessJWT(exp: 1_765_200_000))))
+        let fixture = AccountFixture(presenter: ScriptedPresenter(.continueInBrowser))
+        fixture.transport.on("/api/v1/me", Answer.me())
+        let manager = AccountManager(
+            registry: fixture.registry, credentials: fixture.credentials, presenter: fixture.presenter,
+            browserPresenter: browser, transport: fixture.transport, environment: testEnvironment,
+            dataDirectory: fixture.directory)
+        var result = signInResult()
+        result.account.accessLoginRoute = .webView
+        let id = manager.store(result).account.id
+        manager.markNeedsSignIn(id, because: .accessExpired)
+
+        #expect(try await manager.reauthenticateAccess(id, freshSession: true))
+        #expect(fixture.presenter.calls == [.logIn(liveServer, freshSession: true)])
+        #expect(browser.calls == [.logIn(liveServer, freshSession: true)])
+        #expect(manager.currentAccount?.status == .active)
+        #expect(manager.currentAccount?.account.accessLoginRoute == .systemBrowser)
+        #expect(try fixture.registry.load()[id]?.account.accessLoginRoute == .systemBrowser)
+    }
+
+    @Test("Sign in again without a browser login: the web view's hand-over ends it like Cancel")
+    nonisolated func reauthenticateHandOverWithoutBrowser() async throws {
+        let fixture = AccountFixture(presenter: ScriptedPresenter(.continueInBrowser))
+        let manager = fixture.manager()
+        let id = manager.store(signInResult()).account.id
+        manager.markNeedsSignIn(id, because: .accessExpired)
+        #expect(try await manager.reauthenticateAccess(id) == false)
+        #expect(manager.currentAccount?.status == .accessExpired)
     }
 
     @Test("A new sign-in without a route keeps the stored one; a new route replaces it")

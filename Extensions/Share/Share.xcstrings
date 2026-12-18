@@ -17,6 +17,40 @@
         }
       }
     },
+    "Copied" : {
+      "comment" : "Copy Text after it was tapped: the title and notes are on the clipboard.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        }
+      }
+    },
+    "Copy Text" : {
+      "comment" : "Button: copies the title and notes of a task that could not be saved.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text kopieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Text"
+          }
+        }
+      }
+    },
     "Inbox" : {
       "localizations" : {
         "de" : {
@@ -29,6 +63,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Inbox"
+          }
+        }
+      }
+    },
+    "Not Saved" : {
+      "comment" : "Section header: the task was not saved because the account changed.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht gesichert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Saved"
           }
         }
       }
@@ -209,6 +260,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Save to"
+          }
+        }
+      }
+    },
+    "The signed-in account changed while this was open, so nothing was saved. Copy the text, then share again." : {
+      "comment" : "Footer under Copy Text: the account that was signed in when the share sheet opened signed out, or another one signed in.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Während dieses Fenster offen war, hat sich das angemeldete Konto geändert. Deshalb wurde nichts gesichert. Kopiere den Text und teile dann erneut."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The signed-in account changed while this was open, so nothing was saved. Copy the text, then share again."
           }
         }
       }

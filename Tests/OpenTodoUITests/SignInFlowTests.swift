@@ -201,12 +201,18 @@ extension XCUIApplication {
         let field = secureTextFields["signIn.apiToken"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
-        // A second tap on the focused field shows the edit menu with Paste.
-        field.tap()
+        // A tap on the field once it has the keyboard focus shows the edit menu with Paste.
+        // Two taps 0.4 s apart once got no menu (private CI run of #95), so the second tap
+        // waits for the focus, and a long press tries once more when the menu stays away.
+        let focused = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "hasKeyboardFocus == true"), object: field)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, "The token field has the keyboard focus")
         let menuItemOrButton = NSPredicate(
             format: "label == 'Paste' AND (elementType == %d OR elementType == %d)",
             XCUIElement.ElementType.menuItem.rawValue, XCUIElement.ElementType.button.rawValue)
         let paste = descendants(matching: .any).matching(menuItemOrButton).firstMatch
+        field.tap()
+        if !paste.waitForExistence(timeout: 3) { field.press(forDuration: 1) }
         XCTAssertTrue(paste.waitForExistence(timeout: 5))
         paste.tap()
         // A secure field shows one dot per character.

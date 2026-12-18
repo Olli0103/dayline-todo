@@ -112,7 +112,7 @@ struct CoalescingDraftStoreTests {
         #expect(file.saveCount == 0)
     }
 
-    @Test("Quick Add on a coalescing store restores the draft a second model reads")
+    @Test("Quick Add on a coalescing store writes no draft per keystroke and reads the unwritten one")
     func modelOnCoalescingStore() async {
         let repository = makeRepository()
         let (lists, run) = makeLists(repository)
@@ -128,11 +128,13 @@ struct CoalescingDraftStoreTests {
         }
         #expect(base.saveCount == 0, "No write per keystroke")
 
-        // Another window on the same store, before anything was written.
+        // Read before anything was written.
+        #expect(store.load()?.title == "Buy milk")
+        // Another window on the same store keeps a draft of its own (audit E-8).
         let second = QuickAddModel(
             repository: repository, projects: lists.projects, store: store,
             calendar: Fixtures.referenceCalendar, now: { Fixtures.referenceDate })
-        #expect(second.title == "Buy milk")
+        #expect(second.title.isEmpty)
 
         #expect(await first.save())
         #expect(base.draft == nil, "A saved task leaves no draft behind")

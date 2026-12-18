@@ -43,9 +43,25 @@ public protocol LocationAuthorizer: Sendable {
 public struct LocationReminderPreferences: Hashable, Sendable, Codable {
     /// "On this phone".
     public var isEnabled: Bool
+    /// iOS showed its question for "Always" on this install. It shows it once, so from then
+    /// on only the system Settings can change the permission (finding D-11: kept across
+    /// launches). Forgotten when the location permission is reset (`notDetermined`).
+    public var alwaysWasAsked: Bool
 
-    public init(isEnabled: Bool = false) {
+    public init(isEnabled: Bool = false, alwaysWasAsked: Bool = false) {
         self.isEnabled = isEnabled
+        self.alwaysWasAsked = alwaysWasAsked
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case isEnabled, alwaysWasAsked
+    }
+
+    /// Reads preferences stored before ``alwaysWasAsked`` existed, too.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        isEnabled = try container.decode(Bool.self, forKey: .isEnabled)
+        alwaysWasAsked = try container.decodeIfPresent(Bool.self, forKey: .alwaysWasAsked) ?? false
     }
 }
 
@@ -168,9 +184,9 @@ public final class LocationReminderSettingsModel {
     public private(set) var isExplaining = false
     /// The system's questions are being asked.
     public private(set) var isRequestingPermission = false
-    /// The question for "Always" was asked during this launch, so iOS will not show it
-    /// again: only the system Settings can change it.
-    public private(set) var alwaysWasAsked = false
+    /// The question for "Always" was asked on this install, so iOS will not show it again:
+    /// only the system Settings can change it. Kept with the preferences (finding D-11).
+    public var alwaysWasAsked: Bool { preferences.alwaysWasAsked }
 
     /// Called after every change of the preference or a permission.
     @ObservationIgnored public var onChange: (@MainActor () -> Void)?
@@ -247,7 +263,7 @@ public final class LocationReminderSettingsModel {
             access = await authorizer.requestWhenInUse()
         }
         if access == .whenInUse {
-            alwaysWasAsked = true
+            update { $0.alwaysWasAsked = true }
             access = await authorizer.requestAlways()
         }
         isRequestingPermission = false
@@ -267,6 +283,9 @@ public final class LocationReminderSettingsModel {
     }
 
     private func set(access: LocationAccess, notifications: ReminderAuthorization, reports: Bool = true) {
+        // Reset in the system Settings: iOS asks for "Always" again after the next "While
+        // Using the App".
+        if access == .notDetermined { update { $0.alwaysWasAsked = false } }
         guard access != self.access || notifications != self.notifications else { return }
         self.access = access
         self.notifications = notifications
@@ -274,7 +293,8 @@ public final class LocationReminderSettingsModel {
     }
 
     private func update(isEnabled: Bool, forceReport: Bool = false) {
-        let next = LocationReminderPreferences(isEnabled: isEnabled)
+        var next = preferences
+        next.isEnabled = isEnabled
         guard next != preferences else {
             if forceReport { onChange?() }
             return
@@ -282,5 +302,14 @@ public final class LocationReminderSettingsModel {
         preferences = next
         store.save(next)
         onChange?()
+    }
+
+    /// Stores whether "Always" was asked; nothing that is watched changes with it.
+    private func update(_ change: (inout LocationReminderPreferences) -> Void) {
+        var next = preferences
+        change(&next)
+        guard next != preferences else { return }
+        preferences = next
+        store.save(next)
     }
 }

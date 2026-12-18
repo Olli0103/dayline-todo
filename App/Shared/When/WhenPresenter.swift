@@ -107,6 +107,8 @@ struct WhenPickerHost: ViewModifier {
                 picker(for: request, style: .sheet)
                     .whenSheetPresentation()
             }
+            // The iPad's menu bar commands are dimmed under it (audit E-1).
+            .coversWindow(while: presenter.request != nil)
             #else
             // The popover points at the request's anchor (the selected row, the Overdue
             // heading) when that view is on screen, else at the top of the list (issue #121).
@@ -137,10 +139,8 @@ struct WhenPickerHost: ViewModifier {
     /// issue #194). `nil` (disabled) without a task to plan.
     private func whenCommand(_ tasks: [TaskItem]) -> WhenCommand? {
         let planned = tasks.count == 1 ? tasks : tasks.filter { !$0.isCompleted && !$0.isDeleted }
-        guard let first = planned.first else { return nil }
-        return WhenCommand {
-            MacSelectionKeys.perform { presenter.present(planned, anchor: .task(first.id)) }
-        }
+        guard !planned.isEmpty else { return nil }
+        return WhenCommand(presenter: presenter, tasks: planned)
     }
     #endif
 

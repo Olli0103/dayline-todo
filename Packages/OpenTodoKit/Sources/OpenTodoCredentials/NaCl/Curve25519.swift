@@ -1,5 +1,5 @@
 /// X25519 (RFC 7748, section 5): Diffie-Hellman on Curve25519, for the NaCl box of the
-/// system-browser Access login (mode T, issue #115; docs/research/access-system-browser.md).
+/// system-browser Access login (mode T, issue #115; docs/cloudflare.md, "Mode T in the app").
 ///
 /// A Swift port of TweetNaCl's `crypto_scalarmult` (Bernstein, van Gastel, Janssen, Lange,
 /// Schwabe, Smetsers, "TweetNaCl: a crypto library in 100 tweets", public domain). Field

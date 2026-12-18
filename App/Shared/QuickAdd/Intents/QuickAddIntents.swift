@@ -11,7 +11,8 @@ import OpenTodoRepository
 
 /// Adds a task without opening the app: a title, optionally a project and a due
 /// date with or without a time (``ShortcutDue``). Answers "Added “Buy milk” to the Inbox.",
-/// or with the due it resolved: "Added “Buy milk” for Friday, 18 December 2026 at 09:00."
+/// or with the project and the due it resolved: "Added “Buy milk” to Errands for Friday,
+/// 18 December 2026 at 09:00." (``answer(title:projectName:due:)``).
 struct AddTaskIntent: AppIntent {
     static let title = LocalizedStringResource("Add Task", table: "QuickAdd")
     static let description = IntentDescription(
@@ -43,12 +44,16 @@ struct AddTaskIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        // Signed out: no account to keep the task in.
-        guard let target = await QuickAddIntentBridge.shared.readyTarget() else {
+        // Signed out: no account to keep the task in. Signed in, but its data can't be
+        // opened right now: Siri says that instead (December 2026 audit, D-3).
+        let target: IntentTarget
+        do {
+            target = try await QuickAddIntentBridge.shared.requiredTarget()
+        } catch {
             guard !taskTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw AddTaskIntentError.emptyTitle
             }
-            throw TaskIntentError.signedOut
+            throw error
         }
         // A project picked in another account (or stored without one by an earlier build)
         // is never looked up here, where another project can have its ID (issue #60).
@@ -71,22 +76,27 @@ struct AddTaskIntent: AppIntent {
         // Launched in the background for Siri or the Action Button: send it before the
         // system suspends the app (WP-50).
         AppIntentBridge.shared.syncAfterWrite()
-        let title = draft.trimmedTitle
-        if let project {
-            return .result(
-                dialog: IntentDialog(LocalizedStringResource("Added “\(title)” to \(project.name).", table: "QuickAdd"))
-            )
+        let answer = Self.answer(title: draft.trimmedTitle, projectName: project?.name, due: due)
+        return .result(dialog: IntentDialog(answer))
+    }
+
+    /// What Add Task says once the task is stored: the project the shortcut names and the
+    /// day and time it resolved, so a time that was not meant is heard at once. The due is
+    /// said with a project too (December 2026 audit, D-4: it was left out).
+    static func answer(title: String, projectName: String?, due: Due?) -> LocalizedStringResource {
+        switch (projectName, due.flatMap { ShortcutDue.text(for: $0) }) {
+        case let (project?, when?):
+            LocalizedStringResource("Added “\(title)” to \(project) for \(when).", table: "QuickAdd")
+        case let (project?, nil):
+            LocalizedStringResource("Added “\(title)” to \(project).", table: "QuickAdd")
+        case let (nil, when?):
+            LocalizedStringResource("Added “\(title)” for \(when).", table: "QuickAdd")
+        case (nil, nil) where due != nil:
+            // A due that can't be said.
+            LocalizedStringResource("Added “\(title)”.", table: "QuickAdd")
+        case (nil, nil):
+            LocalizedStringResource("Added “\(title)” to the Inbox.", table: "QuickAdd")
         }
-        if let due {
-            // The resolved day and time, so a time that was not meant is heard at once.
-            guard let when = ShortcutDue.text(for: due) else {
-                return .result(dialog: IntentDialog(LocalizedStringResource("Added “\(title)”.", table: "QuickAdd")))
-            }
-            return .result(
-                dialog: IntentDialog(LocalizedStringResource("Added “\(title)” for \(when).", table: "QuickAdd")))
-        }
-        return .result(
-            dialog: IntentDialog(LocalizedStringResource("Added “\(title)” to the Inbox.", table: "QuickAdd")))
     }
 }
 

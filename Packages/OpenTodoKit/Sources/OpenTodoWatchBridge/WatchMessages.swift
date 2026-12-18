@@ -210,7 +210,9 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
         at now: Date, ahead: TodayAhead, calendar: Calendar, completed: [Item] = [],
         appliedCommandIDs: [CommandID] = [], dayStartMinutes: Int? = nil, accountKey: String? = nil
     ) {
-        let accountNow = DayStart(minutes: dayStartMinutes ?? 0).accountTime(now, in: calendar)
+        // One account day for Today and the days after it (``DayContext``).
+        let context = DayContext(at: now, calendar: calendar, dayStartMinutes: dayStartMinutes ?? 0)
+        let accountNow = context.accountTime(now)
         self.init(
             generatedAt: now, buckets: ahead.buckets(now: accountNow, calendar: calendar), completed: completed,
             appliedCommandIDs: appliedCommandIDs, dayStartMinutes: dayStartMinutes, accountKey: accountKey,
@@ -308,7 +310,8 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// its own (``none``, signed out) is never old.
     public func freshness(now: Date, calendar: Calendar) -> Freshness {
         guard !isPlaceholder, !isSignedOut else { return .current }
-        let (built, today) = (accountDay(generatedAt, in: calendar), accountDay(now, in: calendar))
+        let context = dayContext(at: now, in: calendar)
+        let (built, today) = (context.day(of: generatedAt), context.today)
         guard today > built else { return .current }
         return today <= (coveredThrough ?? built) ? .earlierDay : .outdated
     }
@@ -318,6 +321,13 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     /// The day start the snapshot carries as the shared rule (``DayStart``; `nil` is
     /// midnight), the rule of the iPhone's Today list (`LiveRepository`).
     public var dayStart: DayStart { DayStart(minutes: dayStartMinutes ?? 0) }
+
+    /// The account's day at `date` in `calendar` by the day start the snapshot carries
+    /// (``DayContext``): what the Watch, its complications and the widgets read today, the
+    /// day's start and the next one from.
+    public func dayContext(at date: Date, in calendar: Calendar) -> DayContext {
+        DayContext(at: date, calendar: calendar, dayStart: dayStart)
+    }
 
     /// `date` moved back by the day start on the wall clock (``DayStart/accountTime(_:in:)``):
     /// an instant whose calendar day in `calendar` is the account's day at `date`. With
@@ -349,8 +359,8 @@ public struct TodaySnapshot: Hashable, Sendable, Codable {
     ///   overdue is listed under Overdue, as on the iPhone ("A task in Earlier stays in
     ///   Earlier").
     public func rebucketed(now: Date, calendar: Calendar) -> TodaySnapshot {
-        let now = accountTime(now, in: calendar)
-        let today = CalendarDay(now, in: calendar)
+        let context = dayContext(at: now, in: calendar)
+        let (now, today) = (context.accountTime(now), context.today)
         // Tasks that did not fit stay "more on iPhone", whatever joins or leaves below.
         let hidden = hiddenCount
         var result = self

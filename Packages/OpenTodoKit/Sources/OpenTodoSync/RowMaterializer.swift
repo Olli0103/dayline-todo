@@ -47,8 +47,9 @@ package enum RowMaterializer {
     }
 
     /// The task row, or `nil` when nothing modelled is known about it. `skipped` lists
-    /// fields whose winning value did not decode.
-    static func task(
+    /// fields whose winning value did not decode. Also derives the row of a task whose
+    /// stored row cannot be read (the one-time date repair, `LiveRepository+DateRepair`).
+    package static func task(
         _ id: TaskID, current: TaskItem?, winners: [String: FieldRegister]
     ) -> (row: TaskItem?, skipped: [String]) {
         let modelled = TaskField.allCases.filter { winners[$0.rawValue] != nil }

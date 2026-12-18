@@ -166,7 +166,7 @@ final class AppAccounts {
     /// Pull to refresh and ⌘R: `nil` while there is nothing to sync (fixture data, signed out).
     var refresh: SyncRefreshAction? {
         guard let sync, sync.isAttached else { return nil }
-        return SyncRefreshAction { await sync.refresh() }
+        return SyncRefreshAction(sync: sync)
     }
 
     /// Connects what lives outside the windows, once, from the app's `init()` (so it also
@@ -189,6 +189,9 @@ final class AppAccounts {
             // The account's database opens in the background: an App Intent or a
             // notification's button the system started the app for waits for it.
             QuickAddIntentBridge.shared.waitForAccount = { [weak session] in await session?.waitUntilOpened() }
+            QuickAddIntentBridge.shared.isAccountDataPending = { [weak session] in
+                session?.isAccountDataPending ?? false
+            }
         } else {
             // Fixture data and the fake sign-in: the gate is the only thing that changes.
             gate.onSignedIn = { [weak self] _ in
@@ -422,7 +425,8 @@ final class AppAccounts {
             return make(.live)
             #endif
         case .live:
-            let accessLogin = AccessLoginController()
+            // The browser login below is always there to hand over to (TF-1).
+            let accessLogin = AccessLoginController(offersBrowser: true)
             let browserLogin = LiveAccounts.makeBrowserLogin(browser: WebAuthenticationBrowser())
             // The web view login never waits forever: after the limit its sheet closes and
             // the sign-in shows "timed out" with Retry (``TimeLimitedAccessLogin``).

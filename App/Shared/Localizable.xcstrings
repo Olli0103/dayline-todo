@@ -697,22 +697,6 @@
         }
       }
     },
-    "Unsent changes": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nicht gesendete Änderungen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unsent changes"
-          }
-        }
-      }
-    },
     "Upcoming": {
       "localizations": {
         "de": {

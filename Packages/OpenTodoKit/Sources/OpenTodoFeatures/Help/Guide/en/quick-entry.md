@@ -1,4 +1,4 @@
-<!-- keywords: global shortcut, hotkey, menu bar, floating window, capture, anywhere, shortcuts app -->
+<!-- keywords: global shortcut, hotkey, menu bar, floating window, capture, anywhere, shortcuts app, services -->
 
 # Quick Entry on the Mac
 
@@ -9,6 +9,7 @@ Quick Entry is a small window for adding a task from any app. Type, press Return
 - Press `⌃⌥⌘Space` in any app.
 - Choose *File* › **Quick Entry** in Dayline.
 - Choose *File* › **Show Quick Entry in Menu Bar** once, then use the icon in the menu bar.
+- Select text in any app and choose the app's menu › *Services* › **New Task in Dayline**. The first line becomes the title, the rest goes into the task's notes.
 
 ## Change the keys
 

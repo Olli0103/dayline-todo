@@ -16,11 +16,12 @@ struct AutomaticRefreshTests {
     let sleeper = ManualSleeper()
 
     /// A signed-in account whose repository is `repository` and whose sync goes to `log`.
+    /// - Parameter fixture: the account's Keychain and server; a new one by default.
     private func session(
-        _ log: TargetLog, repository: FixtureRepository = FixtureRepository(projects: [], tasks: [])
+        _ log: TargetLog, repository: FixtureRepository = FixtureRepository(projects: [], tasks: []),
+        fixture: AccountFixture = AccountFixture(), storing: Bool = true
     ) async throws -> AccountSession {
-        let fixture = AccountFixture()
-        _ = fixture.manager().store(signInResult())
+        if storing { _ = fixture.manager().store(signInResult()) }
         let session = AccountSession(
             manager: fixture.manager(),
             signInService: LiveSignInService(
@@ -89,5 +90,45 @@ struct AutomaticRefreshTests {
 
         #expect(outcome == .completed("t"))
         #expect(log.refreshKinds == [.automatic])
+    }
+
+    // MARK: - A Keychain that could not be read (owner decision of 2026-12-17)
+
+    /// A session opened while the Keychain was locked, its credentials readable again now.
+    private func sessionWithLockedKeychain(_ log: TargetLog) async throws -> AccountSession {
+        let fixture = AccountFixture()
+        _ = fixture.manager().store(signInResult(access: nil))
+        fixture.credentials.setFailure(.keychain(status: -25308))
+        let session = try await session(log, fixture: fixture, storing: false)
+        try #require(session.storageNotice == .credentialsUnavailable)
+        fixture.credentials.setFailure(nil)
+        return session
+    }
+
+    @Test(
+        "During the server's wait, the app becoming active sends nothing: its sync after the Keychain reads again is automatic"
+    )
+    func activationAfterKeychainWaits() async throws {
+        let log = TargetLog()
+        let session = try await sessionWithLockedKeychain(log)
+
+        // The app calls it on every activation and when the device is unlocked, not on a tap.
+        await session.recoverSignIn()
+        try await waitUntil { log.refreshes == 1 }
+
+        #expect(session.storageNotice == nil)
+        #expect(log.refreshKinds == [.automatic], "held back while Retry-After lasts")
+    }
+
+    @Test("During the server's wait, Retry on the Keychain notice still sends at once: the user's own sync")
+    func retryAfterKeychainIsSent() async throws {
+        let log = TargetLog()
+        let session = try await sessionWithLockedKeychain(log)
+
+        await session.retryStorage()
+        try await waitUntil { log.refreshes == 1 }
+
+        #expect(session.storageNotice == nil)
+        #expect(log.refreshKinds == [.manual], "sent during the wait")
     }
 }

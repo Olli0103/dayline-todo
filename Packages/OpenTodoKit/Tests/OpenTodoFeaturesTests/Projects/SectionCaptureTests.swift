@@ -87,10 +87,13 @@ struct SectionCaptureTests {
         let repository = makeRepositoryWithSections()
         let lists = TaskLists(repository: repository)
         let store = InMemoryQuickAddDraftStore()
-        let add = QuickAddModel(repository: repository, projects: lists.projects, store: store)
-        add.presentInline(in: project, section: section)
-        add.title = "Keep this"
-        add.leaveInlineEditor(in: project)
+        do {
+            // The capture of a launch that ends.
+            let add = QuickAddModel(repository: repository, projects: lists.projects, store: store)
+            add.presentInline(in: project, section: section)
+            add.title = "Keep this"
+            add.leaveInlineEditor(in: project)
+        }
         let data = try JSONEncoder().encode(try #require(store.load()))
         let draft = try JSONDecoder().decode(QuickAddDraft.self, from: data)
         #expect(draft.task(createdAt: Date()).sectionID == section.id)

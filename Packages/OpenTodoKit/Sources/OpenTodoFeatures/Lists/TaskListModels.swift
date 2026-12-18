@@ -39,7 +39,7 @@ public struct TodaySection: Identifiable, Hashable, Sendable {
 @MainActor
 public final class TodayModel {
     /// The latest Overdue, Today and This Evening sections, as the list shows them.
-    public var buckets: TodayBuckets { team?.visible(ordered) ?? ordered }
+    public var buckets: TodayBuckets { shown.buckets }
     /// The repository's buckets in display order, others' tasks included.
     private var ordered = TodayBuckets()
     /// `true` once the first snapshot has arrived.
@@ -62,6 +62,12 @@ public final class TodayModel {
     @ObservationIgnored private var latest = TodayBuckets()
     /// The day order's places in the rows as shown, built on first use (``dayOrderIndex``).
     @ObservationIgnored private var storedDayOrderIndex: DayOrderIndex?
+    /// Counts the states of ``ordered``: ``show()`` makes a new one.
+    @ObservationIgnored private var orderedRevision = 0
+    /// The groups as shown, worked out on first use (``shown``).
+    @ObservationIgnored private var storedShown: Shown?
+    /// For tests: how often the shown groups were worked out.
+    @ObservationIgnored private(set) var shownComputations = 0
 
     /// - Parameters:
     ///   - calendar: Pins one calendar (tests, previews); `nil` follows `calendars`.
@@ -92,25 +98,52 @@ public final class TodayModel {
     }
 
     /// Every task in display order (Overdue, the day, This Evening), for scroll positions.
-    public var tasks: [TaskItem] { buckets.all }
+    public var tasks: [TaskItem] { shown.tasks }
 
     /// The groups the list shows, in ``TodayGroup`` order (Overdue, the day, This
     /// Evening), each with its tasks; groups without tasks are left out.
-    public var sections: [TodaySection] {
-        TodayGroup.allCases.compactMap { group in
-            let tasks = tasks(in: group)
-            return tasks.isEmpty ? nil : TodaySection(group: group, tasks: tasks)
+    public var sections: [TodaySection] { shown.sections }
+
+    /// What the list shows of one state of ``ordered``, for the team's switch at the time.
+    private struct Shown {
+        struct Key: Equatable {
+            var revision: Int
+            var hidesOthersTasksFor: UserID?
+        }
+
+        var key: Key
+        var buckets: TodayBuckets
+        var tasks: [TaskItem]
+        var sections: [TodaySection]
+
+        init(key: Key, buckets: TodayBuckets) {
+            self.key = key
+            self.buckets = buckets
+            tasks = buckets.all
+            sections = TodayGroup.allCases.compactMap { group in
+                let tasks = buckets[group]
+                return tasks.isEmpty ? nil : TodaySection(group: group, tasks: tasks)
+            }
         }
     }
 
-    /// The tasks of one group, in list order.
-    public func tasks(in group: TodayGroup) -> [TaskItem] {
-        switch group {
-        case .overdue: buckets.overdue
-        case .today: buckets.today
-        case .evening: buckets.evening
-        }
+    /// The groups as shown, worked out once per state of the list and of the team's switch
+    /// (audit C-7): a body reads them many times (the sections, the badge, the phase, each
+    /// row's place), and leaving out others' tasks goes through every task. ``show()`` makes
+    /// a new state; the switch, or the user it filters for, makes another key.
+    private var shown: Shown {
+        // Read also when stored, so that a view that reads follows the list.
+        _ = ordered
+        let key = Shown.Key(revision: orderedRevision, hidesOthersTasksFor: team?.hidesOthersTasksFor)
+        if let storedShown, storedShown.key == key { return storedShown }
+        let shown = Shown(key: key, buckets: team?.visible(ordered) ?? ordered)
+        storedShown = shown
+        shownComputations += 1
+        return shown
     }
+
+    /// The tasks of one group, in list order.
+    public func tasks(in group: TodayGroup) -> [TaskItem] { buckets[group] }
 
     /// The rows that take part in the day order, in list order: the day's tasks and This
     /// Evening, not Overdue ("Earlier and Blocked keep their order", upstream
@@ -191,6 +224,7 @@ public final class TodayModel {
         shown.today = arranged(shown.today)
         shown.evening = arranged(shown.evening)
         ordered = shown
+        orderedRevision += 1
         storedDayOrderIndex = nil
     }
 
@@ -222,6 +256,17 @@ public final class TodayModel {
     /// once the completion is stored (issue #36); the row's filled circle plays none.
     public func toggleCompletion(of task: TaskItem) async {
         await undo.toggleCompletion(of: task, playsFeedback: true)
+    }
+}
+
+extension TodayBuckets {
+    /// The tasks of `group`, in list order.
+    fileprivate subscript(group: TodayGroup) -> [TaskItem] {
+        switch group {
+        case .overdue: overdue
+        case .today: today
+        case .evening: evening
+        }
     }
 }
 

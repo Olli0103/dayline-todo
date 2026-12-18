@@ -14,6 +14,10 @@ import SwiftUI
 ///
 /// The author's picture or initials go before the name (`avatar`, issue #397); the name and
 /// the role stay in words, so the row reads the same without a picture.
+///
+/// VoiceOver reads the row as one element, the Markdown as plain text. Each link in the
+/// text is a named action of the row ("Open Link: the docs", audit H-12), so links stay
+/// reachable although the text is not an element of its own.
 public struct CommentRow<Avatar: View>: View {
     private let comment: TaskComment
     private let isReply: Bool
@@ -26,6 +30,7 @@ public struct CommentRow<Avatar: View>: View {
 
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
+    @Environment(\.openURL) private var openURL
 
     /// - Parameters:
     ///   - comment: The comment.
@@ -56,6 +61,8 @@ public struct CommentRow<Avatar: View>: View {
         let presentation = CommentPresentation(
             comment, isReply: isReply, accountID: accountID, memberName: memberName, memberRole: memberRole, now: now,
             calendar: calendar, locale: locale)
+        // Parsed once: shown, read and searched for links.
+        let markdown = presentation.isPlaceholder ? nil : CommentMarkdown.text(presentation.body)
         VStack(alignment: .leading, spacing: 4) {
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -68,13 +75,13 @@ public struct CommentRow<Avatar: View>: View {
                     time(presentation)
                 }
             }
-            if presentation.isPlaceholder {
+            if let markdown {
+                Text(markdown)
+                    .textSelection(.enabled)
+            } else {
                 Text(verbatim: presentation.body)
                     .italic()
                     .foregroundStyle(.secondaryText)
-            } else {
-                Text(Self.markdown(presentation.body))
-                    .textSelection(.enabled)
             }
             if let status {
                 Text(verbatim: status)
@@ -94,8 +101,23 @@ public struct CommentRow<Avatar: View>: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            Text(verbatim: [presentation.accessibilityLabel, status].compactMap { $0 }.joined(separator: ", ")))
+        .accessibilityLabel(Text(verbatim: accessibilityLabel(presentation, markdown: markdown)))
+        .accessibilityActions {
+            if let markdown {
+                ForEach(CommentMarkdown.links(in: markdown)) { link in
+                    Button(link.actionName(locale: locale)) { openURL(link.url) }
+                }
+            }
+        }
+    }
+
+    /// The row for VoiceOver: the presentation's label with the Markdown read as text,
+    /// then the sending status.
+    private func accessibilityLabel(_ presentation: CommentPresentation, markdown: AttributedString?) -> String {
+        let label =
+            markdown.map { presentation.accessibilityLabel(readingBodyAs: String($0.characters)) }
+            ?? presentation.accessibilityLabel
+        return [label, status].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// The picture or initials, the name, and the role in secondary style after it.
@@ -123,13 +145,52 @@ public struct CommentRow<Avatar: View>: View {
                 .foregroundStyle(.secondaryText)
         }
     }
+}
 
+/// A comment's Markdown as the row shows it and VoiceOver reads it (audit H-12).
+enum CommentMarkdown {
     /// Inline Markdown (emphasis, code, links); the text as typed when it does not parse.
     /// Block syntax (lists, headings) stays as written, with its line breaks.
-    static func markdown(_ body: String) -> AttributedString {
+    static func text(_ body: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         return (try? AttributedString(markdown: body, options: options)) ?? AttributedString(body)
+    }
+
+    /// The text as VoiceOver reads it: what the row shows, without Markdown's marks and
+    /// the links' addresses.
+    static func spokenText(_ body: String) -> String {
+        String(text(body).characters)
+    }
+
+    /// The links of the text, in reading order: Markdown links and bare addresses, which
+    /// the row shows as links too. A link with emphasis in its text is one link.
+    static func links(in body: String) -> [CommentLink] {
+        links(in: text(body))
+    }
+
+    /// The links of text that is parsed already.
+    static func links(in text: AttributedString) -> [CommentLink] {
+        text.runs[\.link].compactMap { url, range in
+            guard let url else { return nil }
+            let words = String(text.characters[range]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let offset = text.characters.distance(from: text.startIndex, to: range.lowerBound)
+            return CommentLink(id: offset, text: words.isEmpty ? url.absoluteString : words, url: url)
+        }
+    }
+}
+
+/// A link in a comment, for its VoiceOver action.
+struct CommentLink: Identifiable, Hashable {
+    /// Where the link starts in the shown text, counted in characters.
+    let id: Int
+    /// The link's text, as shown.
+    let text: String
+    let url: URL
+
+    /// "Open Link: the docs".
+    func actionName(locale: Locale) -> String {
+        Localizer(locale: locale)(.commentOpenLink, text)
     }
 }
 

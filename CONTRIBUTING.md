@@ -15,7 +15,9 @@ Mark the PR ready for review to run the required checks for its current revision
 - Changes confined to `README.md`, `docs/`, `.github/FUNDING.yml`, `website/`, `wrangler.jsonc`, `scripts/release/roadmap.py` and `scripts/release/test_roadmap.py` use the short checks without building the app. The Roadmap page check still tests generator changes and edits to its input, `docs/roadmap.md`. Both sides of a rename count.
 - A small edit to the features listed in [the CI planner](scripts/ci/change_scope.py) runs the full Linux suite and lint, Mac feature and app tests, and an iPhone launch test plus the relevant screen suite. The limit is six existing files, three suites and 100 lines added and deleted in total. Accompanying changes to `README.md` and Markdown files under `docs/` do not count toward either limit. The list includes search, project outlines, Quick Add parsing, repeat choices, task details, date selection, feedback links and row actions.
 - Workflow and CI tooling changes alone run workflow lint, script tests and scope checks on Linux. Mixed changes retain app coverage.
-- All other code changes require the full test matrix. This includes changes to authentication, sync, storage, app views, the Watch app, localization and snapshots. A label cannot select a shorter run.
+- All other code changes require the full test matrix. This includes changes to authentication, sync, storage, app views, the Watch app, localization and snapshots. A label cannot select a shorter run. The matrix also covers a 6.1-inch iPhone at the largest text size, an iPad mini and a Release build of the iPhone app.
+
+A compiler warning fails every Apple build. Fix the warning instead of silencing it.
 
 **Full CI** runs on every push to `main`, nightly at 01:37 UTC and on manual dispatch. Main skips duplicate app builds for content, CI tooling and verified merges of fully tested PRs. See [CI routing](docs/workflow.md#ci). For TestFlight, run **Actions → Release CI → Run workflow** on `main`. The latest Release CI run for the exact revision must pass before upload.
 

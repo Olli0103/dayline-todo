@@ -98,8 +98,8 @@
         <p>
           If your server is behind Cloudflare Access, you sign in to Cloudflare Access in a window inside the app or
           in your browser. That login is run by your server’s operator through Cloudflare, with the sign-in methods
-          the operator chose, for example Google, GitHub or a code sent by email. Those services handle the login
-          under their own terms.
+          the operator chose, for example Google, GitHub, a passkey, the operator’s own identity provider or a code
+          sent by email. Those services handle the login under their own terms.
         </p>
         <ul>
           <li>
@@ -111,7 +111,7 @@
             login.cloudflareaccess.org, or login.fed.cloudflareaccess.org for servers on Cloudflare’s FedRAMP
             platform. That request carries only a one-time key made for this login, and the answer is encrypted so
             only your device can read it. Dayline keeps only the token for your server and discards the rest. Your
-            browser keeps its own sign-in to Google or GitHub, as with any website.
+            browser keeps its own sign-in to those services, as with any website.
           </li>
         </ul>
         <p>Dayline never reads cookies or data from Safari or any other browser.</p>
@@ -134,7 +134,7 @@
           </li>
           <li>
             Your settings, such as reminders, appearance and the calendars you hide, and the state of your windows,
-            for example the last search on iPhone.
+            for example the last search on iPhone, which Dayline forgets when you sign out.
           </li>
         </ul>
         <p>
@@ -164,6 +164,15 @@
             complete on the Watch go to the iPhone, which syncs them. The Watch app connects to nothing else; when
             you dictate a task, watchOS dictation does the speech recognition.
           </li>
+          <li>
+            Watch face and Smart Stack: for today and the next six days, the Watch app keeps the number of open
+            tasks, the titles of the next three and those of up to ten tasks due at a time in a container on the
+            Watch that only Dayline and its complications can read. The complications show them and mark the titles
+            as private, so watchOS hides them while the Watch is locked; with your wrist down (Always On) they are
+            hidden too. While you are signed out on the iPhone, or it shows sample data, the container holds no
+            titles. It is left out of backups, and the complications use no network. The New Task control only
+            opens dictation on the Watch.
+          </li>
         </ul>
 
         <h3>Spotlight, Siri and Shortcuts</h3>
@@ -180,10 +189,11 @@
 
         <h3>Notifications</h3>
         <p>
-          Reminders are notifications scheduled on the device. Dayline uses no push service. Unless you turn on
-          “Show task titles”, a reminder says only “Dayline reminder”; with it, it shows the task’s title and
-          project. Team notifications, which you turn on separately, name the teammate and the task, and for a
-          comment they show its first 120 characters. Signing out removes all of Dayline’s notifications. The app
+          Reminders are notifications scheduled on the device. Dayline uses no push service. “Show task titles” is
+          on for a new installation; without it, a reminder says only “Dayline reminder”; with it, it shows the
+          task’s title and project. Team notifications, which you turn on separately, name the teammate; with “Show
+          task titles” on they also show the task and, for a comment, its first 120 characters, otherwise only “A
+          shared task”. Signing out removes all of Dayline’s notifications. The app
           icon can show how many of your tasks are due today.
         </p>
 
@@ -342,8 +352,9 @@
         <p>
           Liegt dein Server hinter Cloudflare Access, meldest du dich in einem Fenster innerhalb der App oder in
           deinem Browser bei Cloudflare Access an. Diese Anmeldung betreibt der Betreiber deines Servers über
-          Cloudflare, mit den Anmeldeverfahren, die er ausgewählt hat, etwa Google, GitHub oder ein Code per E-Mail.
-          Diese Dienste wickeln die Anmeldung nach ihren eigenen Bedingungen ab.
+          Cloudflare, mit den Anmeldeverfahren, die er ausgewählt hat, etwa Google, GitHub, ein Passkey, ein eigener
+          Identitätsanbieter des Betreibers oder ein Code per E-Mail. Diese Dienste wickeln die Anmeldung nach ihren
+          eigenen Bedingungen ab.
         </p>
         <ul>
           <li>
@@ -355,8 +366,8 @@
             login.cloudflareaccess.org, bei Servern auf Cloudflares FedRAMP-Plattform
             login.fed.cloudflareaccess.org. Diese Anfrage enthält nur einen Einmalschlüssel, der für diese Anmeldung
             erzeugt wird, und die Antwort ist so verschlüsselt, dass nur dein Gerät sie lesen kann. Dayline behält nur
-            das Token für deinen Server und verwirft den Rest. Dein Browser behält seine eigene Anmeldung bei Google
-            oder GitHub, wie bei jeder Website.
+            das Token für deinen Server und verwirft den Rest. Dein Browser behält seine eigene Anmeldung bei diesen
+            Diensten, wie bei jeder Website.
           </li>
         </ul>
         <p>Dayline liest niemals Cookies oder Daten aus Safari oder einem anderen Browser.</p>
@@ -380,7 +391,7 @@
           </li>
           <li>
             Deine Einstellungen, etwa Erinnerungen, Darstellung und die Kalender, die du ausblendest, und der Zustand
-            deiner Fenster, zum Beispiel die letzte Suche auf dem iPhone.
+            deiner Fenster, zum Beispiel die letzte Suche auf dem iPhone, die Dayline beim Abmelden vergisst.
           </li>
         </ul>
         <p>
@@ -412,6 +423,16 @@
             erledigst, gehen an das iPhone, das sie synchronisiert. Die Watch-App verbindet sich mit nichts anderem;
             diktierst du eine Aufgabe, übernimmt die Diktierfunktion von watchOS die Spracherkennung.
           </li>
+          <li>
+            Zifferblatt und Smart Stack: Für heute und die nächsten sechs Tage legt die Watch-App die Zahl der
+            offenen Aufgaben, die Titel der nächsten drei und die von bis zu zehn Aufgaben mit Uhrzeit in einem
+            Speicher auf der Watch ab, den nur Dayline und seine Komplikationen lesen können. Die Komplikationen
+            zeigen sie und kennzeichnen die Titel als privat, damit watchOS sie ausblendet, solange die Watch
+            gesperrt ist; bei gesenktem Handgelenk (Immer an) sind sie ebenfalls ausgeblendet. Solange du auf dem
+            iPhone abgemeldet bist oder es Beispieldaten zeigt, enthält der Speicher keine Titel. Er ist nicht in
+            Backups enthalten, und die Komplikationen nutzen kein Netzwerk. Das Steuerelement „Neue Aufgabe“ öffnet
+            nur das Diktieren auf der Watch.
+          </li>
         </ul>
 
         <h3>Spotlight, Siri und Kurzbefehle</h3>
@@ -430,10 +451,11 @@
 
         <h3>Mitteilungen</h3>
         <p>
-          Erinnerungen sind Mitteilungen, die auf dem Gerät geplant werden. Dayline nutzt keinen Push-Dienst. Solange
-          du „Aufgabentitel anzeigen“ nicht einschaltest, sagt eine Erinnerung nur „Dayline-Erinnerung“; mit der
-          Einstellung zeigt sie Titel und Projekt der Aufgabe. Team-Mitteilungen, die du gesondert einschaltest,
-          nennen das Teammitglied und die Aufgabe und zeigen bei einem Kommentar dessen erste 120 Zeichen. Beim
+          Erinnerungen sind Mitteilungen, die auf dem Gerät geplant werden. Dayline nutzt keinen Push-Dienst.
+          „Aufgabentitel anzeigen“ ist bei einer neuen Installation an; ohne die Einstellung sagt eine Erinnerung nur
+          „Dayline-Erinnerung“, mit ihr zeigt sie Titel und Projekt der Aufgabe. Team-Mitteilungen, die du gesondert
+          einschaltest, nennen das Teammitglied; mit „Aufgabentitel anzeigen“ zeigen sie auch die Aufgabe und bei
+          einem Kommentar dessen erste 120 Zeichen, sonst nur „Eine geteilte Aufgabe“. Beim
           Abmelden entfernt Dayline alle seine Mitteilungen. Das App-Symbol kann zeigen, wie viele deiner Aufgaben
           heute fällig sind.
         </p>

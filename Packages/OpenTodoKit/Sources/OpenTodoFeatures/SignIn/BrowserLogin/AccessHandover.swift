@@ -13,8 +13,8 @@ import FoundationNetworking
 ///
 /// The handover is not documented by Cloudflare ("the browser returns the token to
 /// cloudflared in a cryptographic transfer"); everything here follows `cloudflared` at
-/// commit `bb90f30` (`token/transfer.go`, `token/token.go`, `token/encrypt.go`), as recorded
-/// in docs/research/access-system-browser.md › 1. The owner allowed it on 2026-12-08 (#115,
+/// commit `bb90f30` (`token/transfer.go`, `token/token.go`, `token/encrypt.go`), as described
+/// in docs/cloudflare.md, "Mode T in the app". The owner allowed it on 2026-12-08 (#115,
 /// Q1). The steps and what each host gets:
 ///
 /// 1. **The configured server** (`HEAD /`, header `cf-access-metadata-request: true`): no
@@ -23,7 +23,7 @@ import FoundationNetworking
 /// 2. **The system browser** opens `https://<server>/cdn-cgi/access/cli?…` with only public
 ///    values: the AUD, the public key of a fresh key pair, and the return address on the same
 ///    host (``loginURL(server:application:publicKey:requestsOrgToken:)``). The browser, not
-///    the app, talks to Access, the team domain and Google or GitHub.
+///    the app, talks to Access, the team domain and the identity provider the user picks.
 /// 3. **Cloudflare's relay** `login.cloudflareaccess.org` (`GET /transfer/<public key>`, long
 ///    poll): no credential, no cookie, only the public key in the path. It answers with the
 ///    tokens sealed to that key (NaCl box), which only this device's secret key opens

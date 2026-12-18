@@ -130,7 +130,8 @@ struct RefusedChangeSheet: View {
 
 extension View {
     /// Presents ``RefusedChangeSheet`` for `model`'s ``TaskDetailModel/refusedChange``:
-    /// the iPhone task detail and the Mac inspector, opened by "Keep Server's Version…".
+    /// the Mac inspector, opened by "Keep Server's Version…". On iPhone and iPad the window
+    /// presents it with the detail's other sheets, so it outlasts a change of layout.
     func refusedChangeSheet(_ model: TaskDetailModel) -> some View {
         modifier(RefusedChangeSheetModifier(model: model))
     }

@@ -32,6 +32,21 @@ struct OnboardingPresentationTests {
         #expect(OnboardingPagePresentation(.demoReady, locale: english).privacyPolicyTitle == nil)
     }
 
+    /// Audit I-6: the sign-in flow shown after a sign-out offers what the first run does.
+    @Test("The sign-in flow's demo button and privacy link use the first run's words, in English and German")
+    func signInAlternatives() {
+        let english = SignInAlternativesPresentation(locale: english)
+        let connect = OnboardingPagePresentation(.connect, locale: self.english)
+        #expect(english.tryDemoTitle == "Try the Demo Data")
+        #expect(english.tryDemoTitle == connect.secondary?.title)
+        #expect(english.tryDemoFootnote == connect.footnote)
+        #expect(english.privacyPolicyTitle == "Privacy Policy")
+        let german = SignInAlternativesPresentation(locale: german)
+        #expect(german.tryDemoTitle == "Demodaten ausprobieren")
+        #expect(german.tryDemoFootnote == OnboardingPagePresentation(.connect, locale: self.german).footnote)
+        #expect(german.privacyPolicyTitle == "Datenschutzerklärung")
+    }
+
     @Test("Welcome opened again while signed in: Done instead of Continue")
     func welcomeSignedIn() {
         let page = OnboardingPagePresentation(.welcome, actions: [.done], locale: german)

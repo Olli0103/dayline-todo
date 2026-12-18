@@ -5,10 +5,11 @@ enum AuditOutcome {
     /// Every issue of the app's own elements fails the test.
     case required
     /// Issues are written to the log and attached to the result, and the test passes. For a
-    /// check whose first findings nobody has sorted yet: the system's contrast and hit
+    /// screen whose findings aren't all fixed or explained yet: the system's contrast and hit
     /// region checks also judge parts the app doesn't draw (the tab bar, glass, the
     /// toolbar), so a screen can have issues that are no defect of the app. Once a screen's
-    /// findings are fixed or explained, its audit becomes ``required``.
+    /// findings are fixed, or accepted with their reason (``AcceptedAuditIssue``), its audit
+    /// becomes ``required`` (F-21).
     ///
     /// With `OPENTODO_ACCESSIBILITY_AUDIT=strict` in the test runner's environment
     /// (`TEST_RUNNER_OPENTODO_ACCESSIBILITY_AUDIT=strict` in front of `xcodebuild`) these
@@ -17,6 +18,67 @@ enum AuditOutcome {
 
     static var isStrict: Bool {
         ProcessInfo.processInfo.environment["OPENTODO_ACCESSIBILITY_AUDIT"] == "strict"
+    }
+}
+
+/// An audit issue that is no defect of the app, accepted with its reason (F-21). Narrow on
+/// purpose: it names one audit type and where the element is, never a whole type, and an
+/// issue without an element is never accepted. Accepted issues are attached to the audit's
+/// activity and written to the log, so they stay visible. docs/workflow.md, "Accessibility
+/// audits".
+struct AcceptedAuditIssue: Sendable {
+    enum Place: Sendable {
+        /// The element reaches past the edge of the app's window.
+        case pastTheWindowEdge
+        /// The element lies inside an element with one of these identifiers.
+        case inside([String])
+    }
+
+    let type: XCUIAccessibilityAuditType
+    let place: Place
+    let reason: String
+
+    /// Accepted on every screen. The Mac's audit has no Dynamic Type check.
+    static var everywhere: [AcceptedAuditIssue] {
+        var accepted = [
+            AcceptedAuditIssue(
+                type: .contrast, place: .pastTheWindowEdge,
+                reason: "The element reaches past the window's edge, under the system's scroll edge effect and the "
+                    + "home indicator, and the audit measures its faded part; scrolled into view it has the "
+                    + "list's colours")
+        ]
+        #if os(iOS)
+        accepted.append(
+            AcceptedAuditIssue(
+                type: .dynamicType,
+                place: .inside([
+                    "quick-add-open", "accessory-undo-status", "quick-add-confirmation", "upcoming-week-strip",
+                ]),
+                reason: "Like the tab bar, the bottom accessory and the Upcoming week strip stop growing at the "
+                    + "largest standard text size on purpose; at accessibility sizes a long press shows their "
+                    + "buttons in the large content viewer (PhoneAccessory, QuickAddAccessoryButton, "
+                    + "UpcomingWeekStrip)"))
+        #endif
+        return accepted
+    }
+
+    /// Whether `issue` is this accepted issue.
+    @MainActor
+    func matches(_ issue: XCUIAccessibilityAuditIssue, in app: XCUIApplication) -> Bool {
+        guard issue.auditType == type, let element = issue.element, element.exists else { return false }
+        let frame = element.frame
+        guard !frame.isEmpty else { return false }
+        switch place {
+        case .pastTheWindowEdge:
+            let window = app.windows.firstMatch.frame
+            return !window.isEmpty && !window.insetBy(dx: -1, dy: -1).contains(frame)
+        case .inside(let identifiers):
+            return identifiers.contains { identifier in
+                app.descendants(matching: .any).matching(identifier: identifier).allElementsBoundByIndex.contains {
+                    $0.frame.insetBy(dx: -1, dy: -1).contains(frame)
+                }
+            }
+        }
     }
 }
 
@@ -46,7 +108,9 @@ extension XCTestCase {
     /// Issues of the system keyboard are not the app's (issue #319): on some simulator
     /// clones the keyboard's QuickType suggestion cells (`TUIPredictionViewCell`) have no
     /// description while Quick Add shows the keyboard. Such an issue is attached to the
-    /// activity and ignored, whatever the outcome.
+    /// activity and ignored, whatever the outcome. So is an accepted issue
+    /// (``AcceptedAuditIssue/everywhere``, and the screen's own in `accepting`), with its
+    /// reason, in the log as well.
     ///
     /// The app has to be in front before and after the audit (issue #413): an audit that
     /// loses the app (a crash, or the app leaving the foreground) fails as that, naming the
@@ -55,7 +119,7 @@ extension XCTestCase {
     @MainActor
     func audit(
         _ app: XCUIApplication, _ screen: String, for types: XCUIAccessibilityAuditType,
-        outcome: AuditOutcome = .required
+        outcome: AuditOutcome = .required, accepting: [AcceptedAuditIssue] = []
     ) throws {
         try XCTContext.runActivity(named: "Accessibility audit: \(screen)") { activity in
             XCTAssertEqual(
@@ -67,6 +131,15 @@ extension XCTestCase {
                     if Self.belongsToSystemKeyboard(issue, in: app) {
                         activity.attach(
                             Self.description(of: issue), named: "Ignored: an issue of the system keyboard (issue #319)")
+                        return true
+                    }
+                    if let accepted = (AcceptedAuditIssue.everywhere + accepting).first(where: {
+                        $0.matches(issue, in: app)
+                    }) {
+                        let description = Self.description(of: issue)
+                        print("OpenTodoUITests: accepted in the audit of \(screen): \(accepted.reason)")
+                        print("OpenTodoUITests:   \(description.replacingOccurrences(of: "\n", with: " | "))")
+                        activity.attach(description, named: "Accepted: \(accepted.reason)")
                         return true
                     }
                     guard outcome == .reported, !AuditOutcome.isStrict else { return false }

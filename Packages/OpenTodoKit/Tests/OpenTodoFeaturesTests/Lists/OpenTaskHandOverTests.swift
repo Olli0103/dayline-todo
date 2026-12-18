@@ -54,6 +54,29 @@ struct OpenTaskHandOverTests {
         #expect(handOver.rowsChanged(to: []) == nil)
     }
 
+    @Test("A row that stays after the command hands nothing over when it leaves later")
+    func expires() {
+        var now = ContinuousClock.now
+        let handOver = OpenTaskHandOver(now: { now })
+        handOver.listAppeared(with: rows)
+        handOver.expectRemoval(of: "b")
+        // Search and Completed keep a completed row.
+        #expect(handOver.rowsChanged(to: ["a", "b", "c"]) == nil)
+        now += OpenTaskHandOver.window
+        // Much later it leaves for another reason, deleted on another device: the open task stays.
+        #expect(handOver.rowsChanged(to: ["a", "c"]) == nil)
+    }
+
+    @Test("A row that leaves within the moment after the command still hands over")
+    func withinTheMoment() {
+        var now = ContinuousClock.now
+        let handOver = OpenTaskHandOver(now: { now })
+        handOver.listAppeared(with: rows)
+        handOver.expectRemoval(of: "b")
+        now += .seconds(1)
+        #expect(handOver.rowsChanged(to: ["a", "c"]) == .some("c"))
+    }
+
     @Test("A task the list doesn't show can't leave it")
     func notInList() {
         #expect(!handOver().expectRemoval(of: "elsewhere"))

@@ -187,6 +187,23 @@
         }
       }
     },
+    "%lld of %lld done": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld erledigt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld done"
+          }
+        }
+      }
+    },
     "%lld days ago": {
       "localizations": {
         "de": {
@@ -254,19 +271,19 @@
         }
       }
     },
-    "A native app for the tasks on your own OpenTodo server, on iPhone, Mac and Apple Watch.": {
+    "A native app for the tasks on your own OpenTodo server, on iPhone, iPad, Mac and Apple Watch.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Eine native App für die Aufgaben auf deinem eigenen OpenTodo-Server, auf iPhone, Mac und Apple Watch."
+            "value": "Eine native App für die Aufgaben auf deinem eigenen OpenTodo-Server, auf iPhone, iPad, Mac und Apple Watch."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A native app for the tasks on your own OpenTodo server, on iPhone, Mac and Apple Watch."
+            "value": "A native app for the tasks on your own OpenTodo server, on iPhone, iPad, Mac and Apple Watch."
           }
         }
       }
@@ -2494,6 +2511,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete Comment"
+          }
+        }
+      }
+    },
+    "Open Link: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link öffnen: %@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Link: %@"
           }
         }
       }

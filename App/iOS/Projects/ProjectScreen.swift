@@ -161,6 +161,10 @@ struct ProjectScreen: View {
             if case let .project(project) = deleted, project.id == model.projectID, isPresented { dismiss() }
         }
         .structureFailureAlert($failure)
+        // The iPad's menu bar commands are dimmed under the editors (audit E-1).
+        .coversWindow(
+            while: editor != nil || editsSections || addsSection || renaming != nil || deletion != nil
+                || failure != nil)
         .onAppear { lists.undo.feedback.project = model }
         .task { await model.run() }
         .onDisappear { quickAdd?.leaveInlineEditor(in: model.projectID) }

@@ -36,9 +36,11 @@ struct TaskDetailTitleField: View {
     @Binding var text: String
     var isFocused: Bool
     var onFocusChange: (Bool) -> Void
+    /// Escape while the title is edited; without it the key goes on as usual.
+    var onEscape: (() -> Void)?
 
     var body: some View {
-        TitleTextView(text: $text, isFocused: isFocused, onFocusChange: onFocusChange)
+        TitleTextView(text: $text, isFocused: isFocused, onFocusChange: onFocusChange, onEscape: onEscape)
             .overlay(alignment: .topLeading) {
                 if text.isEmpty {
                     Text("Title")
@@ -58,6 +60,7 @@ private struct TitleTextView: UIViewRepresentable {
     @Binding var text: String
     var isFocused: Bool
     var onFocusChange: (Bool) -> Void
+    var onEscape: (() -> Void)?
 
     private static let paragraph: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
@@ -68,8 +71,8 @@ private struct TitleTextView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView(usingTextLayoutManager: true)
+    func makeUIView(context: Context) -> EscapableTextView {
+        let view = EscapableTextView(usingTextLayoutManager: true)
         view.backgroundColor = .clear
         view.isScrollEnabled = false
         view.textContainerInset = .zero
@@ -80,8 +83,9 @@ private struct TitleTextView: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: EscapableTextView, context: Context) {
         context.coordinator.field = self
+        view.onEscape = onEscape
         let environment = context.environment
         let font = (environment.font ?? .body).resolve(in: environment.fontResolutionContext).ctFont as UIFont
         let color: UIColor = environment.isEnabled ? .label : .secondaryLabel
@@ -112,10 +116,33 @@ private struct TitleTextView: UIViewRepresentable {
         if view.isFirstResponder && !isFocused { view.resignFirstResponder() }
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: EscapableTextView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
         let size = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         return CGSize(width: width, height: size.height)
+    }
+
+    /// The text system takes Escape, and ⌘. with it, before any key command of the screen:
+    /// the text view asks for it first and hands it to `onEscape` (audit E-4).
+    final class EscapableTextView: UITextView {
+        var onEscape: (() -> Void)?
+
+        override var keyCommands: [UIKeyCommand]? {
+            guard onEscape != nil else { return super.keyCommands }
+            let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(escape))
+            escape.wantsPriorityOverSystemBehavior = true
+            return (super.keyCommands ?? []) + [escape]
+        }
+
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(escape) { return onEscape != nil }
+            return super.canPerformAction(action, withSender: sender)
+        }
+
+        @objc private func escape() {
+            guard markedTextRange == nil else { return }
+            onEscape?()
+        }
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {

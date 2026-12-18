@@ -273,7 +273,7 @@ public enum CompletionCascade {
         } else {
             id = try await repository.perform(command)
         }
-        guard case let .complete(_, taskID, completedAt) = command,
+        guard case let .complete(_, taskID, completedAt, _) = command,
             !(await repository.currentKeepsOpenSubtasks()),
             let subtree = try? await repository.subtree(of: taskID)
         else { return id }

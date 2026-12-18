@@ -283,7 +283,7 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
         let repeating = Set(tasks.filter(\.isRecurring).map(\.id))
         if case let .occurrence(action, _) = operation { return repeating.contains(action.seriesID) }
         return commands.contains { command in
-            guard case let .complete(_, taskID, _) = command else { return false }
+            guard case let .complete(_, taskID, _, _) = command else { return false }
             return repeating.contains(taskID)
         }
     }
@@ -337,7 +337,11 @@ public struct WriteFailure: Identifiable, Hashable, Sendable {
 /// occurrence. Otherwise a second tap, the Mac's Space key pressed twice or a row and the
 /// detail at once would send another change made from the same, outdated value: the
 /// server would complete or skip the next occurrence too, or refuse the change, and the
-/// failure banner would blame the user for a change that was made.
+/// failure banner would blame the user for a change that was made. Each window has a
+/// coordinator of its own, so two windows completing the same occurrence at once both get
+/// past these checks; every completion names the occurrence the screen showed
+/// (``Command/occurrence``), and the repository drops the second one
+/// (``CommandError/occurrenceMoved(_:)``, C-3b). That drop keeps no failure either.
 @Observable
 @MainActor
 public final class UndoCoordinator {
@@ -434,7 +438,8 @@ public final class UndoCoordinator {
         self.sleep = sleep
     }
 
-    /// Performs `command` and offers to undo it.
+    /// Performs `command` and offers to undo it. A completion the repository drops keeps
+    /// no failure ("A double tap" in the type's notes).
     /// - Returns: `true` when the command was stored.
     @discardableResult
     public func perform(
@@ -442,6 +447,21 @@ public final class UndoCoordinator {
         action: UndoAction,
         playsCompletionFeedback: Bool = false
     ) async -> Bool {
+        await performOne(command, action: action, playsCompletionFeedback: playsCompletionFeedback) == .stored
+    }
+
+    /// What became of one command (``performOne(_:action:playsCompletionFeedback:)``).
+    private enum OneOutcome {
+        case stored
+        /// Not stored: a failure is kept, or the calling task was cancelled.
+        case failed
+        /// Dropped by the repository, without a failure (``CommandError/occurrenceMoved(_:)``).
+        case dropped
+    }
+
+    private func performOne(_ command: Command, action: UndoAction, playsCompletionFeedback: Bool) async
+        -> OneOutcome
+    {
         let before = feedback.snapshot([command])
         do {
             let id = try await store(command)
@@ -449,12 +469,15 @@ public final class UndoCoordinator {
             if playsCompletionFeedback { completionFeedbackCount += 1 }
             feedback.stored(action, [command], before: before)
             await offer(id, action)
-            return true
+            return .stored
         } catch is CancellationError {
-            return false
+            return .failed
+        } catch CommandError.occurrenceMoved {
+            occurrences[command.id] = nil
+            return .dropped
         } catch {
             failure = WriteFailure(reason: Self.reason(for: error), operation: .perform(command, action))
-            return false
+            return .failed
         }
     }
 
@@ -545,8 +568,12 @@ public final class UndoCoordinator {
         var failed = 0
         /// Units not tried, because the calling task was cancelled.
         var notTried = 0
+        /// Units whose first command the repository dropped, without a failure: the task as
+        /// stored no longer stood on the occurrence the screen showed
+        /// (``CommandError/occurrenceMoved(_:)``, "A double tap" in the type's notes).
+        var dropped = 0
 
-        var storedAll: Bool { failed == 0 && notTried == 0 }
+        var storedAll: Bool { failed == 0 && notTried == 0 && dropped == 0 }
     }
 
     /// ``perform(units:action:playsCompletionFeedback:)``, counting the units.
@@ -588,9 +615,13 @@ public final class UndoCoordinator {
         var outcome = UnitsOutcome(failed: unread.count)
         let all = units.enumerated().filter { !$0.element.isEmpty }
         if unread.isEmpty, all.count == 1, all[0].element.count == 1 {
-            let stored = await perform(
+            switch await performOne(
                 all[0].element[0], action: action([all[0].offset]), playsCompletionFeedback: playsCompletionFeedback)
-            if stored { outcome.stored = 1 } else { outcome.failed = 1 }
+            {
+            case .stored: outcome.stored = 1
+            case .failed: outcome.failed = 1
+            case .dropped: outcome.dropped = 1
+            }
             return outcome
         }
         let before = feedback.snapshot(units.flatMap { $0 })
@@ -600,6 +631,7 @@ public final class UndoCoordinator {
         var failures: [Failed] = []
         units: for (position, (unitIndex, unit)) in all.enumerated() {
             var unitFailed = false
+            var unitDropped = false
             for (index, command) in unit.enumerated() {
                 do {
                     stored.append(try await store(command))
@@ -609,6 +641,14 @@ public final class UndoCoordinator {
                 } catch is CancellationError {
                     outcome.notTried = all.count - position
                     break units
+                } catch CommandError.occurrenceMoved {
+                    // Dropped, not failed: nothing for Retry. Without its first command
+                    // the unit's cascade does not follow.
+                    occurrences[command.id] = nil
+                    if index == 0 {
+                        unitDropped = true
+                        break
+                    }
                 } catch {
                     unitFailed = true
                     let reason = Self.reason(for: error)
@@ -619,7 +659,13 @@ public final class UndoCoordinator {
                     failures.append(Failed(unit: unitIndex, commands: [command], reason: reason, isWholeUnit: false))
                 }
             }
-            if unitFailed { outcome.failed += 1 } else { outcome.stored += 1 }
+            if unitDropped {
+                outcome.dropped += 1
+            } else if unitFailed {
+                outcome.failed += 1
+            } else {
+                outcome.stored += 1
+            }
         }
         if unread.isEmpty {
             if let failed = Self.failure(for: failures, retryAs: retryAs, action: action) { failure = failed }
@@ -709,8 +755,9 @@ public final class UndoCoordinator {
     ///
     /// Nothing is written, and no failure kept, while a completion, reopening or skip of
     /// the task is still being stored, or when the task as stored is already completed or
-    /// a repeating task stands on another occurrence than `task` ("A double tap" in the
-    /// type's notes).
+    /// a repeating task stands on another occurrence than `task`, also when only the
+    /// repository finds that, as with two windows at once ("A double tap" in the type's
+    /// notes).
     /// - Parameter task: The task as the screen showed it.
     /// - Returns: `true` when every completion was stored; `false` also when it was dropped.
     @discardableResult

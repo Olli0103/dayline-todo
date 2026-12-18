@@ -63,7 +63,8 @@ class ApplePlanTests(unittest.TestCase):
             cases[-1]["result"] = "Skipped"
             with self.assertRaisesRegex(ValueError, methods[-1]):
                 verify(report, [selector])
-            self.assertEqual(verify(report, [selector + "/" + methods[0]]), len(methods)-1)
+            if len(methods) > 1:
+                self.assertEqual(verify(report, [selector + "/" + methods[0]]), len(methods)-1)
 
     def test_fail_closed_on_empty_skipped_or_unrelated_results(self):
         wanted = ["OpenTodoUITests/LaunchTests/testLaunchShowsToday"]

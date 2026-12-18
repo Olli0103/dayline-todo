@@ -35,10 +35,14 @@ public enum AccessMethod: String, Hashable, Sendable, Codable, CaseIterable {
 /// of application token, sent the same way; only the browser differs.
 public enum AccessLoginRoute: String, Hashable, Sendable, Codable, CaseIterable {
     /// The app's own web view with a non-persistent data store: the one-time PIN by email,
-    /// and GitHub (owner decision 2026-12-08, issue #115, Q7). Google refuses it.
+    /// and GitHub (owner decision 2026-12-08, issue #115, Q7). Google refuses it, and the
+    /// passkeys of an identity provider don't work in it; on such a provider's page the
+    /// sheet offers the browser (``AccessLoginWebResult/continueInBrowser``, TF-1).
     case webView
     /// The system browser (`ASWebAuthenticationSession`) with Cloudflare's token handover,
-    /// "mode T" (issue #115): Google and GitHub, with the browser's own session.
+    /// "mode T" (issue #115): every sign-in method of the Access application, such as
+    /// Google, GitHub, passkeys or the user's own identity provider, with the browser's own
+    /// session.
     case systemBrowser
 }
 
@@ -123,6 +127,9 @@ public enum AccessLoginOutcome: Hashable, Sendable {
     case signedIn(AccessCredential)
     /// The user closed the login. Not an error; the step stays as it was.
     case cancelled
+    /// The user left the web view's login to go on in the system browser
+    /// (``AccessLoginWebResult/continueInBrowser``); nothing was signed in yet.
+    case continueInBrowser
 }
 
 /// The scope of an OpenTodo API token, as `GET /api/v1/me` reports it

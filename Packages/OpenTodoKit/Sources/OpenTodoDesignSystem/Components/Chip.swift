@@ -158,6 +158,8 @@ private struct ChipClearButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(clear.label)
+        // A symbol only: the pointer's tooltip names it, as VoiceOver does (audit F-20).
+        .help(clear.label)
         .accessibilityIdentifier(clear.identifier)
     }
 }
@@ -234,6 +236,10 @@ public struct InlineSymbolChipLabel: View {
 /// A ``ChipLabel`` whose symbol is a view of the caller's: a person's picture or initials
 /// in the Assignee chip (issue #397). The icon takes the symbol's column; VoiceOver skips
 /// it, as it skips the symbol.
+///
+/// The column stops growing at ``ChipMetrics/largestSymbolSize``, as the symbol's does:
+/// at AX5 the avatar sat in a column wider than itself, and the name started further
+/// right than the other chips' words (issue #3).
 public struct ChipIconLabel<Icon: View>: View {
     private let title: Text
     private let icon: Icon
@@ -247,6 +253,7 @@ public struct ChipIconLabel<Icon: View>: View {
         HStack(spacing: Spacing.s) {
             icon
                 .chipIconColumn()
+                .dynamicTypeSize(...ChipMetrics.largestSymbolSize)
                 .accessibilityHidden(true)
             title
                 .foregroundStyle(.primary)

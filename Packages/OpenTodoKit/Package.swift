@@ -116,6 +116,8 @@ let package = Package(
                 // Exercise reminder and Spotlight reads against the same large synced account.
                 // WP-51: the extensions' queue taken in and synced exactly once, end to end.
                 "OpenTodoFeatures", "OpenTodoExtensionBridge",
+                // Audit A-3 to A-5: damaged rows, and the queries the observations run per commit.
+                .product(name: "GRDB", package: "GRDB.swift"),
             ]
         ),
         // Sync engine property tests against a fake server built from upstream docs/sync.md.
@@ -138,6 +140,8 @@ let package = Package(
                 "OpenTodoWatchBridge",
                 // WP-51: the intake of commands queued by extensions, the widgets' Today state.
                 "OpenTodoExtensionBridge",
+                // Audit B-7: an account database whose outbox can no longer be read.
+                .product(name: "GRDB", package: "GRDB.swift"),
             ]
         ),
         .testTarget(name: "OpenTodoCredentialsTests", dependencies: ["OpenTodoCredentials"]),

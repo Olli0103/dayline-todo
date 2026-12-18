@@ -58,20 +58,20 @@ struct MacCommandFallbackTests {
         #expect(sent.selectors.isEmpty)
     }
 
-    @Test("The Dock menu adds a task and shows Today and the Inbox")
+    @Test("The Dock menu adds a task and shows Today, Upcoming and the Inbox, as the iPhone's app icon does")
     func dockMenu() throws {
         var added = 0
         var opened: [OpenRequest] = []
         let dock = MacDockMenu(newTask: { added += 1 }, open: { opened.append($0) })
         let items = dock.makeMenu().items.filter { !$0.isSeparatorItem }
-        #expect(items.count == 3)
+        #expect(items.count == 4)
         #expect(items.allSatisfy { !$0.title.isEmpty })
         for item in items {
             let target = try #require(item.target as? NSObject)
             _ = target.perform(item.action)
         }
         #expect(added == 1)
-        #expect(opened == [.today, .inbox])
+        #expect(opened == [.today, .upcoming, .inbox])
     }
 }
 #endif
