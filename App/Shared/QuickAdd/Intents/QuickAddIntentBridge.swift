@@ -2,6 +2,9 @@ import Foundation
 import Observation
 import OpenTodoFeatures
 import OpenTodoRepository
+#if os(iOS)
+import UIKit
+#endif
 
 /// Connects the capture App Intents to the running app: the repository they write to,
 /// and requests to open Quick Add.
@@ -43,6 +46,20 @@ final class QuickAddIntentBridge {
     /// the account list could not be read before the first unlock); set by the app on live
     /// data. An intent then says so instead of "not signed in" (``requiredTarget()``).
     @ObservationIgnored var isAccountDataPending: (@MainActor () -> Bool)?
+    /// Whether the device is locked now (audit R4): Add Task then names no project, and the
+    /// project picker offers none. On iPhone and iPad, while protected data is unavailable
+    /// (a passcode is set and the device is locked); never on the Mac, where Siri needs the
+    /// user to be signed in to the session.
+    @ObservationIgnored var isDeviceLocked: @MainActor () -> Bool = QuickAddIntentBridge.isProtectedDataUnavailable
+
+    /// The system's lock state, as ``isDeviceLocked`` reads it.
+    static func isProtectedDataUnavailable() -> Bool {
+        #if os(iOS)
+        return !UIApplication.shared.isProtectedDataAvailable
+        #else
+        return false
+        #endif
+    }
 
     /// ``intentTarget`` once it is known whether there is one: the system starts the app for
     /// an intent, which then runs while the account's database is still opening. That is not

@@ -29,21 +29,33 @@ private final class FakeIndex: SpotlightTaskIndex {
         case removeAll
     }
 
-    private let state = Mutex<(items: [TaskID: TaskSummary], calls: [Call], failsNext: Bool)>(([:], [], false))
+    private let state = Mutex<(items: [TaskID: TaskSummary], calls: [Call], failures: Int, failsEveryCall: Bool)>(
+        ([:], [], 0, false))
 
     var items: [TaskID: TaskSummary] { state.withLock { $0.items } }
     var calls: [Call] { state.withLock { $0.calls } }
 
-    func failNextCall() { state.withLock { $0.failsNext = true } }
+    func failNextCall() { failNextCalls(1) }
+    func failNextCalls(_ count: Int) { state.withLock { $0.failures = count } }
+    /// Every call fails until this is called with `false`.
+    func failEveryCall(_ fails: Bool) { state.withLock { $0.failsEveryCall = fails } }
 
-    func index(_ items: [TaskSummary]) async throws {
+    /// Records `call`, and throws when it is to fail.
+    private func record(_ call: Call, change: (inout [TaskID: TaskSummary]) -> Void) throws {
         try state.withLock { state in
-            state.calls.append(.index(items.map(\.id)))
-            if state.failsNext {
-                state.failsNext = false
+            state.calls.append(call)
+            if state.failsEveryCall { throw AppError.timeout() }
+            if state.failures > 0 {
+                state.failures -= 1
                 throw AppError.timeout()
             }
-            for item in items { state.items[item.id] = item }
+            change(&state.items)
+        }
+    }
+
+    func index(_ items: [TaskSummary]) async throws {
+        try record(.index(items.map(\.id))) { stored in
+            for item in items { stored[item.id] = item }
         }
         // Like Core Spotlight, return a moment after the change shows: a test that reads
         // `indexed` right after seeing the items must wait for it (the macOS CI failure).
@@ -51,25 +63,75 @@ private final class FakeIndex: SpotlightTaskIndex {
     }
 
     func remove(_ ids: [TaskID]) async throws {
-        try state.withLock { state in
-            state.calls.append(.remove(ids))
-            if state.failsNext {
-                state.failsNext = false
-                throw AppError.timeout()
-            }
-            for id in ids { state.items[id] = nil }
+        try record(.remove(ids)) { stored in
+            for id in ids { stored[id] = nil }
         }
     }
 
     func removeAll() async throws {
-        try state.withLock { state in
-            state.calls.append(.removeAll)
-            if state.failsNext {
-                state.failsNext = false
-                throw AppError.timeout()
-            }
-            state.items = [:]
+        try record(.removeAll) { $0 = [:] }
+    }
+}
+
+/// The indexer's pauses between attempts (audit R4), ended by the test instead of a clock:
+/// a pause lasts until ``endPause()``, and a pause whose task is cancelled (another account,
+/// sign-out) ends at once with an error. No test waits for real time.
+private final class ManualPauses: Sendable {
+    private struct Pause {
+        let id: Int
+        let continuation: CheckedContinuation<Void, any Error>
+    }
+
+    private struct State {
+        var nextID = 0
+        var pauses: [Pause] = []
+        var cancelledEarly: Set<Int> = []
+        var requested: [Duration] = []
+        var cancelled = 0
+    }
+
+    private let state = Mutex(State())
+
+    /// Every pause asked for, in order.
+    var requested: [Duration] { state.withLock { $0.requested } }
+    /// Pauses that wait for ``endPause()``.
+    var waiting: Int { state.withLock { $0.pauses.count } }
+    /// Pauses that ended because their task was cancelled.
+    var cancelled: Int { state.withLock { $0.cancelled } }
+
+    /// The indexer's `wait`.
+    @Sendable func pause(_ duration: Duration) async throws {
+        let id = state.withLock { state in
+            defer { state.nextID += 1 }
+            state.requested.append(duration)
+            return state.nextID
         }
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
+                let isCancelled = state.withLock { state in
+                    guard state.cancelledEarly.remove(id) == nil else { return true }
+                    state.pauses.append(Pause(id: id, continuation: continuation))
+                    return false
+                }
+                if isCancelled { continuation.resume(throwing: CancellationError()) }
+            }
+        } onCancel: {
+            let pause = state.withLock { state -> Pause? in
+                state.cancelled += 1
+                guard let position = state.pauses.firstIndex(where: { $0.id == id }) else {
+                    state.cancelledEarly.insert(id)
+                    return nil
+                }
+                return state.pauses.remove(at: position)
+            }
+            pause?.continuation.resume(throwing: CancellationError())
+        }
+    }
+
+    /// Ends the oldest pause that waits.
+    func endPause() {
+        let pause = state.withLock { state in state.pauses.isEmpty ? nil : state.pauses.removeFirst() }
+        pause?.continuation.resume()
     }
 }
 
@@ -490,20 +552,197 @@ struct SpotlightTaskIndexerTests {
         #expect(await staysTrue { index.calls == calls })
     }
 
-    @Test("A failed index call is retried with the next change")
+    @Test("A failed index call is retried with the next change, which does not wait for the pause")
     func retries() async throws {
         let repository = makeRepository()
         let index = FakeIndex()
-        let indexer = SpotlightTaskIndexer(index: index)
+        let pauses = ManualPauses()
+        let indexer = SpotlightTaskIndexer(index: index, wait: pauses.pause)
         indexer.follow(repository)
         #expect(await eventually { !index.items.isEmpty })
 
         index.failNextCall()
         try await repository.create(TaskDraft(title: "First"), taskID: "first", at: now)
-        #expect(await eventually { index.calls.last == .index(["first"]) })
+        #expect(await eventually { pauses.waiting == 1 })
+        #expect(index.calls.last == .index(["first"]))
         #expect(index.items["first"] == nil)
         try await repository.create(TaskDraft(title: "Second"), taskID: "second", at: now)
         #expect(await eventually { index.items["first"] != nil && index.items["second"] != nil })
+        #expect(await eventually { indexer.failedAttempts == 0 && !indexer.isRetryScheduled })
+        #expect(pauses.cancelled == 1, "The newer list ended the pause")
+        indexer.follow(nil)
+        await indexer.waitUntilIdle()
+    }
+
+    // Audit R4: a change that failed is tried again without waiting for the next change.
+
+    /// The account's sample tasks in the index, with nothing scheduled.
+    private func filled(_ pauses: ManualPauses, owner: RouteOwner? = nil) async -> (
+        FixtureRepository, FakeIndex, SpotlightTaskIndexer
+    ) {
+        let repository = makeRepository()
+        let index = FakeIndex()
+        let indexer = SpotlightTaskIndexer(index: index, wait: pauses.pause)
+        indexer.follow(repository, owner: owner)
+        #expect(await eventually { indexer.indexed.count == listedSampleTasks.count })
+        return (repository, index, indexer)
+    }
+
+    @Test("R4: a deleted title whose removal failed leaves Spotlight without another change")
+    func failedRemovalIsRetried() async throws {
+        let pauses = ManualPauses()
+        let (repository, index, indexer) = await filled(pauses)
+        let milk = try #require(await repository.task(T.buyMilk.en))
+        index.failNextCall()
+        try await repository.perform(.delete(milk))
+        #expect(await eventually { pauses.waiting == 1 })
+        #expect(index.items[milk.id] != nil, "The failed removal left the title in Spotlight")
+        #expect(indexer.indexed[milk.id] != nil)
+        #expect(pauses.requested == [.seconds(1)])
+
+        // Nothing else changes: the pause ends and the removal is tried again.
+        pauses.endPause()
+        #expect(await eventually { index.items[milk.id] == nil && indexer.indexed[milk.id] == nil })
+        #expect(Array(index.calls.suffix(2)) == [.remove([milk.id]), .remove([milk.id])])
+        #expect(await eventually { indexer.failedAttempts == 0 })
+        #expect(!indexer.isRetryScheduled)
+        #expect(pauses.waiting == 0)
+        indexer.follow(nil)
+        await indexer.waitUntilIdle()
+    }
+
+    @Test("R4: the next attempt brings the index to the latest tasks, not to the failed call")
+    func retryUsesTheLatestTasks() async throws {
+        let pauses = ManualPauses()
+        let (repository, index, indexer) = await filled(pauses)
+        // A removal fails, and the task comes back before the next attempt.
+        let milk = try #require(await repository.task(T.buyMilk.en))
+        index.failNextCall()
+        let deletion = try await repository.perform(.delete(milk))
+        #expect(await eventually { pauses.waiting == 1 })
+        try await repository.undo(deletion)
+        // The list with the task again ends the pause: nothing is left to do.
+        #expect(await eventually { pauses.cancelled == 1 && indexer.failedAttempts == 0 })
+        #expect(index.items[milk.id] != nil, "A task that came back is not removed")
+        #expect(index.calls.filter { $0 == .remove([milk.id]) }.count == 1)
+
+        // A new task fails to go in, and is renamed before the next attempt.
+        index.failNextCall()
+        try await repository.create(TaskDraft(title: "Draft name"), taskID: "renamed", at: now)
+        #expect(await eventually { pauses.waiting == 1 })
+        let created = try #require(await repository.task("renamed"))
+        var renamed = created
+        renamed.title = "Final name"
+        try await repository.perform(try #require(Command.update(created, to: renamed)))
+        #expect(
+            await eventually {
+                index.items["renamed"]?.title == "Final name" && indexer.indexed["renamed"]?.title == "Final name"
+            })
+        #expect(await eventually { indexer.failedAttempts == 0 && !indexer.isRetryScheduled })
+        indexer.follow(nil)
+        await indexer.waitUntilIdle()
+    }
+
+    @Test("R4: pauses grow to 30 seconds; a removal is tried until it succeeds, an addition gives up")
+    func attemptsAreBounded() async throws {
+        let pauses = ManualPauses()
+        let (repository, index, indexer) = await filled(pauses)
+
+        // An addition that keeps failing is given up after a few attempts.
+        index.failEveryCall(true)
+        try await repository.create(TaskDraft(title: "Never indexed"), taskID: "added", at: now)
+        for attempt in 1..<SpotlightTaskIndexer.upsertAttempts {
+            #expect(await eventually { indexer.failedAttempts == attempt && pauses.waiting == 1 })
+            pauses.endPause()
+        }
+        #expect(await eventually { indexer.failedAttempts == SpotlightTaskIndexer.upsertAttempts })
+        #expect(!indexer.isRetryScheduled, "No further attempt is scheduled")
+        #expect(pauses.waiting == 0)
+        #expect(pauses.requested == [.seconds(1), .seconds(2), .seconds(4), .seconds(8), .seconds(16)])
+        #expect(index.calls.filter { $0 == .index(["added"]) }.count == SpotlightTaskIndexer.upsertAttempts)
+
+        // A removal has no such limit: past it, every pause is 30 seconds.
+        let plumber = try #require(await repository.task(T.callPlumber.en))
+        try await repository.perform(.complete(plumber, at: now))
+        let past = SpotlightTaskIndexer.upsertAttempts + 2
+        for attempt in (SpotlightTaskIndexer.upsertAttempts + 1)...past {
+            #expect(await eventually { indexer.failedAttempts == attempt && pauses.waiting == 1 })
+            #expect(pauses.requested.last == .seconds(30))
+            if attempt < past { pauses.endPause() }
+        }
+        #expect(index.items[plumber.id] != nil)
+
+        // Spotlight works again: the next attempt removes the title and adds the new task.
+        index.failEveryCall(false)
+        pauses.endPause()
+        #expect(await eventually { index.items[plumber.id] == nil && index.items["added"] != nil })
+        #expect(await eventually { indexer.failedAttempts == 0 && !indexer.isRetryScheduled })
+        indexer.follow(nil)
+        await indexer.waitUntilIdle()
+    }
+
+    @Test("R4: switching to another account during a pause never indexes the old account again")
+    func accountSwitchDuringRetry() async throws {
+        let pauses = ManualPauses()
+        let a = RouteOwner.account(AccountID(rawValue: "A"))
+        let b = RouteOwner.account(AccountID(rawValue: "B"))
+        let (first, index, indexer) = await filled(pauses, owner: a)
+        // A's title fails to go in, and A's deleted title fails to leave.
+        index.failNextCalls(2)
+        let milk = try #require(await first.task(T.buyMilk.en))
+        try await first.perform(.delete(milk))
+        try await first.create(TaskDraft(title: "Only in A"), taskID: "secret", at: now)
+        #expect(await eventually { pauses.waiting == 1 && index.calls.count >= 4 })
+        let switchedAt = index.calls.count
+        // The second change may have ended the first pause already.
+        let cancelledBefore = pauses.cancelled
+
+        let second = FixtureRepository(
+            tasks: [TaskItem(id: "other", title: "Other account", createdAt: now)],
+            calendar: Fixtures.referenceCalendar, now: { now })
+        indexer.follow(second, owner: b)
+        let other = TaskID(TaskRef("other", owner: b).spotlightIdentifier)
+        #expect(await eventually { index.items.keys.sorted() == [other] && indexer.indexed.keys.sorted() == ["other"] })
+        #expect(pauses.cancelled == cancelledBefore + 1, "A's pause ended with the switch")
+        #expect(pauses.waiting == 0)
+        let afterSwitch = Array(index.calls.dropFirst(switchedAt))
+        #expect(afterSwitch == [.removeAll, .index([other])], "B's purge first, then B's task; nothing of A")
+
+        // A's next change reaches nothing either.
+        try await first.create(TaskDraft(title: "Later in A"), taskID: "later", at: now)
+        try await second.create(TaskDraft(title: "Later in B"), taskID: "b2", at: now)
+        let b2 = TaskID(TaskRef("b2", owner: b).spotlightIdentifier)
+        #expect(await eventually { index.items[b2] != nil })
+        for call in index.calls.dropFirst(switchedAt) {
+            switch call {
+            case let .index(ids), let .remove(ids):
+                #expect(ids.allSatisfy { TaskRef(spotlightIdentifier: $0.rawValue)?.owner == b }, "\(call)")
+            case .removeAll:
+                break
+            }
+        }
+        indexer.follow(nil)
+        await indexer.waitUntilIdle()
+    }
+
+    @Test("R4: signing out during a pause clears the index and ends the pause")
+    func signOutDuringRetry() async throws {
+        let pauses = ManualPauses()
+        let (repository, index, indexer) = await filled(pauses)
+        index.failNextCall()
+        let milk = try #require(await repository.task(T.buyMilk.en))
+        try await repository.perform(.delete(milk))
+        #expect(await eventually { pauses.waiting == 1 })
+        let signedOutAt = index.calls.count
+
+        indexer.follow(nil)
+        await indexer.waitUntilIdle()
+        #expect(index.items.isEmpty)
+        #expect(indexer.indexed.isEmpty)
+        #expect(pauses.cancelled == 1)
+        #expect(pauses.waiting == 0)
+        #expect(Array(index.calls.dropFirst(signedOutAt)) == [.removeAll])
+        #expect(!indexer.isRetryScheduled)
     }
 }
 

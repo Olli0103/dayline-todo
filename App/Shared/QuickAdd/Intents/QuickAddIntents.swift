@@ -12,14 +12,19 @@ import OpenTodoRepository
 /// Adds a task without opening the app: a title, optionally a project and a due
 /// date with or without a time (``ShortcutDue``). Answers "Added “Buy milk” to the Inbox.",
 /// or with the project and the due it resolved: "Added “Buy milk” to Errands for Friday,
-/// 18 December 2026 at 09:00." (``answer(title:projectName:due:)``).
+/// 18 December 2026 at 09:00." (``answer(title:destination:due:)``).
+///
+/// While the device is locked (audit R4) it still adds, but says nothing the person at the
+/// device did not just say or the shortcut did not already show: no project's name ("Added
+/// “Buy milk” for Friday …", ``Destination/unnamedProject``), and the project picker offers no
+/// projects (``ProjectEntityQuery/suggestions(from:)``).
 struct AddTaskIntent: AppIntent {
     static let title = LocalizedStringResource("Add Task", table: "QuickAdd")
     static let description = IntentDescription(
         LocalizedStringResource("Adds a task to Dayline without opening the app.", table: "QuickAdd"))
     static let openAppWhenRun = false
     /// Also while the device is locked, like capture with Siri anywhere: it only adds, and
-    /// its answer repeats what was said and the project the shortcut already names.
+    /// its answer then repeats only what was said, never a project's name (audit R4).
     static let authenticationPolicy: IntentAuthenticationPolicy = .alwaysAllowed
 
     @Parameter(
@@ -76,26 +81,49 @@ struct AddTaskIntent: AppIntent {
         // Launched in the background for Siri or the Action Button: send it before the
         // system suspends the app (WP-50).
         AppIntentBridge.shared.syncAfterWrite()
-        let answer = Self.answer(title: draft.trimmedTitle, projectName: project?.name, due: due)
+        let destination = Self.destination(
+            projectName: project?.name, isDeviceLocked: QuickAddIntentBridge.shared.isDeviceLocked())
+        let answer = Self.answer(title: draft.trimmedTitle, destination: destination, due: due)
         return .result(dialog: IntentDialog(answer))
+    }
+
+    /// Where Add Task says the task went.
+    enum Destination: Hashable {
+        case inbox
+        case project(String)
+        /// A project that is not named: the device is locked (audit R4).
+        case unnamedProject
+    }
+
+    /// The project's name only while the device is unlocked (audit R4): on a locked device
+    /// Siri would read the account's project name to whoever holds it.
+    static func destination(projectName: String?, isDeviceLocked: Bool) -> Destination {
+        guard let projectName else { return .inbox }
+        return isDeviceLocked ? .unnamedProject : .project(projectName)
+    }
+
+    /// ``answer(title:destination:due:)`` with the project's name, if any.
+    static func answer(title: String, projectName: String?, due: Due?) -> LocalizedStringResource {
+        answer(title: title, destination: projectName.map(Destination.project) ?? .inbox, due: due)
     }
 
     /// What Add Task says once the task is stored: the project the shortcut names and the
     /// day and time it resolved, so a time that was not meant is heard at once. The due is
-    /// said with a project too (December 2026 audit, D-4: it was left out).
-    static func answer(title: String, projectName: String?, due: Due?) -> LocalizedStringResource {
-        switch (projectName, due.flatMap { ShortcutDue.text(for: $0) }) {
-        case let (project?, when?):
+    /// said with a project too (December 2026 audit, D-4: it was left out). A project that is
+    /// not named is not called the Inbox either.
+    static func answer(title: String, destination: Destination, due: Due?) -> LocalizedStringResource {
+        switch (destination, due.flatMap { ShortcutDue.text(for: $0) }) {
+        case let (.project(project), when?):
             LocalizedStringResource("Added “\(title)” to \(project) for \(when).", table: "QuickAdd")
-        case let (project?, nil):
+        case let (.project(project), nil):
             LocalizedStringResource("Added “\(title)” to \(project).", table: "QuickAdd")
-        case let (nil, when?):
+        case let (.inbox, when?), let (.unnamedProject, when?):
             LocalizedStringResource("Added “\(title)” for \(when).", table: "QuickAdd")
-        case (nil, nil) where due != nil:
-            // A due that can't be said.
-            LocalizedStringResource("Added “\(title)”.", table: "QuickAdd")
-        case (nil, nil):
+        case (.inbox, nil) where due == nil:
             LocalizedStringResource("Added “\(title)” to the Inbox.", table: "QuickAdd")
+        case (.inbox, nil), (.unnamedProject, nil):
+            // A due that can't be said, or a project that is not named.
+            LocalizedStringResource("Added “\(title)”.", table: "QuickAdd")
         }
     }
 }
@@ -175,9 +203,23 @@ struct ProjectEntityQuery: EntityQuery {
     }
 
     func suggestedEntities() async throws -> [ProjectEntity] {
-        guard let target = await Self.target() else { return [] }
+        await Self.suggestions()
+    }
+
+    /// The projects to pick from, none while the device is locked (audit R4): Add Task runs on
+    /// the Lock Screen, and the picker would list the account's project names there. A project
+    /// a shortcut already names is still found (``entities(for:)``); Add Task then does not say
+    /// its name.
+    @MainActor
+    static func suggestions(from bridge: QuickAddIntentBridge) async -> [ProjectEntity] {
+        guard !bridge.isDeviceLocked(), let target = await bridge.readyTarget() else { return [] }
         return await ProjectShortcutQuery.suggestedProjects(in: target.repository)
             .map { ProjectEntity($0, owner: target.owner) }
+    }
+
+    @MainActor
+    private static func suggestions() async -> [ProjectEntity] {
+        await suggestions(from: .shared)
     }
 
     @MainActor

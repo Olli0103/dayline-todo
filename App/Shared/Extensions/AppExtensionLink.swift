@@ -23,8 +23,12 @@ import WidgetKit
 ///   any other change. Taken in when the account opens, when a scene becomes active, at
 ///   every background run and on the way to the background (issue #377), and at once when an extension tells the running app (a Darwin
 ///   notification).
-/// - **Open requests:** the New Task control asks the app to open Quick Add; taken when a
-///   scene becomes active.
+/// - **Open requests:** the New Task control asks the app to open Quick Add, through the
+///   folder or, when its intent runs in the app's process, directly
+///   (`AppGroup.openRequested`). Quick Add opens once a scene is active and the
+///   account's data is open, exactly once; a request waits while the data is still opening
+///   (the control launched the app) and is dropped while signed out (``QuickAddOpenRequests``,
+///   audit R4).
 ///
 /// Only ever started for a live account (`AppLaunchMode.sharesDataWithExtensions`):
 /// fixture data and the fake sign-in never read or write the shared folder, so demo tasks
@@ -53,9 +57,18 @@ final class AppExtensionLink {
     /// The repository the publisher follows, for ``publishNow()``.
     private var repository: (any Repository)?
     private var isObserving = false
-    private var isActive = false
+    /// The New Task control's requests (audit R4).
+    private let quickAddRequests = QuickAddOpenRequests(open: { QuickAddIntentBridge.shared.requestQuickAdd() })
 
     private init() {}
+
+    /// Lets the New Task control's intent hand its request over directly when the system runs
+    /// it in the app's process (audit R4). From the app's `init()` on a live account
+    /// (`AppAccounts.connect()`), before the account's database is open and before
+    /// ``follow(_:account:ledger:)``: the request then waits for the account's data.
+    func receiveControlRequests() {
+        AppGroup.openRequested = { [quickAddRequests] request in quickAddRequests.deliver(request) }
+    }
 
     /// The open account's repository (`AppAccounts`, live mode only).
     ///
@@ -73,9 +86,14 @@ final class AppExtensionLink {
     ///   - ledger: where the IDs of the commands taken in are kept
     ///     (`AccountDataFolder.extensionCommandLedger`).
     func follow(_ repository: (any Repository)?, account: String?, ledger: URL?) {
+        // Also without an App Group: the control's intent may hand its request over directly.
+        defer {
+            quickAddRequests.accountChanged(account == nil ? .signedOut : repository == nil ? .opening : .open)
+        }
         if !isFollowing {
             isFollowing = true
             container = AppGroup.container
+            quickAddRequests.use(container)
             // The shared folder holds the account's Today list: out of backups, like the
             // account's data (security review S07).
             container?.keepOutOfBackups(AccountManager.excludeFromBackupOnDisk)
@@ -130,18 +148,17 @@ final class AppExtensionLink {
         intake = ExtensionCommandIntake(
             container: container, accountID: account, repository: repository, ledgerFile: ledger)
         Task { await takeIn() }
-        // The New Task control opened the app before the account's database was open.
-        takeOpenRequest()
+        // A New Task request that waited for the account's database opens Quick Add now (the
+        // deferred `accountChanged`).
     }
 
     /// The app's scene phase (`AppAccounts`). Becoming active writes the widgets' state again
     /// when its last write failed, and takes in the queue and a waiting New Task request.
     func scenePhaseChanged(isActive: Bool) {
-        self.isActive = isActive
+        quickAddRequests.sceneChanged(isActive: isActive)
         guard isActive else { return }
         retryWidgetState()
         Task { await takeIn() }
-        takeOpenRequest()
     }
 
     /// A write of the widgets' Today state that failed is tried again (audit 6): the open
@@ -151,15 +168,6 @@ final class AppExtensionLink {
         cleanup?.retryPending()
         if let publisher {
             Task { await publisher.retryPending() }
-        }
-    }
-
-    /// Opens Quick Add for a fresh New Task request, while the app is in front and an
-    /// account is open; a request that finds the app signed out is dropped.
-    private func takeOpenRequest() {
-        guard isActive, let container else { return }
-        if container.takeOpenRequest(now: Date()) != nil, intake != nil {
-            QuickAddIntentBridge.shared.requestQuickAdd()
         }
     }
 
@@ -259,7 +267,7 @@ final class AppExtensionLink {
 
     private func queueChanged() async {
         // The control's intent may run after the app became active (it opens the app first).
-        takeOpenRequest()
+        quickAddRequests.check()
         await takeIn()
     }
 }

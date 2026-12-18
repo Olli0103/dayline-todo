@@ -50,3 +50,54 @@ struct SiriAccountTests {
         #expect(text != String(localized: TaskIntentError.signedOut.localizedStringResource))
     }
 }
+
+/// Add Task runs on a locked device (`.alwaysAllowed`, audit R4): it may add, but neither its
+/// answer nor the project picker names a project of the account to whoever holds the device.
+/// The project names here are invented markers. Every bridge is the test's own.
+@Suite("Siri on a locked device")
+@MainActor
+struct SiriLockedDeviceTests {
+    private static let marker = "R4-MARKER project"
+    private static let due = Due.floating(CalendarDay(year: 2026, month: 12, day: 18), hour: 9, minute: 0)
+
+    private func text(_ resource: LocalizedStringResource) -> String {
+        var resource = resource
+        resource.locale = Locale(identifier: "en_GB")
+        return String(localized: resource)
+    }
+
+    private func bridge(locked: Bool) -> QuickAddIntentBridge {
+        let bridge = QuickAddIntentBridge()
+        let repository = FixtureRepository(projects: [Project(id: "p", name: Self.marker)], tasks: [])
+        bridge.follow(repository, owner: .demo)
+        bridge.isDeviceLocked = { locked }
+        return bridge
+    }
+
+    @Test("Locked: the answer names no project, also when the shortcut has one")
+    func lockedAnswer() throws {
+        let destination = AddTaskIntent.destination(projectName: Self.marker, isDeviceLocked: true)
+        #expect(destination == .unnamedProject)
+        let when = try #require(ShortcutDue.text(for: Self.due))
+        let plain = text(AddTaskIntent.answer(title: "Buy milk", destination: destination, due: nil))
+        let dated = text(AddTaskIntent.answer(title: "Buy milk", destination: destination, due: Self.due))
+        #expect(plain == "Added “Buy milk”.", "Not called the Inbox either")
+        #expect(dated == "Added “Buy milk” for \(when).", "The due that was said is still repeated (D-4)")
+        #expect(!plain.contains(Self.marker) && !dated.contains(Self.marker))
+    }
+
+    @Test("Unlocked: the answer names the project; without one, the Inbox")
+    func unlockedAnswer() {
+        #expect(AddTaskIntent.destination(projectName: Self.marker, isDeviceLocked: false) == .project(Self.marker))
+        #expect(AddTaskIntent.destination(projectName: nil, isDeviceLocked: true) == .inbox)
+        let inbox = text(AddTaskIntent.answer(title: "Buy milk", destination: .inbox, due: nil))
+        #expect(inbox == "Added “Buy milk” to the Inbox.")
+    }
+
+    @Test("Locked: the project picker offers no project; unlocked it does")
+    func projectSuggestions() async {
+        #expect(await ProjectEntityQuery.suggestions(from: bridge(locked: true)).isEmpty)
+        let unlocked = await ProjectEntityQuery.suggestions(from: bridge(locked: false))
+        #expect(unlocked.map(\.name) == [Self.marker])
+    }
+}
