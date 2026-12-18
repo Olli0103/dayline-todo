@@ -420,9 +420,9 @@ struct QuickAddView: View {
             return
         }
         Task {
-            if await model.save(), let saved = model.lastSaved {
+            // The model moves the new row in its own window only (`QuickAddModel.arrival`).
+            if await model.save(), model.lastSaved != nil {
                 TaskSounds.shared.play(.plus)
-                NewTaskArrival.shared.show(saved.task.id)
             }
         }
     }

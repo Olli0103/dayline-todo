@@ -132,6 +132,8 @@ extension QuickAddModel {
             recognitionEnabled: { QuickAddRecognitionPreference.isEnabled() })
         // No project the user may only view is offered (issue #159).
         model.team = lists.team
+        // A saved task's row comes in with a motion in this window only (audit U3).
+        model.arrival = lists.undo.feedback.arrival
         return model
     }
 }
@@ -219,8 +221,10 @@ private struct QuickAddHostModifier: ViewModifier {
             .onChange(of: takesRequests) { _, _ in openForShortcut() }
             .onChange(of: model.lastSaved, registerUndo)
             #if os(macOS)
-            .onChange(of: quickEntrySaves.pendingCount, initial: true) { takeQuickEntrySaves() }
-            .onChange(of: appearsActive) { takeQuickEntrySaves() }
+            .onChange(of: quickEntrySaves.pendingCount, initial: true) { old, new in
+                takeQuickEntrySaves(asSaved: new > old)
+            }
+            .onChange(of: appearsActive) { takeQuickEntrySaves(asSaved: false) }
             #endif
             .onChange(of: model.isPresented) { _, isPresented in
                 guard !isPresented, opensRamble else { return }
@@ -269,13 +273,20 @@ private struct QuickAddHostModifier: ViewModifier {
     /// panel may have saved over another app, or with no window open). Only one window
     /// takes each task (``QuickAddUndoHandoff``). The steps leave the stack when the panel's
     /// account changes (``QuickEntrySession/undoScope``).
-    private func takeQuickEntrySaves() {
+    ///
+    /// The panel belongs to no window, so its saves move no row of their own: the window that
+    /// takes a task as the panel saves it (`asSaved`) moves its row, like one saved from its own
+    /// Quick Add, and no other window does (audit U3). A window that takes it later, once it
+    /// becomes active or opens, lists it like any task added elsewhere.
+    private func takeQuickEntrySaves(asSaved: Bool) {
         guard appearsActive, let undoManager, quickEntrySaves.pendingCount > 0,
             let scope = QuickEntryController.shared.undoScope
         else { return }
-        for entry in quickEntrySaves.take() {
+        let entries = quickEntrySaves.take()
+        for entry in entries {
             QuickAddUndoTarget(undo: entry.undo, undoManager: undoManager, scope: scope).register(entry.saved.id)
         }
+        if asSaved, let latest = entries.last { model.arrival?.show(latest.saved.task.id) }
     }
     #endif
 }
