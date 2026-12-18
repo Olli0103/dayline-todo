@@ -272,6 +272,28 @@ struct BackgroundSyncTests {
         #expect(work.cancels == 1)
     }
 
+    @Test("Expiration inside the time request returns the grant once and starts no work")
+    func expireInsideBegin() async {
+        let cancelled = AsyncStream<Void>.makeStream()
+        var ended: [Int] = []
+        let system = BackgroundFlush.System(
+            begin: { expired in
+                expired()
+                return 42
+            }, end: { ended.append($0) })
+        let flush = BackgroundFlush(
+            system: system, mayRun: { true },
+            prepare: { Issue.record("Intake after expiration") }, hasPendingChanges: { true },
+            flush: { Issue.record("Sync after expiration") },
+            cancel: { cancelled.continuation.finish() })
+        #expect(flush.start())
+        #expect(!flush.isRunning)
+        #expect(ended == [42])
+        var iterator = cancelled.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        #expect(ended == [42])
+    }
+
     @Test("A late expiration of an earlier flush never ends a later flush's time")
     func staleExpiration() async throws {
         let time = BackgroundTime()

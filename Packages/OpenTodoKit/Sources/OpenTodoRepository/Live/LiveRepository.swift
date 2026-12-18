@@ -327,7 +327,10 @@ public actor LiveRepository: Repository {
         // pull brought after every pull.
         Task { await dayStart.reload(from: store) }
         afterPull.forward { [weak self] in
-            await dayStart.reload(from: store)
+            // Finish updating the local cache even when the background grant ended.
+            // The repair below can use the network and must inherit cancellation.
+            await Task { await dayStart.reload(from: store) }.value
+            guard !Task.isCancelled else { return }
             // Issue #223: after every pull, a series that stands on a recorded date moves on.
             await self?.repairSeriesAfterPull()
         }

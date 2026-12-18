@@ -161,7 +161,7 @@ struct SyncRunOwnershipTests {
 
     // MARK: - The background time ends
 
-    @Test("Background time ends while a request is on the wire: it is cancelled, no page follows; the next run converges")
+    @Test("Expiry cancels the HTTP request and stops paging. The next sync converges.")
     func expiryDuringRequest() async throws {
         let server = FakeSyncServer()
         remoteTasks(server, count: 6, pageSize: 1)
@@ -195,7 +195,7 @@ struct SyncRunOwnershipTests {
         try await expectConverges(device, server, created: created, tasks: 10)
     }
 
-    @Test("Background time ends while an answer is stored: the transaction commits, no page follows; the next run converges")
+    @Test("Expiry during a write lets the transaction commit and stops paging. The next sync converges.")
     func expiryDuringCommit() async throws {
         let server = FakeSyncServer()
         remoteTasks(server, count: 6, pageSize: 1)
@@ -228,9 +228,37 @@ struct SyncRunOwnershipTests {
         let acknowledged = Set(server.requests.flatMap(\.ops).map(\.id))
         let pending = Set(try await device.store.pendingOps(.all, limit: nil).map(\.id.rawValue))
         #expect(acknowledged.isDisjoint(with: pending), "what the server confirmed left the outbox")
-        #expect(repairs.withLock { $0 } == [false], "the repair after the pull ran, outside the cancelled task")
+        #expect(repairs.withLock { $0 } == [true], "the post-pull hook sees cancellation after the commit")
 
         try await expectConverges(device, server, created: created, tasks: 7)
+    }
+
+    @Test("Post-pull work that needs the network stops on expiry and resumes on the next empty pull")
+    func expireBeforeRepair() async throws {
+        let server = FakeSyncServer()
+        remoteTasks(server, count: 1, pageSize: 10)
+        let device = Device("opentodo-apple:device-a")
+        let background = Mutex<Task<SyncRunReport, Never>?>(nil)
+        let repairs = Mutex(0)
+        let gate = WireGate(server) { index in
+            if index == 0 { background.withLock { $0 }?.cancel() }
+        }
+        let engine = SyncEngine(
+            store: device.store, transport: gate, clock: device.clock.engineClock, configuration: configuration(),
+            afterPull: { _ in
+                if !Task.isCancelled { repairs.withLock { $0 += 1 } }
+            })
+        let run = background.withLock { slot in
+            let task = Task { await engine.sync(manual: false) }
+            slot = task
+            return task
+        }
+        #expect(await run.value.opsPulled > 0)
+        #expect(repairs.withLock { $0 } == 0)
+        #expect(await engine.sync().opsPulled == 0)
+        #expect(repairs.withLock { $0 } == 1)
+        #expect(await engine.sync().outcome == .completed)
+        #expect(repairs.withLock { $0 } == 1)
     }
 
     @Test("A foreground run queued behind the background's runs to the end; only the background's run is cancelled")
@@ -319,7 +347,7 @@ struct SyncRunOwnershipTests {
         #expect(duplicates(server) == 0)
     }
 
-    @Test("Background time ends before the background's queued run started: it never sends, a later caller gets its own")
+    @Test("An expired queued run sends nothing. A later caller gets its own run.")
     func expiryBeforeStart() async throws {
         let server = FakeSyncServer()
         remoteTasks(server, count: 3, pageSize: 1)

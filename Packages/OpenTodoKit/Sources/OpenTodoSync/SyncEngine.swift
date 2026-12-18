@@ -116,10 +116,12 @@ public actor SyncEngine {
     private var recentDiagnostics: [SyncDiagnostic] = []
     /// Called at the end of every run that pulled ops of other devices (``afterPull``).
     private let afterPull: (@Sendable (SyncRunReport) async -> Void)?
+    private var interruptedAfterPull = false
 
     /// - Parameter afterPull: called at the end of every run that pulled ops of other
     ///   devices, after they were stored and the activity was updated, before the run
-    ///   counts as finished: ``sync(manual:)`` returns after it. `LiveRepository` repairs a series
+    ///   counts as finished. It inherits cancellation and, if interrupted, runs again after
+    ///   the next successful exchange even if the cursor is current. `LiveRepository` repairs a series
     ///   that stands on a recorded date there (issue #223). It may write to the store and
     ///   call ``trigger(_:)``, but must not wait for a run (``sync(manual:)``,
     ///   ``waitUntilIdle()``): that run would wait for this one.
@@ -409,9 +411,11 @@ public actor SyncEngine {
         // Abandoned on the way (audit R3): what it stored is kept, nothing is armed for it.
         record(report, refusal: refusal, run: id, abandoned: Task.isCancelled)
         await storeServerRetryHint()
-        if report.opsPulled > 0, let afterPull {
-            // Part of storing what the run pulled: it ends even when the run was abandoned.
-            await Task { await afterPull(report) }.value
+        if let afterPull, report.opsPulled > 0 || (interruptedAfterPull && report.outcome == .completed) {
+            // Repairs can ask the server for occurrence dates. They share the run's
+            // lifetime even though the transaction that advanced the cursor has ended.
+            await afterPull(report)
+            interruptedAfterPull = Task.isCancelled
         }
         return report
     }

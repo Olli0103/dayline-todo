@@ -250,6 +250,33 @@ struct BackgroundRefreshSessionTests {
         #expect(order.withLock { $0 } == ["next"])
     }
 
+    @Test("A background run cannot start a sync on the account opened during intake", arguments: [false, true])
+    func switchDuringIntake(flushing: Bool) async {
+        let fixture = AccountFixture()
+        let (original, _) = fixture.manager().store(signInResult())
+        let log = TargetLog()
+        let source = FakeReminderSource(snapshot())
+        let session = session(fixture, log: log, source: source)
+        let changeAccount: @MainActor @Sendable () async -> Void = {
+            session.gate.onSignedIn?(signInResult(token: AccountSwitchTests.newToken, userID: "user-2"))
+            #expect(await eventually { session.account != nil && session.account?.id != original.id })
+        }
+        if flushing {
+            let time = BackgroundSyncTests.BackgroundTime()
+            let flush = BackgroundFlush(
+                system: time.system, session: session, before: changeAccount, hasPendingChanges: { true })
+            #expect(flush.start())
+            await flush.waitUntilDone()
+            #expect(time.ended == [1])
+        } else {
+            let (coordinator, _) = coordinator(source)
+            let steps = BackgroundRefreshSteps.live(
+                session: session, reminders: coordinator, beforeSync: changeAccount, scheduleNext: {})
+            await steps.sync()
+        }
+        #expect(log.refreshes == 0)
+    }
+
     @Test("The flush on the way to the background: only for an open account that needs no sign-in")
     func flushGate() async throws {
         let time = BackgroundSyncTests.BackgroundTime()

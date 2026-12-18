@@ -168,7 +168,9 @@ extension BackgroundRefreshSteps {
                     BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
                 else { return }
                 await beforeSync()
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, session.account?.id == accountID, opened.isCurrent,
+                    BackgroundSyncGate.mayRun(isAttached: session.sync.isAttached, status: session.account?.status)
+                else { return }
                 // Not the user's request: it waits for the server's Retry-After.
                 await session.sync.refresh(manual: false)
                 guard kind == .processing, !Task.isCancelled else { return }
