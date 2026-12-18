@@ -164,7 +164,11 @@ The live repository shares the Today, Upcoming, Inbox, project, search, subtask-
 
 "Today" turns into "Overdue" while a list is on screen, so rows look at the time once a minute. The iPhone and iPad shell has one `MinuteClock` (features) in the environment, started by `.minuteClock()` while the scene isn't in the background; a row reads it through `MinuteTimeline`, so only what depends on the time is drawn again. Without a clock in the environment (previews) `MinuteTimeline` falls back to its own `TimelineView`. The Mac's rows still have a `TimelineView` each.
 
-`UpcomingModel` sorts and groups its tasks once per change of the tasks, the day, the first weekday or the Others' Tasks filter, not at every read by the view.
+`UpcomingModel` sorts and groups its tasks when the tasks, the day, the first weekday or the Others' Tasks filter changes. It collects the IDs of scheduled and planned tasks on first use so a background update can skip work for an unopened list.
+
+On iPhone and iPad, each window's `TaskLists` keeps one `DayOutline` for Today and one for Upcoming. Rows, selection, arrow keys, focus restoration and scroll anchors use the same display order. A change to the list, the subtask tree, expanded branches or the team filter invalidates the corresponding outline. Upcoming also accounts for the day, first weekday and which groups show waiting tasks. A task with its own place on the schedule appears there only once, even when its parent is expanded. Calendar events can add a day heading without adding selectable tasks.
+
+`DayOutlineMeasurementTests` compares the old and current screen reads using the same fixture. Across 20 reads of an unchanged list, calls to `TaskTree.rows` fell from 180 to 3 for Today and from 520 to 13 for Upcoming. Changing a branch four times with three reads per change took 12 calls, down from 108. These counts measure work before rendering. Use SwiftUI Instruments on a device for frame timing.
 
 ### iPhone list selection (issue #366)
 
