@@ -17,8 +17,14 @@ import OpenTodoModel
 /// source: connecting to the system's calendar service takes time, and the app makes its
 /// source at launch, also for everyone who never turned calendar events on (issue #414).
 final class EventKitCalendarSource: CalendarEventSource, @unchecked Sendable {
-    // EKEventStore is documented as safe to use from any thread once created; it is not
-    // marked Sendable. `created` is read and written under `lock` only.
+    // Why `@unchecked Sendable`: `created` is read and written under `lock` only, and every
+    // EventKit object (calendar, event) becomes a value inside the call that fetched it and
+    // never leaves that call. EKEventStore is not marked Sendable, and its header promises no
+    // thread safety; it asks for its synchronous fetches to run off the main thread. They do:
+    // the app calls these methods only through `CalendarEventSource`, whose requirements
+    // OpenTodoKit declares without `NonisolatedNonsendingByDefault`, so they run on the shared
+    // executor even though this target's defaults would keep a direct call on the caller's
+    // actor (checked for audit R5). Two reloads that overlap can use the one store at once.
     private let lock = NSLock()
     private var created: EKEventStore?
 
