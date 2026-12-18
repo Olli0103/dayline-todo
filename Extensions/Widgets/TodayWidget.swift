@@ -9,13 +9,15 @@ import WidgetKit
 /// (Mac), with a completion circle per task (WP-51).
 ///
 /// What it shows is ``WidgetTodayContent`` (tested on Linux) from the app's latest state
-/// and the completions still queued. A state of an account that signed out on this device,
-/// or whose account cannot be verified, reads as signed out: no title of it is drawn, also
-/// when the app could not write over it yet (``SharedContainer/readState()``, audit 6).
-/// The app reloads the widget whenever its Today list changes; the timeline itself adds an
-/// entry at each of the account's next day starts the state covers (a week), when tasks turn
-/// overdue and the day's tasks join without new data, and one for the day after, when the
-/// widget begins to say that it is too old.
+/// and the completions still queued, planned by ``WidgetTodayTimeline``. The completions are
+/// read from their own folder, never from a share (audit R7). A state of an account that
+/// signed out on this device, or whose account cannot be verified, reads as signed out: no
+/// title of it is drawn, also when the app could not write over it yet
+/// (``SharedContainer/readState()``, audit 6). The app reloads the widget whenever its Today
+/// list changes; the timeline itself adds an entry at each of the account's next day starts
+/// the state covers (a week), when tasks turn overdue and the day's tasks join without new
+/// data, and one for the day after, when the widget begins to say that it is too old. What
+/// could not be read now (before the first unlock) is read again after a while.
 struct TodayWidget: Widget {
     static let kind = "TodayWidget"
 
@@ -52,32 +54,30 @@ struct TodayProvider: TimelineProvider {
             completion(TodayEntry(date: Date(), content: .placeholder))
             return
         }
-        let now = Date()
-        completion(Self.entry(at: now, state: AppGroup.container?.readState()))
+        let first = Self.timeline(at: Date()).entries[0]
+        completion(TodayEntry(date: first.date, content: first.content))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<TodayEntry>) -> Void) {
-        let now = Date()
-        let state = AppGroup.container?.readState()
-        let dates = WidgetTodayContent.timelineDates(state: state, now: now, calendar: .autoupdatingCurrent)
-        guard !dates.isEmpty else {
+        let timeline = Self.timeline(at: Date())
+        let entries = timeline.entries.map { TodayEntry(date: $0.date, content: $0.content) }
+        let policy: TimelineReloadPolicy =
+            switch timeline.reload {
+            case .atEnd: .atEnd
             // Signed out (also an account that signed out while its state is still stored)
             // or nothing from the app yet: the app reloads the widget when that changes.
-            completion(Timeline(entries: [Self.entry(at: now, state: state)], policy: .never))
-            return
-        }
-        let queued = AppGroup.container?.queuedCommands() ?? []
-        completion(
-            Timeline(entries: dates.map { Self.entry(at: $0, state: state, queued: queued) }, policy: .atEnd))
+            case .never: .never
+            // The state or the queue could not be read now (before the first unlock after a
+            // restart): read again later, not only when the app writes (audit R7).
+            case let .after(date): .after(date)
+            }
+        completion(Timeline(entries: entries, policy: policy))
     }
 
-    private static func entry(
-        at date: Date, state: SharedTodayState?, queued: [ExtensionCommand]? = nil
-    ) -> TodayEntry {
-        let queued = queued ?? AppGroup.container?.queuedCommands() ?? []
-        let content = WidgetTodayContent.make(
-            state: state, queued: queued, now: date, calendar: .autoupdatingCurrent)
-        return TodayEntry(date: date, content: content)
+    /// The state and the widget's own completions, read once for the whole timeline. No
+    /// share is opened for what the widget checked off (audit R7).
+    private static func timeline(at now: Date) -> WidgetTodayTimeline {
+        WidgetTodayTimeline.read(from: AppGroup.container, now: now, calendar: .autoupdatingCurrent)
     }
 }
 

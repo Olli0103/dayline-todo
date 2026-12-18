@@ -92,7 +92,8 @@ public struct WidgetTodayContent: Hashable, Sendable {
     /// The content at `now`.
     /// - Parameters:
     ///   - state: the app's latest state (``SharedContainer/readState()``).
-    ///   - queued: the commands waiting in the queue (``SharedContainer/queuedCommands()``).
+    ///   - queued: the completions and reopens waiting in the queue
+    ///     (``SharedContainer/queuedCompletions()``); other commands are not looked at.
     public static func make(
         state: SharedTodayState?, queued: [ExtensionCommand], now: Date, calendar: Calendar
     ) -> WidgetTodayContent {
@@ -165,6 +166,100 @@ public struct WidgetTodayContent: Hashable, Sendable {
 
     /// Enough for the days the app sends; a wrong clock must not make a timeline of years.
     static let maximumTimelineDays = TodayAhead.sharedDays + 2
+}
+
+/// The Today widget's timeline made at one moment from what it read in the shared folder
+/// (audit R7): its entries, and when WidgetKit should ask again.
+///
+/// - **An account's list:** an entry now and at each of the account's day starts the state
+///   covers (``WidgetTodayContent/timelineDates(state:now:calendar:)``), asked again after the
+///   last one. What the widget checked off comes from the compact completions
+///   (``SharedContainer/queuedCompletions()``): no share is opened for it.
+/// - **Signed out, or nothing from the app yet:** one entry, asked again only when the app
+///   reloads the widget, which it does whenever it writes a state.
+/// - **Could not be read now** (before the first unlock after a restart, an I/O error): the
+///   state shows as not ready and the queue as nothing checked off, never as an empty list or
+///   a signed-out account, and the widget looks again after ``retryInterval``, at most that
+///   often while the problem lasts.
+public struct WidgetTodayTimeline: Hashable, Sendable {
+    public struct Entry: Hashable, Sendable {
+        public var date: Date
+        public var content: WidgetTodayContent
+
+        public init(date: Date, content: WidgetTodayContent) {
+            self.date = date
+            self.content = content
+        }
+    }
+
+    /// When WidgetKit should ask for the next timeline.
+    public enum Reload: Hashable, Sendable {
+        /// After the last entry.
+        case atEnd
+        /// Only when the app reloads the widget.
+        case never
+        /// At this time, to read again what could not be read.
+        case after(Date)
+    }
+
+    /// Never empty; the first one is at the moment the timeline was made.
+    public var entries: [Entry]
+    public var reload: Reload
+
+    /// How long the widget waits before it reads again what it could not read.
+    public static let retryInterval: TimeInterval = 15 * 60
+
+    /// The timeline at `now` from what was read.
+    /// - Parameters:
+    ///   - state: the Today state (``SharedContainer/stateRead()``).
+    ///   - completions: the widget's queued completions (``SharedContainer/queuedCompletions()``);
+    ///     `nil` when not read, which only an account's list needs.
+    public static func make(
+        state: SharedContainer.StateRead, completions: SharedContainer.CompletionsRead?, now: Date,
+        calendar: Calendar
+    ) -> WidgetTodayTimeline {
+        let current: SharedTodayState
+        switch state {
+        case .missing:
+            return WidgetTodayTimeline(entries: [Entry(date: now, content: .notReady)], reload: .never)
+        case .unavailable:
+            return WidgetTodayTimeline(
+                entries: [Entry(date: now, content: .notReady)], reload: .after(now.addingTimeInterval(retryInterval)))
+        case let .state(state):
+            current = state
+        }
+        let dates = WidgetTodayContent.timelineDates(state: current, now: now, calendar: calendar)
+        guard !dates.isEmpty else {
+            // Signed out: the app reloads the widget when that changes.
+            let content = WidgetTodayContent.make(state: current, queued: [], now: now, calendar: calendar)
+            return WidgetTodayTimeline(entries: [Entry(date: now, content: content)], reload: .never)
+        }
+        let queued = completions?.commands
+        let entries = dates.map { date in
+            Entry(
+                date: date,
+                content: WidgetTodayContent.make(state: current, queued: queued ?? [], now: date, calendar: calendar))
+        }
+        return WidgetTodayTimeline(
+            entries: entries, reload: queued == nil ? .after(now.addingTimeInterval(retryInterval)) : .atEnd)
+    }
+
+    /// Reads the shared folder and makes the timeline at `now`: the state, and the queue's
+    /// completions only for an account's list. `nil` (no App Group) reads as nothing written.
+    public static func read(from container: SharedContainer?, now: Date, calendar: Calendar) -> WidgetTodayTimeline {
+        guard let container else { return make(state: .missing, completions: nil, now: now, calendar: calendar) }
+        let state = container.stateRead()
+        var completions: SharedContainer.CompletionsRead?
+        if case let .state(current) = state, current.account != nil {
+            completions = container.queuedCompletions()
+        }
+        return make(state: state, completions: completions, now: now, calendar: calendar)
+    }
+}
+
+extension WidgetTodayContent {
+    /// Nothing from the app yet: "Open OpenTodo to show Today here."
+    static let notReady = WidgetTodayContent(status: .notReady)
 }
 
 /// A completion made in the Today widget (issue #60).

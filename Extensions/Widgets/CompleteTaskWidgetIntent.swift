@@ -73,10 +73,12 @@ struct ReopenTaskWidgetIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        // Only the widget's completions are read, never a share (audit R7). Should they not be
+        // readable now, nothing is withdrawn: the reopen queued after them still undoes them.
         guard let container = AppGroup.container,
             case let .success(reopening) = WidgetCompletion.reopen(
                 taskID: taskID, drawnFor: accountID, state: container.readState(),
-                queued: container.queuedCommands(), at: Date())
+                queued: container.queuedCompletions().commands ?? [], at: Date())
         else { return .result() }
         for id in reopening.withdrawn { container.removeCommand(id) }
         try container.enqueue(reopening.command)

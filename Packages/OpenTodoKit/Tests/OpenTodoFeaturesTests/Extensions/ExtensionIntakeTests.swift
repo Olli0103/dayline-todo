@@ -254,10 +254,15 @@ struct ExtensionIntakeTests {
         let genuine = complete(T.callPlumber.en)
         try folders.container.enqueue(genuine)
         let queue = folders.container.url.appendingPathComponent("queue", isDirectory: true)
-        // The genuine command's content under another command's name, and a damaged file.
-        let copied = queue.appendingPathComponent("\(CommandID.generate().rawValue).json")
+        let completions = folders.container.url.appendingPathComponent("completions", isDirectory: true)
+        // The genuine command's content under another command's name, in its own folder and in
+        // the one an earlier build used (audit R7), and a damaged file.
+        let copied = completions.appendingPathComponent("\(CommandID.generate().rawValue).json")
         try FileManager.default.copyItem(
-            at: queue.appendingPathComponent("\(genuine.id.rawValue).json"), to: copied)
+            at: completions.appendingPathComponent("\(genuine.id.rawValue).json"), to: copied)
+        try FileManager.default.createDirectory(at: queue, withIntermediateDirectories: true)
+        let copiedEarlier = queue.appendingPathComponent("\(CommandID.generate().rawValue).json")
+        try FileManager.default.copyItem(at: copied, to: copiedEarlier)
         let damaged = queue.appendingPathComponent("\(CommandID.generate().rawValue).json")
         try Data("{\"version\":1,\"accountID\":\"account-1\"}".utf8).write(to: damaged)
 
@@ -265,6 +270,7 @@ struct ExtensionIntakeTests {
         #expect(report.stored == [genuine.id], "Performed once, under its own ID")
         #expect(report.dropped.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: copied.path))
+        #expect(!FileManager.default.fileExists(atPath: copiedEarlier.path))
         #expect(!FileManager.default.fileExists(atPath: damaged.path))
         #expect(folders.container.queuedCommands().isEmpty)
     }

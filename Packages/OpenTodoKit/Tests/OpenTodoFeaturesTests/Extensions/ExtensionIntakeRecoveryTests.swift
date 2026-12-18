@@ -425,12 +425,14 @@ struct ExtensionIntakeRecoveryTests {
         let retired = completion(T.buyMilk.en, account: "account-old")
         let unknown = completion(T.longTitle.en, account: "account-other")
         for command in [retired, unknown] { try folders.container.enqueue(command) }
-        // A signed-out account's command (a copy left over from an earlier build).
-        let queue = folders.container.url.appendingPathComponent("queue", isDirectory: true)
-        let file = queue.appendingPathComponent("\(retired.id.rawValue).json")
-        let copy = try Data(contentsOf: file)
+        // A signed-out account's command (a copy left over from an earlier build, which kept the
+        // widget's completions with the shares; audit R7).
+        let completions = folders.container.url.appendingPathComponent("completions", isDirectory: true)
+        let copy = try Data(contentsOf: completions.appendingPathComponent("\(retired.id.rawValue).json"))
         #expect(try folders.container.retire("account-old") { _ in true })
-        try copy.write(to: file)
+        let queue = folders.container.url.appendingPathComponent("queue", isDirectory: true)
+        try FileManager.default.createDirectory(at: queue, withIntermediateDirectories: true)
+        try copy.write(to: queue.appendingPathComponent("\(retired.id.rawValue).json"))
 
         // Not the account the widgets show (they show nobody yet): only the retired one goes.
         let first = await intake(folders, base).takeIn()

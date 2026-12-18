@@ -188,6 +188,8 @@ struct SharedContainerTests {
         newer.id = "newer"
         newer.version = ExtensionSchema.version + 1
         try container.enqueue(newer)
+        // The widget's completions have their own folder (audit R7); a damaged file can be in either.
+        try FileManager.default.createDirectory(at: container.queueFolder, withIntermediateDirectories: true)
         let damaged = container.queueFolder.appendingPathComponent("damaged.json")
         try Data("{\"version\": 1, \"id\": 3}".utf8).write(to: damaged)
         // A valid command stored under another ID's name is not trusted either.
@@ -197,9 +199,10 @@ struct SharedContainerTests {
         #expect(container.queuedCommands() == [good])
         #expect(!FileManager.default.fileExists(atPath: damaged.path))
         #expect(!FileManager.default.fileExists(atPath: misnamed.path))
+        // A completion is queued in its own folder (audit R7), and left there too.
         #expect(
             FileManager.default.fileExists(
-                atPath: container.queueFolder.appendingPathComponent("newer.json").path),
+                atPath: container.completionsFolder.appendingPathComponent("newer.json").path),
             "Left for an app that speaks its version")
     }
 

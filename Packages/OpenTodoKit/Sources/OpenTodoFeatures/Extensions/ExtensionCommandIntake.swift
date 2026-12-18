@@ -33,7 +33,10 @@ public struct ExtensionIntakeReport: Hashable, Sendable {
 /// extensions"): takes in the commands that the widget (a completion, or the reopen of one,
 /// audit G-3) and the Share extension (a new task) queued in the App Group folder and
 /// performs them on the account's repository, so they are stored, synced and undone like
-/// any other change. An extension never sends anything.
+/// any other change. An extension never sends anything. The widget's commands and the shares
+/// are kept in two folders (audit R7); the intake reads both as one queue, in order, and moves
+/// an earlier build's widget completions out of the shares' folder
+/// (``SharedContainer/moveLegacyCompletions()``).
 ///
 /// **Exactly once.** Each queued command becomes a ``Command`` with the queued command's ID
 /// (for a completion, the task's own command; its subtasks' commands get IDs of their own).
@@ -163,6 +166,11 @@ public actor ExtensionCommandIntake {
             report.stoppedEarly = true
             return
         }
+        // An earlier build's widget completions leave the shares' folder, so the widget never
+        // has to open a share again (audit R7). Once done, this reads one small file; a move
+        // that could not finish is tried again by the next pass. Nothing is taken in twice:
+        // both folders are one queue.
+        container.moveLegacyCompletions()
         let queued = container.queuedCommands()
         // The account whose list the widgets show, read once and after the queue: whatever
         // the queue holds was queued before they showed it (audit 1).

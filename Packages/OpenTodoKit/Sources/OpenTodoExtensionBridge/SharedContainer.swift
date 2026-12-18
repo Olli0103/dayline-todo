@@ -11,10 +11,17 @@ import Glibc
 ///
 /// - `today.json`: the latest ``SharedTodayState``. Only the app writes it; a state of a
 ///   retired account reads as signed out (``readState()``, audit 6).
-/// - `queue/<command id>.json`: one ``ExtensionCommand`` per file. An extension adds a
-///   file; only the app removes it, after the command is stored in the account's database.
-///   An edit to a share from an older app replaces its original file under the queue
-///   lock only if it still matches the draft shown to the user.
+/// - `queue/<command id>.json`: one ``ExtensionCommand`` per file, a task saved from the
+///   share sheet. An extension adds a file; only the app removes it, after the command is
+///   stored in the account's database. An edit to a share from an older app replaces its
+///   original file under the queue lock only if it still matches the draft shown to the user.
+/// - `completions/<command id>.json`: the same for a completion or a reopen made in the Today
+///   widget (audit R7). Kept apart from the shares and their notes, so the widget reads what it
+///   checked off without opening a share (``queuedCompletions()``). Both folders are one queue
+///   for the app and for sign-out.
+/// - `queue-layout.json`: written once the completions an earlier build kept in `queue/` are
+///   in `completions/` (``moveLegacyCompletions()``); until then the widget also looks for
+///   them in `queue/`.
 /// - `open-request.json`: the latest ``SharedOpenRequest``.
 /// - `retired-accounts.json`: the accounts signed out on this device (``retire(_:if:)``).
 ///   An account ID is generated at sign-in and never reused, so it is the account's one
@@ -101,12 +108,20 @@ public struct SharedContainer: Hashable, Sendable {
 
     var stateFile: URL { url.appendingPathComponent("today.json", isDirectory: false) }
     var queueFolder: URL { url.appendingPathComponent("queue", isDirectory: true) }
+    var completionsFolder: URL { url.appendingPathComponent("completions", isDirectory: true) }
+    var layoutFile: URL { url.appendingPathComponent("queue-layout.json", isDirectory: false) }
     var openRequestFile: URL { url.appendingPathComponent("open-request.json", isDirectory: false) }
+
+    /// Both folders of the queue, in the order every reader lists them: `queue/` first, so a
+    /// completion moved from there to `completions/` meanwhile (``moveLegacyCompletions()``) is
+    /// found in one of them.
+    private var queueFolders: [URL] { [queueFolder, completionsFolder] }
 
     // MARK: - Today (app → extensions)
 
     /// The latest Today state, as the extensions may show it; `nil` when the app has not
-    /// written one yet, or it is of another schema version or damaged.
+    /// written one yet, or it is of another schema version or damaged, and also while it
+    /// cannot be read (``stateRead()`` tells that apart).
     ///
     /// Bound to the account's generation (audit 6): a state that names an account that signed
     /// out on this device (``isRetired(_:)``, also while that cannot be verified) reads as
@@ -114,9 +129,35 @@ public struct SharedContainer: Hashable, Sendable {
     /// signed-out state could not be written over them: the app writes it again later, and the
     /// next account's list replaces it.
     public func readState() -> SharedTodayState? {
-        guard let stored = storedState() else { return nil }
-        if let account = stored.account, isRetired(account.id) { return .signedOut }
-        return stored
+        guard case let .state(state) = stateRead() else { return nil }
+        return state
+    }
+
+    /// What reading the Today state found (audit R7).
+    public enum StateRead: Hashable, Sendable {
+        /// The state as the extensions may show it (``readState()``).
+        case state(SharedTodayState)
+        /// Nothing the extensions can show: none written yet, another schema version, or a
+        /// damaged file. The app writes a new one, and reloads the widgets then.
+        case missing
+        /// There is a state, but it cannot be read now: before the first unlock after a
+        /// restart (data protection), or an I/O error. Not the same as none: look again later.
+        case unavailable
+    }
+
+    /// The Today state, telling a state that cannot be read now from none (audit R7).
+    public func stateRead() -> StateRead {
+        let data: Data
+        do {
+            data = try Data(contentsOf: stateFile)
+        } catch {
+            return Self.isMissing(error) ? .missing : .unavailable
+        }
+        guard Self.version(of: data) == ExtensionSchema.version,
+            let stored = try? ExtensionCoder.decode(SharedTodayState.self, from: data)
+        else { return .missing }
+        if let account = stored.account, isRetired(account.id) { return .state(.signedOut) }
+        return .state(stored)
     }
 
     /// The state file as written, whichever account it names (``storeState(_:)`` compares with
@@ -151,7 +192,8 @@ public struct SharedContainer: Hashable, Sendable {
 
     // MARK: - Queue (extensions → app)
 
-    /// Adds `command` to the queue. Adding the same command again replaces its file.
+    /// Adds `command` to the queue: a completion or reopen to `completions/`, a share to
+    /// `queue/` (audit R7). Adding the same command again replaces its file.
     ///
     /// Under the queue's lock, so it lands either before a sign-out looks at the queue for the
     /// last time or not at all: once the command's account signed out on this device
@@ -162,7 +204,7 @@ public struct SharedContainer: Hashable, Sendable {
         let data = try ExtensionCoder.encode(command)
         try withQueueLock {
             guard !isRetired(command.accountID) else { throw SharedContainerError.accountSignedOut }
-            try write(data, to: queueFile(command.id))
+            try write(data, to: file(of: command))
         }
     }
 
@@ -190,27 +232,147 @@ public struct SharedContainer: Hashable, Sendable {
         }
     }
 
-    /// The queued commands of this schema version, oldest first (by ``ExtensionCommand/issuedAt``,
-    /// then ID). Files that can never be applied (damaged, or named after another ID) are
-    /// removed on the way; files of another schema version are left for the app that
-    /// understands them.
+    /// The queued commands of this schema version, from both folders, oldest first (by
+    /// ``ExtensionCommand/issuedAt``, then ID): what the app takes in. Files that can never be
+    /// applied (damaged, or named after another ID) are removed on the way; files of another
+    /// schema version are left for the app that understands them. A command found in both
+    /// folders (a move that stopped half way) is listed once.
     public func queuedCommands() -> [ExtensionCommand] {
-        let files =
-            (try? FileManager.default.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)) ?? []
+        var seen: Set<CommandID> = []
         var commands: [ExtensionCommand] = []
-        for file in files where file.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: file) else { continue }
-            let version = Self.version(of: data)
-            if let version, version != ExtensionSchema.version { continue }
-            guard version != nil, let command = try? ExtensionCoder.decode(ExtensionCommand.self, from: data),
-                file.lastPathComponent == Self.fileName(command.id)
-            else {
-                try? FileManager.default.removeItem(at: file)
-                continue
+        for folder in queueFolders {
+            let files =
+                (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.pathExtension == "json" {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                let version = Self.version(of: data)
+                if let version, version != ExtensionSchema.version { continue }
+                guard version != nil, let command = try? ExtensionCoder.decode(ExtensionCommand.self, from: data),
+                    file.lastPathComponent == Self.fileName(command.id)
+                else {
+                    try? FileManager.default.removeItem(at: file)
+                    continue
+                }
+                if seen.insert(command.id).inserted { commands.append(command) }
             }
-            commands.append(command)
         }
         return commands.sorted { ($0.issuedAt, $0.id) < ($1.issuedAt, $1.id) }
+    }
+
+    /// What reading the widget's completions found (``queuedCompletions()``, audit R7).
+    public enum CompletionsRead: Hashable, Sendable {
+        /// The completions and reopens queued in the widget, of every account, oldest first.
+        case read([ExtensionCommand])
+        /// The queue could not be read now (before the first unlock after a restart, an I/O
+        /// error): which tasks were checked off in the widget is unknown, not none.
+        case unavailable
+
+        /// The commands read; `nil` while they could not be read.
+        public var commands: [ExtensionCommand]? {
+            guard case let .read(commands) = self else { return nil }
+            return commands
+        }
+    }
+
+    /// The completions and reopens waiting in the queue, as the Today widget needs them to
+    /// show what it checked off (audit R7): read from `completions/`, never from a share. Only
+    /// until the app moved an earlier build's completions out of `queue/`
+    /// (``moveLegacyCompletions()``), the files there that are small enough to be one are
+    /// looked at too, by their action only: a share's text is never decoded.
+    ///
+    /// Nothing is removed: a damaged file or one of another version is skipped, and left to
+    /// the app's intake (``queuedCommands()``).
+    public func queuedCompletions() -> CompletionsRead {
+        var seen: Set<CommandID> = []
+        var commands: [ExtensionCommand] = []
+        // `queue/` first, like every reader (``queueFolders``).
+        if !hasMovedLegacyCompletions() {
+            guard let legacy = Self.listing(of: queueFolder) else { return .unavailable }
+            for file in legacy where file.pathExtension == "json" {
+                switch Self.completion(in: file, peeking: true) {
+                case let .found(command): if seen.insert(command.id).inserted { commands.append(command) }
+                case .absent: continue
+                case .unreadable: return .unavailable
+                }
+            }
+        }
+        guard let files = Self.listing(of: completionsFolder) else { return .unavailable }
+        for file in files where file.pathExtension == "json" {
+            switch Self.completion(in: file, peeking: false) {
+            case let .found(command): if seen.insert(command.id).inserted { commands.append(command) }
+            case .absent: continue
+            case .unreadable: return .unavailable
+            }
+        }
+        return .read(commands.sorted { ($0.issuedAt, $0.id) < ($1.issuedAt, $1.id) })
+    }
+
+    /// Moves the completions and reopens an earlier build queued in `queue/` to `completions/`,
+    /// once (audit R7). Each file is renamed as it is, under the queue's lock, so a command is in
+    /// one of the two folders at every moment and nothing is copied or left behind. Shares,
+    /// damaged files and files of another version stay where they are. Once every file that
+    /// can be a completion was looked at, `queue-layout.json` records that the move is done;
+    /// while a file cannot be read it is not, and the next call tries again. The app's intake
+    /// calls it before each pass; once done it reads one small file.
+    /// - Returns: `true` once the move is done (now or before).
+    @discardableResult
+    public func moveLegacyCompletions() -> Bool {
+        if hasMovedLegacyCompletions() { return true }
+        guard let files = Self.listing(of: queueFolder) else { return false }
+        var candidates: [(file: URL, command: ExtensionCommand)] = []
+        var complete = true
+        for file in files where file.pathExtension == "json" {
+            switch Self.completion(in: file, peeking: true) {
+            case let .found(command): candidates.append((file, command))
+            case .absent: continue
+            case .unreadable: complete = false
+            }
+        }
+        let manager = FileManager.default
+        return (try? withQueueLock { () -> Bool in
+            for candidate in candidates {
+                // Taken in, withdrawn or removed at sign-out since the folder was listed: gone.
+                guard case let .found(current) = Self.completion(in: candidate.file, peeking: true),
+                    current == candidate.command
+                else { continue }
+                let target = completionsFolder.appendingPathComponent(candidate.file.lastPathComponent)
+                do {
+                    try manager.createDirectory(at: completionsFolder, withIntermediateDirectories: true)
+                    if manager.fileExists(atPath: target.path) {
+                        // Moved before, then the old file came back (an earlier build): the
+                        // command is in `completions/` already. Never two copies.
+                        if case let .found(moved) = Self.completion(in: target, peeking: false), moved == current {
+                            try manager.removeItem(at: candidate.file)
+                        } else {
+                            complete = false
+                        }
+                    } else {
+                        try manager.moveItem(at: candidate.file, to: target)
+                    }
+                } catch {
+                    complete = false
+                }
+            }
+            guard complete else { return false }
+            try write(ExtensionCoder.encode(QueueLayout()), to: layoutFile)
+            return true
+        }) ?? false
+    }
+
+    /// Whether `queue-layout.json` says the completions of an earlier build were moved out of
+    /// `queue/`. A record that cannot be read says no: the widget then looks in `queue/` too.
+    func hasMovedLegacyCompletions() -> Bool {
+        guard let data = try? Data(contentsOf: layoutFile),
+            let layout = try? ExtensionCoder.decode(QueueLayout.self, from: data)
+        else { return false }
+        return layout.completionsApart
+    }
+
+    /// `queue-layout.json`.
+    private struct QueueLayout: Codable {
+        var version = ExtensionSchema.version
+        /// Completions and reopens are in `completions/` only.
+        var completionsApart = true
     }
 
     /// The IDs of the commands queued for `account`, as the sign-out question counts them:
@@ -220,38 +382,32 @@ public struct SharedContainer: Hashable, Sendable {
     ///
     /// - Returns: `nil` when the queue could not be read: a folder or file that cannot be
     ///   read, or a file of another version that does not say whose it is, may hold the
-    ///   account's saves, which is not the same as nothing waiting.
+    ///   account's saves, which is not the same as nothing waiting. Both folders count
+    ///   (audit R7).
     public func queuedCommandIDs(for account: String) -> Set<CommandID>? {
-        let files: [URL]
-        do {
+        var ids: Set<CommandID> = []
+        for folder in queueFolders {
             // Some Foundation implementations return an empty listing for a regular file.
             // Only a missing queue or a readable directory can establish that no saves exist.
-            let manager = FileManager.default
-            // Query only the file kind, without requesting timestamps or assuming a trailing slash.
-            let entry = URL(fileURLWithPath: queueFolder.path, isDirectory: false)
-            let kind = try entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
-            guard kind.isDirectory == true, kind.isSymbolicLink == false else { return nil }
-            files = try manager.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)
-        } catch {
-            return Self.isMissing(error) ? [] : nil
-        }
-        var ids: Set<CommandID> = []
-        for file in files where file.pathExtension == "json" {
-            let data: Data
-            do {
-                data = try Data(contentsOf: file)
-            } catch {
-                // Taken in and removed since the folder was listed.
-                if Self.isMissing(error) { continue }
-                return nil
-            }
-            switch Self.owner(of: data, in: file) {
-            case let .account(owner, id):
-                if owner == account { ids.insert(id) }
-            case .unknown:
-                return nil
-            case .neverApplied:
-                continue
+            guard let files = Self.listing(of: folder) else { return nil }
+            for file in files where file.pathExtension == "json" {
+                let data: Data
+                do {
+                    data = try Data(contentsOf: file)
+                } catch {
+                    // Taken in and removed since the folder was listed (or moved to
+                    // `completions/`, which is listed after it).
+                    if Self.isMissing(error) { continue }
+                    return nil
+                }
+                switch Self.owner(of: data, in: file) {
+                case let .account(owner, id):
+                    if owner == account { ids.insert(id) }
+                case .unknown:
+                    return nil
+                case .neverApplied:
+                    continue
+                }
             }
         }
         return ids
@@ -260,24 +416,27 @@ public struct SharedContainer: Hashable, Sendable {
     /// Removes a command from the queue (the app stored it, or it can never be applied).
     public func removeCommand(_ id: CommandID) {
         guard id.isWellFormed else { return }
-        try? FileManager.default.removeItem(at: queueFile(id))
+        for file in files(of: id) { try? FileManager.default.removeItem(at: file) }
     }
 
     /// Intake may have suspended after reading the queue. An ID alone does not
     /// authorize deleting a replacement from another account or a revised draft.
     package func removeCommand(ifMatching original: ExtensionCommand) {
         guard original.id.isWellFormed else { return }
-        let file = queueFile(original.id)
         try? withQueueLock {
-            let current = try ExtensionCoder.decode(ExtensionCommand.self, from: Data(contentsOf: file))
-            guard current == original else { return }
-            try FileManager.default.removeItem(at: file)
+            // In either folder: an earlier build's completion may have moved meanwhile.
+            for file in files(of: original.id) {
+                guard let data = try? Data(contentsOf: file),
+                    let current = try? ExtensionCoder.decode(ExtensionCommand.self, from: data), current == original
+                else { continue }
+                try? FileManager.default.removeItem(at: file)
+            }
         }
     }
 
     /// Removes every queued command (sign-out: nothing is kept for a later account).
     public func removeAllCommands() {
-        try? FileManager.default.removeItem(at: queueFolder)
+        for folder in queueFolders { try? FileManager.default.removeItem(at: folder) }
     }
 
     // MARK: - Open requests (extensions → app)
@@ -439,16 +598,18 @@ public struct SharedContainer: Hashable, Sendable {
         try write(ExtensionCoder.encode(RetiredAccounts(accounts: accounts)), to: retiredFile)
     }
 
-    /// Removes the commands of `account`, of any schema version, and leaves the others. For a
-    /// caller that holds the queue's lock.
+    /// Removes the commands of `account`, of any schema version and in both folders, and
+    /// leaves the others. For a caller that holds the queue's lock.
     private func removeCommands(of account: String) {
-        let files =
-            (try? FileManager.default.contentsOfDirectory(at: queueFolder, includingPropertiesForKeys: nil)) ?? []
-        for file in files where file.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: file),
-                case let .account(owner, _) = Self.owner(of: data, in: file), owner == account
-            else { continue }
-            try? FileManager.default.removeItem(at: file)
+        for folder in queueFolders {
+            let files =
+                (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.pathExtension == "json" {
+                guard let data = try? Data(contentsOf: file),
+                    case let .account(owner, _) = Self.owner(of: data, in: file), owner == account
+                else { continue }
+                try? FileManager.default.removeItem(at: file)
+            }
         }
     }
 
@@ -494,6 +655,105 @@ public struct SharedContainer: Hashable, Sendable {
 
     private func queueFile(_ id: CommandID) -> URL {
         queueFolder.appendingPathComponent(Self.fileName(id), isDirectory: false)
+    }
+
+    /// Where `command` is queued: a completion or reopen in `completions/`, a share in `queue/`.
+    private func file(of command: ExtensionCommand) -> URL {
+        switch command.action {
+        case .complete, .reopen:
+            completionsFolder.appendingPathComponent(Self.fileName(command.id), isDirectory: false)
+        case .create:
+            queueFile(command.id)
+        }
+    }
+
+    /// Every place a command with `id` can be queued, in the readers' order.
+    private func files(of id: CommandID) -> [URL] {
+        queueFolders.map { $0.appendingPathComponent(Self.fileName(id), isDirectory: false) }
+    }
+
+    /// The files in `folder`; empty when there is no such folder, `nil` when it cannot be
+    /// listed (also a file in its place).
+    private static func listing(of folder: URL) -> [URL]? {
+        let manager = FileManager.default
+        do {
+            // Query only the file kind, without requesting timestamps or assuming a trailing slash.
+            let entry = URL(fileURLWithPath: folder.path, isDirectory: false)
+            let kind = try entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard kind.isDirectory == true, kind.isSymbolicLink == false else { return nil }
+            return try manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+        } catch {
+            return isMissing(error) ? [] : nil
+        }
+    }
+
+    /// The largest file a widget completion or reopen can be: its IDs are at most 64 bytes
+    /// (``Identifier/isWellFormed``) and the account's at most 256 (``SharedAccount/isUsableID(_:)``),
+    /// so a larger file in `queue/` is a share and is not read for the widget (audit R7).
+    static let maximumCompletionFileSize = 8_192
+
+    private enum QueuedCompletion {
+        case found(ExtensionCommand)
+        /// None here: a share, a file of another version, a damaged file, or one gone since
+        /// the folder was listed.
+        case absent
+        case unreadable
+    }
+
+    /// The completion or reopen of this schema version in `file`, named after its ID.
+    /// - Parameter peeking: `file` may be a share (in `queue/`): one too large to be a
+    ///   completion is not read, and a smaller one is decoded whole only once its action
+    ///   says it is a completion or a reopen.
+    private static func completion(in file: URL, peeking: Bool) -> QueuedCompletion {
+        if peeking, let size = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            size > maximumCompletionFileSize
+        {
+            return .absent
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch {
+            return isMissing(error) ? .absent : .unreadable
+        }
+        if peeking {
+            guard let header = try? JSONDecoder().decode(ActionHeader.self, from: data),
+                header.version == ExtensionSchema.version, header.isCompletion
+            else { return .absent }
+        }
+        guard version(of: data) == ExtensionSchema.version,
+            let command = try? ExtensionCoder.decode(ExtensionCommand.self, from: data),
+            file.lastPathComponent == fileName(command.id)
+        else { return .absent }
+        switch command.action {
+        case .complete, .reopen: return .found(command)
+        case .create: return .absent
+        }
+    }
+
+    /// The version and the action's case of a queued file, without what the action holds: a
+    /// share's title and notes are not decoded.
+    private struct ActionHeader: Decodable {
+        var version: Int
+        var isCompletion: Bool
+
+        private enum Keys: String, CodingKey {
+            case version, action
+        }
+
+        private struct Case: CodingKey {
+            var stringValue: String
+            var intValue: Int? { nil }
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            version = try container.decode(Int.self, forKey: .version)
+            let cases = try container.nestedContainer(keyedBy: Case.self, forKey: .action).allKeys.map(\.stringValue)
+            isCompletion = cases == ["complete"] || cases == ["reopen"]
+        }
     }
 
     static func fileName(_ id: CommandID) -> String {
