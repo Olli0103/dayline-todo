@@ -57,6 +57,21 @@ class PartitionTests(unittest.TestCase):
             for method in REQUIRED_FLOWS[suite]:
                 self.assertIn("func " + method + "(", source)
 
+    def test_new_phone_flows_cannot_be_masked_by_another_passing_method(self):
+        for suite in ("FocusRestorationTests", "OnboardingTests", "QuickAddTests", "SignInFlowTests",
+                      "TaskDetailTests", "PhoneShellUITests"):
+            source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
+            methods = REQUIRED_FLOWS[suite]
+            for method in methods:
+                self.assertIn("func " + method + "(", source)
+            cases = [dict(nodeType="Test Case", name=name + "()", result="Passed") for name in methods]
+            report = {"testNodes": [dict(name="OpenTodoUITests", children=[dict(name=suite, children=cases)])]}
+            self.assertEqual(verify(report, ["OpenTodoUITests/" + suite]), len(methods))
+            cases.append(dict(nodeType="Test Case", name="testOther()", result="Passed"))
+            cases[0]["result"] = "Skipped"
+            with self.assertRaisesRegex(ValueError, methods[0]):
+                verify(report, ["OpenTodoUITests/" + suite])
+
     def test_drag_runs_once_and_requires_the_exact_method(self):
         self.assertEqual(partition("drag"), (["-only-testing:" + DRAG], [DRAG]))
         self.assertIn("-skip-testing:" + DRAG, partition("navigation")[0])
@@ -116,12 +131,21 @@ class PartitionTests(unittest.TestCase):
         filters, required = partition("largest-text")
         self.assertEqual(filters, ["-only-testing:" + case for case in LARGEST_TEXT])
         self.assertEqual(required, list(LARGEST_TEXT))
+        groups = load_groups()
+        suites = groups["navigation"] + groups["editing"] + groups["remaining"]
+        expected = {
+            f"OpenTodoUITests/{suite}/{method}"
+            for suite in suites
+            for method in re.findall(r"func (test\w+AtLargestTextSize\w*)\(", Path(
+                "Tests/OpenTodoUITests", suite + ".swift").read_text())
+        }
+        self.assertEqual(set(required), expected)
         cases = []
         for case in LARGEST_TEXT:
             target, suite, method = case.split("/")
             source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
             self.assertIn("func " + method + "(", source)
-            self.assertIn(suite, load_groups()["editing"] + load_groups()["remaining"])
+            self.assertIn(suite, suites)
             cases.append(dict(name=suite, children=[dict(nodeType="Test Case", name=method + "()", result="Passed")]))
         report = {"testNodes": [dict(name="OpenTodoUITests", children=cases)]}
         self.assertEqual(verify(report, required), len(LARGEST_TEXT))

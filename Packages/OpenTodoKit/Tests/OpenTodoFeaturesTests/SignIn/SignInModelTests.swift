@@ -237,11 +237,10 @@ struct SignInModelTests {
 
     @Test("Submitting while busy is ignored")
     func busy() async {
-        var script = SignInScenario.tunnelOnly.script
-        script.delay = .milliseconds(200)
-        let (model, service) = Self.model(script)
-        let first = Task { await model.submitServer() }
-        while model.activity == nil { await Task.yield() }
+        let (model, service) = Self.model(.tunnelOnly)
+        // Start on MainActor through begin(.probing), up to the service actor hop.
+        // Polling can miss the entire probe when the test executor is busy.
+        let first = Task.immediate { await model.submitServer() }
         #expect(model.activity == .probing)
         #expect(model.isWorking)
         #expect(!model.canGoBack)
@@ -548,14 +547,13 @@ struct SignInModelTests {
 
     @Test("A new attempt hides the previous error")
     func newAttemptClearsError() async {
-        var script = SignInScenario.offline.script
-        script.delay = .milliseconds(100)
-        let (model, _) = Self.model(script)
+        let (model, _) = Self.model(.offline)
         await model.submitServer()
         #expect(model.error == .offline)
-        let retry = Task { await model.recover(.retry) }
-        while model.activity == nil { await Task.yield() }
+        let retry = Task.immediate { await model.recover(.retry) }
+        #expect(model.activity == .probing)
         #expect(model.error == nil)
         await retry.value
+        #expect(model.step == .apiToken)
     }
 }

@@ -115,6 +115,25 @@ extension XCTestCase {
         app.typeKey(key, modifierFlags: modifierFlags)
     }
 
+    /// During a push or sheet animation an enabled control can already report itself
+    /// hittable at an intermediate position. Require two consecutive stable reads.
+    @MainActor
+    func waitForStableControl(
+        _ control: XCUIElement, _ description: String, in app: XCUIApplication,
+        file: StaticString = #filePath, line: UInt = #line
+    ) -> Bool {
+        var previous: CGRect?
+        return waitUntil(description, in: app, file: file, line: line) {
+            guard control.exists, control.isEnabled, control.isHittable else {
+                previous = nil
+                return false
+            }
+            let frame = control.frame
+            defer { previous = frame }
+            return !frame.isEmpty && frame == previous
+        }
+    }
+
     /// Taps Add task in the bottom accessory once it can be tapped, and returns Quick Add's
     /// title field once the sheet shows it (issue #302). Each step waits for its condition
     /// (``waitUntil(_:in:timeout:file:line:_:)``); a failure says whether Add task never

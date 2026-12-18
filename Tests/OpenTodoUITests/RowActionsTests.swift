@@ -51,10 +51,14 @@ final class RowActionsTests: XCTestCase {
 
         let undo = app.buttons["undo-button"]
         checkTransientUI(undo, "The change can be undone") {
-            XCTAssertTrue(wait(for: row, labelContaining: "Priority 1"), "The row shows the new priority")
+            waitUntil("The row shows the new priority", in: app) {
+                row.exists && row.label.contains("Priority 1")
+            }
         }
         undo.tap()
-        XCTAssertTrue(wait(for: row, labelNotContaining: "Priority 1"), "Undo removes the priority")
+        waitUntil("Undo removes the priority", in: app) {
+            row.exists && !row.label.contains("Priority 1")
+        }
     }
 
     // MARK: - Helpers
@@ -93,22 +97,6 @@ final class RowActionsTests: XCTestCase {
     @MainActor
     private func labelled(_ label: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-    }
-
-    @MainActor
-    private func wait(for element: XCUIElement, labelContaining text: String) -> Bool {
-        wait(for: element, NSPredicate(format: "label CONTAINS %@", text))
-    }
-
-    @MainActor
-    private func wait(for element: XCUIElement, labelNotContaining text: String) -> Bool {
-        wait(for: element, NSPredicate(format: "NOT (label CONTAINS %@)", text))
-    }
-
-    @MainActor
-    private func wait(for element: XCUIElement, _ predicate: NSPredicate) -> Bool {
-        let expectation = XCTNSPredicateExpectation(predicate: predicate, object: element)
-        return XCTWaiter.wait(for: [expectation], timeout: 5) == .completed
     }
 }
 #endif

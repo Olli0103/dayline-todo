@@ -21,18 +21,17 @@ final class PhoneShellUITests: XCTestCase {
         row.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 38, dy: 28)).tap()
 
         let undo = app.buttons["undo-button"]
-        XCTAssertTrue(undo.waitForExistence(timeout: 5), "Completing puts Undo into the accessory")
-        XCTAssertTrue(
-            app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label BEGINSWITH %@", "Completed: ")).firstMatch.exists,
-            "The accessory says what was done")
-        XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.exists, "Add task stays reachable next to Undo")
-        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The completed task leaves Today")
-
+        waitForScreen("Completion replaces the row with its message, Undo and Add task", in: app) { screen in
+            screen["task-row-fixture-en-call-plumber"] == nil
+                && screen["undo-status-message"]?.label.hasPrefix("Completed: ") == true
+                && screen["undo-button"] != nil && screen["quick-add-open"] != nil
+        }
+        guard waitForStableControl(undo, "Undo settles in the accessory", in: app) else { return }
         undo.tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo brings the task back")
-        XCTAssertTrue(undo.waitForNonExistence(timeout: 5), "The accessory goes back to Add task")
-        XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.exists)
+        waitForScreen("Undo brings the task back and restores Add task", in: app) { screen in
+            screen["task-row-fixture-en-call-plumber"] != nil
+                && screen["undo-button"] == nil && screen["quick-add-open"] != nil
+        }
     }
 
     /// ⌘N on a hardware keyboard opens Quick Add for the list on screen (issue #413).
@@ -42,7 +41,7 @@ final class PhoneShellUITests: XCTestCase {
         let app = launch()
         XCTAssertTrue(element("task-row-fixture-en-call-plumber", in: app).waitForExistence(timeout: 10))
 
-        app.typeKey("n", modifierFlags: .command)
+        typeShortcut("n", modifierFlags: .command, in: app)
         let title = element("quick-add-title", in: app)
         XCTAssertTrue(title.waitForExistence(timeout: 10), "Command-N opens Quick Add")
 
@@ -194,25 +193,25 @@ final class PhoneShellUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         scrollClearOfBottomBars(row, in: app)
         let checkmark = row.buttons.matching(identifier: "completion-button").firstMatch
-        XCTAssertTrue(checkmark.isHittable, "The checkmark can be tapped")
+        guard waitForStableControl(checkmark, "The checkmark settles after scrolling", in: app) else { return }
         checkmark.tap()
 
         let undo = app.buttons["undo-button"]
         let status = element("accessory-status-above", in: app)
-        checkTransientUI(undo, "Completing offers Undo at the largest text size") {
-            XCTAssertTrue(status.waitForExistence(timeout: 5), "The status shows above the accessory")
-            XCTAssertEqual(status.label, "Completed: Buy milk")
-            XCTAssertEqual(undo.value as? String, status.label, "Undo carries the status for VoiceOver")
-            XCTAssertFalse(element("undo-status-message", in: app).exists, "The accessory's one line gives way")
-            XCTAssertLessThanOrEqual(
-                status.frame.maxY, undo.frame.minY + 1, "The status sits above the accessory (\(status.frame))")
-            XCTAssertTrue(undo.isHittable, "Undo can be tapped")
-            XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.isHittable, "Add task stays next to Undo")
-            XCTAssertTrue(row.waitForNonExistence(timeout: 5), "The completed task leaves Inbox")
+        waitForScreen("The completed row gives way to the large status and Undo", in: app) { screen in
+            screen["task-row-fixture-en-buy-milk"] == nil && screen["undo-status-message"] == nil
+                && screen["accessory-status-above"]?.label == "Completed: Buy milk"
+                && screen["undo-button"]?.value as? String == "Completed: Buy milk"
+                && screen["quick-add-open"] != nil
         }
+        guard waitForStableControl(undo, "Undo settles below the status", in: app) else { return }
+        XCTAssertLessThanOrEqual(
+            status.frame.maxY, undo.frame.minY + 1, "The status sits above the accessory (\(status.frame))")
+        XCTAssertTrue(app.buttons["quick-add-open"].firstMatch.isHittable, "Add task stays next to Undo")
         undo.tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "Undo brings the task back")
-        XCTAssertTrue(status.waitForNonExistence(timeout: 5), "The status goes with Undo")
+        waitForScreen("Undo restores the row and clears the status", in: app) { screen in
+            screen["task-row-fixture-en-buy-milk"] != nil && screen["accessory-status-above"] == nil
+        }
     }
 
     @MainActor
