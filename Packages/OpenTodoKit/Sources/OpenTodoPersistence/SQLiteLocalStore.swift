@@ -33,6 +33,7 @@ public final class SQLiteLocalStore: LocalStore {
     private let faultInjector: FaultInjector?
     private let reminderCache: ReminderSnapshotCache
     private let completedCounter: CompletedTaskCounter
+    private let subtaskRows: SubtaskRowsCache
     private let reminderObservation: AnyDatabaseCancellable
     private let readFaultInjector: ReadFaultInjector?
     private let retryDelay: @Sendable (Int) -> Duration
@@ -80,6 +81,9 @@ public final class SQLiteLocalStore: LocalStore {
         try Self.migrate(writer)
         do {
             completedCounter = try CompletedTaskCounter(installingOn: writer)
+            // Before any observation: its triggers' names are moved to the stale ones before
+            // an observation reads after a commit (observers are told in the order added).
+            subtaskRows = try SubtaskRowsCache(installingOn: writer)
         } catch {
             throw DatabaseUnavailable(.openFailed)
         }
@@ -417,8 +421,16 @@ public final class SQLiteLocalStore: LocalStore {
         observe { db, _ in try SQLiteQueries.comments(db, taskID: taskID) }
     }
 
+    /// After a commit, reads only the children of the parents it touched (audit R6,
+    /// ``SubtaskRowsCache``).
     public func observeSubtaskRows() -> AsyncStream<[TaskItem]> {
-        observe { db, unreadable in try SQLiteQueries.subtaskRows(db, unreadable: unreadable) }
+        let rows = subtaskRows
+        rows.retain()
+        let stream = observe(ended: { rows.release() }) { db, unreadable in
+            try rows.rows(db, unreadable: unreadable)
+        }
+        rows.prepare(in: writer)
+        return stream
     }
 
     public func observeSubtasks(of taskID: TaskID) -> AsyncStream<[TaskItem]> {
@@ -468,7 +480,9 @@ public final class SQLiteLocalStore: LocalStore {
 
     /// Runs `fetch` now and after every relevant commit, and again after a failure
     /// (``QueryObservation``). Ends only when the stream is dropped.
+    /// - Parameter ended: Called once when the stream is dropped.
     private func observe<Value: Sendable & Equatable>(
+        ended: (@Sendable () -> Void)? = nil,
         _ fetch: @escaping @Sendable (Database, UnreadableTasks) throws -> Value
     ) -> AsyncStream<Value> {
         let (stream, continuation) = AsyncStream.makeStream(
@@ -483,7 +497,10 @@ public final class SQLiteLocalStore: LocalStore {
                 try fault?()
                 return try fetch(db, unreadable)
             })
-        continuation.onTermination = { _ in observation.end() }
+        continuation.onTermination = { _ in
+            observation.end()
+            ended?()
+        }
         observation.start()
         return stream
     }

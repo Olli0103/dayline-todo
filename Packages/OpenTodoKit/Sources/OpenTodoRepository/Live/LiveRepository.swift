@@ -177,8 +177,9 @@ public actor LiveRepository: Repository {
     private nonisolated let countsFeed = SharedObservation<AccountList, OpenTaskCounts>()
     private nonisolated let completedCountsFeed = SharedObservation<AccountList, [ProjectID: Int]>()
     private nonisolated let inboxRowsFeed = SharedObservation<AccountList, [TaskItem]>()
-    /// Every window's outline reads all subtask rows (``TaskLists``): one query per commit
-    /// for all of them, not one per window (audit A-4).
+    /// Every window's outline reads all subtask rows (``TaskLists``): one observation for all
+    /// of them, not one per window (audit A-4). After a commit it reads only the children of
+    /// the parents the commit touched, and nothing for a commit that touched none (audit R6).
     private nonisolated let subtaskRowsFeed = SharedObservation<AccountList, [TaskItem]>()
     private nonisolated let projectRowsFeed = SharedObservation<ProjectID, [TaskItem]>()
     private nonisolated let groupedRowsFeed = SharedObservation<ProjectID, [SectionGroup]>()

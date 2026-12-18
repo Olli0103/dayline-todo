@@ -329,15 +329,50 @@ enum SQLiteQueries {
             """, arguments: [id.rawValue], includeDetails: includeDetails, unreadable: unreadable).sortedForList()
     }
 
-    /// Direct children in the parent's project, open and completed, not deleted
+    /// A subtask row (`t` is the tasks alias): a direct child in its parent's project, open
+    /// or completed, not deleted, of a parent that is not deleted
     /// (``LocalStore/subtasksSnapshot(of:)``). `IS` compares two NULL projects as equal.
+    private static let subtaskRow = """
+        t.parent_id IS NOT NULL AND t.id <> t.parent_id AND t.deleted_at IS NULL AND \(projectVisible)
+            AND EXISTS (
+                SELECT 1 FROM tasks parent
+                WHERE parent.id = t.parent_id AND parent.deleted_at IS NULL AND parent.project_id IS t.project_id)
+        """
+
+    /// Every subtask row, in list order.
     static func subtaskRows(_ db: Database, unreadable: UnreadableTasks? = nil) throws -> [TaskItem] {
-        try tasks(db, where: """
-            t.parent_id IS NOT NULL AND t.id <> t.parent_id AND t.deleted_at IS NULL AND \(projectVisible)
-                AND EXISTS (
-                    SELECT 1 FROM tasks parent
-                    WHERE parent.id = t.parent_id AND parent.deleted_at IS NULL AND parent.project_id IS t.project_id)
-            """, includeDetails: false, unreadable: unreadable).sortedForList()
+        try tasks(db, where: subtaskRow, includeDetails: false, unreadable: unreadable).sortedForList()
+    }
+
+    /// The subtask rows of only `parents`, in list order (audit R6, ``SubtaskRowsCache``):
+    /// each parent's children through the `tasks_by_parent` index. One JSON parameter holds
+    /// any number of parents.
+    static func subtaskRows(
+        _ db: Database, parents: Set<String>, unreadable: UnreadableTasks? = nil
+    ) throws -> [TaskItem] {
+        guard !parents.isEmpty else { return [] }
+        let ids = String(decoding: try JSONEncoder().encode(parents.sorted()), as: UTF8.self)
+        return try tasks(
+            db, where: "t.parent_id IN (SELECT value FROM json_each(?)) AND " + subtaskRow, arguments: [ids],
+            includeDetails: false, unreadable: unreadable
+        ).sortedForList()
+    }
+
+    /// The parent IDs of the tasks with `ids`, each with its tasks: for the subtask rows that
+    /// cannot be decoded, whose parent a row would name.
+    static func parentIDs(of ids: Set<String>, _ db: Database) throws -> [String: Set<String>] {
+        guard !ids.isEmpty else { return [:] }
+        let json = String(decoding: try JSONEncoder().encode(ids.sorted()), as: UTF8.self)
+        let rows = try Row.fetchCursor(
+            db, sql: "SELECT id, parent_id FROM tasks WHERE id IN (SELECT value FROM json_each(?))",
+            arguments: [json])
+        var result: [String: Set<String>] = [:]
+        while let row = try rows.next() {
+            let parent: String? = row[1]
+            guard let parent else { continue }
+            result[parent, default: []].insert(row[0])
+        }
+        return result
     }
 
     static func subtasks(_ db: Database, parentID: TaskID, unreadable: UnreadableTasks? = nil) throws -> [TaskItem] {
