@@ -5,13 +5,16 @@ import OpenTodoModel
 /// and every row's task in display order. The rows on screen, the selection (Select mode, the
 /// iPad's open task and its arrow keys), the focus given back after a task's detail, the
 /// scroll position and the list's animation all take this one order, so they never disagree
-/// about a row.
+/// about a row. On the Mac the list column and its window take it too: the rows, the list's
+/// selection, ← and →, the reveal of the selected row, the Task menu, Services, the
+/// inspector's task and the selection after a removal.
 ///
 /// ``TaskLists/todayOutline`` and ``TaskLists/upcomingOutline(showingWaiting:)`` work it out
 /// once per state of the list, of the window's open subtasks and of "Show tasks assigned to
 /// others", and hand the same value out until one of them changes. A screen pass used to
 /// work out every group's outline two or three times, Today with a new set of its IDs for
-/// each group (audit, "View work and identity").
+/// each group (audit, "View work and identity"); a pass of a Mac window nine or ten times,
+/// with both halves of every planned group (`MacDayListMeasurementTests`).
 public struct DayOutline<Group: Hashable> {
     /// One group of the list: a part of Today, a day of Upcoming or a planned group.
     public struct Section: Identifiable {
@@ -26,7 +29,11 @@ public struct DayOutline<Group: Hashable> {
 
     /// The groups in the list's order.
     public let sections: [Section]
-    /// Every row's task in display order: what Select mode takes.
+    /// Every group's rows one after the other, in display order: where the Mac's ← and →
+    /// look up the selected row (``Swift/Array/outlineKeyTarget(_:)``).
+    public let rows: [TaskTree.Row]
+    /// Every row's task in display order: what Select mode takes, and on the Mac the list's
+    /// selection, its window's Task menu and the selection after a removal.
     public let tasks: [TaskItem]
     /// The IDs of ``tasks``: the list's selection and keys on the iPad.
     public let taskIDs: [TaskID]
@@ -37,7 +44,8 @@ public struct DayOutline<Group: Hashable> {
 
     init(_ sections: [Section]) {
         self.sections = sections
-        tasks = sections.flatMap { $0.rows.map(\.task) }
+        rows = sections.flatMap(\.rows)
+        tasks = rows.map(\.task)
         taskIDs = tasks.map(\.id)
         rowIDs = taskIDs.map(\.rawValue)
         positions = Dictionary(
@@ -47,6 +55,17 @@ public struct DayOutline<Group: Hashable> {
     /// The rows of `group`; none for a group the list does not have.
     public func rows(of group: Group) -> [TaskTree.Row] {
         positions[group].map { sections[$0].rows } ?? []
+    }
+}
+
+extension Array where Element == TaskTree.Row {
+    /// What ← and → act on while `id` is the one selected row (audit F-6): its row, and its
+    /// parent task when these rows show the parent too, also in another group. `nil` when no
+    /// row shows `id`, so the key does nothing, as for a waiting task a planned group hides.
+    public func outlineKeyTarget(_ id: TaskID) -> (row: TaskTree.Row, parent: TaskID?)? {
+        guard let row = first(where: { $0.id == id }) else { return nil }
+        let parent = row.task.parentID.flatMap { parent in contains { $0.id == parent } ? parent : nil }
+        return (row, parent)
     }
 }
 
