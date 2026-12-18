@@ -38,7 +38,7 @@ struct LiveDuplicateCommandTests {
 
         await store.hold.arm()
         let first = Task { try await repository.perform(command) }
-        await store.hold.reached()
+        try await store.hold.reached()
         let second = Task { try await repository.perform(command) }
         // Both wait while the write is held: the second did not return early.
         try await waiters(2, of: "command-1", on: repository)
@@ -70,7 +70,7 @@ struct LiveDuplicateCommandTests {
 
         await store.hold.arm()
         let first = Task { try await repository.perform(command) }
-        await store.hold.reached()
+        try await store.hold.reached()
         let second = Task { try await repository.perform(command) }
         try await waiters(2, of: "command-1", on: repository)
         #expect(try await h.store.pendingOps(.command("command-1"), limit: nil).isEmpty)
@@ -96,7 +96,7 @@ struct LiveDuplicateCommandTests {
 
         await store.hold.arm()
         let first = Task { try await repository.perform(command) }
-        await store.hold.reached()
+        try await store.hold.reached()
         let second = Task { try await repository.perform(command) }
         try await waiters(2, of: "command-1", on: repository)
         first.cancel()
@@ -123,7 +123,7 @@ struct LiveDuplicateCommandTests {
 
         await store.hold.arm()
         let first = Task { try await repository.perform(command) }
-        await store.hold.reached()
+        try await store.hold.reached()
         let second = Task { try await repository.perform(command) }
         try await waiters(2, of: "command-1", on: repository)
         first.cancel()
@@ -174,7 +174,7 @@ struct LiveDuplicateCommandTests {
 
         await transport.hold.arm()
         let first = Task { try await repository.perform(command) }
-        await transport.hold.reached()
+        try await transport.hold.reached()
         let second = Task { try await repository.perform(command) }
         try await waiters(2, of: command.id, on: repository)
         h.server.update { $0.refuseOccurrences = (403, "forbidden") }
@@ -199,6 +199,41 @@ struct LiveDuplicateCommandTests {
         #expect(await repository.completingOccurrences.isEmpty)
     }
 
+    @Test("Duplicates share one series completion during a paged sync", arguments: StoreKind.allCases)
+    func duplicateWhilePaging(kind: StoreKind) async throws {
+        let h = try await Harness(kind)
+        let transport = HeldOccurrences(server: h.server)
+        let (repository, seen) = try await series(h, transport: transport)
+        var edited = seen
+        edited.notes = "Only the ferns"
+        try await repository.perform(try #require(Command.update(seen, to: edited)))
+        let command = Command.complete(edited, at: h.clock.now)
+
+        // The first page acknowledges the edit. The occurrence request must still
+        // wait for the other device's second field, even when a duplicate arrives.
+        h.server.write("series", "title", .string("New title"), ts: 10)
+        h.server.write("series", "title", .string("Final title"), ts: 11)
+        h.server.update { $0.pageSize = 1 }
+        await transport.syncHold.arm(skipping: 1)
+        let first = Task { try await repository.perform(command) }
+        try await transport.syncHold.reached()
+        let second = Task { try await repository.perform(command) }
+        try await waiters(2, of: command.id, on: repository)
+        #expect(h.server.task("series")?["description"] == .string("Only the ferns"))
+        #expect(try await h.task("series")?.title == "New title")
+        #expect(completionsSent(h) == 0)
+        h.server.update { $0.pageSize = 1_000 }
+        await transport.syncHold.release()
+
+        #expect(try await first.value == command.id)
+        #expect(try await second.value == command.id)
+        #expect(completionsSent(h) == 1)
+        #expect(try await h.task("series")?.title == "Final title")
+        #expect(try await h.task("series")?.due == .allDay(Self.today.adding(days: 7)))
+        _ = try await repository.undo(command.id)
+        await #expect(throws: CommandError.alreadyUndone(command.id)) { try await repository.undo(command.id) }
+    }
+
     @Test("A duplicate completion of a series is held before the series is read, and it is sent once")
     func seriesReservedBeforeFirstSuspension() async throws {
         let h = try await Harness(.inMemory)
@@ -209,7 +244,7 @@ struct LiveDuplicateCommandTests {
         // The first write of a series' completion reads which occurrence it completes.
         await store.hold.arm()
         let first = Task { try await repository.perform(command) }
-        await store.hold.reached()
+        try await store.hold.reached()
         let second = Task { try await repository.perform(command) }
         try await waiters(2, of: command.id, on: repository)
         #expect(completionsSent(h) == 0)
@@ -258,7 +293,7 @@ struct LiveDuplicateCommandTests {
         // The second write is the copy: the move runs as a structure change with its ID.
         await store.hold.arm(skipping: 1)
         let first = Task { try await repository.perform(move) }
-        await store.hold.reached()
+        try await store.hold.reached()
         let second = Task { try await repository.perform(move) }
         try await waiters(2, of: "move-1", on: repository)
         await store.hold.release()
@@ -284,7 +319,7 @@ struct LiveDuplicateCommandTests {
         // The first write looks for a receipt; the second is part of the Watch's run.
         await store.hold.arm(skipping: 1)
         let watch = Task { try await repository.performFromWatch(command) }
-        await store.hold.reached()
+        try await store.hold.reached()
         let phone = Task { try await repository.perform(command) }
         try await waiters(2, of: "watch-1", on: repository)
         // A second Watch delivery is asked to come again later, as before.

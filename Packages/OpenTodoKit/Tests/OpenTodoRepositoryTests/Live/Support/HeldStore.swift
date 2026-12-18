@@ -10,15 +10,14 @@ import OpenTodoPersistence
 actor Hold {
     private var isArmed = false
     private var skips = 0
-    private var hasArrival = false
-    private var watchers: [CheckedContinuation<Void, Never>] = []
+    private var arrival = AsyncStream<Void>.makeStream()
     private var held: CheckedContinuation<(any Error)?, Never>?
 
     /// Stops the next arrival after `skipping` others.
     func arm(skipping: Int = 0) {
         isArmed = true
         skips = skipping
-        hasArrival = false
+        arrival = AsyncStream<Void>.makeStream()
     }
 
     /// Waits here when armed, then throws the failure the test chose. A task that was
@@ -30,17 +29,16 @@ actor Hold {
             return
         }
         isArmed = false
-        hasArrival = true
-        for watcher in watchers { watcher.resume() }
-        watchers.removeAll()
+        arrival.continuation.finish()
         if let failure = await withCheckedContinuation({ held = $0 }) { throw failure }
         try Task.checkCancellation()
     }
 
-    /// Returns once something waits at the hold.
-    func reached() async {
-        guard !hasArrival else { return }
-        await withCheckedContinuation { watchers.append($0) }
+    /// A missing arrival must not keep the test alive past its time limit.
+    func reached() async throws {
+        var iterator = arrival.stream.makeAsyncIterator()
+        _ = await iterator.next()
+        try Task.checkCancellation()
     }
 
     /// Lets the waiting arrival go on, or fail with `failure`.
@@ -183,8 +181,10 @@ final class HeldStore: LocalStore {
 struct HeldOccurrences: HTTPTransport {
     let server: FakeServer
     let hold = Hold()
+    let syncHold = Hold()
 
     func send(_ request: HTTPRequest) async throws -> HTTPResponse {
+        if request.url.path == "/api/v1/sync" { try await syncHold.pass() }
         if request.method == .post, request.url.path.contains("/occurrences/") { try await hold.pass() }
         return try await server.send(request)
     }
