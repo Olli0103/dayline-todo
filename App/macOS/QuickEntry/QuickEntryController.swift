@@ -59,6 +59,8 @@ import SwiftUI
 ///   display is disconnected or the Dock moves, it moves back inside a visible frame; when
 ///   it is opened again from another screen, it moves there. Only its frame changes: what
 ///   was typed, the focus and the field's undo stay.
+/// - **⌘Z** undoes the typing in the panel's text first, while there is typing to undo
+///   (``QuickEntryPanel``); with none, Edit › Undo acts as everywhere else.
 @MainActor
 final class QuickEntryController {
     static let shared = QuickEntryController()
@@ -305,7 +307,7 @@ final class QuickEntryController {
     }
 
     private func makePanel() -> NSPanel {
-        let panel = NSPanel(
+        let panel = QuickEntryPanel(
             contentRect: NSRect(x: 0, y: 0, width: QuickEntryView.width, height: 160),
             styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel],
             backing: .buffered,
@@ -412,6 +414,48 @@ final class QuickEntryController {
         let session = QuickEntrySession(repository: repository, draftStore: draftStore(), undoHandoff: undoHandoff)
         self.session = session
         return session
+    }
+}
+
+/// Quick Entry's panel, where ⌘Z and ⇧⌘Z undo and redo the typing first (U4): while the
+/// text that has the keyboard (the title) has typing to undo or redo, the keys act on it,
+/// as in any text field. Edit › Undo could otherwise choose a window's newer task change
+/// (``MacUndoMenu``), which is not in sight while the user types here. Without typing to
+/// undo, the keys go on to Edit › Undo as before.
+final class QuickEntryPanel: NSPanel {
+    /// What a key equivalent does to the typing.
+    enum TypingUndo: Equatable {
+        case undo
+        case redo
+
+        /// The action Edit › Undo and Redo send along the responder chain.
+        var selector: Selector {
+            switch self {
+            case .undo: Selector(("undo:"))
+            case .redo: Selector(("redo:"))
+            }
+        }
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let action = Self.typingUndo(for: event), let text = firstResponder as? NSTextView, text.allowsUndo,
+            let manager = text.undoManager, action == .undo ? manager.canUndo : manager.canRedo,
+            text.tryToPerform(action.selector, with: self)
+        {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// ⌘Z undoes, ⇧⌘Z redoes; any other key or modifier is not about the typing.
+    static func typingUndo(for event: NSEvent) -> TypingUndo? {
+        guard event.type == .keyDown, event.charactersIgnoringModifiers?.lowercased() == "z" else { return nil }
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        switch modifiers {
+        case .command: return .undo
+        case [.command, .shift]: return .redo
+        default: return nil
+        }
     }
 }
 

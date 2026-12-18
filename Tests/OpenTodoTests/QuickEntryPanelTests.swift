@@ -7,7 +7,7 @@ import Testing
 @testable import OpenTodo
 
 /// The Quick Entry panel after ⌘H, while the account's database is still opening, on small
-/// and changing screens, and with Return. Each test has its own controller and panel.
+/// and changing screens, and with ⌘Z and Return. Each test has its own controller and panel.
 /// Invented data only.
 @MainActor
 @Suite(.serialized)
@@ -181,7 +181,7 @@ struct QuickEntryPanelTests {
         #expect(model.title == "Half a thought")
     }
 
-    // MARK: - Return (U4)
+    // MARK: - Return and ⌘Z (U4)
 
     /// Return reaches both the title and Add: the task is saved once, handed to a window's
     /// undo once, and the panel closes.
@@ -208,6 +208,57 @@ struct QuickEntryPanelTests {
         #expect(await eventually { controller.panel?.isVisible == false }, "Saving closes the panel")
     }
 
+    /// ⌘Z and ⇧⌘Z undo and redo the typing in the panel's text while there is typing to undo;
+    /// without, they go on to Edit › Undo (the panel doesn't take them).
+    @Test func commandZUndoesTheTypingFirst() throws {
+        let panel = QuickEntryPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: [.titled, .nonactivatingPanel],
+            backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 100))
+        text.allowsUndo = true
+        panel.contentView = text
+        try #require(panel.makeFirstResponder(text))
+        #expect(!panel.performKeyEquivalent(with: try Self.key("z", [.command], in: panel)), "Nothing typed yet")
+
+        text.insertText("Buy stamps", replacementRange: NSRange(location: NSNotFound, length: 0))
+        text.breakUndoCoalescing()
+        try #require(text.string == "Buy stamps")
+
+        #expect(panel.performKeyEquivalent(with: try Self.key("z", [.command], in: panel)))
+        #expect(text.string.isEmpty)
+        #expect(panel.performKeyEquivalent(with: try Self.key("Z", [.command, .shift], in: panel)))
+        #expect(text.string == "Buy stamps")
+    }
+
+    @Test(arguments: [
+        UndoKey("z", .command, .undo),
+        UndoKey("Z", [.command, .shift], .redo),
+        UndoKey("z", [.command, .capsLock], .undo),
+        UndoKey("z", [.command, .option], nil),
+        UndoKey("z", [.command, .control], nil),
+        UndoKey("z", [], nil),
+        UndoKey("y", .command, nil),
+    ])
+    func typingUndoKeys(_ key: UndoKey) throws {
+        #expect(QuickEntryPanel.typingUndo(for: try Self.key(key.characters, key.modifiers, in: nil)) == key.expected)
+    }
+
+    /// A key equivalent and what it does to the typing.
+    struct UndoKey: Sendable, CustomTestStringConvertible {
+        let characters: String
+        let modifiers: NSEvent.ModifierFlags
+        let expected: QuickEntryPanel.TypingUndo?
+
+        init(_ characters: String, _ modifiers: NSEvent.ModifierFlags, _ expected: QuickEntryPanel.TypingUndo?) {
+            self.characters = characters
+            self.modifiers = modifiers
+            self.expected = expected
+        }
+
+        var testDescription: String { "\(characters) with modifiers \(modifiers.rawValue)" }
+    }
+
     // MARK: - Helpers
 
     private static let longTitle = String(
@@ -226,6 +277,16 @@ struct QuickEntryPanelTests {
             return QuickEntryScreen(frame: frame, visibleFrame: visible)
         }
         return (screen(at: real.minY + 320), screen(at: real.minY + 20))
+    }
+
+    private static func key(
+        _ characters: String, _ modifiers: NSEvent.ModifierFlags, in window: NSWindow?
+    ) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: window?.windowNumber ?? 0, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: 6))
     }
 
     /// For what the panel's views and AppKit do after this test suspends.
