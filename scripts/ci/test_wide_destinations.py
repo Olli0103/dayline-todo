@@ -24,20 +24,35 @@ WIDE = [suite + "/" + method for suite in load_groups()["wide"] for method in RE
 
 
 class DeviceRunTests(unittest.TestCase):
-    def run_group(self, group, reports, destination="platform=iOS Simulator,id=phone"):
+    def run_group(self, group, reports, destination="platform=iOS Simulator,id=phone", keyboard_fails=False):
         """Runs run-apple-tests.sh for `group` with fake tools. `reports` maps a result
         bundle's label to the cases that passed in it."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+            (root / "builds").touch()
             cases = []
             for label, passed in reports.items():
                 (root / label).write_text(json.dumps(report(passed)))
                 cases.append(f'    xcresulttool*test-{label}.xcresult) cat "$RESULTS/{label}" ;;')
             for tool, command in {
-                "xcodebuild": 'echo "$*" >> "$RESULTS/builds"',
+                "xcode-select": "echo /mock/Contents/Developer",
+                "keyboard": """
+echo "keyboard $2" >> "$RESULTS/calls"
+if [ "$KEYBOARD_FAILS" = 1 ]; then exit 1; fi
+touch "$3/ready"
+exec sleep 60""",
+                "xcodebuild": """
+echo "$*" >> "$RESULTS/builds"
+if [ -n "$TEST_RUNNER_DAYLINE_KEYBOARD" ]; then
+    test -f "$TEST_RUNNER_DAYLINE_KEYBOARD/ready" || exit 3
+    echo "keyboard active $*" >> "$RESULTS/calls"
+fi""",
                 "xcrun": """
 echo "$*" >> "$RESULTS/calls"
 case "$*" in
+    "--sdk macosx clang "*)
+        for arg do output=$arg; done
+        cp "$RESULTS/keyboard" "$output" ;;
     "simctl create "*) echo owned-device ;;
 %s
     "simctl shutdown phone"|"simctl bootstatus owned-device -b"|"simctl delete owned-device") ;;
@@ -49,11 +64,18 @@ esac""" % "\n".join(cases),
                 script.chmod(0o755)
             env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], GROUP=group,
                        DERIVED_DATA=directory, RESULTS=directory, GITHUB_STEP_SUMMARY=str(root / "summary"),
-                       DESTINATION=destination)
+                       DESTINATION=destination, KEYBOARD_FAILS=str(int(keyboard_fails)))
             run = subprocess.run(["bash", "scripts/ci/run-apple-tests.sh"], env=env,
                                  capture_output=True, text=True)
             builds = (root / "builds").read_text().splitlines()
             calls = (root / "calls").read_text().splitlines()
+            active = [call for call in calls if call.startswith("keyboard active ")]
+            if group in ("wide", "small-ipad") and not keyboard_fails:
+                self.assertEqual(calls.count("keyboard owned-device"), 1, run.stderr)
+                self.assertEqual(len(active), 1, run.stderr)
+                self.assertIn("id=owned-device", active[0])
+            else:
+                self.assertFalse(active)
             return run, builds, calls
 
     def assert_fresh_device(self, calls, device_type):
@@ -74,6 +96,13 @@ esac""" % "\n".join(cases),
             self.assertIn("platform=iOS Simulator,id=" + device, args)
         self.assert_fresh_device(calls, "iPad-Pro-13-inch-M5-12GB")
         return run
+
+    def test_keyboard_start_failure_stops_ipad_and_deletes_device(self):
+        run, builds, calls = self.run_group("small-ipad", {}, keyboard_fails=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("iPad keyboard failed to start", run.stderr)
+        self.assertEqual(builds, [])
+        self.assert_fresh_device(calls, "iPad-mini-A17-Pro")
 
     def test_both_devices_pass(self):
         run = self.run_wide(False)

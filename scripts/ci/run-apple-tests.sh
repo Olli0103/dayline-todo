@@ -13,7 +13,11 @@ run_partition() {
     read -r -a expected <<< "$(python3 scripts/ci/partition.py "$label" required)"
     bundle="$RESULTS/test-$label.xcresult"
     echo "Testing $label on $destination"
-    xcodebuild -project OpenTodo.xcodeproj test-without-building \
+    local -a runner=(xcodebuild)
+    if [[ $label == ipad || $label == small-ipad ]]; then
+        runner=(bash scripts/ci/ipad-keyboard.sh "${destination##*id=}" xcodebuild)
+    fi
+    "${runner[@]}" -project OpenTodo.xcodeproj test-without-building \
         -scheme "$scheme" -destination "$destination" \
         -parallel-testing-enabled NO "${filters[@]}" \
         -test-timeouts-enabled YES -collect-test-diagnostics never \

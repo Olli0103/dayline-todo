@@ -235,7 +235,7 @@ final class WideSidebarUITests: XCTestCase {
             (title.value as? String) == "Pay the electricity bill"
                 && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
         }
-        app.typeKey(.downArrow, modifierFlags: [])
+        try press(.down, in: app)
         waitUntil("The list has the keyboard: the next task opens", in: app) {
             title.exists && (title.value as? String)?.contains("passport") == true
         }
@@ -249,15 +249,15 @@ final class WideSidebarUITests: XCTestCase {
             (title.value as? String)?.contains("zz") == true
                 && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
         }
-        app.typeKey(.upArrow, modifierFlags: [])
+        try press(.up, in: app)
         waitUntil("The list has the keyboard: the task above opens", in: app) {
             title.exists && (title.value as? String)?.contains("electricity") == true
         }
     }
 
     /// Esc in the list closes the open task, as Close Task does: Esc in the title gives the
-    /// keyboard back to the list, a second Esc closes the task. The simulator doesn't send
-    /// the Esc key, so this presses ⌘., Esc on the Magic Keyboard;
+    /// keyboard back to the list, a second Esc closes the task.
+    /// The title uses ⌘. because XCTest cannot send Escape to the text field;
     /// `ShellCommandsTests.escapeInTheList` covers the command behind both.
     @MainActor
     func testEscapeInTheListClosesTheOpenTask() throws {
@@ -279,7 +279,7 @@ final class WideSidebarUITests: XCTestCase {
         waitUntil("The list has the keyboard again", in: app) {
             title.exists && (title.value(forKey: "hasKeyboardFocus") as? Bool) != true
         }
-        typeShortcut(".", modifierFlags: .command, in: app)
+        try press(.escape, in: app)
         waitUntil("The detail closes", in: app) { !title.exists }
         XCTAssertTrue(row.exists, "Today stays")
     }
@@ -307,21 +307,21 @@ final class WideSidebarUITests: XCTestCase {
         let labels = element("wide-group-labels", in: app)
         let errands = element("wide-sidebar-label-fixture-en-label-errands", in: app)
         XCTAssertFalse(errands.exists)
-        app.typeKey(.downArrow, modifierFlags: [])
+        try press(.down, in: app)
         waitUntil("The down arrow stops on the closed Labels heading", in: app) {
             labels.isSelected && labels.isEnabled && (labels.value as? String) == "Collapsed"
         }
         XCTAssertTrue(app.navigationBars["Projects"].exists, "The shown list stays")
-        app.typeKey(.rightArrow, modifierFlags: [])
+        try press(.right, in: app)
         waitUntil("The right arrow opens the labels", in: app) { errands.exists }
-        app.typeKey(.leftArrow, modifierFlags: [])
+        try press(.left, in: app)
         XCTAssertTrue(errands.waitForNonExistence(timeout: 5), "The left arrow closes them")
-        app.typeKey(" ", modifierFlags: [])
+        try press(.space, in: app)
         waitUntil("The space bar opens them again", in: app) { errands.exists }
 
-        app.typeKey(.upArrow, modifierFlags: [])
+        try press(.up, in: app)
         waitUntil("The up arrow goes back to Projects", in: app) { projects.isSelected && !labels.isSelected }
-        app.typeKey(.rightArrow, modifierFlags: [])
+        try press(.right, in: app)
         waitUntil("The right arrow opens the projects", in: app) { home.exists }
     }
 
@@ -590,6 +590,30 @@ final class WideSidebarUITests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private enum ListKey: String {
+        case up, down, left, right, space, escape
+    }
+
+    /// The CI helper keeps a simulator keyboard connected across list navigation.
+    /// Local runs from Xcode still use XCTest. Never repeat a key on a timeout.
+    @MainActor
+    private func press(_ key: ListKey, in app: XCUIApplication) throws {
+        if let folder = ProcessInfo.processInfo.environment["DAYLINE_KEYBOARD"] {
+            let path = URL(fileURLWithPath: folder).appendingPathComponent("key")
+            try key.rawValue.write(to: path, atomically: true, encoding: .utf8)
+            waitUntil("Simulator delivered \(key)", in: app) { !FileManager.default.fileExists(atPath: path.path) }
+            return
+        }
+        switch key {
+        case .down: app.typeKey(.downArrow, modifierFlags: [])
+        case .up: app.typeKey(.upArrow, modifierFlags: [])
+        case .left: app.typeKey(.leftArrow, modifierFlags: [])
+        case .right: app.typeKey(.rightArrow, modifierFlags: [])
+        case .space: app.typeKey(" ", modifierFlags: [])
+        case .escape: typeShortcut(".", modifierFlags: .command, in: app)
+        }
+    }
 
     /// Launches on the fixtures and skips the test unless the regular-width layout shows.
     @MainActor
