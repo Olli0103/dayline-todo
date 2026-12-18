@@ -6,7 +6,7 @@ import OpenTodoPersistence
 import Testing
 @testable import OpenTodoRepository
 
-#if canImport(Darwin)
+#if os(macOS)
 import Darwin
 #endif
 
@@ -234,10 +234,9 @@ struct UndoRetentionMeasurementTests {
         return text
     }
 
-    /// The process's physical footprint (`ri_phys_footprint`), the figure Xcode's memory
-    /// gauge shows; `nil` where it cannot be read.
+    /// Only macOS exposes proc_pid_rusage. Every platform still checks undo and text retention.
     private static func footprint() -> UInt64? {
-        #if canImport(Darwin)
+        #if os(macOS)
         var info = rusage_info_v4()
         let result = withUnsafeMutablePointer(to: &info) { pointer in
             pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
