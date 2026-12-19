@@ -1,11 +1,11 @@
 {
   "navigation": [
-    "AccessibilityAuditTests", "CompletedTests", "FocusRestorationTests", "LaunchTests",
+    "AccessibilityAuditTests", "FocusRestorationTests", "LaunchTests",
     "ManualOrderTests", "OnboardingTests", "PerformanceTests", "RowActionsTests",
     "SettingsTests", "HelpUITests", "StatusSurfacesUITests"
   ],
   "editing": [
-    "PhoneShellUITests", "ProjectsTests", "ProjectOverviewUITests", "ProjectSectionCaptureUITests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
+    "CompletedTests", "PhoneShellUITests", "ProjectsTests", "ProjectOverviewUITests", "ProjectSectionCaptureUITests", "QuickAddTests", "RepeatingTaskTests", "SignInFlowTests"
   ],
   "wide": ["WideSidebarUITests", "WideAccessibilityAuditTests"],
   "release": ["ReleaseBuildTests"],

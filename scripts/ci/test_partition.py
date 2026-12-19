@@ -48,7 +48,7 @@ class PartitionTests(unittest.TestCase):
             self.assertIn("OpenTodoUITests/MacProjectSectionCaptureUITests", selectors("Mac", [suite]))
 
     def test_focus_and_permissions_are_required(self):
-        self.assertIn("OpenTodoUITests/CompletedTests", partition("navigation")[1])
+        self.assertIn("OpenTodoUITests/CompletedTests", partition("editing")[1])
         for area in ("CompletedTests", "TaskTreesTests", "ProjectsTests"):
             self.assertIn("OpenTodoUITests/MacFocusTests", selectors("Mac", [area]))
         self.assertIn("OpenTodoUITests/PhoneShellUITests", partition("editing")[1])

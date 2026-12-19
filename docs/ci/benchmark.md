@@ -9,7 +9,7 @@ The [December baseline](baseline-20261214.csv) covers 12 selected PR runs on sev
 | Mac and Watch | SwiftPM, Mac app tests and UI, macOS Design Lab, Watch build, tests and English and German snapshots |
 | iOS builds and snapshots | iOS simulator and Design Lab builds, design system, app snapshots in English and German, then the Release build's UI run on a fresh iPhone 17e |
 | iPhone (navigation) | Navigation, settings, row actions and status, then wide iPhone |
-| iPhone (editing) | Editing, projects, Quick Add, repeats and sign-in flow, then isolated Inbox drag and accent persistence runs on the same build |
+| iPhone (editing) | Editing, completed tasks, projects, Quick Add, repeats and sign-in flow, then isolated Inbox drag and accent persistence runs on the same build |
 | iPhone (remaining) | App unit tests and the complement of the other UI filters, including future suites, then the largest text size cases on a fresh iPhone 17e |
 | iPad (Pro and mini) | One UI test build for both devices, one fresh simulator at a time. Mini still runs if Pro fails a test. |
 
