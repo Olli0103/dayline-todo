@@ -110,7 +110,7 @@ struct MacTaskListColumn: View {
                             proxy.scrollTo(id)
                         }
                     }
-                    .onChange(of: visibleRows.map(\.id)) { _, rows in
+                    .onChange(of: visibleRowIDs) { _, rows in
                         guard let id = rowReveal.rowsChanged(rows, selection: selection) else { return }
                         // After the list has its new rows.
                         Task {
@@ -722,7 +722,7 @@ struct MacTaskListColumn: View {
         // A completed row, its circle filled and its title struck through from the tap (TaskRow),
         // animates out once the completion is stored (issue #36); with Reduce Motion the list
         // doesn't animate.
-        .animation(reduceMotion ? nil : .default, value: visibleRows.map(\.id))
+        .animation(reduceMotion ? nil : .default, value: visibleRowIDs)
         .focused(focus, equals: .list)
         .contextMenu(forSelectionType: TaskID.self) { ids in
             // The Task menu's actions, in the order of the iPhone's swipe actions
@@ -988,28 +988,34 @@ struct MacTaskListColumn: View {
     ) -> some DynamicViewContent {
         ForEach(outline) { entry in
             let task = entry.task
-            TaskOutlineRow(entry: entry, tree: lists.tree) {
-                let project = task.projectID.flatMap { lists.projects.project($0) }
-                MacTaskRow(
-                    task: task,
-                    projectName: project?.name,
-                    projectColor: project?.color,
-                    labelNames: lists.labels.names(for: task),
-                    assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
-                    assigneeAvatar: lists.team.rowAvatar(of: task),
-                    context: entry.depth == 0 || context.project != nil ? context : .standard,
-                    isSelected: selection.contains(task.id),
-                    isCompletionEnabled: !isReadOnly(task),
-                    onToggleCompletion: { actions.toggleCompletion(task) },
-                    onRetrySync: actions.retrySync,
-                    commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
-                    onOpen: { actions.editTitle(task.id) }
-                )
+            // Keep one list row per task. The ordering modifiers branch on the task's
+            // permissions. Exposing those branches to List makes it build offscreen rows
+            // to count them when opening a large day in Upcoming.
+            HStack(spacing: 0) {
+                TaskOutlineRow(entry: entry, tree: lists.tree) {
+                    let project = task.projectID.flatMap { lists.projects.project($0) }
+                    MacTaskRow(
+                        task: task,
+                        projectName: project?.name,
+                        projectColor: project?.color,
+                        labelNames: lists.labels.names(for: task),
+                        assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
+                        assigneeAvatar: lists.team.rowAvatar(of: task),
+                        context: entry.depth == 0 || context.project != nil ? context : .standard,
+                        isSelected: selection.contains(task.id),
+                        isCompletionEnabled: !isReadOnly(task),
+                        onToggleCompletion: { actions.toggleCompletion(task) },
+                        onRetrySync: actions.retrySync,
+                        commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
+                        onOpen: { actions.editTitle(task.id) }
+                    )
+                }
+                .macOrdering(
+                    task, lists: lists, dayOrder: drops.dayOrder,
+                    list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops),
+                    dragged: { lists.dragged(with: task, selection: selection, in: visibleRows) })
             }
             .tag(task.id)
-            .macOrdering(task, lists: lists, dayOrder: drops.dayOrder,
-                list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops),
-                dragged: { lists.dragged(with: task, selection: selection, in: visibleRows) })
         }
     }
 
@@ -1074,6 +1080,19 @@ struct MacTaskListColumn: View {
     /// window so that its Task menu takes the rows the list shows
     /// (``MacShownTasks/upcomingWaiting``).
     private var showsWaiting: Set<SectorPlan.Group> { shownTasks.upcomingWaiting }
+
+    /// Reuse the day outline's ordered IDs for both row reveal and list animation.
+    /// Search replaces the list even when the sidebar still selects a day.
+    private var visibleRowIDs: [TaskID] {
+        if !isSearching {
+            switch item {
+            case .today: return lists.todayOutline.taskIDs
+            case .upcoming: return lists.upcomingOutline(showingWaiting: showsWaiting).taskIDs
+            default: break
+            }
+        }
+        return visibleRows.map(\.id)
+    }
 
     /// The rows this column shows, in display order: Today's and Upcoming's from the
     /// window's outline, as the rows and the window (``MacShell``) take them.

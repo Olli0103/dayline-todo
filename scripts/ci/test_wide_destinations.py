@@ -25,12 +25,13 @@ WIDE = [suite + "/" + method for suite in load_groups()["wide"] for method in RE
 
 class DeviceRunTests(unittest.TestCase):
     def run_group(self, group, reports, destination="platform=iOS Simulator,id=phone", keyboard_fails=False,
-                  runner="shared"):
+                  runner="shared", job=""):
         """Runs run-apple-tests.sh for `group` with fake tools. `reports` maps a result
         bundle's label to the cases that passed in it."""
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "builds").touch()
+            (root / "calls").touch()
             cases = []
             for label, passed in reports.items():
                 (root / label).write_text(json.dumps(report(passed)))
@@ -65,13 +66,15 @@ esac""" % "\n".join(cases),
                 script.chmod(0o755)
             env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"], GROUP=group,
                        DERIVED_DATA=directory, RESULTS=directory, GITHUB_STEP_SUMMARY=str(root / "summary"),
-                       DESTINATION=destination, RUNNER_NAME=runner, KEYBOARD_FAILS=str(int(keyboard_fails)))
+                       DESTINATION=destination, RUNNER_NAME=runner, GITHUB_JOB=job,
+                       DAYLINE_IPAD_JOB="ipad" if job else "", KEYBOARD_FAILS=str(int(keyboard_fails)))
             run = subprocess.run(["bash", "scripts/ci/run-apple-tests.sh"], env=env,
                                  capture_output=True, text=True)
             builds = (root / "builds").read_text().splitlines()
             calls = (root / "calls").read_text().splitlines()
             active = [call for call in calls if call.startswith("keyboard active ")]
-            if group in ("wide", "small-ipad") and not keyboard_fails and runner != "dayline-mini":
+            if (job != "iphone" and group in ("wide", "ipad", "small-ipad")
+                    and not keyboard_fails and runner != "dayline-mini"):
                 self.assertEqual(calls.count("keyboard owned-device"), 1, run.stderr)
                 self.assertEqual(len(active), 1, run.stderr)
                 self.assertIn("id=owned-device", active[0])
@@ -118,6 +121,31 @@ esac""" % "\n".join(cases),
                 run, _, _ = self.run_group(group, reports, runner="dayline-mini")
                 self.assertNotEqual(run.returncode, 0)
                 self.assertIn("No passing cases for " + PAD_FLOWS[0], run.stderr)
+
+    def test_public_phone_leaves_tablets_to_the_ipad_job(self):
+        run, builds, calls = self.run_group("wide", {"wide": WIDE}, job="iphone")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(len(builds), 1)
+        self.assertFalse(any("simctl" in c for c in calls))
+        run, builds, calls = self.run_group("small-ipad", {}, job="iphone")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual((builds, calls), ([], []))
+
+    def test_public_tablets_require_separate_results_even_without_a_phone(self):
+        for group in ("ipad", "small-ipad"):
+            with self.subTest(group=group):
+                cases = WIDE + list(PAD_FLOWS)
+                run, builds, calls = self.run_group(group, {group: cases}, destination="", job="ipad")
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(len(builds), 1)
+                self.assertIn("test-without-building", builds[0])
+                self.assertIn("id=owned-device", builds[0])
+                self.assertNotIn("simctl shutdown phone", calls)
+                self.assertEqual(calls[-1], "simctl delete owned-device")
+                run, _, calls = self.run_group(group, {group: WIDE}, destination="", job="ipad")
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("No passing cases for " + PAD_FLOWS[0], run.stderr)
+                self.assertEqual(calls[-1], "simctl delete owned-device")
 
     def test_both_devices_pass(self):
         run = self.run_wide(False)

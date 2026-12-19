@@ -198,12 +198,7 @@ final class WideAccessibilityAuditTests: XCTestCase {
     private func launchWithSidebar(in language: AuditLanguage) throws -> XCUIApplication? {
         guard let app = launchForAudit(in: language) else { return nil }
         let sidebarRow = auditElement("wide-sidebar-today", in: app)
-        if !sidebarRow.waitForExistence(timeout: 3) {
-            XCUIDevice.shared.orientation = .landscapeLeft
-        }
-        guard sidebarRow.waitForExistence(timeout: 5) else {
-            throw XCTSkip("The regular-width layout is not on screen (compact width)")
-        }
+        try requireWideSidebar(sidebarRow)
         return app
     }
 }
