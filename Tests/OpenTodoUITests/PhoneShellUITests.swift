@@ -72,13 +72,13 @@ final class PhoneShellUITests: XCTestCase {
         rows[0].press(forDuration: 1.2)
         let menuItem = NSPredicate(format: "identifier == %@ OR label == %@", "batch-select", "Select")
         let select = app.buttons.matching(menuItem).firstMatch
-        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        XCTAssertTrue(select.waitForPresence(timeout: 5))
         select.tap()
 
         let done = app.buttons["batch-done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 5), "Select opens the batch toolbar")
         for row in rows.dropFirst() {
-            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            XCTAssertTrue(row.waitForPresence(timeout: 5))
             row.tap()
         }
         XCTAssertEqual(app.staticTexts["batch-selection-count"].label, "3 selected")
@@ -108,7 +108,7 @@ final class PhoneShellUITests: XCTestCase {
         row.press(forDuration: 1.2)
         let menuItem = NSPredicate(format: "identifier == %@ OR label == %@", "batch-select", "Select")
         let select = app.buttons.matching(menuItem).firstMatch
-        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        XCTAssertTrue(select.waitForPresence(timeout: 5))
         select.tap()
         let done = app.buttons["batch-done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 5), "Select opens the batch toolbar")
@@ -132,11 +132,11 @@ final class PhoneShellUITests: XCTestCase {
         let row = element("task-row-fixture-en-buy-milk", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         let more = app.buttons["list-more-menu"].firstMatch
-        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        XCTAssertTrue(more.waitForPresence(timeout: 5))
         more.tap()
         let menuItem = NSPredicate(format: "identifier == %@ OR label == %@", "list-select", "Select")
         let select = app.buttons.matching(menuItem).firstMatch
-        XCTAssertTrue(select.waitForExistence(timeout: 5))
+        XCTAssertTrue(select.waitForPresence(timeout: 5))
         select.tap()
 
         let done = app.buttons["batch-done"].firstMatch
@@ -251,12 +251,12 @@ final class PhoneShellUITests: XCTestCase {
     func testAccountButtonOpensSettings() {
         let app = launch()
         let account = app.buttons["account-button"].firstMatch
-        XCTAssertTrue(account.waitForExistence(timeout: 10), "Today has the account button")
+        XCTAssertTrue(account.waitForPresence(timeout: 10), "Today has the account button")
         account.tap()
 
         // Sign Out is at the bottom of Account & Server (design review S-2).
         let accountPage = app.buttons["settings-page-account"].firstMatch
-        XCTAssertTrue(accountPage.waitForExistence(timeout: 5), "Settings opens as a sheet")
+        XCTAssertTrue(accountPage.waitForPresence(timeout: 5), "Settings opens as a sheet")
         accountPage.tap()
         let signOut = app.buttons["settings-sign-out"].firstMatch
         XCTAssertTrue(signOut.waitForExistence(timeout: 5), "Account & Server has Sign Out")
@@ -297,14 +297,14 @@ final class PhoneShellUITests: XCTestCase {
         let app = launch()
         selectTab("Projects", in: app)
         let home = element("project-row-fixture-en-project-home", in: app)
-        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(home.waitForPresence(timeout: 10))
         home.tap()
 
         let toggle = element("subtasks-toggle-fixture-en-long-title", in: app)
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        XCTAssertTrue(toggle.waitForPresence(timeout: 5))
         toggle.tap()
         let boxes = element("task-row-fixture-en-label-boxes", in: app)
-        XCTAssertTrue(boxes.waitForExistence(timeout: 5))
+        XCTAssertTrue(boxes.waitForPresence(timeout: 5))
         boxes.tap()
         let title = element("task-title-field", in: app)
         XCTAssertTrue(title.waitForExistence(timeout: 5))
@@ -398,7 +398,7 @@ final class PhoneShellUITests: XCTestCase {
         let app = launch()
         selectTab("Inbox", in: app)
         let row = element("task-row-fixture-en-buy-milk", in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.waitForPresence(timeout: 10))
         row.tap()
 
         let title = element("task-title-field", in: app)
@@ -415,7 +415,7 @@ final class PhoneShellUITests: XCTestCase {
 
         // The accessory is off on the detail; Undo is in its toolbar.
         let undo = app.buttons["undo-button"]
-        XCTAssertTrue(undo.waitForExistence(timeout: 5), "The edit was saved and can be undone")
+        XCTAssertTrue(undo.waitForPresence(timeout: 5), "The edit was saved and can be undone")
 
         undo.tap()
         waitForValue("Buy milk", of: title, "Undo restores the title")

@@ -119,7 +119,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(wait(forSelected: original))
         for name in ["color", "compact"] {
             let option = app.buttons["settings-sidebar-\(name)"].firstMatch
-            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            XCTAssertTrue(option.waitForPresence(timeout: 5))
             option.tap()
             XCTAssertTrue(wait(forSelected: option))
             XCTAssertFalse(original.isSelected)
@@ -166,7 +166,7 @@ final class SettingsTests: XCTestCase {
             // Swipe actions can drop the identifier.
             schedule = relaunched.buttons["Schedule"].firstMatch
         }
-        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertTrue(schedule.waitForPresence(timeout: 5))
         schedule.tap()
         // "Never two for one day": on a Saturday Tomorrow already names Sunday, and on a
         // Sunday Today does, so the picker leaves Weekend out then (issues #388, #406;
@@ -283,7 +283,7 @@ final class SettingsTests: XCTestCase {
         let version = element("settings-app-version", in: app)
         XCTAssertTrue(version.waitForExistence(timeout: 5))
         for _ in 0..<3 where !support.isHittable { version.swipeUp() }
-        XCTAssertTrue(support.waitForExistence(timeout: 2))
+        XCTAssertTrue(support.waitForPresence(timeout: 2))
         support.tap()
         let done = app.buttons["support-dayline-done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 5))
@@ -303,7 +303,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertTrue(version.waitForExistence(timeout: 5))
         let licence = app.buttons["settings-licence-GRDB.swift"].firstMatch
         for _ in 0..<3 where !licence.exists { version.swipeUp() }
-        XCTAssertTrue(licence.waitForExistence(timeout: 2), "About lists GRDB.swift")
+        XCTAssertTrue(licence.waitForPresence(timeout: 2), "About lists GRDB.swift")
         licence.tap()
         let text = element("settings-licence-text", in: app)
         XCTAssertTrue(text.waitForExistence(timeout: 5), "The row opens the notice")
@@ -337,7 +337,7 @@ final class SettingsTests: XCTestCase {
     @MainActor
     private func openSettings(in app: XCUIApplication) {
         let account = app.buttons["account-button"].firstMatch
-        XCTAssertTrue(account.waitForExistence(timeout: 10), "The root screen has the account button")
+        XCTAssertTrue(account.waitForPresence(timeout: 10), "The root screen has the account button")
         account.tap()
         XCTAssertTrue(app.buttons["settings-close"].firstMatch.waitForExistence(timeout: 5), "Settings opens")
     }
@@ -510,7 +510,7 @@ final class MacSettingsTests: XCTestCase {
             "The Privacy page links the policy")
         app.toolbars.buttons["About"].click()
         let licence = app.buttons["settings-licence-GRDB.swift"].firstMatch
-        XCTAssertTrue(licence.waitForExistence(timeout: 5), "About lists GRDB.swift")
+        XCTAssertTrue(licence.waitForPresence(timeout: 5), "About lists GRDB.swift")
         licence.click()
         XCTAssertTrue(
             app.descendants(matching: .any)["settings-licence-text"].firstMatch.waitForExistence(timeout: 5),
