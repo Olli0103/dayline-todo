@@ -29,14 +29,26 @@ final class AccessibilityVisualAuditTests: XCTestCase {
         try auditTodayAndInbox(in: .german, for: Self.text)
     }
 
+    // A slow simulator can still be inspecting Projects when the combined test times out.
+    // Give each screen its own XCTest allowance without changing the audit types.
     @MainActor
-    func testUpcomingAndProjects() throws {
-        try auditUpcomingAndProjects(in: .english, for: Self.all)
+    func testUpcoming() throws {
+        try auditList(.upcoming, in: .english, for: Self.all)
     }
 
     @MainActor
-    func testUpcomingAndProjectsInGerman() throws {
-        try auditUpcomingAndProjects(in: .german, for: Self.text)
+    func testUpcomingInGerman() throws {
+        try auditList(.upcoming, in: .german, for: Self.text)
+    }
+
+    @MainActor
+    func testProjects() throws {
+        try auditList(.projects, in: .english, for: Self.all)
+    }
+
+    @MainActor
+    func testProjectsInGerman() throws {
+        try auditList(.projects, in: .german, for: Self.text)
     }
 
     @MainActor
@@ -82,12 +94,11 @@ final class AccessibilityVisualAuditTests: XCTestCase {
     }
 
     @MainActor
-    private func auditUpcomingAndProjects(in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws {
-        guard let app = launchForAudit(in: language) else { return }
-        guard openForAudit(.upcoming, in: app, language: language) else { return }
-        try audit(app, "Upcoming", for: types, outcome: .reported)
-        guard openForAudit(.projects, in: app, language: language) else { return }
-        try audit(app, "Projects", for: types, outcome: .reported)
+    private func auditList(_ list: AuditList, in language: AuditLanguage, for types: XCUIAccessibilityAuditType) throws
+    {
+        guard let app = launchForAudit(in: language), openForAudit(list, in: app, language: language)
+        else { return }
+        try audit(app, list.tab(in: .english), for: types, outcome: .reported)
     }
 
     @MainActor

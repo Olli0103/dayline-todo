@@ -125,6 +125,9 @@ REQUIRED_FLOWS = {
         "testTaskDetailOpensBesideTheSidebar", "testRelaunchKeepsTheLabelChosenInTheSidebar",
         "testKeyboardCommandsActOnTheListAndTheOpenTask", "testSelectModeShowsOneBar",
     ),
+    "AccessibilityVisualAuditTests": (
+        "testUpcoming", "testUpcomingInGerman", "testProjects", "testProjectsInGerman",
+    ),
     "WideAccessibilityAuditTests": (
         "testSidebarWithList", "testSidebarWithListInGerman",
         "testSidebarWithDetail", "testSidebarWithDetailInGerman",
