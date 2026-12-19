@@ -149,19 +149,43 @@ final class WideAccessibilityAuditTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    // Each system audit needs its own XCTest time allowance on slower simulators.
     @MainActor
-    func testSidebarWithListAndDetail() throws {
-        try auditSidebar(in: .english)
+    func testSidebarWithList() throws {
+        try auditList(in: .english)
     }
 
     @MainActor
-    func testSidebarWithListAndDetailInGerman() throws {
-        try auditSidebar(in: .german)
+    func testSidebarWithListInGerman() throws {
+        try auditList(in: .german)
     }
 
     @MainActor
-    private func auditSidebar(in language: AuditLanguage) throws {
-        guard let app = launchForAudit(in: language) else { return }
+    func testSidebarWithDetail() throws {
+        try auditDetail(in: .english)
+    }
+
+    @MainActor
+    func testSidebarWithDetailInGerman() throws {
+        try auditDetail(in: .german)
+    }
+
+    @MainActor
+    private func auditList(in language: AuditLanguage) throws {
+        guard let app = try launchWithSidebar(in: language) else { return }
+        try audit(app, "Sidebar and Today", for: Self.types, outcome: .reported)
+    }
+
+    @MainActor
+    private func auditDetail(in language: AuditLanguage) throws {
+        guard let app = try launchWithSidebar(in: language), openTaskDetailForAudit(in: app, language: language)
+        else { return }
+        try audit(app, "Sidebar and task detail", for: Self.types, outcome: .reported)
+    }
+
+    @MainActor
+    private func launchWithSidebar(in language: AuditLanguage) throws -> XCUIApplication? {
+        guard let app = launchForAudit(in: language) else { return nil }
         let sidebarRow = auditElement("wide-sidebar-today", in: app)
         if !sidebarRow.waitForExistence(timeout: 3) {
             XCUIDevice.shared.orientation = .landscapeLeft
@@ -169,9 +193,7 @@ final class WideAccessibilityAuditTests: XCTestCase {
         guard sidebarRow.waitForExistence(timeout: 5) else {
             throw XCTSkip("The regular-width layout is not on screen (compact width)")
         }
-        try audit(app, "Sidebar and Today", for: Self.types, outcome: .reported)
-        guard openTaskDetailForAudit(in: app, language: language) else { return }
-        try audit(app, "Sidebar and task detail", for: Self.types, outcome: .reported)
+        return app
     }
 }
 #endif

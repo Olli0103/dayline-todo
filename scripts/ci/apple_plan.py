@@ -125,7 +125,10 @@ REQUIRED_FLOWS = {
         "testTaskDetailOpensBesideTheSidebar", "testRelaunchKeepsTheLabelChosenInTheSidebar",
         "testKeyboardCommandsActOnTheListAndTheOpenTask", "testSelectModeShowsOneBar",
     ),
-    "WideAccessibilityAuditTests": ("testSidebarWithListAndDetail", "testSidebarWithListAndDetailInGerman"),
+    "WideAccessibilityAuditTests": (
+        "testSidebarWithList", "testSidebarWithListInGerman",
+        "testSidebarWithDetail", "testSidebarWithDetailInGerman",
+    ),
     "ReleaseBuildTests": ("testFirstLaunchIgnoresTestArgumentsAndOpensTheDemo",),
     "ProjectOverviewUITests": OVERVIEW_FLOWS,
     "MacProjectOverviewUITests": OVERVIEW_FLOWS,
