@@ -59,7 +59,7 @@ class PartitionTests(unittest.TestCase):
 
     def test_new_phone_flows_cannot_be_masked_by_another_passing_method(self):
         for suite in ("FocusRestorationTests", "OnboardingTests", "QuickAddTests", "SignInFlowTests",
-                      "TaskDetailTests", "PhoneShellUITests"):
+                      "TaskDetailTests", "PhoneShellUITests", "AccessibilityVisualAuditTests"):
             source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
             methods = REQUIRED_FLOWS[suite]
             for method in methods:
