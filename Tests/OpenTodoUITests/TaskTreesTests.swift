@@ -53,7 +53,8 @@ final class TaskTreesTests: XCTestCase {
 
         completeWithCheckmark(subtask)
         let keepOpen = app.buttons["parent-offer-keep-open"].firstMatch
-        XCTAssertTrue(keepOpen.waitForPresence(timeout: 5), "The offer appears")
+        // The offer slides in from the bottom and can exist before its buttons settle.
+        guard waitForStableControl(keepOpen, "Keep Open settles in the parent offer", in: app) else { return }
         keepOpen.tap()
         XCTAssertTrue(keepOpen.waitForNonExistence(timeout: 5), "Keep Open closes the offer")
         XCTAssertTrue(parent.exists, "The parent stays open")
