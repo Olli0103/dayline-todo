@@ -110,7 +110,7 @@ struct MacTaskListColumn: View {
                             proxy.scrollTo(id)
                         }
                     }
-                    .onChange(of: visibleRows.map(\.id)) { _, rows in
+                    .onChange(of: visibleRowIDs) { _, rows in
                         guard let id = rowReveal.rowsChanged(rows, selection: selection) else { return }
                         // After the list has its new rows.
                         Task {
@@ -717,7 +717,7 @@ struct MacTaskListColumn: View {
         // A completed row, its circle filled and its title struck through from the tap (TaskRow),
         // animates out once the completion is stored (issue #36); with Reduce Motion the list
         // doesn't animate.
-        .animation(reduceMotion ? nil : .default, value: visibleRows.map(\.id))
+        .animation(reduceMotion ? nil : .default, value: visibleRowIDs)
         .focused(focus, equals: .list)
         .contextMenu(forSelectionType: TaskID.self) { ids in
             // The Task menu's actions, in the order of the iPhone's swipe actions
@@ -1075,6 +1075,19 @@ struct MacTaskListColumn: View {
     /// window so that its Task menu takes the rows the list shows
     /// (``MacShownTasks/upcomingWaiting``).
     private var showsWaiting: Set<SectorPlan.Group> { shownTasks.upcomingWaiting }
+
+    /// Reuse the day outline's ordered IDs for both row reveal and list animation.
+    /// Search replaces the list even when the sidebar still selects a day.
+    private var visibleRowIDs: [TaskID] {
+        if !isSearching {
+            switch item {
+            case .today: return lists.todayOutline.taskIDs
+            case .upcoming: return lists.upcomingOutline(showingWaiting: showsWaiting).taskIDs
+            default: break
+            }
+        }
+        return visibleRows.map(\.id)
+    }
 
     /// The rows this column shows, in display order: Today's and Upcoming's from the
     /// window's outline, as the rows and the window (``MacShell``) take them.
