@@ -17,7 +17,7 @@ The [manifest](../../scripts/ci/test_manifest.json) is based on the [first attem
 
 Public Full requires the iPad result in the PR and main gates. The public phone job delegates tablet coverage only when the workflow sets `DAYLINE_IPAD_JOB=ipad`. The generated private workflow uses the combined phone/tablet paths. Its shared job definitions remain pinned. A public split costs one additional build. Measure wall time and billed minutes separately.
 
-Each test bundle reports the number of timed methods, median, p95, maximum and five slowest cases. Percentiles use nearest rank. The parent test already includes its arguments and repeated executions. Additional runs and mixed outcomes are reported separately within a bundle. Two locales or two screen sizes are separate observations. A failed or skipped required case still fails verification.
+Each test bundle reports the number of timed methods, median, p95, maximum and five slowest cases. Percentiles use nearest rank. Xcode 27 reports an average on a method with arguments or multiple executions. The report counts that method once and lists additional runs, mixed outcomes and the slowest repeated execution separately within a bundle. Two locales or two screen sizes are separate observations. A failed or skipped required case still fails verification.
 
 ## How to compare
 

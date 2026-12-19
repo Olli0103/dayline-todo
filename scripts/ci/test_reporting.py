@@ -63,6 +63,21 @@ class ReportingTests(unittest.TestCase):
         self.assertNotIn("private", report)
         self.assertNotIn("other", report)
 
+    def test_xcode_27_repetitions_show_the_slowest_execution_behind_the_mean(self):
+        # The parent is an average. A single slow attempt should still be visible.
+        runs = [dict(nodeType="Repetition", result="Passed", durationInSeconds=d)
+                for d in (42.911, 36.514, 34.473)]
+        case = dict(nodeType="Test Case", name="sheet", children=runs,
+                    result="Passed", durationInSeconds=37.966)
+        report = "\n".join(timing_lines([case]))
+        self.assertIn("Timed 1 case", report)
+        self.assertIn("Additional runs 2 · mixed pass/fail 0 · slowest run 42.91 s", report)
+        runs[0]["result"] = "Failed"
+        self.assertIn("mixed pass/fail 1", "\n".join(timing_lines([case])))
+        for run in runs:
+            run["nodeType"] = "Arguments"
+        self.assertNotIn("Additional runs", "\n".join(timing_lines([case])))
+
     @patch("report_timings.result", return_value={"testNodes": ["fresh"]})
     def test_reuse_only_current_complete_coverage_tree(self, read):
         with tempfile.TemporaryDirectory() as tmp:

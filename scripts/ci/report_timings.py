@@ -72,9 +72,13 @@ def cases(node):
 
 def repetitions(node):
     """Xcode nests repeated runs under one test. Parameter sets are distinct."""
-    runs = [child for child in node.get("children", []) if child.get("nodeType") == "Test Case Run"]
+    runs = [child for child in node.get("children", []) if child.get("nodeType") in ("Repetition", "Test Case Run")]
     if len(runs) > 1:
-        yield len(runs) - 1, {run.get("result") for run in runs} >= {"Passed", "Failed"}
+        durations = [run.get("durationInSeconds") for run in runs if run.get("result") != "Skipped"]
+        longest = max((d for d in durations if isinstance(d, (int, float)) and math.isfinite(d) and d >= 0),
+                      default=None)
+        mixed = {run.get("result") for run in runs} >= {"Passed", "Failed"}
+        yield len(runs) - 1, mixed, longest
     for child in node.get("children", []):
         yield from repetitions(child)
 
@@ -85,12 +89,14 @@ def timing_lines(nodes):
     if measured:
         def percentile(fraction):
             return measured[math.ceil(fraction * len(measured)) - 1][0]
-        yield (f"Timed {len(measured)} cases · p50 {percentile(0.5):.2f} s · "
+        yield (f"Timed {len(measured)} {'case' if len(measured) == 1 else 'cases'} · p50 {percentile(0.5):.2f} s · "
                f"p95 {percentile(0.95):.2f} s · max {measured[-1][0]:.2f} s")
     repeats = [record for node in nodes for record in repetitions(node)]
     if repeats:
-        yield (f"Additional runs {sum(count for count, _ in repeats)} · "
-               f"mixed pass/fail {sum(mixed for _, mixed in repeats)}")
+        slowest = max((d for _, _, d in repeats if d is not None), default=None)
+        suffix = "" if slowest is None else f" · slowest run {slowest:.2f} s"
+        yield (f"Additional runs {sum(count for count, _, _ in repeats)} · "
+               f"mixed pass/fail {sum(mixed for _, mixed, _ in repeats)}{suffix}")
     for seconds, name in measured[-5:][::-1]:
         yield f"\n- {seconds:.1f} s · {name}"
 
