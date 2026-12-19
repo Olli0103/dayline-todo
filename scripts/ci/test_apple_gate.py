@@ -1,0 +1,36 @@
+from pathlib import Path
+import subprocess
+import textwrap
+import unittest
+
+
+class AppleGateTests(unittest.TestCase):
+    """Exercise the actual Actions shell, including 'bash -e' failure propagation."""
+
+    def check_step(self, step, **env):
+        workflow = Path(".github/workflows/ci.yml").read_text()
+        body = workflow.split("      - name: " + step + "\n", 1)[1].split("        run: |\n", 1)[1]
+        script = textwrap.dedent(body.split("\n\n", 1)[0])
+        return subprocess.run(["bash", "-e", "-c", script], env=env, capture_output=True).returncode
+
+    def test_ipad_is_mandatory_for_both_full_routes(self):
+        for result in ("success", "skipped", "cancelled", "failure", ""):
+            shared = dict(CODE="true", FULL="true", SCOPE="success", VISUALS="success",
+                          IPHONE="success", IPAD=result)
+            with self.subTest(ipad=result):
+                pr = self.check_step("Require every applicable Apple job", **shared,
+                                     PRIVATE="false", APPLE="success", FOCUSED="skipped")
+                main = self.check_step("Verify the main push or full matrix", **shared, MAC="success",
+                                       LINUX="success", GITHUB_EVENT_NAME="push",
+                                       GITHUB_REF="refs/heads/main", ROUTE="Full")
+                self.assertEqual(pr == 0, result == "success")
+                self.assertEqual(main == 0, result == "success")
+
+    def test_focused_and_verified_routes_do_not_build_a_tablet(self):
+        shared = dict(FULL="false", SCOPE="success", IPAD="skipped", VISUALS="skipped", IPHONE="skipped")
+        self.assertEqual(self.check_step("Require every applicable Apple job", **shared, CODE="true",
+                                         FOCUS="mac", FOCUSED="success", APPLE="skipped"), 0)
+        self.assertEqual(self.check_step("Verify the main push or full matrix", **shared,
+                                         CODE="false", ROUTE="Verified merge", MAC="skipped",
+                                         LINUX="skipped", GITHUB_EVENT_NAME="push",
+                                         GITHUB_REF="refs/heads/main"), 0)
