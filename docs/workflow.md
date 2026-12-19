@@ -136,6 +136,8 @@ On the Mac, after `scripts/ci/mac-ui-tests.sh build`. The run takes over the key
 TEST_RUNNER_OPENTODO_PERFORMANCE=1 ONLY_TESTING=OpenTodoUITests/MacPerformanceTests scripts/ci/mac-ui-tests.sh test
 ```
 
+For the transition from Inbox to Upcoming, select `OpenTodoUITests/MacPerformanceTests/testOpenLargeUpcoming`. It loads 1,000 mixed tasks and records elapsed time and app memory over three switches. The clock includes sending the keyboard shortcut and locating a day heading and a task through accessibility. Use Instruments on a Release build to investigate main-thread stalls separately.
+
 These runs use a Debug build, because fixture data is compiled out of Release builds. They compare one revision with another on the same machine. They are not the app's speed on a device.
 
 **Budgets** are Xcode's baselines in `OpenTodo.xcodeproj/xcshareddata/xcbaselines`, one set per Mac and Simulator. A metric that is slower than its baseline by more than its allowance fails the test, and so does a run whose measurements spread more than allowed (20 % for the launch, 30 % for Quick Add, 10 % for scrolling): run it again on a quieter machine. A faster run passes. On a Mac or Simulator without baselines the tests only measure. The first baselines are for an M1 Max Mac with the iPhone 17 Simulator, recorded while the machine was busy with other builds:

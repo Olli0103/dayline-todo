@@ -983,28 +983,34 @@ struct MacTaskListColumn: View {
     ) -> some DynamicViewContent {
         ForEach(outline) { entry in
             let task = entry.task
-            TaskOutlineRow(entry: entry, tree: lists.tree) {
-                let project = task.projectID.flatMap { lists.projects.project($0) }
-                MacTaskRow(
-                    task: task,
-                    projectName: project?.name,
-                    projectColor: project?.color,
-                    labelNames: lists.labels.names(for: task),
-                    assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
-                    assigneeAvatar: lists.team.rowAvatar(of: task),
-                    context: entry.depth == 0 || context.project != nil ? context : .standard,
-                    isSelected: selection.contains(task.id),
-                    isCompletionEnabled: !isReadOnly(task),
-                    onToggleCompletion: { actions.toggleCompletion(task) },
-                    onRetrySync: actions.retrySync,
-                    commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
-                    onOpen: { actions.editTitle(task.id) }
-                )
+            // Keep one list row per task. The ordering modifiers branch on the task's
+            // permissions. Exposing those branches to List makes it build offscreen rows
+            // to count them when opening a large day in Upcoming.
+            HStack(spacing: 0) {
+                TaskOutlineRow(entry: entry, tree: lists.tree) {
+                    let project = task.projectID.flatMap { lists.projects.project($0) }
+                    MacTaskRow(
+                        task: task,
+                        projectName: project?.name,
+                        projectColor: project?.color,
+                        labelNames: lists.labels.names(for: task),
+                        assigneeName: TeamText.rowName(of: lists.team.rowAssignee(of: task)),
+                        assigneeAvatar: lists.team.rowAvatar(of: task),
+                        context: entry.depth == 0 || context.project != nil ? context : .standard,
+                        isSelected: selection.contains(task.id),
+                        isCompletionEnabled: !isReadOnly(task),
+                        onToggleCompletion: { actions.toggleCompletion(task) },
+                        onRetrySync: actions.retrySync,
+                        commands: isReadOnly(task) ? nil : actions.selectionCommands([task]),
+                        onOpen: { actions.editTitle(task.id) }
+                    )
+                }
+                .macOrdering(
+                    task, lists: lists, dayOrder: drops.dayOrder,
+                    list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops),
+                    dragged: { lists.dragged(with: task, selection: selection, in: visibleRows) })
             }
             .tag(task.id)
-            .macOrdering(task, lists: lists, dayOrder: drops.dayOrder,
-                list: orderList(of: task, in: tasks, drops), targets: moveTargets(drops),
-                dragged: { lists.dragged(with: task, selection: selection, in: visibleRows) })
         }
     }
 
