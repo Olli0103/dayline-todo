@@ -19,6 +19,8 @@ Public Full requires the iPad result in the PR and main gates. The public phone 
 
 Each test bundle reports the number of timed methods, median, p95, maximum and five slowest cases. Percentiles use nearest rank. Xcode 27 reports an average on a method with arguments or multiple executions. The report counts that method once and lists additional runs, mixed outcomes and the slowest repeated execution separately within a bundle. Two locales or two screen sizes are separate observations. A failed or skipped required case still fails verification.
 
+On Apple silicon the CI build wrapper limits a test build for one named iOS simulator to arm64. Even with ONLY_ACTIVE_ARCH enabled, the embedded Watch app can otherwise build both x86_64 and arm64. General platform checks, explicit architectures, local runs and archives keep their original architecture selection.
+
 ## How to compare
 
 1. Save the commit, route, Actions URL and attempt. The **CI timing report** shows job creation to start, execution, build, boot, test and other time in seconds. Each attempt omits carried-forward results. Unassigned cancellations count as queue time only. Buckets use whole step durations. Combined steps include their internal setup. The Apple summaries show counts, failed names and slow cases. No Mac UI recording or raw result bundle is published.
