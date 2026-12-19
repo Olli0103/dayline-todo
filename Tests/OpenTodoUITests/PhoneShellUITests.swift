@@ -45,22 +45,21 @@ final class PhoneShellUITests: XCTestCase {
         let title = element("quick-add-title", in: app)
         XCTAssertTrue(title.waitForExistence(timeout: 10), "Command-N opens Quick Add")
 
-        // The title exists before the keyboard has finished moving the sheet.
-        // Tap once, after Cancel has reached its final position.
+        // A hardware shortcut can leave the software keyboard hidden. Check that the
+        // title is ready for typing and Cancel has settled in either keyboard mode.
+        waitUntil("Command-N focuses the Quick Add title", in: app) {
+            (title.value(forKey: "hasKeyboardFocus") as? Bool) == true
+        }
         let cancel = app.buttons["quick-add-cancel"].firstMatch
+        guard waitForStableControl(cancel, "Cancel settles in Quick Add", in: app) else { return }
         let keyboard = app.keyboards.firstMatch
-        var previous = CGRect.null
-        waitUntil("Cancel settles above the keyboard", in: app) {
-            guard keyboard.exists, keyboard.frame.height > 100, cancel.isHittable else {
-                previous = .null
-                return false
-            }
-            let frame = cancel.frame
-            defer { previous = frame }
-            return frame == previous && frame.maxY <= keyboard.frame.minY + 0.5
+        if keyboard.exists {
+            XCTAssertFalse(cancel.frame.intersects(keyboard.frame), "The keyboard does not cover Cancel")
         }
         cancel.tap()
-        waitUntil("Quick Add closes", in: app) { !title.exists }
+        waitForScreen("Cancel closes Quick Add and returns to Today", in: app) { screen in
+            screen["quick-add-title"] == nil && screen["task-row-fixture-en-call-plumber"] != nil
+        }
         draftCleanup.draftWasDiscarded()
     }
 
