@@ -203,48 +203,6 @@ jobs:
           swift format --version
           scripts/ci/lint.sh
 
-  focused:
-    needs: scope
-    if: needs.scope.outputs.focus != '' && needs.scope.outputs.private != 'true'
-    name: Focused ${{ matrix.platform }} tests
-    strategy:
-      fail-fast: false
-      matrix:
-        platform: [Mac, iPhone]
-    runs-on: xcode-27
-    timeout-minutes: 65
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
-      DERIVED_DATA: build/DerivedData
-      RESULTS: build/results
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Build once and verify app tests and selected UI suites
-        env:
-          PLATFORM: ${{ matrix.platform }}
-          SUITES: ${{ needs.scope.outputs.focus }}
-        run: bash scripts/ci/pr-apple.sh
-      - name: Check package locks
-        if: ${{ !cancelled() }}
-        run: |
-          python3 scripts/ci/check-package-locks.py
-          git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
-            OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-      - name: Collect failure diagnostics
-        if: failure()
-        env:
-          PHONE: ${{ matrix.platform == 'iPhone' }}
-        run: bash scripts/ci/failure-report.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
-        with:
-          name: focused-${{ matrix.platform }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/dayline-failures
-          retention-days: 5
-          if-no-files-found: warn
-
   ipad:
     needs: scope
     if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
@@ -317,6 +275,48 @@ jobs:
         if: failure()
         with:
           name: ipad-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
+
+  focused:
+    needs: scope
+    if: needs.scope.outputs.focus != '' && needs.scope.outputs.private != 'true'
+    name: Focused ${{ matrix.platform }} tests
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [Mac, iPhone]
+    runs-on: xcode-27
+    timeout-minutes: 65
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DERIVED_DATA: build/DerivedData
+      RESULTS: build/results
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build once and verify app tests and selected UI suites
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          SUITES: ${{ needs.scope.outputs.focus }}
+        run: bash scripts/ci/pr-apple.sh
+      - name: Check package locks
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/check-package-locks.py
+          git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
+            OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ matrix.platform == 'iPhone' }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: focused-${{ matrix.platform }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dayline-failures
           retention-days: 5
           if-no-files-found: warn

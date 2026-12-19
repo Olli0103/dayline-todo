@@ -34,3 +34,12 @@ class AppleGateTests(unittest.TestCase):
                                          CODE="false", ROUTE="Verified merge", MAC="skipped",
                                          LINUX="skipped", GITHUB_EVENT_NAME="push",
                                          GITHUB_REF="refs/heads/main"), 0)
+
+    def test_public_tablet_job_is_outside_both_private_recipe_ranges(self):
+        workflow = Path(".github/workflows/ci.yml").read_text()
+        # The private generator extracts focused until apple, then apple
+        # through all phone jobs. Both slices are separately pinned.
+        recipes = workflow.split("\n  focused:\n", 1)[1].split("\n  # Always publish", 1)[0]
+        self.assertIn("\n  apple:\n", recipes)
+        self.assertIn("\n  ipad:\n", workflow)
+        self.assertNotIn("\n  ipad:\n", recipes)
