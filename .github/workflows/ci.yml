@@ -24,6 +24,11 @@ concurrency:
   group: public-ci-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'push') && 'main-check' || github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# The standalone public iPad job owns both tablet runs. Private generated jobs
+# keep the original device assignments on the dedicated keyboard runner.
+env:
+  DAYLINE_IPAD_JOB: ipad
+
 defaults:
   run:
     shell: bash
@@ -197,6 +202,82 @@ jobs:
         run: |
           swift format --version
           scripts/ci/lint.sh
+
+  ipad:
+    needs: scope
+    if: needs.scope.outputs.full == 'true' && needs.scope.outputs.private != 'true'
+    name: iPad (Pro and mini)
+    runs-on: xcode-27
+    timeout-minutes: 130
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DERIVED_DATA: build/DerivedData
+      RESULTS: build/results/${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare results
+        run: mkdir -p "$RESULTS"
+      - name: Show toolchain
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes
+
+      - name: Resolve packages from Package.resolved (as Xcode Cloud does)
+        run: >
+          xcodebuild -project OpenTodo.xcodeproj -scheme OpenTodo -resolvePackageDependencies
+          -disableAutomaticPackageResolution -derivedDataPath "$DERIVED_DATA"
+
+      - name: Build once for both iPad simulators
+        id: build_ipad
+        run: >
+          scripts/ci/xcodebuild.sh build-for-testing
+          -scheme OpenTodo -destination 'generic/platform=iOS Simulator'
+          -only-testing:OpenTodoUITests
+          -derivedDataPath "$DERIVED_DATA" -resultBundlePath "$RESULTS/build-for-testing-ipad.xcresult"
+          ARCHS="$(uname -m)"
+
+      - name: Test the regular-width layout on an iPad Pro
+        if: ${{ !cancelled() && steps.build_ipad.outcome == 'success' }}
+        timeout-minutes: 45
+        env:
+          GROUP: ipad
+          NSUnbufferedIO: 'YES'
+        run: bash scripts/ci/run-apple-tests.sh
+
+      - name: Test the regular-width layout on an iPad mini
+        if: ${{ !cancelled() && steps.build_ipad.outcome == 'success' }}
+        timeout-minutes: 45
+        env:
+          GROUP: small-ipad
+          NSUnbufferedIO: 'YES'
+        run: bash scripts/ci/run-apple-tests.sh
+
+      - name: Summarize test results
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/report_timings.py results >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check package locks after SwiftPM and Xcode builds
+        if: ${{ !cancelled() }}
+        run: |
+          python3 scripts/ci/check-package-locks.py
+          git diff --exit-code -- Packages/OpenTodoKit/Package.resolved \
+            OpenTodo.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+      - name: Collect failure diagnostics
+        if: failure()
+        env:
+          PHONE: ${{ true }}
+        run: bash scripts/ci/failure-report.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ipad-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dayline-failures
+          retention-days: 5
+          if-no-files-found: warn
 
   focused:
     needs: scope
@@ -696,7 +777,7 @@ jobs:
       actions: read
       pull-requests: read
       statuses: read
-    needs: [scope, apple, visuals, iphone, focused]
+    needs: [scope, apple, visuals, ipad, iphone, focused]
     if: ${{ !cancelled() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     name: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft && 'macOS (Xcode 27)' || 'Branch Apple result' }}
     runs-on: ubuntu-24.04
@@ -717,10 +798,16 @@ jobs:
           FOCUSED: ${{ needs.focused.result }}
           APPLE: ${{ needs.apple.result }}
           VISUALS: ${{ needs.visuals.result }}
+          IPAD: ${{ needs.ipad.result }}
           IPHONE: ${{ needs.iphone.result }}
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$SCOPE" = success
+          if [[ "$FULL" == true && "$PRIVATE" != true ]]; then
+            test "$IPAD" = success
+          else
+            test "$IPAD" = skipped
+          fi
           if [[ "$PRIVATE" == true ]]; then
             test "$CODE/$APPLE/$VISUALS/$IPHONE/$FOCUSED" = true/skipped/skipped/skipped/skipped
             python3 scripts/ci/internal_apple.py
@@ -735,7 +822,7 @@ jobs:
           esac
 
   full_result:
-    needs: [scope, linux, apple, visuals, iphone]
+    needs: [scope, linux, apple, visuals, ipad, iphone]
     if: always() && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     steps:
@@ -748,20 +835,21 @@ jobs:
           LINUX: ${{ needs.linux.result }}
           MAC: ${{ needs.apple.result }}
           VISUALS: ${{ needs.visuals.result }}
+          IPAD: ${{ needs.ipad.result }}
           IPHONE: ${{ needs.iphone.result }}
         run: |
           test "$SCOPE" = success
           if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main &&
                 ("$ROUTE" == Content || "$ROUTE" == CI || "$ROUTE" == "Verified merge") ]]; then
             test "$CODE/$FULL" = false/false
-            test "$LINUX/$MAC/$VISUALS/$IPHONE" = skipped/skipped/skipped/skipped
+            test "$LINUX/$MAC/$VISUALS/$IPAD/$IPHONE" = skipped/skipped/skipped/skipped/skipped
           else
             test "$ROUTE/$CODE/$FULL" = Full/true/true
-            test "$LINUX/$MAC/$VISUALS/$IPHONE" = success/success/success/success
+            test "$LINUX/$MAC/$VISUALS/$IPAD/$IPHONE" = success/success/success/success/success
           fi
 
   timings:
-    needs: [scope, linux, apple, visuals, iphone, focused]
+    needs: [scope, linux, apple, visuals, ipad, iphone, focused]
     if: ${{ !cancelled() && needs.scope.outputs.code == 'true' }}
     name: CI timing report
     runs-on: ubuntu-24.04

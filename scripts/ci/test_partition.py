@@ -48,7 +48,7 @@ class PartitionTests(unittest.TestCase):
             self.assertIn("OpenTodoUITests/MacProjectSectionCaptureUITests", selectors("Mac", [suite]))
 
     def test_focus_and_permissions_are_required(self):
-        self.assertIn("OpenTodoUITests/CompletedTests", partition("navigation")[1])
+        self.assertIn("OpenTodoUITests/CompletedTests", partition("editing")[1])
         for area in ("CompletedTests", "TaskTreesTests", "ProjectsTests"):
             self.assertIn("OpenTodoUITests/MacFocusTests", selectors("Mac", [area]))
         self.assertIn("OpenTodoUITests/PhoneShellUITests", partition("editing")[1])
@@ -59,7 +59,7 @@ class PartitionTests(unittest.TestCase):
 
     def test_new_phone_flows_cannot_be_masked_by_another_passing_method(self):
         for suite in ("FocusRestorationTests", "OnboardingTests", "QuickAddTests", "SignInFlowTests",
-                      "TaskDetailTests", "PhoneShellUITests"):
+                      "TaskDetailTests", "PhoneShellUITests", "AccessibilityVisualAuditTests"):
             source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
             methods = REQUIRED_FLOWS[suite]
             for method in methods:
@@ -71,6 +71,14 @@ class PartitionTests(unittest.TestCase):
             cases[0]["result"] = "Skipped"
             with self.assertRaisesRegex(ValueError, methods[0]):
                 verify(report, ["OpenTodoUITests/" + suite])
+
+    def test_each_audit_and_quick_action_is_required(self):
+        for suite, group in (("QuickActionTests", "remaining"), ("AccessibilityAuditTests", "navigation"),
+                             ("AccessibilityVisualAuditTests", "remaining")):
+            source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
+            block = source.split("final class " + suite + ":")[1].split("final class ")[0]
+            self.assertEqual(set(REQUIRED_FLOWS[suite]), set(re.findall(r"func (test\w+)\(", block)))
+            self.assertIn("OpenTodoUITests/" + suite, partition(group)[1])
 
     def test_drag_runs_once_and_requires_the_exact_method(self):
         self.assertEqual(partition("drag"), (["-only-testing:" + DRAG], [DRAG]))
