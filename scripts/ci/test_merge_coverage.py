@@ -44,7 +44,14 @@ class MergeCoverage(unittest.TestCase):
                 job["conclusion"] = "skipped"
         status = dict(context="Dayline Private / PR 50 / apple-matrix", creator=dict(id=OWNER),
                       description="Clawmac apple-matrix on h (private run 42)", state="success")
-        self.data["commits/h/statuses?per_page=100"] = [status]
+        statuses = [status]
+        self.data["commits/h/statuses?per_page=100"] = statuses
+        for group in ("mac", "snapshots", "navigation", "editing", "drag", "remaining"):
+            statuses.append(dict(status, context=f"Dayline Private / PR 50 / apple-{group}",
+                                 description=f"Clawmac apple-{group} on h (private run 42)"))
+        self.assertFalse(self.check())
+        statuses.insert(0, dict(status, context="Dayline Private / PR 50 / apple-ipad",
+                                description="Reused apple-ipad from 123456789abc (private run 58)"))
         self.assertTrue(self.check())
         self.jobs.append(dict(name="Focused Mac tests", conclusion="success"))
         self.data["actions/runs/1/jobs?filter=latest&per_page=100"]["total_count"] += 1
