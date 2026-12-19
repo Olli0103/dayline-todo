@@ -3,7 +3,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from report_timings import cases, job_table, label
+from unittest.mock import patch
+from report_timings import cases, job_table, label, test_nodes as read_nodes, timing_lines
 
 
 class ReportingTests(unittest.TestCase):
@@ -46,6 +47,35 @@ class ReportingTests(unittest.TestCase):
         self.assertEqual(list(job_table([job]))[-1], "|Mac|cancelled|2700|0|0|0|0|0|")
         job.update(runner_id=42, started_at="2026-12-14T10:40:00Z")
         self.assertEqual(list(job_table([job]))[-1], "|Mac|cancelled|2400|300|0|0|0|300|")
+
+    def test_method_timings_and_retries_exclude_arguments_and_skips(self):
+        runs = [dict(nodeType="Test Case Run", result=result, durationInSeconds=2)
+                for result in ("Failed", "Passed")]
+        suite = [dict(nodeType="Test Case", name="work", nodeIdentifier="A/work()",
+                      durationInSeconds=4, children=runs),
+                 dict(nodeType="Test Case", name="data", durationInSeconds=1,
+                      children=[dict(nodeType="Arguments", name="private", durationInSeconds=1)]),
+                 dict(nodeType="Test Case", name="other", result="Skipped", durationInSeconds=99)]
+        report = "\n".join(timing_lines(suite))
+        self.assertIn("Timed 2 cases · p50 1.00 s · p95 4.00 s", report)
+        self.assertIn("Additional runs 1 · mixed pass/fail 1", report)
+        self.assertEqual(report.count("A/work()"), 1)
+        self.assertNotIn("private", report)
+        self.assertNotIn("other", report)
+
+    @patch("report_timings.result", return_value={"testNodes": ["fresh"]})
+    def test_reuse_only_current_complete_coverage_tree(self, read):
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle = Path(tmp, "test-ipad.xcresult")
+            bundle.mkdir()
+            path = Path(tmp, "ipad.json")
+            path.write_text('{"testNodes": ["cached"]}')
+            self.assertEqual(read_nodes(bundle), ["cached"])
+            read.assert_not_called()
+            os.utime(path, (1, 1))
+            self.assertEqual(read_nodes(bundle), ["fresh"])
+            path.write_text("{")
+            self.assertEqual(read_nodes(bundle), ["fresh"])
 
     def test_cases_and_summary_safety(self):
         self.assertEqual(list(cases({"children": [{"nodeType": "Test Case", "name": "search",

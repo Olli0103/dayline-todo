@@ -125,8 +125,24 @@ REQUIRED_FLOWS = {
         "testTaskDetailOpensBesideTheSidebar", "testRelaunchKeepsTheLabelChosenInTheSidebar",
         "testKeyboardCommandsActOnTheListAndTheOpenTask", "testSelectModeShowsOneBar",
     ),
+    "QuickActionTests": (
+        "testColdStartOnUpcomingShowsUpcoming", "testColdStartOnAddTaskOpensQuickAdd",
+        "testColdStartOnReportAProblemOpensTheBrowser",
+    ),
+    "AccessibilityAuditTests": (
+        "testTodayAndInboxAreDescribed", "testTodayAndInboxAreDescribedInGerman",
+        "testUpcomingAndProjectsAreDescribed", "testUpcomingAndProjectsAreDescribedInGerman",
+        "testTaskDetailIsDescribed", "testTaskDetailIsDescribedInGerman",
+        "testQuickAddIsDescribed", "testQuickAddIsDescribedInGerman",
+        "testSettingsIsDescribed", "testSettingsIsDescribedInGerman",
+    ),
     "AccessibilityVisualAuditTests": (
-        "testUpcoming", "testUpcomingInGerman", "testProjects", "testProjectsInGerman",
+        "testTodayAndInbox", "testTodayAndInboxInGerman",
+        "testUpcoming", "testUpcomingInGerman",
+        "testProjects", "testProjectsInGerman",
+        "testTaskDetail", "testTaskDetailInGerman",
+        "testQuickAdd", "testQuickAddInGerman",
+        "testSettings", "testSettingsInGerman",
     ),
     "WideAccessibilityAuditTests": (
         "testSidebarWithList", "testSidebarWithListInGerman",

@@ -72,6 +72,14 @@ class PartitionTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, methods[0]):
                 verify(report, ["OpenTodoUITests/" + suite])
 
+    def test_each_audit_and_quick_action_is_required(self):
+        for suite, group in (("QuickActionTests", "remaining"), ("AccessibilityAuditTests", "navigation"),
+                             ("AccessibilityVisualAuditTests", "remaining")):
+            source = Path("Tests/OpenTodoUITests", suite + ".swift").read_text()
+            block = source.split("final class " + suite + ":")[1].split("final class ")[0]
+            self.assertEqual(set(REQUIRED_FLOWS[suite]), set(re.findall(r"func (test\w+)\(", block)))
+            self.assertIn("OpenTodoUITests/" + suite, partition(group)[1])
+
     def test_drag_runs_once_and_requires_the_exact_method(self):
         self.assertEqual(partition("drag"), (["-only-testing:" + DRAG], [DRAG]))
         self.assertIn("-skip-testing:" + DRAG, partition("navigation")[0])
